@@ -68,8 +68,41 @@ export async function publicar(config, tipo, archivo, dir) {
   return { id, llave, ...esperado };
 }
 
+async function retirarCopiasPostgres(config, nueva, horas) {
+  const salida = await s3(config, ["s3api", "list-objects-v2", "--bucket", config.bucket,
+    "--prefix", "postgres/", "--query", "Contents[].[Key,LastModified]", "--output", "json"], true);
+  const grupos = new Map();
+  for (const [llave, fecha] of JSON.parse(salida) ?? []) {
+    const match = /^postgres\/(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-[a-f0-9-]{36})\/(manifiesto\.json|vocero\.dump)$/.exec(llave);
+    const tiempo = Date.parse(fecha);
+    if (!match || match[1] >= nueva.id || !Number.isFinite(tiempo)) continue;
+    const [, id, archivo] = match;
+    const grupo = grupos.get(id) ?? { ultimoCambio: 0, archivos: new Map() };
+    grupo.ultimoCambio = Math.max(grupo.ultimoCambio, tiempo);
+    grupo.archivos.set(archivo, llave);
+    grupos.set(id, grupo);
+  }
+  let eliminados = 0;
+  const limite = Date.now() - horas * 3_600_000;
+  for (const { ultimoCambio, archivos } of grupos.values()) {
+    if (ultimoCambio > limite) continue;
+    // El manifiesto se retira primero para que una interrupción no anuncie un dump borrado.
+    for (const nombre of ["manifiesto.json", "vocero.dump"]) {
+      const llave = archivos.get(nombre);
+      if (!llave) continue;
+      await s3(config, ["s3api", "delete-object", "--bucket", config.bucket, "--key", llave]);
+      eliminados++;
+    }
+  }
+  return eliminados;
+}
+
 export function copiaPostgres() {
   const config = configBucket("COPIAS");
+  const retencion = process.env.COPIAS_POSTGRES_RETENCION_HORAS;
+  if (retencion && (!/^\d{1,4}$/.test(retencion) || Number(retencion) < 1)) {
+    throw new Error("COPIAS_POSTGRES_RETENCION_HORAS debe ser un entero positivo.");
+  }
   if (process.env.MEDIA_STORE === "bucket") comprobarSeparacion(config, configBucket("MEDIA"));
   return temporal(async (dir) => {
     const archivo = "vocero.dump";
@@ -82,6 +115,9 @@ export function copiaPostgres() {
       variables,
     });
     await ejecutar("pg_restore", ["--list", ruta]);
-    return publicar(config, "postgres", archivo, dir);
+    const publicada = await publicar(config, "postgres", archivo, dir);
+    if (!retencion) return publicada;
+    const objetosEliminados = await retirarCopiasPostgres(config, publicada, Number(retencion));
+    return { ...publicada, objetosEliminados };
   });
 }
