@@ -33,20 +33,11 @@ Hechos verificados:
 - [Coolify: variables](https://coolify.io/docs/applications/configuration/environment-variables):
   configuración de runtime y build.
 
-## 1. Publicar la receta en el fork
+## 1. Elegir la rama del entorno
 
-Estos archivos están inicialmente solo en el workspace local. Coolify no los
-verá hasta que se suban a GitHub. Desde la raíz del proyecto:
-
-```bash
-git add docker-compose.coolify.yml docs/coolify-self-hosting.md
-git commit -m "chore: preparar despliegue en Coolify"
-git push vocero HEAD:main
-```
-
-El remote `vocero` apunta a `https://github.com/sramzz/vocero-crm.git`.
-El remote `origin` preexistente se conservó y apunta a `self-vocero.git`:
-no usar `git push` sin indicar el remote para este paso.
+La receta ya está en el fork. Configura `main` para staging y
+`codex/coolify-deploy` para producción. Para cambios y promociones sigue el
+[flujo del fork](flujo-del-fork.md).
 
 ## 2. Preparar dominio y servidor
 
@@ -66,12 +57,15 @@ Nea se hereda de la receta original: verificar su compatibilidad si el VPS es AR
 
 1. Abrir proyecto → entorno de producción → **+ New → Public Repository**.
 2. Pegar `https://github.com/sramzz/vocero-crm` → **Check Repository**.
-3. Seleccionar servidor/destino y rama `main`.
+3. Seleccionar servidor/destino y la rama del entorno indicada arriba.
 4. En **General → Build pipeline**, elegir **Compose** en **Build strategy**.
 5. Poner **Base Directory** = `/` y **Docker Compose Location** =
    `/docker-compose.coolify.yml`.
 6. Guardar y recargar la configuración. Confirmar los servicios `app`, `nea`
    y `postgres`. Mantener el modo administrado por Coolify; no usar Raw Compose.
+7. En **Advanced → Build → Source commit availability**, habilita el SHA
+   durante el build. Después del despliegue, comprueba `commitVerified: true`
+   en `/api/health`.
 
 ## 4. Generar secretos e introducir variables
 
@@ -169,12 +163,11 @@ de prueba propio, tal como describe el [Compose de origen](../docker-compose.yml
 
 ## 8. Copias, actualizaciones y diagnóstico
 
-- Respaldar PostgreSQL mediante una copia lógica y también los archivos de
-  `/data`; guardar los secretos aparte. No basta respaldar solo Coolify.
-  Antes de actualizar, comprobar que se puede restaurar la copia.
-- Para actualizar el fork: subir los cambios a GitHub y pulsar **Deploy**.
-  El webhook de GitHub es opcional y se puede configurar después. No se
-  necesita una API key de Coolify para desplegar manualmente.
+- Antes de actualizar, verifica la copia lógica de PostgreSQL, el respaldo de
+  media y la custodia separada de secretos. Consulta la
+  [guía de copias y restauración](copias-de-seguridad.md).
+- Para actualizar una instancia, seguir los pasos de staging o de promoción
+  del [flujo del fork](flujo-del-fork.md).
 - Error de puertos 80/443: confirmar que se eligió la receta de Coolify,
   no `docker-compose.yml` con Caddy.
 - Error 502: comprobar `app`, puerto interno 3000 y logs de migración.
@@ -184,10 +177,8 @@ de prueba propio, tal como describe el [Compose de origen](../docker-compose.yml
   el servidor de build.
 - HTTPS sin certificado: revisar A/AAAA y acceso al proxy en 80/443.
 
-## Verificación de esta entrega
+## Verificación de una instalación
 
-La receta se valida estáticamente con `docker compose config`, usando valores
-de prueba en memoria, sin generar ni guardar secretos reales. El despliegue
-real en Coolify, HTTPS, persistencia y conexión de WhatsApp quedan pendientes
-de verificación humana en el servidor del usuario. Esta guía no afirma que
-la aplicación ya esté desplegada.
+Para comprobar cambios en la receta, ejecuta `docker compose config` con
+valores de prueba. Para una instalación nueva, verifica HTTPS, la salud y la
+persistencia según el paso 6. Comprueba WhatsApp si se habilitó para esa instancia.

@@ -309,6 +309,8 @@ Meta y tu proveedor LLM opcional.
 
 ## Instalación (~15 minutos)
 
+Si contribuyes al fork `sramzz/vocero-crm`, consulta el [flujo de desarrollo y despliegue](docs/flujo-del-fork.md) para el entorno local, staging y producción.
+
 Cada versión se publica como imagen de Docker:
 `ghcr.io/kevinrivm/vocero-crm:<versión>` (p. ej. `2.7.0`). Instalar desde
 la imagen es el camino recomendado: tu servidor la descarga en vez de

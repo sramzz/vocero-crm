@@ -184,6 +184,10 @@ Documentación: README («Tu agente al lado del CRM»), `docs/migrar-a-2.0.md`, 
 
 ## Cómo contribuir
 
+Para trabajar en el fork `sramzz/vocero-crm`, consulta el [flujo de desarrollo y despliegue](docs/flujo-del-fork.md). El remoto de esta copia es `vocero`, `main` alimenta staging y `codex/coolify-deploy` se reserva para versiones aprobadas de producción.
+
+Para operar respaldos, restauraciones y traslados de media, consulta la [guía de copias con Coolify](docs/copias-de-seguridad.md). Verifica el SHA de cada instancia en `/api/health` antes de cambiar su configuración.
+
 1. Rama desde `main` (`feat/…`, `fix/…`, `docs/…`, `chore/…`) y PR contra `main`. El autor del proyecto hace los merges.
 2. Antes de abrir el PR: `pnpm typecheck && pnpm lint && pnpm test && pnpm build`. El CI (`.github/workflows/ci.yml`) corre esos cuatro gates en dos configuraciones, banderas apagadas y `CHANNELS` + `AGENDA` encendidas; `imagen.yml` construye la imagen Docker en cada PR.
 3. Comportamiento observable nuevo: amplía o escribe su guion en `tests/e2e/` y, si se puede, su arnés en `scripts/e2e-*.mjs`; córrelo contra la app con mocks (`WA_MOCK_ENABLED=true`, `META_GRAPH_BASE_URL` → `/api/dev/wa-mock/graph`, `OPENROUTER_BASE_URL` → `/api/dev/ai-mock`, `BOT_API_KEY`; receta en `specs/001-vocero-core/quickstart.md`). Prueba también el camino infeliz.
