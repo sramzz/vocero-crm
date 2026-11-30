@@ -5,7 +5,7 @@ El horario se edita en **Coolify → aplicación → Scheduled Tasks**. La tarea
 ## Programar PostgreSQL
 
 1. Instala la revisión que incluye el target `coolify` de `docker-compose.coolify.yml`. Añade las variables de ejecución `COPIAS_BUCKET_ENDPOINT`, `COPIAS_BUCKET_NAME`, `COPIAS_BUCKET_REGION`, `COPIAS_BUCKET_KEY_ID` y `COPIAS_BUCKET_SECRET`. Para R2 usa el endpoint S3 de cuenta y región `auto`. Guarda los secretos en Coolify.
-2. Crea una tarea en la aplicación. Elige el contenedor `app`, frecuencia `0 */8 * * *` y un plazo compatible con el tamaño de la base. Ajusta la zona horaria del calendario en el servidor o toma su zona en cuenta. Ejecuta:
+2. Crea una tarea en la aplicación. Elige el contenedor `app` y un plazo compatible con el tamaño de la base. El horario predeterminado es a las 01:00, 09:00 y 17:00 de Bogotá. Usa `0 6,14,22 * * *` si el servidor de Coolify está en UTC o `0 1,9,17 * * *` si está en America/Bogota. Ejecuta:
 
    ```sh
    su-exec vocero flock -n /data/.vocero-copias.lock node /app/copias/ejecutar.mjs postgres
