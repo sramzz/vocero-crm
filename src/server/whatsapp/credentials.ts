@@ -1,8 +1,9 @@
-import { eq, or } from "drizzle-orm";
+import { eq, ne, or } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { scoped } from "@/lib/db/tenant";
+import { bloquearEquipo } from "@/server/equipo/bloqueo";
 
 export type Credentials = {
   id: string;
@@ -106,28 +107,19 @@ export async function saveCredentials(input: {
 }): Promise<void> {
   const db = getDb();
   const enc = encryptSecret(input.token);
-  await db
-    .insert(schema.metaCredentials)
-    .values({
-      id: newId("credentials"),
-      organizationId: input.organizationId,
-      wabaId: input.wabaId,
-      messagingAccountId: input.messagingAccountId ?? null,
-      phoneNumberId: input.phoneNumberId,
-      displayPhoneNumber: input.displayPhoneNumber ?? null,
-      verifiedName: input.verifiedName ?? null,
-      tokenCipher: enc.cipher,
-      tokenIv: enc.iv,
-      tokenTag: enc.tag,
-      status: "connected",
-    })
-    .onConflictDoUpdate({
-      target: [schema.metaCredentials.organizationId],
-      set: {
+  await db.transaction(async (tx) => {
+    await bloquearEquipo(tx, input.organizationId);
+    // Un cambio de número no traslada los permisos del anterior.
+    const { miembroRecepcion } = schema;
+    await tx.delete(miembroRecepcion).where(scoped(miembroRecepcion.organizationId,
+      input.organizationId, ne(miembroRecepcion.phoneNumberId, input.phoneNumberId)));
+    await tx
+      .insert(schema.metaCredentials)
+      .values({
+        id: newId("credentials"),
+        organizationId: input.organizationId,
         wabaId: input.wabaId,
-        ...(input.messagingAccountId !== undefined
-          ? { messagingAccountId: input.messagingAccountId }
-          : {}),
+        messagingAccountId: input.messagingAccountId ?? null,
         phoneNumberId: input.phoneNumberId,
         displayPhoneNumber: input.displayPhoneNumber ?? null,
         verifiedName: input.verifiedName ?? null,
@@ -135,9 +127,25 @@ export async function saveCredentials(input: {
         tokenIv: enc.iv,
         tokenTag: enc.tag,
         status: "connected",
-        updatedAt: new Date(),
-      },
-    });
+      })
+      .onConflictDoUpdate({
+        target: [schema.metaCredentials.organizationId],
+        set: {
+          wabaId: input.wabaId,
+          ...(input.messagingAccountId !== undefined
+            ? { messagingAccountId: input.messagingAccountId }
+            : {}),
+          phoneNumberId: input.phoneNumberId,
+          displayPhoneNumber: input.displayPhoneNumber ?? null,
+          verifiedName: input.verifiedName ?? null,
+          tokenCipher: enc.cipher,
+          tokenIv: enc.iv,
+          tokenTag: enc.tag,
+          status: "connected",
+          updatedAt: new Date(),
+        },
+      });
+  });
 }
 
 /**

@@ -197,6 +197,27 @@
       "when": 1795871015738,
       "tag": "0027_copias_de_seguridad",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796102804436,
+      "tag": "0028_roles_sedes",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796102805153,
+      "tag": "0029_ambitos_equipo",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796102805826,
+      "tag": "0030_roles_sedes_datos",
+      "breakpoints": true
     }
   ]
 }

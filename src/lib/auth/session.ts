@@ -1,11 +1,14 @@
 import { headers } from "next/headers";
 import { getAuth } from "@/lib/auth";
+import { politicaDelRol, type Politica } from "@/lib/auth/capacidades";
 import { resolveMembership } from "@/server/auth/on-signup";
 
 export type SessionContext = {
   userId: string;
+  memberId: string;
   organizationId: string;
   role: string;
+  politica: Politica;
 };
 
 export class UnauthorizedError extends Error {
@@ -29,10 +32,12 @@ export async function requireSession(): Promise<SessionContext> {
   if (!membership) {
     throw new UnauthorizedError("Sesión sin organización activa");
   }
+  const politica = politicaDelRol(membership.role);
+  if (!politica) throw new UnauthorizedError("Rol de equipo desconocido");
   return {
     userId: session.user.id,
-    organizationId: membership.organizationId,
-    role: membership.role,
+    ...membership,
+    politica,
   };
 }
 

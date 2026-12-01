@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -11,41 +10,28 @@ import {
   resolveActiveOrganizationId,
 } from "@/server/auth/on-signup";
 import { isPublicSignupAllowed } from "@/server/auth/registration";
-
-/**
- * Contexto interno del proceso: permite que el alta de cuentas de equipo
- * (owner → API) atraviese el gate de registro cerrado. No es alcanzable
- * desde fuera: solo envuelve llamadas server-side.
- */
-const globalForSignup = globalThis as unknown as {
-  __voceroInternalSignup?: AsyncLocalStorage<boolean>;
-};
-
-// En globalThis: los módulos pueden evaluarse más de una vez (una por ruta en
-// dev) y todas las copias deben compartir el mismo contexto.
-function internalSignupContext(): AsyncLocalStorage<boolean> {
-  if (!globalForSignup.__voceroInternalSignup) {
-    globalForSignup.__voceroInternalSignup = new AsyncLocalStorage<boolean>();
-  }
-  return globalForSignup.__voceroInternalSignup;
-}
-
-export function runInternalSignup<T>(fn: () => Promise<T>): Promise<T> {
-  return internalSignupContext().run(true, fn);
-}
-
-function isInternalSignup(): boolean {
-  return internalSignupContext().getStore() === true;
-}
+import type { TransaccionEquipo } from "@/server/equipo/bloqueo";
 
 const RATE_LIMITED_PATHS = new Set(["/sign-in/email", "/sign-up/email"]);
 
-function createAuth() {
+// Los cambios de equipo pasan por el CRM para actualizar roles y ámbitos juntos.
+const MUTACIONES_ORGANIZACION = [
+  "/organization/create",
+  "/organization/delete",
+  "/organization/invite-member",
+  "/organization/accept-invitation",
+  "/organization/add-member",
+  "/organization/remove-member",
+  "/organization/update-member-role",
+  "/organization/leave",
+];
+
+function createAuth(transaccionEquipo?: TransaccionEquipo) {
   const env = getEnv();
   return betterAuth({
     baseURL: env.APP_BASE_URL,
     secret: env.BETTER_AUTH_SECRET,
-    database: drizzleAdapter(getDb(), {
+    database: drizzleAdapter(transaccionEquipo ?? getDb(), {
       provider: "pg",
       schema: {
         user: schema.user,
@@ -61,12 +47,14 @@ function createAuth() {
       enabled: true,
       requireEmailVerification: false,
       minPasswordLength: 8,
+      autoSignIn: !transaccionEquipo,
     },
+    disabledPaths: MUTACIONES_ORGANIZACION,
     plugins: [organization({ creatorRole: "owner" })],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         // Rate limit por IP en login/registro (FR-062): 10 / 10 min → 429.
-        if (RATE_LIMITED_PATHS.has(ctx.path)) {
+        if (!transaccionEquipo && RATE_LIMITED_PATHS.has(ctx.path)) {
           const ip = clientIp(ctx.headers);
           const result = checkRateLimit(`${ctx.path}:${ip}`, AUTH_RATE_LIMIT);
           if (!result.allowed) {
@@ -77,7 +65,7 @@ function createAuth() {
         }
         // Registro público cerrado tras la primera organización (FR-060).
         if (ctx.path === "/sign-up/email") {
-          if (!isInternalSignup() && !(await isPublicSignupAllowed())) {
+          if (!transaccionEquipo && !(await isPublicSignupAllowed())) {
             throw new APIError("FORBIDDEN", {
               message:
                 "El registro está cerrado: esta instancia ya tiene su organización",
@@ -90,7 +78,7 @@ function createAuth() {
       user: {
         create: {
           after: async (user) => {
-            await onUserCreated(user.id, user.name);
+            if (!transaccionEquipo) await onUserCreated(user.id, user.name);
           },
         },
       },
@@ -108,6 +96,22 @@ function createAuth() {
       },
     },
   });
+}
+
+/** Registra las credenciales dentro de la misma transacción que la membresía. */
+export async function crearUsuarioEquipo(
+  tx: TransaccionEquipo,
+  body: { name: string; email: string; password: string }
+) {
+  // Better Auth disimula correos duplicados con autoSignIn apagado. El
+  // propietario recibe un conflicto explícito en el alta interna.
+  const { user } = await createAuth(tx).api.signUpEmail({ body });
+  const [cuenta] = await tx.query.user.findMany({
+    columns: { id: true },
+    where: (usuarios, { eq }) => eq(usuarios.id, user.id),
+    limit: 1,
+  });
+  return cuenta?.id ?? null;
 }
 
 type Auth = ReturnType<typeof createAuth>;

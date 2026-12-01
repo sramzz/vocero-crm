@@ -7,8 +7,11 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 
 const insertedRows: Record<string, unknown>[] = [];
 
-vi.mock("@/lib/db", () => ({
-  getDb: () => ({
+vi.mock("@/server/equipo/bloqueo", () => ({ bloquearEquipo: vi.fn() }));
+vi.mock("@/lib/db", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/db")>();
+  const tx = {
+    delete: () => ({ where: () => Promise.resolve() }),
     insert: () => ({
       values: (v: Record<string, unknown>) => {
         insertedRows.push(v);
@@ -17,11 +20,9 @@ vi.mock("@/lib/db", () => ({
         };
       },
     }),
-  }),
-  schema: {
-    metaCredentials: { organizationId: "organization_id" },
-  },
-}));
+  };
+  return { ...original, getDb: () => ({ transaction: (fn: (db: typeof tx) => unknown) => fn(tx) }) };
+});
 
 beforeAll(() => {
   process.env.APP_BASE_URL = "http://localhost:3000";

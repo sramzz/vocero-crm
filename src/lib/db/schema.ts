@@ -1,10 +1,12 @@
 import {
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -93,8 +95,12 @@ export const member = pgTable("member", {
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
   role: text("role").notNull().default("member"),
+  nombre: text("nombre"),
+  apellido: text("apellido"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
-});
+}, (t) => [
+  uniqueIndex("member_org_id_uq").on(t.organizationId, t.id),
+]);
 
 export const invitation = pgTable("invitation", {
   id: text("id").primaryKey(),
@@ -113,6 +119,38 @@ export const invitation = pgTable("invitation", {
 /* ============================================================
  * Dominio (toda tabla lleva organization_id NOT NULL + índice org-first)
  * ============================================================ */
+
+export const sede = pgTable("sede", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  nombre: text("nombre").notNull(),
+  predeterminada: boolean("predeterminada").notNull().default(false),
+}, (t) => [
+  uniqueIndex("sede_org_id_uq").on(t.organizationId, t.id),
+  uniqueIndex("sede_org_nombre_uq").on(t.organizationId, sql`lower(${t.nombre})`),
+  uniqueIndex("sede_org_predeterminada_uq").on(t.organizationId)
+    .where(sql`${t.predeterminada}`),
+]);
+
+export const miembroSede = pgTable("miembro_sede", {
+  organizationId: text("organization_id").notNull(),
+  memberId: text("member_id").notNull(),
+  sedeId: text("sede_id").notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.organizationId, t.memberId, t.sedeId] }),
+  index("miembro_sede_org_sede_idx").on(t.organizationId, t.sedeId),
+  foreignKey({
+    columns: [t.organizationId, t.memberId],
+    foreignColumns: [member.organizationId, member.id],
+    name: "miembro_sede_member_fk",
+  }).onDelete("cascade"),
+  foreignKey({
+    columns: [t.organizationId, t.sedeId],
+    foreignColumns: [sede.organizationId, sede.id],
+    name: "miembro_sede_sede_fk",
+  }).onDelete("cascade"),
+]);
 
 export const contact = pgTable(
   "contact",
@@ -534,8 +572,28 @@ export const metaCredentials = pgTable(
     uniqueIndex("meta_credentials_org_uq").on(t.organizationId),
     // El webhook enruta por phone_number_id: debe ser único en la instancia.
     uniqueIndex("meta_credentials_phone_uq").on(t.phoneNumberId),
+    uniqueIndex("meta_credentials_org_phone_uq").on(t.organizationId, t.phoneNumberId),
   ]
 );
+
+export const miembroRecepcion = pgTable("miembro_recepcion", {
+  organizationId: text("organization_id").notNull(),
+  memberId: text("member_id").notNull(),
+  phoneNumberId: text("phone_number_id").notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.organizationId, t.memberId, t.phoneNumberId] }),
+  index("miembro_recepcion_org_phone_idx").on(t.organizationId, t.phoneNumberId),
+  foreignKey({
+    columns: [t.organizationId, t.memberId],
+    foreignColumns: [member.organizationId, member.id],
+    name: "miembro_recepcion_member_fk",
+  }).onDelete("cascade"),
+  foreignKey({
+    columns: [t.organizationId, t.phoneNumberId],
+    foreignColumns: [metaCredentials.organizationId, metaCredentials.phoneNumberId],
+    name: "miembro_recepcion_numero_fk",
+  }).onDelete("cascade"),
+]);
 
 /**
  * 014 - Credenciales del canal de Instagram. Tabla explicita (no un jsonb

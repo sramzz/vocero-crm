@@ -44,6 +44,7 @@ producto** — y saberlo antes de leerla ahorra una confusión.
 | `056-avisos-y-sin-conexion` | Ligero | spec (avisos del sistema con Vocero oculto, sin push; banda «sin conexión» y reconexión del SSE con espera creciente) |
 | `059-reenviar-y-deslizar` | Ligero | spec (reenviar cualquier mensaje con `POST …/messages/forward`; en el celular, deslizar para responder y mantener presionado para el menú) |
 | `052-filtros-ventana` | Ligero | spec (filtro «Por vencer» con el chip «Vence en…»; enmienda del 2026-10-23: «Todas | No leídas» y un solo botón «Filtrar», sin «Sin responder») |
+| [068-roles-sedes-asignacion](068-roles-sedes-asignacion/spec.md) | Ciclo completo | Diseño previo al lanzamiento. Roles por sede, recepción del número compartido, reparto de oportunidades y traspasos con historial. [Plan](068-roles-sedes-asignacion/plan.md) y [tareas con pruebas de aceptación](068-roles-sedes-asignacion/tasks.md). |
 
 Los tres carriles —ciclo completo, ligero y exento— están definidos en el
 [Principio VI de la constitución](../.specify/memory/constitution.md). El

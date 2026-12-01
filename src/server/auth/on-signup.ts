@@ -42,6 +42,12 @@ export async function onUserCreated(userId: string, userName: string) {
       userId,
       role: "owner",
     });
+    await tx.insert(schema.sede).values({
+      id: newId("sede"),
+      organizationId: orgId,
+      nombre: "Sede principal",
+      predeterminada: true,
+    });
     await tx.insert(schema.pipelineStage).values(
       SEED_STAGES.map((s, i) => ({
         id: newId("stage"),
@@ -67,10 +73,11 @@ export async function resolveActiveOrganizationId(
 
 export async function resolveMembership(
   userId: string
-): Promise<{ organizationId: string; role: string } | null> {
+) {
   const db = getDb();
   const rows = await db
     .select({
+      memberId: schema.member.id,
       organizationId: schema.member.organizationId,
       role: schema.member.role,
     })

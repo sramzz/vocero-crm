@@ -1,0 +1,26 @@
+export const rolesDeEquipo = ["owner", "supervisor", "member"] as const;
+export type RolDeEquipo = (typeof rolesDeEquipo)[number];
+
+export const etiquetasDeRol: Record<RolDeEquipo | "admin", string> = {
+  owner: "Propietario",
+  supervisor: "Supervisor",
+  member: "Operador",
+  admin: "Administrador heredado",
+};
+
+export type Sede = { id: string; nombre: string; predeterminada: boolean };
+
+export type NumeroRecepcion = {
+  phoneNumberId: string;
+  displayPhoneNumber: string | null;
+};
+
+export type MiembroEquipo = {
+  id: string;
+  role: string;
+  name: string;
+  email: string;
+  createdAt: string;
+  sedeIds?: string[];
+  tieneRecepcion?: boolean;
+};

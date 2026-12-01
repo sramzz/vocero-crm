@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { UserPlus } from "lucide-react";
 import { ContactAvatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -8,157 +9,221 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { guardarEquipo } from "@/components/settings/guardar-equipo";
+import { SelectorAmbito, ambitoCompleto, ambitoInicial, type AmbitoEquipo } from "@/components/settings/selector-ambito";
+import { etiquetasDeRol, rolesDeEquipo, type MiembroEquipo, type NumeroRecepcion, type Sede } from "@/lib/equipo";
+import { politicaDelRol } from "@/lib/auth/capacidades";
 
-type Member = {
-  id: string;
-  role: string;
-  name: string;
-  email: string;
-  createdAt: string;
-};
-
-export function TeamClient() {
-  const [members, setMembers] = useState<Member[]>([]);
-  const [name, setName] = useState("");
+function FormularioAlta({ sedes }: { sedes: Sede[] }) {
+  const router = useRouter();
+  const [nombre, setNombre] = useState("");
+  const [apellido, setApellido] = useState("");
   const [email, setEmail] = useState("");
-  const [tempPassword, setTempPassword] = useState("");
-  const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
+  const [password, setPassword] = useState("");
+  const [ambito, setAmbito] = useState(() => ambitoInicial(sedes));
+  const [creada, setCreada] = useState<{ email: string; password: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [guardando, setGuardando] = useState(false);
 
-  const refetch = useCallback(async () => {
-    const res = await fetch("/api/settings/team").catch(() => null);
-    if (!res?.ok) return;
-    const data = (await res.json()) as { members: Member[] };
-    setMembers(data.members);
-  }, []);
-
-  useEffect(() => {
-    void refetch();
-  }, [refetch]);
-
-  function generatePassword() {
-    const alphabet =
-      "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    const bytes = new Uint32Array(14);
-    crypto.getRandomValues(bytes);
-    setTempPassword(
-      Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("")
-    );
+  function generarContrasena() {
+    const alfabeto = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const bytes = crypto.getRandomValues(new Uint32Array(14));
+    setPassword(Array.from(bytes, (byte) => alfabeto[byte % alfabeto.length]).join(""));
   }
 
-  async function create() {
-    setSaving(true);
+  async function crear(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    setGuardando(true);
     setError(null);
-    setCreated(null);
-    const res = await fetch("/api/settings/team", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name, email, password: tempPassword }),
-    }).catch(() => null);
-    setSaving(false);
-    if (!res?.ok) {
-      const data = (await res?.json().catch(() => null)) as {
-        error?: { message?: string };
-      } | null;
-      setError(data?.error?.message ?? "No se pudo crear la cuenta");
+    setCreada(null);
+    const fallo = await guardarEquipo("/api/settings/team", "POST", {
+      nombre, apellido, email, password, ...ambito,
+    }, "No se pudo crear la cuenta");
+    setGuardando(false);
+    if (fallo) {
+      setError(fallo);
       return;
     }
-    setCreated({ email, password: tempPassword });
-    setName("");
+    setCreada({ email: email.trim(), password });
+    setNombre("");
+    setApellido("");
     setEmail("");
-    setTempPassword("");
-    void refetch();
+    setPassword("");
+    setAmbito(ambitoInicial(sedes));
+    router.refresh();
   }
 
   return (
-    <div className="max-w-2xl space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>Crear cuenta de equipo</CardTitle>
-          <CardDescription>
-            Sin correos ni invitaciones: comparte tú mismo la contraseña
-            temporal con tu compañero (se muestra UNA sola vez).
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="team-name">Nombre</Label>
-              <Input
-                id="team-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
+    <Card>
+      <CardHeader>
+        <CardTitle>Crear cuenta de equipo</CardTitle>
+        <CardDescription>Comparte la contraseña temporal con la persona después de crear su cuenta.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={crear} className="space-y-4">
+          <fieldset disabled={guardando} className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="team-name">Nombre</Label>
+                <Input id="team-name" required maxLength={120} value={nombre} onChange={(e) => setNombre(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="team-apellido">Apellido</Label>
+                <Input id="team-apellido" required maxLength={120} value={apellido} onChange={(e) => setApellido(e.target.value)} />
+              </div>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="team-email">Correo</Label>
-              <Input
-                id="team-email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
+              <Input id="team-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
             </div>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="team-password">Contraseña temporal</Label>
-            <div className="flex gap-2">
-              <Input
-                id="team-password"
-                value={tempPassword}
-                onChange={(e) => setTempPassword(e.target.value)}
-                placeholder="mínimo 8 caracteres"
-              />
-              <Button variant="outline" onClick={generatePassword}>
-                Generar
-              </Button>
+            <div className="space-y-1.5">
+              <Label htmlFor="team-password">Contraseña temporal</Label>
+              <div className="flex gap-2">
+                <Input id="team-password" type="password" autoComplete="new-password" required minLength={8} maxLength={128}
+                  placeholder="Mínimo 8 caracteres" value={password} onChange={(e) => setPassword(e.target.value)} />
+                <Button type="button" variant="outline" onClick={generarContrasena}>Generar</Button>
+              </div>
             </div>
-          </div>
-          {error && <p className="text-sm text-destructive">{error}</p>}
-          {created && (
-            <div className="rounded-md border border-success-soft bg-success-tint p-3 text-sm">
-              <p className="font-medium text-success-text">Cuenta creada ✓</p>
-              <p className="mt-1 text-success-text opacity-90">
-                Comparte estos datos ahora (no se volverán a mostrar):
-                <br />
-                <code>{created.email}</code> · contraseña{" "}
-                <code>{created.password}</code>
-              </p>
+            <SelectorAmbito ambito={ambito} sedes={sedes} onChange={setAmbito} />
+          </fieldset>
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          {creada && (
+            <div role="status" className="rounded-md border border-success-soft bg-success-tint p-3 text-sm text-success-text">
+              <p className="font-medium">Cuenta creada</p>
+              <p className="mt-1">Copia estos datos antes de salir de la página.</p>
+              <p className="mt-1"><code>{creada.email}</code> · <code>{creada.password}</code></p>
+              <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => setCreada(null)}>Ocultar datos</Button>
             </div>
           )}
-          <Button
-            disabled={
-              saving || !name.trim() || !email.trim() || tempPassword.length < 8
-            }
-            onClick={() => void create()}
-          >
+          <Button type="submit" disabled={guardando || !ambitoCompleto(ambito)}>
             <UserPlus className="h-4 w-4" />
-            {saving ? "Creando…" : "Crear cuenta"}
+            {guardando ? "Creando…" : "Crear cuenta"}
           </Button>
-        </CardContent>
-      </Card>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
 
-      <div className="space-y-2">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          Miembros
-        </p>
-        {members.map((m) => (
-          <div
-            key={m.id}
-            className="flex items-center gap-3 rounded-lg border bg-card px-4 py-3"
-          >
-            <ContactAvatar name={m.name} seed={m.id} size="sm" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{m.name}</p>
-              <p className="text-xs text-muted-foreground">{m.email}</p>
-            </div>
-            <Badge variant={m.role === "owner" ? "default" : "secondary"}>
-              {m.role === "owner" ? "Propietario" : "Miembro"}
-            </Badge>
-          </div>
-        ))}
+function EditarAmbito({ miembro, sedes, cerrar }: {
+  miembro: MiembroEquipo;
+  sedes: Sede[];
+  cerrar: () => void;
+}) {
+  const router = useRouter();
+  const [ambito, setAmbito] = useState<AmbitoEquipo>(() => {
+    const role = rolesDeEquipo.find((rol) => rol === miembro.role);
+    return role ? { role, sedeIds: miembro.sedeIds ?? [] } : ambitoInicial(sedes);
+  });
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function guardar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    setGuardando(true);
+    setError(null);
+    const fallo = await guardarEquipo(`/api/settings/team/${encodeURIComponent(miembro.id)}`,
+      "PATCH", ambito, "No se pudieron cambiar el rol y las sedes");
+    setGuardando(false);
+    if (fallo) {
+      setError(fallo);
+      return;
+    }
+    cerrar();
+    router.refresh();
+  }
+
+  return (
+    <form onSubmit={guardar} className="space-y-3 border-t pt-3" aria-label={`Editar a ${miembro.name}`}>
+      <fieldset disabled={guardando}>
+        <SelectorAmbito ambito={ambito} sedes={sedes} onChange={setAmbito} />
+      </fieldset>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" size="sm" disabled={guardando || !ambitoCompleto(ambito)}>
+          {guardando ? "Guardando…" : "Guardar cambios"}
+        </Button>
+        <Button type="button" size="sm" variant="ghost" disabled={guardando} onClick={cerrar}>Cancelar</Button>
       </div>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    </form>
+  );
+}
+
+function PermisoRecepcion({ miembro, numero }: { miembro: MiembroEquipo; numero: NumeroRecepcion }) {
+  const router = useRouter();
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const tieneRecepcion = miembro.tieneRecepcion === true;
+
+  async function cambiarPermiso() {
+    setGuardando(true);
+    setError(null);
+    const fallo = await guardarEquipo("/api/settings/team/recepcion", "PATCH", {
+      memberId: miembro.id, phoneNumberId: numero.phoneNumberId, permitir: !tieneRecepcion,
+    }, "No se pudo cambiar el permiso de recepción");
+    setGuardando(false);
+    setError(fallo);
+    if (!fallo) router.refresh();
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+      <span className="min-w-0 flex-1 text-xs text-muted-foreground">
+        Recepción de {numero.displayPhoneNumber ?? numero.phoneNumberId}
+        {tieneRecepcion ? " · Acceso concedido" : " · Sin acceso"}
+      </span>
+      <Button type="button" size="sm" variant="outline" disabled={guardando} onClick={cambiarPermiso}>
+        {tieneRecepcion ? "Revocar acceso" : "Conceder acceso"}
+      </Button>
+      {error && <p role="alert" className="basis-full text-sm text-destructive">{error}</p>}
+    </div>
+  );
+}
+
+export function TeamClient({ miembros, sedes, numero, puedeCrear, puedeEditar }: {
+  miembros: MiembroEquipo[];
+  sedes: Sede[];
+  numero: NumeroRecepcion | undefined;
+  puedeCrear: boolean;
+  puedeEditar: boolean;
+}) {
+  const [editando, setEditando] = useState<string | null>(null);
+  const nombresDeSede = new Map(sedes.map((sede) => [sede.id, sede.nombre]));
+
+  return (
+    <div className="max-w-2xl space-y-6">
+      {puedeCrear && <FormularioAlta sedes={sedes} />}
+      <section className="space-y-2" aria-labelledby="miembros-equipo">
+        <h3 id="miembros-equipo" className="text-sm font-semibold">Miembros</h3>
+        {miembros.map((miembro) => {
+          const { id, role, name, email, sedeIds } = miembro;
+          const puedeRecibir = politicaDelRol(role)?.["recepcion.leer"] === "numeros";
+          const rolConocido = rolesDeEquipo.find((rol) => rol === role);
+          const etiqueta = rolConocido ? etiquetasDeRol[rolConocido]
+            : role === "admin" ? etiquetasDeRol.admin : "Rol desconocido";
+          const nombres = sedeIds?.map((sedeId) => nombresDeSede.get(sedeId)).filter(Boolean).join(", ");
+          return (
+            <article key={id} aria-label={name} className="space-y-3 rounded-lg border bg-card px-4 py-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <ContactAvatar name={name} seed={id} size="sm" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{name}</p>
+                  <p className="truncate text-xs text-muted-foreground">{email}</p>
+                  {nombres && <p className="text-xs text-muted-foreground">{nombres}</p>}
+                </div>
+                <Badge variant={role === "owner" ? "default" : "secondary"}>{etiqueta}</Badge>
+                {puedeEditar && editando !== id && (
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setEditando(id)}>Editar rol y sedes</Button>
+                )}
+              </div>
+              {puedeEditar && editando === id && (
+                <EditarAmbito miembro={miembro} sedes={sedes} cerrar={() => setEditando(null)} />
+              )}
+              {numero && puedeRecibir && <PermisoRecepcion miembro={miembro} numero={numero} />}
+            </article>
+          );
+        })}
+      </section>
     </div>
   );
 }

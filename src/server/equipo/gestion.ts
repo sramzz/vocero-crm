@@ -1,0 +1,187 @@
+import { APIError } from "better-auth/api";
+import { count, eq, inArray } from "drizzle-orm";
+import type { z } from "zod";
+import { crearUsuarioEquipo } from "@/lib/auth";
+import { politicaDelRol } from "@/lib/auth/capacidades";
+import type { SessionContext } from "@/lib/auth/session";
+import { getDb, schema } from "@/lib/db";
+import { newId } from "@/lib/db/ids";
+import { scoped } from "@/lib/db/tenant";
+import { autorizarCambioEquipo, listarNumerosRecepcion } from "@/server/equipo/acceso";
+import type { TransaccionEquipo } from "@/server/equipo/bloqueo";
+import type { ambitoEquipoSchema, crearCuentaSchema, editarRecepcionSchema } from "@/server/equipo/validacion";
+
+type DatosAmbito = z.infer<typeof ambitoEquipoSchema>;
+type DatosCuenta = z.infer<typeof crearCuentaSchema>;
+type DatosRecepcion = z.infer<typeof editarRecepcionSchema>;
+
+export async function listarEquipo(actor: SessionContext) {
+  const db = getDb();
+  const { member, user, miembroSede, miembroRecepcion } = schema;
+  const { organizationId, politica } = actor;
+  const miembros = db.select({
+    id: member.id,
+    name: user.name,
+    email: user.email,
+    role: member.role,
+    createdAt: member.createdAt,
+  }).from(member)
+    .innerJoin(user, eq(member.userId, user.id))
+    .where(scoped(member.organizationId, organizationId))
+    .orderBy(user.name, member.id)
+    .then((filas) => filas.map((fila) => ({ ...fila, createdAt: fila.createdAt.toISOString() })));
+
+  if (politica["equipo.editar"] !== "organizacion") {
+    return { members: await miembros };
+  }
+
+  const [members, sedes, recepcion, numeros] = await Promise.all([
+    miembros,
+    db.select({ memberId: miembroSede.memberId, sedeId: miembroSede.sedeId })
+      .from(miembroSede).where(scoped(miembroSede.organizationId, organizationId)),
+    db.select({ memberId: miembroRecepcion.memberId })
+      .from(miembroRecepcion).where(scoped(miembroRecepcion.organizationId, organizationId)),
+    listarNumerosRecepcion(actor),
+  ]);
+  const sedesPorMiembro = new Map<string, string[]>();
+  for (const { memberId, sedeId } of sedes) {
+    const vinculadas = sedesPorMiembro.get(memberId);
+    if (vinculadas) vinculadas.push(sedeId);
+    else sedesPorMiembro.set(memberId, [sedeId]);
+  }
+  const miembrosConRecepcion = new Set(recepcion.map((fila) => fila.memberId));
+  return {
+    members: members.map((miembro) => ({
+      ...miembro,
+      sedeIds: sedesPorMiembro.get(miembro.id) ?? [],
+      tieneRecepcion: miembrosConRecepcion.has(miembro.id),
+    })),
+    numeros,
+  };
+}
+
+export async function crearSede(actor: SessionContext, nombre: string) {
+  return getDb().transaction(async (tx) => {
+    if (!(await autorizarCambioEquipo(tx, actor, "sedes.crear"))) return "sin_permiso";
+    const [sede] = await tx.insert(schema.sede)
+      .values({ id: newId("sede"), organizationId: actor.organizationId, nombre })
+      .onConflictDoNothing()
+      .returning();
+    return sede ? "ok" : "sede_duplicada";
+  });
+}
+
+async function sedesDeOrganizacion(tx: TransaccionEquipo, organizationId: string, sedeIds: string[]) {
+  if (!sedeIds.length) return true;
+  const { sede } = schema;
+  const sedes = await tx.select({ id: sede.id }).from(sede)
+    .where(scoped(sede.organizationId, organizationId, inArray(sede.id, sedeIds)));
+  return sedes.length === sedeIds.length;
+}
+
+async function vincularSedes(
+  tx: TransaccionEquipo,
+  organizationId: string,
+  memberId: string,
+  sedeIds: string[]
+) {
+  if (sedeIds.length) {
+    await tx.insert(schema.miembroSede).values(
+      sedeIds.map((sedeId) => ({ organizationId, memberId, sedeId }))
+    );
+  }
+}
+
+export async function crearCuenta(actor: SessionContext, datos: DatosCuenta) {
+  try {
+    return await getDb().transaction(async (tx) => {
+      if (!(await autorizarCambioEquipo(tx, actor, "equipo.crear"))) return "sin_permiso";
+      const { organizationId } = actor;
+      const { sede } = schema;
+      const sedeIds = "sedeIds" in datos ? datos.sedeIds
+        : (await tx.select({ id: sede.id }).from(sede)
+          .where(scoped(sede.organizationId, organizationId, eq(sede.predeterminada, true))))
+          .map((fila) => fila.id);
+      if (("name" in datos && sedeIds.length !== 1) ||
+          !(await sedesDeOrganizacion(tx, organizationId, sedeIds))) return "sede_inexistente";
+
+      const nombre = "nombre" in datos ? datos.nombre : null;
+      const apellido = "apellido" in datos ? datos.apellido : null;
+      const userId = await crearUsuarioEquipo(tx, {
+        name: "name" in datos ? datos.name : `${datos.nombre} ${datos.apellido}`,
+        email: datos.email,
+        password: datos.password,
+      });
+      if (!userId) return "cuenta_duplicada";
+      const memberId = newId("member");
+      await tx.insert(schema.member).values({
+        id: memberId,
+        organizationId,
+        userId,
+        role: "role" in datos ? datos.role : "member",
+        nombre,
+        apellido,
+      });
+      await vincularSedes(tx, organizationId, memberId, sedeIds);
+      return "ok";
+    });
+  } catch (err) {
+    if (!(err instanceof APIError)) throw err;
+    if (err.body?.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL") return "cuenta_duplicada";
+    return "cuenta_invalida";
+  }
+}
+
+export async function editarAmbito(actor: SessionContext, memberId: string, datos: DatosAmbito) {
+  return getDb().transaction(async (tx) => {
+    if (!(await autorizarCambioEquipo(tx, actor, "equipo.editar"))) return "sin_permiso";
+    const { organizationId } = actor;
+    const { member, miembroSede, miembroRecepcion } = schema;
+    const objetivo = scoped(member.organizationId, organizationId, eq(member.id, memberId));
+    const [actual] = await tx.select({ role: member.role }).from(member).where(objetivo);
+    if (!actual) return "miembro_inexistente";
+    if (actual.role === "owner" && datos.role !== "owner") {
+      const [propietarios] = await tx.select({ total: count() }).from(member)
+        .where(scoped(member.organizationId, organizationId, eq(member.role, "owner")));
+      if ((propietarios?.total ?? 0) <= 1) return "ultimo_propietario";
+    }
+    if (!(await sedesDeOrganizacion(tx, organizationId, datos.sedeIds))) return "sede_inexistente";
+
+    await tx.update(member).set({ role: datos.role }).where(objetivo);
+    await tx.delete(miembroSede)
+      .where(scoped(miembroSede.organizationId, organizationId, eq(miembroSede.memberId, memberId)));
+    await vincularSedes(tx, organizationId, memberId, datos.sedeIds);
+    if (politicaDelRol(datos.role)?.["recepcion.leer"] !== "numeros") {
+      await tx.delete(miembroRecepcion).where(scoped(miembroRecepcion.organizationId,
+        organizationId, eq(miembroRecepcion.memberId, memberId)));
+    }
+    return "ok";
+  });
+}
+
+export async function editarRecepcion(actor: SessionContext, datos: DatosRecepcion) {
+  return getDb().transaction(async (tx) => {
+    if (!(await autorizarCambioEquipo(tx, actor, "recepcion.editar"))) return "sin_permiso";
+    const { organizationId } = actor;
+    const { member, miembroRecepcion, metaCredentials } = schema;
+    const { memberId, phoneNumberId, permitir } = datos;
+    const [miembro] = await tx.select({ role: member.role }).from(member)
+      .where(scoped(member.organizationId, organizationId, eq(member.id, memberId)));
+    if (!miembro) return "miembro_inexistente";
+    const [numero] = await tx.select({ id: metaCredentials.id }).from(metaCredentials)
+      .where(scoped(metaCredentials.organizationId, organizationId,
+        eq(metaCredentials.phoneNumberId, phoneNumberId))).for("key share");
+    if (!numero) return "numero_inexistente";
+    if (politicaDelRol(miembro.role)?.["recepcion.leer"] !== "numeros") return "recepcion_invalida";
+
+    if (permitir) {
+      await tx.insert(miembroRecepcion).values({ organizationId, memberId, phoneNumberId })
+        .onConflictDoNothing();
+    } else {
+      await tx.delete(miembroRecepcion).where(scoped(miembroRecepcion.organizationId,
+        organizationId, eq(miembroRecepcion.memberId, memberId),
+        eq(miembroRecepcion.phoneNumberId, phoneNumberId)));
+    }
+    return "ok";
+  });
+}

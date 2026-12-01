@@ -1,4 +1,6 @@
 import { SettingsNav } from "@/components/settings/settings-nav";
+import { filtroDeAmbito } from "@/lib/auth/capacidades";
+import { getSessionOrNull } from "@/lib/auth/session";
 import { agendaEnabled } from "@/server/agenda/flag";
 import { atribucionEnabled } from "@/server/attribution/flag";
 import { isChannelEnabled } from "@/server/channels/enabled";
@@ -8,9 +10,10 @@ import { isChannelEnabled } from "@/server/channels/enabled";
 // plataforma no haría nada.
 export const dynamic = "force-dynamic";
 
-export default function SettingsLayout({
+export default async function SettingsLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
+  const session = await getSessionOrNull();
   return (
     <div className="flex h-full flex-col">
       <header className="border-b px-4 py-3 sm:px-6 sm:py-4">
@@ -24,6 +27,7 @@ export default function SettingsLayout({
           instagram={isChannelEnabled("instagram")}
           messenger={isChannelEnabled("messenger")}
           tiktok={isChannelEnabled("tiktok")}
+          sedes={filtroDeAmbito(session?.politica, "sedes.leer", "sedes") !== "ninguno"}
         />
         <div className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">{children}</div>
       </div>
