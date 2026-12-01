@@ -4,6 +4,8 @@ import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import type { LossReason, StageChangeSource } from "@/lib/types";
 import { reportStageChange } from "@/server/attribution/conversions";
+import { cerrarEpisodio } from "@/server/trabajo/episodios";
+import type { TransaccionEquipo } from "@/server/equipo/bloqueo";
 
 /**
  * La ÚNICA puerta que escribe `lead.stage_id`.
@@ -51,8 +53,8 @@ export type MoveInput = {
   extra?: Record<string, unknown>;
 };
 
-export async function moveLeadToStage(input: MoveInput): Promise<MoveResult> {
-  const db = getDb();
+export async function moveLeadToStage(input: MoveInput, ejecutor?: TransaccionEquipo): Promise<MoveResult> {
+  const db = ejecutor ?? getDb();
   const occurredAt = input.occurredAt ?? new Date();
 
   // 016: se anota aquí dentro y se reporta a Meta DESPUÉS del commit. Una
@@ -142,6 +144,12 @@ export async function moveLeadToStage(input: MoveInput): Promise<MoveResult> {
         lossReason: target.kind === "lost" ? input.lossReason ?? null : null,
         lossNote: target.kind === "lost" ? input.lossNote ?? null : null,
       });
+      if (target.kind !== "open") {
+        await cerrarEpisodio(tx, {
+          organizationId: input.organizationId, leadId: leadRow.id, tipo: target.kind,
+          actorUserId: input.actorUserId ?? null, ahora: occurredAt,
+        });
+      }
     }
 
     return { ok: true as const, lead: leadRow, changed };
@@ -151,7 +159,7 @@ export async function moveLeadToStage(input: MoveInput): Promise<MoveResult> {
   // que el negocio marcó como "lead calificado" o a una etapa ganada se le
   // reporta a Meta. Best-effort y ya fuera de la transacción: un fallo aquí
   // jamás puede costar el movimiento del lead, que ya está en firme.
-  if (result.ok && result.changed && toStageKind !== null) {
+  if (!ejecutor && result.ok && result.changed && toStageKind !== null) {
     await reportStageChange({
       organizationId: input.organizationId,
       leadId: result.lead.id,

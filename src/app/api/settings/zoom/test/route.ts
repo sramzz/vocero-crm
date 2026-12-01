@@ -19,6 +19,9 @@ const schema = z.object({
  */
 export const POST = withAuth(async (session, req: Request) => {
   if (!agendaEnabled()) return agendaDisabledResponse();
+  if (session.politica["negocio.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra puede probar Zoom");
+  }
   const body = await parseBody(req, schema);
   if (!body.ok) return body.response;
 

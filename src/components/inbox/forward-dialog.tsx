@@ -1,5 +1,7 @@
 "use client";
 
+import { cabecerasDelHilo } from "@/lib/cabeceras-hilo";
+
 import { useEffect, useRef, useState } from "react";
 import { Paperclip } from "lucide-react";
 import type { ConversationDto, MessageDto } from "@/lib/types";
@@ -40,7 +42,7 @@ export function ForwardDialog({
   // Un adjunto solo va a donde se pueden recibir adjuntos (hoy, WhatsApp); un
   // texto, a cualquiera. Nunca a la del propio mensaje.
   const candidates = conversations.filter(
-    (c) => !c.soloHistorial && (!adjunto || c.composer.media) && c.id !== message.conversationId
+    (c) => c.trabajo?.propio && (!adjunto || c.composer.media) && c.id !== message.conversationId
   );
   const q = query.trim().toLocaleLowerCase("es");
   const targets = candidates.filter((c) =>
@@ -68,7 +70,7 @@ export function ForwardDialog({
         {
           method: "POST",
           headers: { "content-type": "application/json",
-            ...(selected.tramo ? { "x-vocero-tramo": selected.tramo.id } : {}) },
+            ...cabecerasDelHilo(selected) },
           body: JSON.stringify({
             sourceMessageId: message.id,
             ...(conPie ? { caption } : {}),

@@ -43,6 +43,8 @@ function InboxEmptyState({
   channels,
 }: {
   onSeeded: () => void;
+  puedeAsignar?: boolean;
+  puedeRecepcion?: boolean;
   channels: readonly Channel[];
 }) {
   const [seeding, setSeeding] = useState(false);
@@ -87,6 +89,8 @@ export function ConversationList({
   selectedId,
   onSelect,
   onSeeded,
+  puedeAsignar = false,
+  puedeRecepcion = false,
 }: {
   conversations: ConversationDto[] | null;
   /** Canales encendidos en esta instancia (ADR-001). */
@@ -94,8 +98,15 @@ export function ConversationList({
   selectedId: string | null;
   onSelect: (id: string) => void;
   onSeeded: () => void;
+  puedeAsignar?: boolean;
+  puedeRecepcion?: boolean;
 }) {
   const [query, setQuery] = useState("");
+  const [modo, setModo] = useState(puedeAsignar ? "sede" : "propias");
+  const modos = [
+    ["propias", "Mis conversaciones"], ["cola", "Sin asignar"], ["sede", "Toda la sede"],
+    ...(puedeRecepcion ? [["recepcion", "Recepción"]] : []),
+  ];
   // 052 (enmienda) — Dos pestañas y un botón «Filtrar» con lo demás.
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [soloPorVencer, setSoloPorVencer] = useState(false);
@@ -172,7 +183,14 @@ export function ConversationList({
   // miraba el preview, y como el agente nombra al dueño en sus propios
   // mensajes, buscar ese nombre devolvía media bandeja. Encima era una
   // búsqueda de mensajes a medias: solo el último de cada hilo, no el historial.
-  const searched = conversations.filter(
+  const enModo = conversations.filter((c) => {
+    if (modo === "recepcion") return Boolean(c.tramo?.phoneNumberId);
+    if (c.tramo?.phoneNumberId) return false;
+    if (modo === "propias") return c.trabajo?.propio;
+    if (modo === "cola") return c.trabajo?.estado === "cola";
+    return puedeAsignar || Boolean(query.trim());
+  });
+  const searched = enModo.filter(
     (c) =>
       matchesQuery(query, {
         text: [c.contact.name],
@@ -250,10 +268,14 @@ export function ConversationList({
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col bg-background lg:tarjeta lg:overflow-hidden">
-      <header className="border-b px-4 pb-3 pt-3.5">
+      <header className="space-y-3 border-b px-4 pb-3 pt-3.5">
         <div className="flex items-center gap-2">
           <h2 className="text-[17px] font-bold tracking-tight">Bandeja</h2>
-          <span className="font-mono text-[12px] text-text-3">{conversations.length}</span>
+          <span className="font-mono text-[12px] text-text-3">{enModo.length}</span>
+          <select aria-label="Bandeja de trabajo" value={modo} onChange={(evento) => setModo(evento.target.value)}
+            className="max-w-full rounded-md border bg-background px-2 py-1 text-xs">
+            {modos.map(([id, etiqueta]) => <option key={id} value={id}>{etiqueta}</option>)}
+          </select>
           {multiChannel && (
             <div className="ml-auto flex items-center gap-1">
               {channels.map((ch) => {

@@ -40,3 +40,24 @@ Con la sesión de Eva y el número de pruebas ya conectado:
 - Intenta guardar «Bogotá» → Centro y « BOGOTA! » → Norte. Recibe 422 y conserva las reglas anteriores.
 - Verifica en Vitest que Cali y Palmira resuelven a una sede común, que una respuesta desconocida devuelve pregunta y destinos únicos de recepción, y que el modo dedicado siempre devuelve su sede.
 - Configura un número diferente. La regla anterior no aparece ni autoriza el nuevo número. Un POST directo con el número viejo devuelve 404.
+
+## Hitos B–E · Ensayo integrado
+
+El mismo arnés conduce el webhook de WhatsApp simulado y el navegador. Para probar las herramientas del cerebro, configura una `BOT_API_KEY` ficticia común al arnés y a la app. Repite con Agenda y los canales opcionales activos para verificar las guardas de las citas.
+
+| Caso | Evidencia |
+|---|---|
+| Actualización | Una base hasta 0027 conserva los IDs del contacto, hilo, mensaje, adjunto y nota. El contacto importado recibe su sede. Una segunda pasada conserva las cantidades y la cola importada. |
+| Entrada y asignación | El doble webhook dedicado crea un solo mensaje y una cola. Un operador no puede tomarla por POST. Dos solicitudes con la misma versión producen un ganador y un 409. |
+| Centro → Norte → Centro | Se conserva el mismo hilo. Centro lee sus dos tramos y Norte solo el propio. El adjunto anterior devuelve 404 en Norte, la cita no muestra su texto y solo llega la nota de traspaso. SSE entrega el entrante de Norte a la sesión autorizada y avisa del cambio de ámbito a Centro. |
+| Recepción | Una sesión sin permiso no encuentra el pendiente. Con la herramienta apagada hay 409. La respuesta desconocida conserva Recepción. «Cali» decide Norte y repetir el mismo `operationId` recupera el resultado. El handoff anterior conserva `{ok:true}`. |
+| Reparto y turno | Dos handoffs concurrentes con cupo uno dejan una asignación, una cola y un crédito. El mensaje aceptado guarda autor y tramo. Esperar al cliente libera el cupo. Finalizar el turno conserva la espera y devuelve el pendiente a la cola. |
+| Resultados y Agenda | Un operador recibe sus cifras y una sede ajena devuelve 404. Los informes globales requieren propietario. Con Agenda activa, el cambio de sede afecta la lectura de una cita anterior y el operador sin responsabilidad recibe 403 al intentar cancelarla. |
+| Reinicio | Al reiniciar la app con la misma base se conservan la cola, la espera del cliente, la presencia y los dos créditos históricos del ensayo. |
+| Compra nueva | Dos autores responden a un mismo contacto y el equipo cuenta un cliente único. Al ganar la primera compra y marcar otra, el mismo lead conserva su crédito anterior y abre un segundo episodio. |
+
+## Instalación de una sede
+
+Arranca la app sobre una base de pruebas vacía con las migraciones aplicadas y el mock de WhatsApp activo. Configura `BRAIN_DISPATCH_URL=http://127.0.0.1:3568/dispatch`, `BRAIN_HEALTH_URL=http://127.0.0.1:3568/health` y una `BOT_API_KEY` ficticia. Ejecuta `node scripts/e2e-roles-sedes-unica.mjs` con las mismas variables y Chromium de Playwright o `PLAYWRIGHT_CHROMIUM_EXECUTABLE` apuntando a un Chromium local. El arnés inicia el cerebro simulado, comprueba la firma del despacho y registra dos salientes por el hilo del agente y uno por el hilo manual. El trabajo humano aparece al pedir el traspaso o al escribir con el agente apagado. En el navegador, «Sin asignar» muestra el entrante manual y «Tomar conversación» devuelve 200 y cambia el estado visible a «A tu cargo».
+
+Las pruebas unitarias de 068 cubren el catálogo de capacidades, los permisos de Ajustes y Agenda, la normalización de respuestas, la distribución de seis altas y el reloj de servicio. El cierre de lanzamiento en staging debe registrar el SHA aprobado y reproducir el flujo con la versión de Nea que consume las herramientas nuevas.

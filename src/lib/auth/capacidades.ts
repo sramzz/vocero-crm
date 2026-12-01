@@ -8,7 +8,17 @@ export type Capacidad =
   | "trabajo.asignar"
   | "recepcion.enrutar"
   | "recepcion.editar"
-  | "recepcion.leer";
+  | "recepcion.leer"
+  | "ia.configurar"
+  | "agente.perfil.editar"
+  | "agente.conocimiento.editar"
+  | "lab.configurar"
+  | "canales.leer"
+  | "canales.editar"
+  | "marca.editar"
+  | "negocio.configurar"
+  | "operacion.configurar"
+  | "respuestas.editar";
 
 export type Politica = Readonly<
   Partial<Record<Capacidad, "organizacion" | "sedes" | "numeros">>
@@ -21,8 +31,22 @@ const operacion = {
   "recepcion.leer": "numeros",
 } satisfies Politica;
 
+const configuracionHeredada = {
+  "ia.configurar": "organizacion",
+  "agente.perfil.editar": "organizacion",
+  "agente.conocimiento.editar": "organizacion",
+  "lab.configurar": "organizacion",
+  "canales.leer": "organizacion",
+  "negocio.configurar": "organizacion",
+  "respuestas.editar": "organizacion",
+} satisfies Politica;
+
 const catalogo = new Map<string, Politica>([
   ["owner", {
+    ...configuracionHeredada,
+    "canales.editar": "organizacion",
+    "marca.editar": "organizacion",
+    "operacion.configurar": "organizacion",
     "equipo.crear": "organizacion",
     "equipo.editar": "organizacion",
     "sedes.crear": "organizacion",
@@ -35,6 +59,7 @@ const catalogo = new Map<string, Politica>([
     "recepcion.leer": "organizacion",
   }],
   ["admin", {
+    ...configuracionHeredada,
     "sedes.leer": "organizacion",
     "tramo.leer": "organizacion",
     "trabajo.asignar": "organizacion",
@@ -46,6 +71,10 @@ const catalogo = new Map<string, Politica>([
 
 export function politicaDelRol(rol: string | null | undefined): Politica | undefined {
   return rol ? catalogo.get(rol) : undefined;
+}
+
+export function tieneCapacidad(rol: string | null | undefined, capacidad: Capacidad): boolean {
+  return politicaDelRol(rol)?.[capacidad] === "organizacion";
 }
 
 export function filtroDeAmbito(

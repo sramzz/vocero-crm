@@ -2,7 +2,7 @@ import { eq, isNull } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import type { SessionContext } from "@/lib/auth/session";
-import { contactoVisible } from "@/server/inbox/acceso-tramos";
+import { contactoOperable } from "@/server/trabajo/acceso";
 
 /**
  * Ficha de calificación del lead: lo que el cerebro externo va descubriendo
@@ -110,7 +110,7 @@ export async function upsertFicha(input: {
     const [conversacion] = await tx.select({ id: conversation.id }).from(conversation)
       .where(scoped(conversation.organizationId, input.organizationId,
         eq(conversation.contactId, input.contactId), eq(conversation.isTest, false))).for("update");
-    const acceso = input.actor ? contactoVisible(input.actor, input.contactId) : undefined;
+    const acceso = input.actor ? contactoOperable(input.actor, input.contactId) : undefined;
     const [contacto] = await tx.select({ ficha: contact.ficha }).from(contact)
       .where(scoped(contact.organizationId, input.organizationId, alcance, acceso)).for("update");
     if (!contacto) return null;

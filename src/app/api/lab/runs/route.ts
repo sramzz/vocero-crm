@@ -10,6 +10,9 @@ export const dynamic = "force-dynamic";
 
 /** Historial de corridas con delta de score vs la anterior (FR-033). */
 export const GET = withAuth(async (session) => {
+  if (session.politica["lab.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra puede consultar el Laboratorio");
+  }
   const db = getDb();
   const runs = await db
     .select()
@@ -44,6 +47,9 @@ export const GET = withAuth(async (session) => {
 });
 
 export const POST = withAuth(async (session) => {
+  if (session.politica["lab.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra puede correr el Laboratorio");
+  }
   // 036 — El Laboratorio prueba al cerebro conectado: sin él no hay a quién.
   if (!leerConfigDespacho().active) {
     return apiError(

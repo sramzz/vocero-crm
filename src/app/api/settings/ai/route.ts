@@ -20,10 +20,16 @@ export const dynamic = "force-dynamic";
  */
 
 export const GET = withAuth(async (session) => {
+  if (session.politica["ia.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra configura el proveedor de IA");
+  }
   return Response.json(await vistaAjustesIa(session.organizationId));
 });
 
 export const PUT = withAuth(async (session, req: Request) => {
+  if (session.politica["ia.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra configura el proveedor de IA");
+  }
   const body = await parseBody(req, aiSettingsPutSchema);
   if (!body.ok) return body.response;
 
@@ -45,6 +51,9 @@ export const PUT = withAuth(async (session, req: Request) => {
 });
 
 export const DELETE = withAuth(async (session) => {
+  if (session.politica["ia.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra configura el proveedor de IA");
+  }
   await deleteAiCredential(session.organizationId);
   return Response.json(await vistaAjustesIa(session.organizationId));
 });

@@ -9,6 +9,9 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ id: string }> };
 
 export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
+  if (session.politica["lab.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra puede consultar el Laboratorio");
+  }
   const { id } = await ctx.params;
   const db = getDb();
   const runs = await db

@@ -18,6 +18,9 @@ export const dynamic = "force-dynamic";
 /** 014 — Estado de la conexión de Instagram (el token nunca sale entero). */
 export const GET = withAuth(async (session) => {
   if (!isChannelEnabled("instagram")) return channelDisabledResponse();
+  if (session.politica["canales.leer"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra ve la configuración de Instagram");
+  }
   const creds = await getInstagramCredentialsByOrg(session.organizationId);
   if (!creds) return Response.json({ connection: null });
   return Response.json({
@@ -51,7 +54,7 @@ const putSchema = z.object({
  */
 export const PUT = withAuth(async (session, req: Request) => {
   if (!isChannelEnabled("instagram")) return channelDisabledResponse();
-  if (session.role !== "owner") {
+  if (session.politica["canales.editar"] !== "organizacion") {
     return apiError(403, "forbidden", "Solo el propietario puede conectar Instagram");
   }
   const body = await parseBody(req, putSchema);

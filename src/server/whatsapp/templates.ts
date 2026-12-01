@@ -10,6 +10,7 @@ import { graphRequest, MetaApiError, normalizeRecipient } from "@/lib/meta/clien
 import { destinatarioMeta } from "@/lib/meta/destinatario";
 import { scoped } from "@/lib/db/tenant";
 import { dbDelHilo, escrituraActual, publicarEnHilo } from "@/server/inbox/escritura-hilo";
+import { saldarEsperaHumana } from "@/server/trabajo/estado";
 import {
   cuentaDePlantillas,
   getCredentialsByOrg,
@@ -540,6 +541,10 @@ export async function sendTemplate(input: {
     .set({ lastMessageAt: new Date(), updatedAt: new Date() })
     .where(eq(schema.conversation.id, input.conversationId));
 
+  const escritura = escrituraActual();
+  if (escritura?.actor) {
+    await saldarEsperaHumana(escritura.tx, input.organizationId, input.conversationId);
+  }
   publicarEnHilo(input.organizationId, {
     type: "message.new",
     data: {

@@ -15,6 +15,9 @@ export const dynamic = "force-dynamic";
 
 export const GET = withAuth(async (session) => {
   if (!agendaEnabled()) return agendaDisabledResponse();
+  if (session.politica["negocio.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra ve las credenciales de Google");
+  }
   const creds = await getGoogleCredentials(session.organizationId);
   if (!creds) return Response.json({ connection: null });
   return Response.json({
@@ -35,6 +38,9 @@ const credsSchema = z.object({
 
 export const PUT = withAuth(async (session, req: Request) => {
   if (!agendaEnabled()) return agendaDisabledResponse();
+  if (session.politica["negocio.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra configura Google Calendar");
+  }
   const body = await parseBody(req, credsSchema);
   if (!body.ok) return body.response;
 
@@ -63,6 +69,9 @@ export const PUT = withAuth(async (session, req: Request) => {
 
 export const DELETE = withAuth(async (session) => {
   if (!agendaEnabled()) return agendaDisabledResponse();
+  if (session.politica["negocio.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra desconecta Google Calendar");
+  }
   await deleteGoogleCredentials(session.organizationId);
   return Response.json({ ok: true });
 });

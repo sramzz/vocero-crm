@@ -5,6 +5,7 @@ import { graphRequest, MetaApiError, normalizeRecipient } from "@/lib/meta/clien
 import { destinatarioMeta, type Destinatario } from "@/lib/meta/destinatario";
 import { dbDelHilo, escrituraActual, publicarEnHilo } from "@/server/inbox/escritura-hilo";
 import { tramoVisible } from "@/server/inbox/acceso-tramos";
+import { saldarEsperaHumana } from "@/server/trabajo/estado";
 import {
   getCredentialsByOrg,
   markReconnectRequired,
@@ -450,6 +451,10 @@ async function persistOutbound(input: {
     })
     .returning();
   const message = inserted[0]!;
+  const actual = escrituraActual();
+  if (actual?.actor && input.status !== "failed") {
+    await saldarEsperaHumana(actual.tx, input.organizationId, input.conversationId);
+  }
 
   await db
     .update(schema.conversation)

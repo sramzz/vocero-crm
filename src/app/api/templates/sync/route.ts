@@ -13,6 +13,9 @@ export const dynamic = "force-dynamic";
  * callback (limitación de Meta documentada en el README).
  */
 export const POST = withAuth(async (session) => {
+  if (session.politica["negocio.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra la instancia puede sincronizar plantillas de WhatsApp");
+  }
   try {
     const updated = await syncTemplates(session.organizationId);
     return Response.json({ ok: true, updated });

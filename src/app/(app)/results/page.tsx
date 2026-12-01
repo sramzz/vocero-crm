@@ -28,6 +28,7 @@ export default async function ResultsPage() {
   return (
     <ResultsClient
       currency={branding.currency}
+      globales={session.role === 'owner'}
       agenda={agendaEnabled()}
       today={todayInTz(new Date(), timezone)}
       timezone={timezone}

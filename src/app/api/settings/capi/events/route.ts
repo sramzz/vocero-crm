@@ -1,4 +1,4 @@
-import { withAuth } from "@/lib/api";
+import { apiError, withAuth } from "@/lib/api";
 import {
   atribucionDisabledResponse,
   atribucionEnabled,
@@ -16,6 +16,9 @@ export const dynamic = "force-dynamic";
  */
 export const GET = withAuth(async (session, req: Request) => {
   if (!atribucionEnabled()) return atribucionDisabledResponse();
+  if (session.politica["negocio.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra ve la actividad de anuncios");
+  }
   const raw = new URL(req.url).searchParams.get("limit");
   const parsed = raw ? Number.parseInt(raw, 10) : NaN;
   // Un límite fuera de rango se recorta, no falla: es un panel, no un contrato

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { parseBody, withAuth } from "@/lib/api";
+import { apiError, parseBody, withAuth } from "@/lib/api";
 import { agendaDisabledResponse, agendaEnabled } from "@/server/agenda/flag";
 import {
   cancelBooking,
@@ -8,6 +8,8 @@ import {
   retryMeetingLink,
 } from "@/server/agenda/service";
 import { bookingErrorResponse } from "@/server/agenda/http";
+import { getBookingById } from "@/server/agenda/queries";
+import { puedeOperarCita } from "@/server/agenda/acceso";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +25,15 @@ const patchSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("retry_link") }),
 ]);
 
+export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
+  if (!agendaEnabled()) return agendaDisabledResponse();
+  const { id } = await ctx.params;
+  const booking = await getBookingById(session.organizationId, id, session);
+  return booking
+    ? Response.json({ booking })
+    : apiError(404, "not_found", "Cita no encontrada");
+});
+
 /**
  * 015 — Reprogramar, cancelar (idempotente), marcar el resultado o reintentar
  * el enlace que el proveedor no entregó.
@@ -32,6 +43,12 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   const { id } = await ctx.params;
   const body = await parseBody(req, patchSchema);
   if (!body.ok) return body.response;
+  if (!(await puedeOperarCita(session, id))) {
+    if (await getBookingById(session.organizationId, id, session)) {
+      return apiError(403, "forbidden", "Solo la persona responsable puede operar esta cita");
+    }
+    return apiError(404, "not_found", "Cita no encontrada");
+  }
 
   try {
     switch (body.data.action) {

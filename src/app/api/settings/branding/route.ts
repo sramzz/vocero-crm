@@ -22,7 +22,7 @@ const putSchema = z.object({
 });
 
 export const PUT = withAuth(async (session, req: Request) => {
-  if (session.role !== "owner") {
+  if (session.politica["marca.editar"] !== "organizacion") {
     return apiError(403, "forbidden", "Solo el propietario puede cambiar la marca");
   }
   const body = await parseBody(req, putSchema);

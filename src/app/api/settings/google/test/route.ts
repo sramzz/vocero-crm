@@ -16,6 +16,9 @@ const schema = z.object({
 /** Probar sin guardar; con los campos vacíos prueba lo ya guardado. */
 export const POST = withAuth(async (session, req: Request) => {
   if (!agendaEnabled()) return agendaDisabledResponse();
+  if (session.politica["negocio.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra puede probar Google Calendar");
+  }
   const body = await parseBody(req, schema);
   if (!body.ok) return body.response;
 

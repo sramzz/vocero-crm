@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, sql, type SQL } from "drizzle-orm";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -76,6 +76,11 @@ export async function listConversations(
     where l.contact_id = ${schema.contact.id}
     limit 1
   )`;
+  const etapaCerrada = sql<boolean>`exists (
+    select 1 from lead l join pipeline_stage s on s.id = l.stage_id
+    where l.organization_id = ${organizationId} and l.contact_id = ${schema.contact.id}
+      and s.kind in ('won', 'lost')
+  )`;
 
   const rows = await db
     .select({
@@ -85,6 +90,8 @@ export async function listConversations(
       stageName: stageSql,
       anuncio: anuncioDeLista,
       tramo: { id: vigente.id, sedeId: vigente.sedeId, phoneNumberId: vigente.phoneNumberId },
+      trabajo: schema.trabajoConversacion,
+      etapaCerrada,
     })
     .from(schema.conversation)
     .innerJoin(
@@ -93,6 +100,10 @@ export async function listConversations(
     )
     .leftJoin(schema.adAttribution, anuncioDeLaConversacion)
     .leftJoinLateral(vigente, sql`true`)
+    .leftJoin(schema.trabajoConversacion, and(
+      eq(schema.trabajoConversacion.organizationId, schema.conversation.organizationId),
+      eq(schema.trabajoConversacion.conversationId, schema.conversation.id),
+    ))
     .where(
       scoped(
         schema.conversation.organizationId,
@@ -115,6 +126,12 @@ export async function listConversations(
         soloHistorial ? null : r.stageName, todoElHistorial ? aAnuncioDeLista(r.anuncio) : null),
       tramo: r.tramo,
       soloHistorial,
+      trabajo: r.trabajo && !soloHistorial ? {
+        estado: r.trabajo.estado,
+        propio: r.trabajo.memberId === actor.memberId,
+        version: r.trabajo.version,
+      } : null,
+      puedeMarcarCompraNueva: Boolean(r.trabajo?.memberId === actor.memberId && r.tramo?.sedeId && r.etapaCerrada),
     };
   });
 }
@@ -225,7 +242,8 @@ export function serializeConversation(
 export async function updateConversation(
   organizationId: string,
   conversationId: string,
-  patch: { aiEnabled?: boolean; reactivate?: boolean; markRead?: boolean }
+  patch: { aiEnabled?: boolean; reactivate?: boolean; markRead?: boolean },
+  ...acceso: (SQL | undefined)[]
 ) {
   const db = getDb();
   const set: Record<string, unknown> = { updatedAt: new Date() };
@@ -241,10 +259,8 @@ export async function updateConversation(
     .update(schema.conversation)
     .set(set)
     .where(
-      and(
-        eq(schema.conversation.organizationId, organizationId),
-        eq(schema.conversation.id, conversationId)
-      )
+      scoped(schema.conversation.organizationId, organizationId,
+        eq(schema.conversation.id, conversationId), ...acceso)
     )
     .returning();
   return updated[0] ?? null;

@@ -22,6 +22,9 @@ import {
 export const dynamic = "force-dynamic";
 
 export const GET = withAuth(async (session) => {
+  if (session.politica["canales.leer"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra ve la configuración del canal");
+  }
   const creds = await getCredentialsByOrg(session.organizationId);
   if (!creds) return Response.json({ connection: null });
   return Response.json({
@@ -58,6 +61,9 @@ const putSchema = z.object({
  * reintentar (o pegar la URL a mano, que sigue a la vista).
  */
 export const PUT = withAuth(async (session, req: Request) => {
+  if (session.politica["negocio.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra puede configurar WhatsApp");
+  }
   const body = await parseBody(req, putSchema);
   if (!body.ok) return body.response;
 
@@ -125,6 +131,9 @@ async function resolverCuentaDeMensajes(
  * conexión. Idempotente: sin conexión responde 200 igual.
  */
 export const DELETE = withAuth(async (session) => {
+  if (session.politica["negocio.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra puede desconectar WhatsApp");
+  }
   const creds = await getCredentialsByOrg(session.organizationId);
   if (creds) {
     await unregisterWebhookForNumber({

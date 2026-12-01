@@ -23,6 +23,9 @@ export const dynamic = "force-dynamic";
 
 export const GET = withAuth(async (session) => {
   if (!atribucionEnabled()) return atribucionDisabledResponse();
+  if (session.politica["negocio.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra ve la configuración de anuncios");
+  }
   const capi = await getCapiSettingsView(session.organizationId);
   return Response.json({ capi });
 });
@@ -41,6 +44,9 @@ const putSchema = z.object({
 
 export const PUT = withAuth(async (session, req: Request) => {
   if (!atribucionEnabled()) return atribucionDisabledResponse();
+  if (session.politica["negocio.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo el propietario configura anuncios");
+  }
 
   const body = await parseBody(req, putSchema);
   if (!body.ok) return body.response;
@@ -81,6 +87,9 @@ export const PUT = withAuth(async (session, req: Request) => {
 
 export const DELETE = withAuth(async (session) => {
   if (!atribucionEnabled()) return atribucionDisabledResponse();
+  if (session.politica["negocio.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo el propietario puede borrar la configuración de anuncios");
+  }
   await deleteCapiSettings(session.organizationId);
   return Response.json({ ok: true });
 });

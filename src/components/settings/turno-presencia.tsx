@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { z } from "zod";
@@ -8,6 +8,11 @@ import { z } from "zod";
 const respuestaSchema = z.object({
   estado: z.enum(["online", "offline", "por_confirmar"]),
   turnoIniciadoAt: z.string().nullable(),
+});
+
+const finSchema = z.object({
+  total: z.number(), version: z.string(),
+  candidatos: z.array(z.object({ id: z.string(), nombre: z.string() })),
 });
 
 type Estado = z.infer<typeof respuestaSchema>["estado"];
@@ -39,63 +44,38 @@ export function TurnoPresencia() {
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sessionId = useRef<string | null>(null);
-
-  const enviarSenal = useCallback(async () => {
-    if (!sessionId.current) return;
-    try {
-      const respuesta = await fetch("/api/presencia", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ accion: "senal", sessionId: sessionId.current }),
-      });
-      if (respuesta.status === 409) {
-        setEstado("por_confirmar");
-        setError(null);
-        return;
-      }
-      if (respuesta.ok) {
-        setEstado("online");
-        setError(null);
-      }
-      else setError("No se pudo actualizar la presencia. Se reintentará.");
-    } catch {
-      setError("No se pudo actualizar la presencia. Se reintentará.");
-    }
-  }, []);
+  const [fin, setFin] = useState<z.infer<typeof finSchema> | null>(null);
+  const [destino, setDestino] = useState("");
 
   useEffect(() => {
     let cerrado = false;
-    let timer: ReturnType<typeof setInterval> | null = null;
-
     async function revisar() {
       const estadoInicial = await leerEstado();
       if (cerrado) return;
       setEstado(estadoInicial);
-      if (estadoInicial === null) {
-        setError("No se pudo comprobar tu turno.");
-        return;
-      }
-      if (estadoInicial !== "online") return;
-      sessionId.current ??= idDePestana();
-      await enviarSenal();
+      if (estadoInicial === null) setError("No se pudo comprobar tu turno.");
     }
-
-    function alVolverAlFrente() {
-      if (document.visibilityState === "visible") void revisar();
-    }
-
     void revisar();
-    timer = setInterval(() => void revisar(), INTERVALO_SENAL_MS);
-    document.addEventListener("visibilitychange", alVolverAlFrente);
+    const timer = setInterval(() => void revisar(), INTERVALO_SENAL_MS);
     return () => {
       cerrado = true;
-      if (timer) clearInterval(timer);
-      document.removeEventListener("visibilitychange", alVolverAlFrente);
+      clearInterval(timer);
     };
-  }, [enviarSenal]);
+  }, []);
 
   async function cambiarTurno() {
     const accion = estado === "online" ? "desconectar" : "conectar";
+    if (accion === "desconectar") {
+      const respuesta = await fetch("/api/presencia/finalizar").catch(() => null);
+      const confirmado = finSchema.safeParse(await respuesta?.json().catch(() => null));
+      if (respuesta?.ok && confirmado.success) {
+        setFin(confirmado.data);
+        setDestino("");
+      } else {
+        setError("No se pudo consultar tu trabajo pendiente.");
+      }
+      return;
+    }
     setGuardando(true);
     setError(null);
     const nuevoSessionId = idDePestana();
@@ -121,10 +101,34 @@ export function TurnoPresencia() {
     }
   }
 
+  async function cerrarTurno() {
+    if (!fin) return;
+    setGuardando(true);
+    setError(null);
+    try {
+      const respuesta = await fetch("/api/presencia/finalizar", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ version: fin.version, nuevoResponsable: destino || null }),
+      });
+      if (!respuesta.ok) {
+        const dato: { error?: { message?: string } } = await respuesta.json();
+        setError(dato.error?.message ?? "No se pudo finalizar el turno.");
+        return;
+      }
+      setFin(null);
+      setEstado("offline");
+    } catch {
+      setError("No se pudo finalizar el turno.");
+    } finally {
+      setGuardando(false);
+    }
+  }
+
   const texto = estado === "online" ? "En línea"
     : estado === "por_confirmar" ? "Por confirmar"
       : estado === "offline" ? "Fuera de línea" : "Cargando…";
-  const accion = estado === "online" ? "Ponerme fuera de línea"
+  const accion = estado === "online" ? "Finalizar turno"
     : estado === "por_confirmar" ? "Confirmar disponibilidad"
       : "Iniciar turno";
 
@@ -140,8 +144,52 @@ export function TurnoPresencia() {
           disabled={guardando || estado === null} onClick={() => void cambiarTurno()}>
           {guardando ? "Actualizando…" : accion}
         </Button>
+        {fin && (
+          <div className="basis-full space-y-2 border-t pt-3">
+            <p className="text-sm">Conversaciones a tu cargo: {fin.total}</p>
+            {fin.total > 0 && (
+              <select value={destino} onChange={(e) => setDestino(e.target.value)}
+                aria-label="Destino del trabajo" className="rounded-md border bg-background px-2 py-1 text-sm">
+                <option value="">Devolver a la cola</option>
+                {fin.candidatos.map(({ id, nombre }) => <option key={id} value={id}>{nombre}</option>)}
+              </select>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" size="sm" disabled={guardando} onClick={cerrarTurno}>Confirmar cierre</Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => setFin(null)}>Cancelar</Button>
+            </div>
+          </div>
+        )}
         {error && <p role="alert" className="basis-full text-sm text-destructive">{error}</p>}
       </CardContent>
     </Card>
   );
+}
+
+
+/** Mantiene la presencia mientras se navega por cualquier pantalla del CRM. */
+export function SenalesTurno() {
+  useEffect(() => {
+    let montado = true;
+    async function enviar() {
+      if (await leerEstado() !== "online" || !montado) return;
+      await fetch("/api/presencia", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ accion: "senal", sessionId: idDePestana() }),
+      }).catch(() => null);
+    }
+    function alVolver() {
+      if (document.visibilityState === "visible") void enviar();
+    }
+    void enviar();
+    const timer = setInterval(() => void enviar(), INTERVALO_SENAL_MS);
+    document.addEventListener("visibilitychange", alVolver);
+    return () => {
+      montado = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", alVolver);
+    };
+  }, []);
+  return null;
 }

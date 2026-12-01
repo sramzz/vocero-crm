@@ -1,3 +1,4 @@
+import { barrerReparto } from "@/server/trabajo/worker";
 import { z } from "zod";
 import { apiError, parseBody } from "@/lib/api";
 import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
@@ -44,5 +45,6 @@ export async function POST(req: Request) {
       data: { conversation: { id: conversationId } },
     });
   }
+  void barrerReparto();
   return Response.json({ ok: true });
 }

@@ -18,6 +18,9 @@ export const dynamic = "force-dynamic";
 /** 022 — Estado de la conexión de TikTok (la llave nunca sale entera). */
 export const GET = withAuth(async (session) => {
   if (!isChannelEnabled("tiktok")) return channelDisabledResponse();
+  if (session.politica["canales.leer"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra ve la configuración de TikTok");
+  }
   const creds = await getTiktokCredentialsByOrg(session.organizationId);
   if (!creds) return Response.json({ connection: null });
   return Response.json({
@@ -51,7 +54,7 @@ const putSchema = z.object({
  */
 export const PUT = withAuth(async (session, req: Request) => {
   if (!isChannelEnabled("tiktok")) return channelDisabledResponse();
-  if (session.role !== "owner") {
+  if (session.politica["canales.editar"] !== "organizacion") {
     return apiError(403, "forbidden", "Solo el propietario puede conectar TikTok");
   }
   const body = await parseBody(req, putSchema);

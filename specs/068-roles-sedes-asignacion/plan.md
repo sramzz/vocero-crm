@@ -57,4 +57,8 @@ Después del diseño: todas las tablas de dominio nuevas llevan `organization_id
 | C · Turnos y reparto | Recibir un handoff, asumirlo, cederlo y reproducir los dos modos bajo concurrencia. |
 | D · Medición y lanzamiento | Reconciliar cifras contra mensajes y episodios, verificar recepción real con el cerebro y ensayar ambas instalaciones. |
 
-Cada PR pasa `pnpm typecheck`, `pnpm lint`, `pnpm test` y `pnpm build`. Añadir al guion E2E el comportamiento visible de cada incremento y probar con los mocks existentes. Repetir con banderas CI apagadas y encendidas. Antes de producción revisar el SHA aprobado en staging según el [flujo del fork](../../docs/flujo-del-fork.md). Los cambios en este paquete son de diseño; las casillas de implementación y QA empiezan abiertas.
+Cada PR pasa `pnpm typecheck`, `pnpm lint`, `pnpm test` y `pnpm build`. Añadir al guion E2E el comportamiento visible de cada incremento y probar con los mocks existentes. Repetir con banderas CI apagadas y encendidas. Antes de producción revisar el SHA aprobado en staging según el [flujo del fork](../../docs/flujo-del-fork.md). El guion de QA documenta los ensayos locales y el cierre en staging.
+
+## Decisiones de implementación
+
+El identificador `member` se conserva para operadores existentes. La sede predeterminada se llama «Sede principal». El cupo inicial es cinco y el dueño puede cambiarlo por sede. Las herramientas `enrutar` y `repartir` se activan explícitamente en el perfil del agente. La configuración del número se elimina al reemplazarlo, y los tramos anteriores conservan su identificación histórica.

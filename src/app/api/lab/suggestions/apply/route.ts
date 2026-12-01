@@ -20,6 +20,12 @@ const bodySchema = z.object({
 });
 
 export const POST = withAuth(async (session, req: Request) => {
+  if (
+    session.politica["lab.configurar"] !== "organizacion" ||
+    session.politica["agente.conocimiento.editar"] !== "organizacion"
+  ) {
+    return apiError(403, "forbidden", "Solo quien administra puede aplicar sugerencias del Laboratorio");
+  }
   const body = await parseBody(req, bodySchema);
   if (!body.ok) return body.response;
 

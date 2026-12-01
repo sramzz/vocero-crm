@@ -6,6 +6,10 @@ import { listBookings, listBookingsInRange } from "@/server/agenda/queries";
 import { getSettings } from "@/server/agenda/settings";
 import { createBlock, createSessionBooking } from "@/server/agenda/service";
 import { bookingErrorResponse, bookingPayload } from "@/server/agenda/http";
+import {
+  puedeOperarContactoCita,
+  puedeOperarConversacionCita,
+} from "@/server/agenda/acceso";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +30,7 @@ export const GET = withAuth(async (session, req: Request) => {
   const query = parseRangeQuery(url.searchParams.get("from"), url.searchParams.get("to"));
   if (!query.ok) return apiError(422, "invalid_range", query.message);
   if (!query.range) {
-    const bookings = await listBookings(session.organizationId);
+    const bookings = await listBookings(session.organizationId, session);
     return Response.json({ bookings });
   }
 
@@ -34,6 +38,7 @@ export const GET = withAuth(async (session, req: Request) => {
   const { bookings, truncated } = await listBookingsInRange(
     session.organizationId,
     query.range,
+    session,
     settings
   );
   return Response.json({
@@ -78,6 +83,9 @@ export const POST = withAuth(async (session, req: Request) => {
 
   try {
     if (body.data.kind === "block") {
+      if (session.role !== "owner") {
+        return apiError(403, "forbidden", "Solo el propietario puede crear bloqueos globales");
+      }
       const block = await createBlock({
         organizationId: session.organizationId,
         startUtc: body.data.startUtc,
@@ -87,10 +95,21 @@ export const POST = withAuth(async (session, req: Request) => {
       return Response.json({ booking: { id: block.id } }, { status: 201 });
     }
 
+    if (!(await puedeOperarContactoCita(session, body.data.contactId))) {
+      return apiError(404, "not_found", "Contacto no encontrado");
+    }
+    const conversationId = body.data.conversationId ?? null;
+    if (
+      conversationId &&
+      !(await puedeOperarConversacionCita(session, conversationId, body.data.contactId))
+    ) {
+      return apiError(404, "not_found", "Conversación no encontrada");
+    }
+
     const result = await createSessionBooking({
       organizationId: session.organizationId,
       contactId: body.data.contactId,
-      conversationId: body.data.conversationId ?? null,
+      conversationId,
       startUtc: body.data.startUtc,
       notes: body.data.notes ?? null,
       source: "manual",

@@ -14,11 +14,11 @@ import { Label } from "@/components/ui/label";
  */
 export function TemplateSender({
   conversationId,
-  tramoId,
+  cabeceras = {},
   onSent,
 }: {
   conversationId: string;
-  tramoId?: string;
+  cabeceras?: Record<string, string>;
   onSent: () => void;
 }) {
   const [templates, setTemplates] = useState<TemplateDto[] | null>(null);
@@ -77,7 +77,7 @@ export function TemplateSender({
       `/api/conversations/${conversationId}/messages/template`,
       {
         method: "POST",
-        headers: { "content-type": "application/json", ...(tramoId ? { "x-vocero-tramo": tramoId } : {}) },
+        headers: { "content-type": "application/json", ...cabeceras },
         body: JSON.stringify({
           templateId: selected.id,
           variables: variableCount > 0 ? values : undefined,

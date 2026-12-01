@@ -1,0 +1,171 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  agendaOn: true,
+  puedeOperarContacto: true,
+  puedeOperarConversacion: true,
+  puedeOperarCita: true,
+  actor: {
+    userId: "usr_1",
+    memberId: "mem_1",
+    organizationId: "org_a",
+    role: "owner",
+    politica: { "tramo.leer": "organizacion" },
+  },
+  llamadas: [] as string[],
+}));
+
+vi.mock("@/lib/auth/session", () => ({
+  UnauthorizedError: class UnauthorizedError extends Error {},
+  requireSession: async () => state.actor,
+  getSessionOrNull: async () => state.actor,
+}));
+
+vi.mock("@/server/agenda/flag", () => ({
+  agendaEnabled: () => state.agendaOn,
+  agendaDisabledResponse: () => Response.json({ error: { code: "not_found" } }, { status: 404 }),
+}));
+
+vi.mock("@/server/agenda/settings", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/server/agenda/settings")>();
+  return { ...original, getSettings: async () => ({ timezone: "America/Bogota" }) };
+});
+
+vi.mock("@/server/agenda/acceso", () => ({
+  filtroLecturaCitas: () => undefined,
+  puedeOperarContactoCita: async () => state.puedeOperarContacto,
+  puedeOperarConversacionCita: async () => state.puedeOperarConversacion,
+  puedeOperarCita: async () => {
+    state.llamadas.push("autorizar-cita");
+    return state.puedeOperarCita;
+  },
+}));
+
+vi.mock("@/server/agenda/queries", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/server/agenda/queries")>();
+  return {
+    ...original,
+    getBookingById: async () => null,
+    listBookings: async () => [],
+    listBookingsInRange: async () => ({ bookings: [], truncated: false }),
+  };
+});
+
+vi.mock("@/server/agenda/service", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/server/agenda/service")>();
+  return {
+    ...original,
+    createBlock: async () => {
+      state.llamadas.push("crear-bloque");
+      return { id: "bk_block" };
+    },
+    createSessionBooking: async () => {
+      state.llamadas.push("crear-cita");
+      return {
+        booking: { id: "bk_1" },
+        meetingLink: null,
+        linkPending: false,
+        label: "lunes, 9:00",
+      };
+    },
+    cancelBooking: async () => {
+      state.llamadas.push("cancelar");
+    },
+    markBookingStatus: async () => {
+      state.llamadas.push("estado");
+    },
+    rescheduleBooking: async () => {
+      state.llamadas.push("mover");
+      return { label: "lunes, 9:00" };
+    },
+    retryMeetingLink: async () => {
+      state.llamadas.push("reintentar-enlace");
+      return { meetingLink: null, linkPending: false };
+    },
+  };
+});
+
+const { POST } = await import("@/app/api/bookings/route");
+const { PATCH } = await import("@/app/api/bookings/[id]/route");
+
+function request(body: unknown) {
+  return new Request("http://localhost/api/bookings", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+async function post(body: unknown) {
+  const response = await POST(request(body));
+  return { status: response.status, body: await response.json().catch(() => ({})) };
+}
+
+async function patch(body: unknown) {
+  const response = await PATCH(
+    new Request("http://localhost/api/bookings/bk_1", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+    { params: Promise.resolve({ id: "bk_1" }) }
+  );
+  return { status: response.status, body: await response.json().catch(() => ({})) };
+}
+
+beforeEach(() => {
+  state.agendaOn = true;
+  state.puedeOperarContacto = true;
+  state.puedeOperarConversacion = true;
+  state.puedeOperarCita = true;
+  state.actor = {
+    userId: "usr_1",
+    memberId: "mem_1",
+    organizationId: "org_a",
+    role: "owner",
+    politica: { "tramo.leer": "organizacion" },
+  };
+  state.llamadas = [];
+});
+
+describe("autorización de Agenda", () => {
+  it("deniega crear una cita para un contacto no operable", async () => {
+    state.actor.role = "member";
+    state.puedeOperarContacto = false;
+    expect((await post({ kind: "session", contactId: "ct_fuera", startUtc: "2026-12-02T14:00:00Z" })).status).toBe(404);
+    expect(state.llamadas).toEqual([]);
+  });
+
+  it("valida que la conversación pertenezca al contacto operable", async () => {
+    state.actor.role = "member";
+    state.puedeOperarConversacion = false;
+    expect((await post({ kind: "session", contactId: "ct_1", conversationId: "cv_otro", startUtc: "2026-12-02T14:00:00Z" })).status).toBe(404);
+    expect(state.llamadas).toEqual([]);
+  });
+
+  it("permite al propietario crear una cita para un contacto sin conversación", async () => {
+    const { status } = await post({ kind: "session", contactId: "ct_1", startUtc: "2026-12-02T14:00:00Z" });
+    expect(status).toBe(201);
+    expect(state.llamadas).toEqual(["crear-cita"]);
+  });
+
+  it("reserva el bloqueo global al propietario", async () => {
+    state.actor.role = "supervisor";
+    expect((await post({ kind: "block", startUtc: "2026-12-02T14:00:00Z", durationMinutes: 30 })).status).toBe(403);
+    expect(state.llamadas).toEqual([]);
+  });
+
+  it("deniega operar una cita ajena antes de llamar al servicio", async () => {
+    state.actor.role = "member";
+    state.puedeOperarCita = false;
+    expect((await patch({ action: "cancel" })).status).toBe(404);
+    expect(state.llamadas).toEqual(["autorizar-cita"]);
+  });
+
+  it("mantiene las rutas de Agenda en 404 si la bandera está apagada", async () => {
+    state.agendaOn = false;
+    expect((await post({ kind: "session", contactId: "ct_1", startUtc: "2026-12-02T14:00:00Z" })).status).toBe(404);
+    expect((await patch({ action: "cancel" })).status).toBe(404);
+    expect(state.llamadas).toEqual([]);
+  });
+});

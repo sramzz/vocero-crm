@@ -11,6 +11,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { canConfigure } from "@/lib/auth/roles";
+import { tieneCapacidad } from "@/lib/auth/capacidades";
 
 /**
  * #87 — El modelo del menú, separado del componente que lo pinta.
@@ -66,18 +67,17 @@ export function appNavGroups({
   if (agenda) trabajo.push({ href: "/bookings", label: "Citas", icon: CalendarDays });
 
   const agente: NavItem[] = [];
-  // Un miembro del equipo no puede hacer ninguno de los pasos de la guía.
   if (canConfigure(role)) {
-    agente.push({ href: "/onboarding", label: "Guía de inicio", icon: ListChecks });
+    agente.push(
+      { href: "/onboarding", label: "Guía de inicio", icon: ListChecks },
+      { href: "/agent", label: "Agente", icon: Sparkles },
+      { href: "/lab", label: "Laboratorio", icon: FlaskConical }
+    );
   }
-  agente.push(
-    { href: "/agent", label: "Agente", icon: Sparkles },
-    { href: "/lab", label: "Laboratorio", icon: FlaskConical }
-  );
 
   return [
     { title: "Trabajo", items: trabajo },
-    { title: "Agente", items: agente },
+    ...(agente.length ? [{ title: "Agente", items: agente }] : []),
     // 019 — Se mide al final: primero se atiende y se organiza.
     { items: [{ href: "/results", label: "Resultados", icon: ChartColumn }] },
   ];
@@ -106,6 +106,7 @@ export function settingsSections({
   messenger = false,
   tiktok = false,
   sedes = false,
+  role,
 }: {
   agenda?: boolean;
   /** 016 — "Anuncios" existe solo con la bandera ATRIBUCION. */
@@ -117,37 +118,47 @@ export function settingsSections({
   /** 022 — "TikTok", igual: solo con el canal en CHANNELS. */
   tiktok?: boolean;
   sedes?: boolean;
+  role?: string | null;
 }): SettingsSection[] {
+  const puedeConfigurar = role === undefined || canConfigure(role);
+  const puedeConfigurarCanales =
+    role === undefined || tieneCapacidad(role, "canales.editar");
+  const puedeLeerCanales =
+    role === undefined || tieneCapacidad(role, "canales.leer");
+  const puedeCambiarMarca =
+    role === undefined || tieneCapacidad(role, "marca.editar");
   const canales: SettingsLink[] = [];
-  // 023 — "Estado" reúne todos los canales; con WhatsApp solo no aporta nada
-  // que su pantalla no diga, así que no existe (ADR-001).
-  if (instagram || messenger || tiktok) {
+  // 023 — "Estado" reúne los canales sociales; solo quien conecta cuentas ve sus formularios.
+  if ((instagram || messenger || tiktok) && puedeLeerCanales) {
     canales.push({ href: "/settings/channels", label: "Estado" });
   }
-  canales.push({ href: "/settings/whatsapp", label: "WhatsApp" });
-  if (instagram) canales.push({ href: "/settings/instagram", label: "Instagram" });
-  if (messenger) canales.push({ href: "/settings/messenger", label: "Messenger" });
-  if (tiktok) canales.push({ href: "/settings/tiktok", label: "TikTok" });
+  if (puedeConfigurar) canales.push({ href: "/settings/whatsapp", label: "WhatsApp" });
+  if (puedeConfigurarCanales) {
+    if (instagram) canales.push({ href: "/settings/instagram", label: "Instagram" });
+    if (messenger) canales.push({ href: "/settings/messenger", label: "Messenger" });
+    if (tiktok) canales.push({ href: "/settings/tiktok", label: "TikTok" });
+  }
 
-  // #85 — el proveedor de IA se configura aquí; el entorno queda de respaldo.
-  const agente: SettingsLink[] = [{ href: "/settings/ai", label: "IA" }];
-  if (agenda) agente.push({ href: "/settings/calendar", label: "Agenda" });
+  const agente: SettingsLink[] = puedeConfigurar ? [{ href: "/settings/ai", label: "IA" }] : [];
+  if (agenda && puedeConfigurar) agente.push({ href: "/settings/calendar", label: "Agenda" });
 
-  const negocio: SettingsLink[] = [
-    { href: "/settings/branding", label: "Marca" },
-    // 062 — Tema, letra, tamaño y densidad (cada quien la suya).
-    { href: "/settings/appearance", label: "Apariencia" },
-    { href: "/settings/templates", label: "Plantillas" },
-    // 049 — lo que el equipo inserta con «/atajo» en la Bandeja.
-    { href: "/settings/quick-replies", label: "Respuestas rápidas" },
-    { href: "/settings/team", label: "Equipo" },
-  ];
+  const negocio: SettingsLink[] = [];
+  if (puedeCambiarMarca) negocio.push({ href: "/settings/branding", label: "Marca" });
+  // 062 — La apariencia personal sigue disponible para cada miembro.
+  negocio.push({ href: "/settings/appearance", label: "Apariencia" });
+  if (puedeConfigurar) {
+    negocio.push(
+      { href: "/settings/templates", label: "Plantillas" },
+      { href: "/settings/quick-replies", label: "Respuestas rápidas" },
+      { href: "/settings/team", label: "Equipo" }
+    );
+  }
   if (sedes) negocio.push({ href: "/settings/sedes", label: "Sedes" });
-  if (atribucion) negocio.push({ href: "/settings/ads", label: "Anuncios" });
+  if (atribucion && puedeConfigurar) negocio.push({ href: "/settings/ads", label: "Anuncios" });
 
   return [
-    { title: "Canales", links: canales },
-    { title: "Agente", links: agente },
+    ...(canales.length ? [{ title: "Canales", links: canales }] : []),
+    ...(agente.length ? [{ title: "Agente", links: agente }] : []),
     { title: "Negocio", links: negocio },
   ];
 }

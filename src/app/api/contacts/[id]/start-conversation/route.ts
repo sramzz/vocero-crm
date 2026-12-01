@@ -6,6 +6,7 @@ import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { getContactById } from "@/server/contacts";
 import { contactoVisible } from "@/server/inbox/acceso-tramos";
+import { operarTrabajo } from "@/server/trabajo/operar";
 import { getOrCreateConversation } from "@/server/inbox/ingest";
 import { SendError } from "@/server/inbox/send";
 import { isWindowOpen } from "@/server/inbox/window";
@@ -67,8 +68,14 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
     );
   }
 
-  const conversation =
-    existing[0] ?? (await getOrCreateConversation(session.organizationId, id));
+  if (!existing[0] && !session.politica["trabajo.asignar"]) {
+    return apiError(403, "forbidden", "Una persona que pueda asignar debe abrir la conversación");
+  }
+  const conversation = existing[0] ?? await getOrCreateConversation(session.organizationId, id);
+  if (!existing[0]) {
+    const toma = await operarTrabajo(session, conversation.id, { accion: "asumir", version: 0 });
+    if (toma.estado !== "ok") return apiError(409, "estado_incompatible", "No se pudo asumir la conversación");
+  }
 
   try {
     const result = await escribirEnHilo({organizationId: session.organizationId, conversationId: conversation.id, actor: session,

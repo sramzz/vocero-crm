@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
-import { canConfigure } from "@/lib/auth/roles";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { ROLES, type ClaveRol } from "@/lib/agent-roles";
@@ -17,7 +16,7 @@ const bodySchema = z.object({
  * pantalla lo confirma antes). Las personas del Laboratorio salen del rol.
  */
 export const POST = withAuth(async (session, req: Request) => {
-  if (!canConfigure(session.role)) {
+  if (session.politica["agente.perfil.editar"] !== "organizacion") {
     return apiError(403, "forbidden", "Solo quien administra puede cargar un rol");
   }
   const body = await parseBody(req, bodySchema);

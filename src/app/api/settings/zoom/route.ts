@@ -18,6 +18,9 @@ export const dynamic = "force-dynamic";
 
 export const GET = withAuth(async (session) => {
   if (!agendaEnabled()) return agendaDisabledResponse();
+  if (session.politica["negocio.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra ve las credenciales de Zoom");
+  }
   const creds = await getZoomCredentials(session.organizationId);
   if (!creds) return Response.json({ connection: null });
   return Response.json({
@@ -38,6 +41,9 @@ const credsSchema = z.object({
 /** Guarda validando ANTES contra Zoom: unas credenciales que no sirven no llegan a la base. */
 export const PUT = withAuth(async (session, req: Request) => {
   if (!agendaEnabled()) return agendaDisabledResponse();
+  if (session.politica["negocio.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra configura Zoom");
+  }
   const body = await parseBody(req, credsSchema);
   if (!body.ok) return body.response;
 
@@ -63,6 +69,9 @@ export const PUT = withAuth(async (session, req: Request) => {
 
 export const DELETE = withAuth(async (session) => {
   if (!agendaEnabled()) return agendaDisabledResponse();
+  if (session.politica["negocio.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra desconecta Zoom");
+  }
   await deleteZoomCredentials(session.organizationId);
   return Response.json({ ok: true });
 });

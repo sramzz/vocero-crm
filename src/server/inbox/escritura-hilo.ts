@@ -8,6 +8,7 @@ import type { TransaccionEquipo } from "@/server/equipo/bloqueo";
 import { publish, type SseEvent } from "@/server/events/bus";
 import { tramoVisible } from "@/server/inbox/acceso-tramos";
 import { asegurarTramo, conConversacionBloqueada, type Tramo } from "@/server/inbox/tramos";
+import { leerTrabajo } from "@/server/trabajo/estado";
 
 type EscrituraHilo = {
   tx: TransaccionEquipo;
@@ -33,7 +34,7 @@ export function publicarEnHilo(organizationId: string, evento: SseEvent) {
 }
 
 export class EscrituraHiloError extends Error {
-  constructor(readonly estado: 404 | 409, readonly codigo: string, mensaje: string) {
+  constructor(readonly estado: 403 | 404 | 409, readonly codigo: string, mensaje: string) {
     super(mensaje);
   }
 }
@@ -47,6 +48,8 @@ export async function escribirEnHilo<T>(input: {
   conversationId: string;
   actor?: SessionContext;
   tramoId?: string;
+  version?: string;
+  bot?: boolean;
 }, ejecutar: () => Promise<T>): Promise<T> {
   const { organizationId, conversationId } = input;
   const resultado = await conConversacionBloqueada(organizationId, conversationId, async (tx, conversacion) => {
@@ -60,6 +63,18 @@ export async function escribirEnHilo<T>(input: {
     }
     if (input.tramoId && input.tramoId !== tramo?.id) {
       throw new EscrituraHiloError(409, "tramo_cambiado", "La conversación cambió de sede. Vuelve a abrirla.");
+    }
+    if (input.bot && (!conversacion.aiEnabled || conversacion.handoffAt)) {
+      throw new EscrituraHiloError(409, "ai_paused", "La IA está pausada en esta conversación");
+    }
+    if (actor && tramo) {
+      const trabajo = await leerTrabajo(organizationId, conversationId, tx);
+      if (input.version !== undefined && input.version !== String(trabajo?.version ?? 0)) {
+        throw new EscrituraHiloError(409, "version_obsoleta", "Cambió la atención. Vuelve a abrir el hilo.");
+      }
+      if (trabajo?.memberId !== actor.memberId) {
+        throw new EscrituraHiloError(403, "forbidden", "Solo la persona responsable puede operar este hilo");
+      }
     }
 
     const eventos: SseEvent[] = [];

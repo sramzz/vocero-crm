@@ -1,5 +1,5 @@
 import { APIError } from "better-auth/api";
-import { count, eq, inArray } from "drizzle-orm";
+import { count, eq, exists, inArray } from "drizzle-orm";
 import type { z } from "zod";
 import { crearUsuarioEquipo } from "@/lib/auth";
 import { politicaDelRol } from "@/lib/auth/capacidades";
@@ -7,10 +7,11 @@ import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
-import { autorizarCambioEquipo, listarNumerosRecepcion } from "@/server/equipo/acceso";
+import { autorizarCambioEquipo, listarNumerosRecepcion, listarSedes } from "@/server/equipo/acceso";
 import type { TransaccionEquipo } from "@/server/equipo/bloqueo";
 import type { ambitoEquipoSchema, crearCuentaSchema, editarRecepcionSchema } from "@/server/equipo/validacion";
 import { publish } from "@/server/events/bus";
+import { obtenerPresencia } from "@/server/equipo/presencia";
 
 type DatosAmbito = z.infer<typeof ambitoEquipoSchema>;
 type DatosCuenta = z.infer<typeof crearCuentaSchema>;
@@ -20,6 +21,18 @@ export async function listarEquipo(actor: SessionContext) {
   const db = getDb();
   const { member, user, miembroSede, miembroRecepcion } = schema;
   const { organizationId, politica } = actor;
+  if (politica["tramo.leer"] !== "organizacion") {
+    const sedes = await listarSedes(actor);
+    const colegas = db.select({ memberId: miembroSede.memberId }).from(miembroSede)
+      .where(scoped(miembroSede.organizationId, organizationId, eq(miembroSede.memberId, member.id),
+        inArray(miembroSede.sedeId, sedes.map((sede) => sede.id))));
+    const filas = await db.select({ id: member.id, name: user.name, role: member.role }).from(member)
+      .innerJoin(user, eq(member.userId, user.id))
+      .where(scoped(member.organizationId, organizationId, exists(colegas))).orderBy(user.name);
+    return { members: await Promise.all(filas.map(async (fila) => ({
+      ...fila, presencia: (await obtenerPresencia({ organizationId, memberId: fila.id })).estado,
+    }))) };
+  }
   const miembros = db.select({
     id: member.id,
     name: user.name,

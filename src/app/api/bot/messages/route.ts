@@ -79,7 +79,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const result = await escribirEnHilo({ organizationId, conversationId: body.data.conversationId }, () => sendText({
+    const result = await escribirEnHilo({ organizationId, conversationId: body.data.conversationId, bot: true }, () => sendText({
       conversationId: body.data.conversationId,
       organizationId,
       text: body.data.text,

@@ -1,3 +1,4 @@
+export { iniciarReparto } from "@/server/trabajo/worker";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { mediaDirStatus } from "@/server/media-dir";

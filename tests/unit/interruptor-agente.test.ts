@@ -52,8 +52,14 @@ vi.mock("@/server/bot/status", () => ({ getBrainHealth }));
 
 vi.mock("@/lib/auth/session", () => ({
   UnauthorizedError: class UnauthorizedError extends Error {},
-  requireSession: async () => ({ userId: "usr_1", organizationId: "org_1", role: "owner" }),
-  getSessionOrNull: async () => ({ userId: "usr_1", organizationId: "org_1", role: "owner" }),
+  requireSession: async () => ({
+    userId: "usr_1", organizationId: "org_1", role: "owner",
+    politica: { "agente.perfil.editar": "organizacion" },
+  }),
+  getSessionOrNull: async () => ({
+    userId: "usr_1", organizationId: "org_1", role: "owner",
+    politica: { "agente.perfil.editar": "organizacion" },
+  }),
 }));
 
 import { despacharAlCerebro } from "@/server/dispatch/encolar";

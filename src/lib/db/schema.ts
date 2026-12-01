@@ -352,6 +352,7 @@ export const lead = pgTable(
   },
   (t) => [
     uniqueIndex("lead_contact_uq").on(t.contactId),
+    uniqueIndex("lead_org_id_uq").on(t.organizationId, t.id),
     index("lead_org_stage_idx").on(t.organizationId, t.stageId, t.position),
   ]
 );
@@ -569,7 +570,8 @@ export const trabajoConversacion = pgTable("trabajo_conversacion", {
     name: "trabajo_responsable_fk",
   }),
   check("trabajo_estado_responsable_ck",
-    sql`(${t.estado} in ('atencion', 'espera')) = (${t.memberId} is not null)`),
+    sql`${t.estado} = 'espera' OR
+        (${t.estado} = 'atencion') = (${t.memberId} is not null)`),
 ]);
 
 export const eventoTrabajo = pgTable("evento_trabajo", {
@@ -593,6 +595,71 @@ export const eventoTrabajo = pgTable("evento_trabajo", {
     foreignColumns: [member.organizationId, member.id],
     name: "evento_trabajo_responsable_fk",
   }),
+]);
+
+/** Una oportunidad comercial dentro de un lead; la cobertura no cambia su crédito. */
+export const episodioComercial = pgTable("episodio_comercial", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull(),
+  leadId: text("lead_id").notNull(),
+  sedeOrigenId: text("sede_origen_id").notNull(),
+  preferidoMemberId: text("preferido_member_id"),
+  creditoMemberId: text("credito_member_id"),
+  creditoAsignadoAt: timestamp("credito_asignado_at"),
+  abiertoAt: timestamp("abierto_at").notNull().defaultNow(),
+  abiertoPorUserId: text("abierto_por_user_id").references(() => user.id, { onDelete: "set null" }),
+  operationId: text("operation_id"),
+  cerradoAt: timestamp("cerrado_at"),
+  cierreTipo: text("cierre_tipo", { enum: ["won", "lost"] }),
+  cerradoPorUserId: text("cerrado_por_user_id").references(() => user.id, { onDelete: "set null" }),
+}, (t) => [
+  uniqueIndex("episodio_comercial_abierto_uq").on(t.organizationId, t.leadId)
+    .where(sql`${t.cerradoAt} is null`),
+  uniqueIndex("episodio_comercial_operation_uq").on(t.organizationId, t.operationId)
+    .where(sql`${t.operationId} is not null`),
+  index("episodio_comercial_org_sede_abierto_idx").on(t.organizationId, t.sedeOrigenId, t.abiertoAt),
+  index("episodio_comercial_org_lead_idx").on(t.organizationId, t.leadId, t.abiertoAt),
+  foreignKey({
+    columns: [t.organizationId, t.leadId],
+    foreignColumns: [lead.organizationId, lead.id],
+    name: "episodio_comercial_lead_fk",
+  }).onDelete("cascade"),
+  foreignKey({
+    columns: [t.organizationId, t.sedeOrigenId],
+    foreignColumns: [sede.organizationId, sede.id],
+    name: "episodio_comercial_sede_fk",
+  }),
+  foreignKey({
+    columns: [t.organizationId, t.preferidoMemberId],
+    foreignColumns: [member.organizationId, member.id],
+    name: "episodio_comercial_preferido_fk",
+  }),
+  foreignKey({
+    columns: [t.organizationId, t.creditoMemberId],
+    foreignColumns: [member.organizationId, member.id],
+    name: "episodio_comercial_credito_fk",
+  }),
+  check("episodio_comercial_credito_ck",
+    sql`(${t.creditoMemberId} is null) = (${t.creditoAsignadoAt} is null)`),
+  check("episodio_comercial_cierre_ck",
+    sql`(${t.cerradoAt} is null) = (${t.cierreTipo} is null)`),
+]);
+
+/** Estado de justicia por sede y miembro, reiniciado al comenzar un turno nuevo. */
+export const prioridadMiembroSede = pgTable("prioridad_miembro_sede", {
+  organizationId: text("organization_id").notNull(),
+  sedeId: text("sede_id").notNull(),
+  memberId: text("member_id").notNull(),
+  turnoIniciadoAt: timestamp("turno_iniciado_at"),
+  saldoMicro: integer("saldo_micro").notNull().default(0),
+  ultimaAsignacionAt: timestamp("ultima_asignacion_at"),
+}, (t) => [
+  primaryKey({ columns: [t.organizationId, t.sedeId, t.memberId] }),
+  foreignKey({
+    columns: [t.organizationId, t.memberId, t.sedeId],
+    foreignColumns: [miembroSede.organizationId, miembroSede.memberId, miembroSede.sedeId],
+    name: "prioridad_miembro_sede_membresia_fk",
+  }).onDelete("cascade"),
 ]);
 
 export const message = pgTable(
@@ -967,8 +1034,8 @@ export const agentProfile = pgTable(
     /** 034 — El rol del agente (`src/lib/agent-roles.ts`). */
     role: text("role").notNull().default("calificador"),
     /**
-     * 034 — Las herramientas encendidas, por clave del catálogo. `null` =
-     * todas: lo que tiene una instalación que actualiza.
+     * 034 — Herramientas encendidas por clave del catálogo. `null` conserva
+     * las predeterminadas. El enrutamiento y el reparto se activan en el perfil.
      */
     tools: jsonb("tools").$type<string[]>(),
     createdAt: timestamp("created_at").notNull().defaultNow(),

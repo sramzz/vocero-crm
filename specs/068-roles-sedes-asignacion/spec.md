@@ -1,6 +1,6 @@
 # 068 — Roles, sedes y asignación de conversaciones
 
-**Fecha:** 2026-12-01 · **Estado:** diseño previo a implementación · **Carril:** ciclo completo por cambios de datos, API del cerebro y alcance del SSE. [Plan técnico](plan.md) · [Tareas y guion de QA](tasks.md).
+**Fecha** 2026-12-01 · **Estado** Implementación y verificación local · **Carril** Ciclo completo por cambios de datos, API del cerebro y alcance del SSE. [Plan técnico](plan.md) · [Tareas y guion de QA](tasks.md).
 
 ## Qué debe poder hacer el negocio
 

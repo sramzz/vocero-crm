@@ -208,7 +208,13 @@ export function TeamClient({ miembros, sedes, numero, puedeCrear, puedeEditar }:
                 <ContactAvatar name={name} seed={id} size="sm" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{name}</p>
-                  <p className="truncate text-xs text-muted-foreground">{email}</p>
+                  {email && <p className="truncate text-xs text-muted-foreground">{email}</p>}
+                  {miembro.presencia && (
+                    <p className="text-xs text-muted-foreground">
+                      {miembro.presencia === "online" ? "En línea"
+                        : miembro.presencia === "por_confirmar" ? "Por confirmar" : "Fuera de línea"}
+                    </p>
+                  )}
                   {nombres && <p className="text-xs text-muted-foreground">{nombres}</p>}
                 </div>
                 <Badge variant={role === "owner" ? "default" : "secondary"}>{etiqueta}</Badge>

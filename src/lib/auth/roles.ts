@@ -1,3 +1,5 @@
+import { tieneCapacidad } from "@/lib/auth/capacidades";
+
 /**
  * Quién puede CONFIGURAR la instancia: conectar el número, pegar la llave de
  * IA, escribir el agente, encenderlo. En la raíz son dos roles: el `owner`
@@ -10,5 +12,5 @@
  * redirección de la raíz (servidor).
  */
 export function canConfigure(role: string | null | undefined): boolean {
-  return role === "owner" || role === "admin";
+  return tieneCapacidad(role, "negocio.configurar");
 }

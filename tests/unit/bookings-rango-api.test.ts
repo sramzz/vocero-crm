@@ -24,12 +24,19 @@ const state = vi.hoisted(() => ({
   agendaOn: true,
   calls: [] as { method: string; args: unknown[] }[],
   rows: [] as unknown[],
+  actor: {
+    userId: "usr_1",
+    memberId: "mem_1",
+    organizationId: "org_a",
+    role: "owner",
+    politica: { "tramo.leer": "organizacion" },
+  },
 }));
 
 vi.mock("@/lib/auth/session", () => ({
   UnauthorizedError: class UnauthorizedError extends Error {},
-  requireSession: async () => ({ userId: "usr_1", organizationId: "org_a", role: "owner" }),
-  getSessionOrNull: async () => ({ userId: "usr_1", organizationId: "org_a", role: "owner" }),
+  requireSession: async () => state.actor,
+  getSessionOrNull: async () => state.actor,
 }));
 
 vi.mock("@/server/agenda/flag", async (importOriginal) => {
@@ -42,11 +49,15 @@ vi.mock("@/server/agenda/settings", async (importOriginal) => {
   return { ...original, getSettings: async () => SETTINGS };
 });
 
+vi.mock("@/server/inbox/acceso-tramos", () => ({
+  contactoVisible: () => "contacto_visible",
+}));
+
 // El tenant y los límites del rango, legibles en la prueba.
 vi.mock("@/lib/db/tenant", () => ({
   scoped: (_col: unknown, organizationId: string, ...conditions: unknown[]) => ({
     organizationId,
-    conditions,
+    conditions: conditions.filter((condition) => condition !== undefined),
   }),
 }));
 vi.mock("drizzle-orm", async (importOriginal) => {
@@ -80,6 +91,7 @@ vi.mock("@/lib/db", async (importOriginal) => {
 });
 
 const { GET } = await import("@/app/api/bookings/route");
+const { GET: getById } = await import("@/app/api/bookings/[id]/route");
 const { RANGE_LIMIT } = await import("@/server/agenda/queries");
 
 function row(id: string, startIso: string, durationMinutes = 30) {
@@ -113,10 +125,26 @@ async function get(query = "") {
   return { status: res.status, body };
 }
 
+async function getDetail(id = "bk_1") {
+  const res = await getById(
+    new Request(`http://localhost/api/bookings/${id}`),
+    { params: Promise.resolve({ id }) }
+  );
+  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  return { status: res.status, body };
+}
+
 beforeEach(() => {
   state.agendaOn = true;
   state.calls = [];
   state.rows = [];
+  state.actor = {
+    userId: "usr_1",
+    memberId: "mem_1",
+    organizationId: "org_a",
+    role: "owner",
+    politica: { "tramo.leer": "organizacion" },
+  };
 });
 
 describe("GET /api/bookings sin parámetros: la respuesta de siempre", () => {
@@ -145,6 +173,33 @@ describe("GET /api/bookings sin parámetros: la respuesta de siempre", () => {
       contact: { id: "ct_1", name: "María" },
       isTest: false,
     });
+  });
+
+  it("el detalle por URL conserva la cita y consulta el tenant", async () => {
+    state.rows = [row("bk_1", "2026-09-24T21:00:00.000Z")];
+    const { status, body } = await getDetail();
+    expect(status).toBe(200);
+    expect(body.booking).toMatchObject({
+      id: "bk_1",
+      contact: { id: "ct_1", name: "María" },
+      time: "15:00",
+    });
+    const where = call("where")?.args[0] as { organizationId: string };
+    expect(where.organizationId).toBe("org_a");
+  });
+
+  it("la lectura de Agenda de operador incluye el filtro de contacto visible", async () => {
+    state.actor = {
+      userId: "usr_2",
+      memberId: "mem_2",
+      organizationId: "org_a",
+      role: "member",
+      politica: { "tramo.leer": "sedes" },
+    };
+    expect((await get()).status).toBe(200);
+    const where = call("where")?.args[0] as { organizationId: string; conditions: unknown[] };
+    expect(where.organizationId).toBe("org_a");
+    expect(where.conditions).toContain("contacto_visible");
   });
 });
 
@@ -229,6 +284,7 @@ describe("GET /api/bookings?from=&to=: el rango del calendario", () => {
     expect((await get("?from=2026-09-21&to=2026-09-27")).status).toBe(404);
     expect((await get("?from=mal")).status).toBe(404);
     expect((await get()).status).toBe(404);
+    expect((await getDetail()).status).toBe(404);
     expect(state.calls).toHaveLength(0);
   });
 });

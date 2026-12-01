@@ -1,7 +1,7 @@
 import { eq, gte, inArray, lt } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { bloquearEquipo } from "@/server/equipo/bloqueo";
+import { bloquearEquipo, type TransaccionEquipo } from "@/server/equipo/bloqueo";
 
 export const GRACIA_PRESENCIA_MS = 5 * 60_000;
 
@@ -22,9 +22,10 @@ export function estadoTurno(input: {
 async function senalesRecientes(
   organizationId: string,
   memberId: string,
-  ahora: Date
+  ahora: Date,
+  db: ReturnType<typeof getDb> | TransaccionEquipo = getDb()
 ) {
-  return getDb().select({ lastSignalAt: schema.turnoSesion.lastSignalAt })
+  return db.select({ lastSignalAt: schema.turnoSesion.lastSignalAt })
     .from(schema.turnoSesion)
     .where(scoped(schema.turnoSesion.organizationId, organizationId,
       eq(schema.turnoSesion.memberId, memberId),
@@ -36,9 +37,9 @@ export async function obtenerPresencia(input: {
   organizationId: string;
   memberId: string;
   ahora?: Date;
-}) {
+}, db: ReturnType<typeof getDb> | TransaccionEquipo = getDb()) {
   const { organizationId, memberId, ahora = new Date() } = input;
-  const [turno] = await getDb().select({
+  const [turno] = await db.select({
     disponible: schema.turnoEquipo.disponible,
     turnoIniciadoAt: schema.turnoEquipo.turnoIniciadoAt,
   }).from(schema.turnoEquipo)
@@ -46,7 +47,7 @@ export async function obtenerPresencia(input: {
       eq(schema.turnoEquipo.memberId, memberId)));
   if (!turno) return { estado: "offline" as const, turnoIniciadoAt: null };
 
-  const senales = await senalesRecientes(organizationId, memberId, ahora);
+  const senales = await senalesRecientes(organizationId, memberId, ahora, db);
   return {
     estado: estadoTurno({
       disponible: turno.disponible,
@@ -74,6 +75,11 @@ export async function cambiarPresencia(input: {
     if (!integrante) return "turno_por_confirmar";
 
     if (accion === "desconectar") {
+      const { trabajoConversacion } = schema;
+      const [aCargo] = await tx.select({ id: trabajoConversacion.conversationId }).from(trabajoConversacion)
+        .where(scoped(trabajoConversacion.organizationId, organizationId,
+          eq(trabajoConversacion.memberId, memberId))).limit(1);
+      if (aCargo) return "turno_por_confirmar";
       await tx.update(turnoEquipo).set({ disponible: false, turnoIniciadoAt: null })
         .where(scoped(turnoEquipo.organizationId, organizationId,
           eq(turnoEquipo.memberId, memberId)));
@@ -86,18 +92,18 @@ export async function cambiarPresencia(input: {
       const [turno] = await tx.select().from(turnoEquipo)
         .where(scoped(turnoEquipo.organizationId, organizationId,
           eq(turnoEquipo.memberId, memberId))).for("update");
+      const senales = await senalesRecientes(organizationId, memberId, ahora, tx);
+      const inicio = turno?.disponible && senales.length ? turno.turnoIniciadoAt ?? ahora : ahora;
       await tx.insert(turnoEquipo).values({
         organizationId,
         memberId,
         disponible: true,
-        turnoIniciadoAt: turno?.disponible ? turno.turnoIniciadoAt : ahora,
+        turnoIniciadoAt: inicio,
       }).onConflictDoUpdate({
         target: [turnoEquipo.organizationId, turnoEquipo.memberId],
         set: {
           disponible: true,
-          turnoIniciadoAt: turno?.disponible && turno.turnoIniciadoAt
-            ? turno.turnoIniciadoAt
-            : ahora,
+          turnoIniciadoAt: inicio,
         },
       });
     } else {
@@ -133,9 +139,8 @@ export async function miembrosEnLinea(input: {
   organizationId: string;
   sedeId: string;
   ahora?: Date;
-}) {
+}, db: ReturnType<typeof getDb> | TransaccionEquipo = getDb()) {
   const { organizationId, sedeId, ahora = new Date() } = input;
-  const db = getDb();
   const { miembroSede, turnoEquipo, turnoSesion } = schema;
   const integrantes = await db.select({ memberId: miembroSede.memberId })
     .from(miembroSede)

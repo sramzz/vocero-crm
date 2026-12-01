@@ -6,6 +6,8 @@ import { scoped } from "@/lib/db/tenant";
 import { publish } from "@/server/events/bus";
 import { moveLeadToStage } from "@/server/leads/stage-history";
 import { getBranding } from "@/server/branding";
+import { contactoOperable } from "@/server/trabajo/acceso";
+import { contactoVisible } from "@/server/inbox/acceso-tramos";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +53,12 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   const { id } = await ctx.params;
   const body = await parseBody(req, patchSchema);
   if (!body.ok) return body.response;
+  const [acceso] = await getDb().select({
+    operable: contactoOperable(session, schema.lead.contactId),
+  }).from(schema.lead).where(scoped(schema.lead.organizationId, session.organizationId,
+    eq(schema.lead.id, id), contactoVisible(session, schema.lead.contactId)));
+  if (!acceso) return apiError(404, "not_found", "Lead no encontrado");
+  if (!acceso.operable) return apiError(403, "forbidden", "Solo la persona responsable puede editar el lead");
 
   // El monto viaja en el MISMO update que el movimiento: capturarlo mientras
   // se arrastra la tarjeta no debe costar dos viajes ni dejar un estado a
@@ -88,7 +96,8 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
         scoped(
           schema.lead.organizationId,
           session.organizationId,
-          eq(schema.lead.id, id)
+          eq(schema.lead.id, id),
+          contactoOperable(session, schema.lead.contactId)
         )
       )
       .returning();

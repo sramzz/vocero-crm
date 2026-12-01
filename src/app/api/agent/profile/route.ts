@@ -15,7 +15,12 @@ import { getBrainHealth } from "@/server/bot/status";
 
 export const dynamic = "force-dynamic";
 
+function sinPermiso() {
+  return apiError(403, "forbidden", "Solo quien administra el agente puede cambiar su configuración");
+}
+
 export const GET = withAuth(async (session) => {
+  if (session.politica["agente.perfil.editar"] !== "organizacion") return sinPermiso();
   const db = getDb();
   const rows = await db
     .select()
@@ -61,6 +66,7 @@ const putSchema = z.object({
 });
 
 export const PUT = withAuth(async (session, req: Request) => {
+  if (session.politica["agente.perfil.editar"] !== "organizacion") return sinPermiso();
   const body = await parseBody(req, putSchema);
   if (!body.ok) return body.response;
 

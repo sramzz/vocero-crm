@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
-import { canConfigure } from "@/lib/auth/roles";
 import {
   configuracionDeOperacion,
   configuracionDeRecepcion,
@@ -17,7 +16,9 @@ const guardarSchema = z.discriminatedUnion("tipo", [
 ]);
 
 export const GET = withAuth(async (session) => {
-  if (!canConfigure(session.role)) return apiError(403, "forbidden", "Solo el propietario puede consultar estas políticas");
+  if (session.politica["operacion.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo el propietario puede consultar estas políticas");
+  }
   const [sedes, recepcion] = await Promise.all([
     configuracionDeOperacion(session.organizationId),
     configuracionDeRecepcion(session.organizationId),
@@ -26,7 +27,9 @@ export const GET = withAuth(async (session) => {
 });
 
 export const PUT = withAuth(async (session, req: Request) => {
-  if (!canConfigure(session.role)) return apiError(403, "forbidden", "Solo el propietario puede cambiar estas políticas");
+  if (session.politica["operacion.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo el propietario puede cambiar estas políticas");
+  }
   const body = await parseBody(req, guardarSchema);
   if (!body.ok) return body.response;
   if (body.data.tipo === "sede") {

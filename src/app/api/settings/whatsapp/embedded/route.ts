@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
-import { canConfigure } from "@/lib/auth/roles";
 import { getEnv } from "@/lib/env";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
@@ -27,7 +26,7 @@ const NO_STORE = { "Cache-Control": "no-store" };
 export const GET = withAuth(async (session) => {
   const cfg = embeddedConfig();
   if (!cfg.ready) return new Response(null, { status: 404 });
-  const canManage = canConfigure(session.role);
+  const canManage = session.politica["negocio.configurar"] === "organizacion";
   if (!canManage) return Response.json({ ready: true, canManage }, { headers: NO_STORE });
   return Response.json(
     {
@@ -52,7 +51,7 @@ const inputSchema = z.object({
 
 export const POST = withAuth(async (session, req: Request) => {
   if (!embeddedConfig().ready) return new Response(null, { status: 404 });
-  if (!canConfigure(session.role)) {
+  if (session.politica["negocio.configurar"] !== "organizacion") {
     return apiError(403, "forbidden", "Solo quien administra la cuenta puede conectar WhatsApp.");
   }
   if (!mismoOrigen(req)) return apiError(403, "invalid_origin", "Origen no autorizado.");

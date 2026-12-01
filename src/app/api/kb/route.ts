@@ -8,6 +8,9 @@ import { scoped } from "@/lib/db/tenant";
 export const dynamic = "force-dynamic";
 
 export const GET = withAuth(async (session) => {
+  if (session.politica["agente.conocimiento.editar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra puede ver el conocimiento del agente");
+  }
   const db = getDb();
   const entries = await db
     .select()
@@ -31,6 +34,9 @@ const createSchema = z
   ]);
 
 export const POST = withAuth(async (session, req: Request) => {
+  if (session.politica["agente.conocimiento.editar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra puede editar el conocimiento del agente");
+  }
   const body = await parseBody(req, createSchema);
   if (!body.ok) return body.response;
 

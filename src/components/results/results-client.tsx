@@ -11,7 +11,16 @@ import { AdsSection } from "./ads-section";
 import { BotSection } from "./bot-section";
 import { HygieneSection } from "./hygiene-section";
 import { defaultRange, RangePicker, type Range } from "./range-picker";
+import { Section } from "./section";
 import { SalesSection } from "./sales-section";
+
+type EquipoDto = {
+  alcance: "personal" | "sedes" | "organizacion";
+  atendidos: number;
+  oportunidadesRecibidas: number;
+  embudo: { etapa: string; cantidad: number }[];
+  sedes: { id: string; nombre: string; enCola: number; atendidos: number | null }[];
+};
 
 type Block<T> = { data: T | null; loading: boolean; error: string | null };
 
@@ -62,17 +71,20 @@ async function cargar<T>(
  */
 export function ResultsClient({
   currency,
+  globales,
   agenda,
   today,
   timezone,
 }: {
   currency: string;
+  globales: boolean;
   agenda: boolean;
   /** Hoy en la zona del negocio (`YYYY-MM-DD`), resuelto en el servidor. */
   today: string;
   timezone: string;
 }) {
   const [range, setRange] = useState<Range>(() => defaultRange(today));
+  const [equipo, setEquipo] = useState<Block<EquipoDto>>(inicial);
   const [sales, setSales] = useState<Block<SalesBlockDto>>(inicial);
   const [ads, setAds] = useState<Block<AdsBlockDto>>(inicial);
   const [bot, setBot] = useState<Block<BotBlockDto>>(inicial);
@@ -81,18 +93,21 @@ export function ResultsClient({
   useEffect(() => {
     const ctl = new AbortController();
     const q = `from=${range.from}&to=${range.to}`;
-    void cargar(`/api/analytics/sales?${q}`, setSales, ctl.signal);
-    void cargar(`/api/analytics/ads?${q}`, setAds, ctl.signal);
-    void cargar(`/api/analytics/bot?${q}`, setBot, ctl.signal);
+    void cargar(`/api/analytics/equipo?${q}`, setEquipo, ctl.signal);
+    if (globales) {
+      void cargar(`/api/analytics/sales?${q}`, setSales, ctl.signal);
+      void cargar(`/api/analytics/ads?${q}`, setAds, ctl.signal);
+      void cargar(`/api/analytics/bot?${q}`, setBot, ctl.signal);
+    }
     return () => ctl.abort();
-  }, [range]);
+  }, [range, globales]);
 
   // La higiene describe el AHORA: no depende del rango elegido.
   useEffect(() => {
     const ctl = new AbortController();
-    void cargar("/api/analytics/hygiene", setHygiene, ctl.signal);
+    if (globales) void cargar("/api/analytics/hygiene", setHygiene, ctl.signal);
     return () => ctl.abort();
-  }, []);
+  }, [globales]);
 
   return (
     <div className="flex h-full flex-col">
@@ -107,10 +122,46 @@ export function ResultsClient({
       </header>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-6">
-        <SalesSection {...sales} currency={currency} />
-        <AdsSection {...ads} />
-        <BotSection {...bot} agenda={agenda} />
-        <HygieneSection {...hygiene} currency={currency} />
+        <Section title={equipo.data?.alcance === "personal" ? "Mi atención" : "Atención del equipo"}
+          loading={equipo.loading} error={equipo.error} hasData={Boolean(equipo.data)}>
+          {equipo.data && (
+            <div className="space-y-4">
+              <dl className="grid gap-3 sm:grid-cols-2">
+                <div><dt className="text-sm text-muted-foreground">Clientes atendidos</dt>
+                  <dd className="text-xl font-semibold tabular-nums">{equipo.data.atendidos}</dd></div>
+                <div><dt className="text-sm text-muted-foreground">Oportunidades recibidas</dt>
+                  <dd className="text-xl font-semibold tabular-nums">{equipo.data.oportunidadesRecibidas}</dd></div>
+              </dl>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <h4 className="text-sm font-semibold">Embudo actual</h4>
+                  <ul className="mt-1 divide-y">
+                    {equipo.data.embudo.map(({ etapa, cantidad }) => (
+                      <li key={etapa} className="flex justify-between gap-2 py-1.5 text-sm"><span>{etapa}</span>{cantidad}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div>
+                  <h4 className="text-sm font-semibold">Cola por sede</h4>
+                  <ul className="mt-1 divide-y">
+                    {equipo.data.sedes.map((sede) => (
+                      <li key={sede.id} className="flex justify-between gap-2 py-1.5 text-sm">
+                        <span>{sede.nombre}</span>
+                        <span>{sede.enCola} en cola{ sede.atendidos === null ? "" : ` · ${sede.atendidos} atendidos`}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </div>
+          )}
+        </Section>
+        {globales && <>
+          <SalesSection {...sales} currency={currency} />
+          <AdsSection {...ads} />
+          <BotSection {...bot} agenda={agenda} />
+          <HygieneSection {...hygiene} currency={currency} />
+        </>}
       </div>
     </div>
   );

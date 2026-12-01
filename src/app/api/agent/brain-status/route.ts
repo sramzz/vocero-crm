@@ -1,4 +1,4 @@
-import { withAuth } from "@/lib/api";
+import { apiError, withAuth } from "@/lib/api";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { urlSaludCerebro } from "@/server/brains/config";
@@ -19,6 +19,9 @@ export const dynamic = "force-dynamic";
  * `server/bot/status.ts`.
  */
 export const GET = withAuth(async (session) => {
+  if (session.politica["agente.perfil.editar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra ve el estado del agente");
+  }
   const db = getDb();
   const [rows, health, aiConfigured, dispatch] = await Promise.all([
     db

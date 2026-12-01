@@ -201,6 +201,11 @@ export function AppNav({
       void retirarAvisosSistema();
       void refetchUnread();
     },
+    onReconnect: () => {
+      revisionAvisos.current++;
+      void retirarAvisosSistema();
+      void refetchUnread();
+    },
   });
 
   const version = commit ?? { commit: BUILD_COMMIT, verified: BUILD_COMMIT !== "" };

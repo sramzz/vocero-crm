@@ -1,6 +1,6 @@
 # Contrato: Canal SSE de la bandeja
 
-Ruta: `GET /api/events` (autenticada por sesión; scope = organización del usuario).
+Ruta `GET /api/events`, autenticada por sesión. Los datos de hilos se filtran por organización y tramo visible. Las citas se filtran por el ámbito del contacto.
 `export const dynamic = 'force-dynamic'`.
 
 Headers de respuesta (obligatorios, exactos):
@@ -18,6 +18,8 @@ Connection: keep-alive
   - `message.new` — `{ conversationId, message: {...} }` (nunca de conversaciones `is_test`)
   - `message.status` — `{ conversationId, messageId, status }`
   - `conversation.updated` — `{ conversation: {...} }` (handoff, unread, last_message_at)
+  - **068** `conversation.scope` — `{ conversationId }`. Un traslado invalida el hilo y los borradores locales. El cliente relee la conversación con sus permisos actuales.
+  - **068** `access.changed` — `{}`. Invalida la lista, el hilo, los borradores y los avisos locales tras cambiar el alcance del miembro.
   - `lab.run` — `{ runId, status, progress: {done, total}, score? }`
   - **050** `note.new` — `{ conversationId, note: NotaDto }`: una nota interna nueva
     (la escribe el equipo; el cliente nunca la ve). El campo `note.puedeBorrar` viene

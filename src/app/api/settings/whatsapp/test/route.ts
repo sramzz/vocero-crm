@@ -10,7 +10,10 @@ const bodySchema = z.object({
 });
 
 /** Prueba de conexión: valida token↔número, NO guarda (FR-040). */
-export const POST = withAuth(async (_session, req: Request) => {
+export const POST = withAuth(async (session, req: Request) => {
+  if (session.politica["negocio.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra puede probar la conexión de WhatsApp");
+  }
   const body = await parseBody(req, bodySchema);
   if (!body.ok) return body.response;
 

@@ -27,6 +27,9 @@ import { marcarBandejaMontada, publicarLista, unaALaVez } from "@/lib/lista-comp
 import { ContactPanel } from "./contact-panel";
 import { guardarBorrador, limpiarBorradores } from "@/lib/borradores";
 import { MoverSede } from "./mover-sede";
+import { EsperasHilo } from "./esperas-hilo";
+import { TrabajoHilo } from "./trabajo-hilo";
+import { cabecerasDelHilo } from "@/lib/cabeceras-hilo";
 
 /**
  * Texto que ya salió del compositor pero cuyo POST todavía viaja. Existe solo
@@ -56,12 +59,14 @@ export function InboxClient({
   canDelete = false,
   puedeTrasladar = false,
   puedeEnrutar = false,
+  puedeAsignar = false,
 }: {
   channels: readonly Channel[];
   /** 026 — Eliminar es irreversible: solo quien administra ve la opción. */
   canDelete?: boolean;
   puedeTrasladar?: boolean;
   puedeEnrutar?: boolean;
+  puedeAsignar?: boolean;
 }) {
   const multiChannel = channels.length > 1;
   const [conversations, setConversations] = useState<ConversationDto[] | null>(
@@ -99,6 +104,15 @@ export function InboxClient({
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
   const revisionAcceso = useRef(0);
+  const ultimaLista = useRef<ConversationDto[]>([]);
+  const limpiarLectura = useCallback(() => {
+    selectedIdRef.current = null;
+    setSelectedId(null);
+    setMessages([]);
+    setNotas([]);
+    setEventos([]);
+    setReplyTo(null);
+  }, []);
   // 045 — El aviso sonoro no suena por la conversación que ya estás mirando.
   useEffect(() => {
     setConversacionAbierta(selectedId);
@@ -114,14 +128,36 @@ export function InboxClient({
   const refetchConversations = useCallback(async () => {
     const revision = revisionAcceso.current;
     const res = await fetch("/api/conversations").catch(() => null);
+    if (res?.status === 401 && revision === revisionAcceso.current) {
+      limpiarLectura();
+      limpiarBorradores();
+      ultimaLista.current = [];
+      setConversations([]);
+      setPending([]);
+      publicarLista([]);
+    }
     if (!res?.ok) return;
     const data = (await res.json()) as { conversations: ConversationDto[] };
     if (revision !== revisionAcceso.current) return;
+    const actuales = new Map(data.conversations.map((hilo) => [hilo.id, hilo]));
+    const cambios = new Set(ultimaLista.current.filter((anterior) => {
+      const siguiente = actuales.get(anterior.id);
+      return !siguiente || anterior.tramo?.id !== siguiente.tramo?.id;
+    }).map((hilo) => hilo.id));
+    if (cambios.size) {
+      for (const id of cambios) {
+        guardarBorrador("responder", id, "");
+        guardarBorrador("nota", id, "");
+      }
+      if (selectedIdRef.current && cambios.has(selectedIdRef.current)) limpiarLectura();
+      setPending((previos) => previos.filter((pendiente) => !cambios.has(pendiente.conversationId)));
+    }
+    ultimaLista.current = data.conversations;
     setConversations(data.conversations);
     lastFetchRef.current = new Date().toISOString();
     // 064 — El menú y Ctrl+K toman la lista de aquí en vez de pedir otra.
     publicarLista(data.conversations);
-  }, []);
+  }, [limpiarLectura]);
 
   // 064 — Los eventos en vivo recargan la lista juntos: una ráfaga de
   // mensajes es una petición, no una por evento, y nunca dos a la vez.
@@ -179,15 +215,8 @@ export function InboxClient({
   const quitarConversacion = useCallback((id: string) => {
     setConversations((prev) => prev?.filter((c) => c.id !== id) ?? prev);
     setPending((prev) => prev.filter((p) => p.conversationId !== id));
-    if (selectedIdRef.current === id) {
-      selectedIdRef.current = null;
-      setSelectedId(null);
-      setMessages([]);
-      setNotas([]);
-      setEventos([]);
-      setReplyTo(null);
-    }
-  }, []);
+    if (selectedIdRef.current === id) limpiarLectura();
+  }, [limpiarLectura]);
 
   // Enlace directo desde Contactos/Pipeline: /inbox?contact=<id>
   const searchParams = useSearchParams();
@@ -288,6 +317,7 @@ export function InboxClient({
       limpiarBorradores();
       if (selectedIdRef.current) quitarConversacion(selectedIdRef.current);
       setConversations([]);
+      ultimaLista.current = [];
       setPending([]);
       publicarLista([]);
       void refetchJunta();
@@ -304,7 +334,8 @@ export function InboxClient({
   });
 
   const selected = conversations?.find((c) => c.id === selectedId) ?? null;
-  const tramoSeleccionadoId = selected?.tramo?.id;
+  const tramoSeleccionado = selected?.tramo ?? null;
+  const trabajoSeleccionado = selected?.trabajo ?? null;
 
   /**
    * Hilo visible = lo confirmado + lo que aún viaja. El mensaje real puede
@@ -358,7 +389,7 @@ export function InboxClient({
     async (text: string, cita: MessageDto | null = null): Promise<string | null> => {
       const conversationId = selectedIdRef.current;
       if (!conversationId) return "Sin conversación seleccionada";
-      const tramoId = tramoSeleccionadoId;
+      const cabeceras = cabecerasDelHilo({ tramo: tramoSeleccionado, trabajo: trabajoSeleccionado });
 
       const tmpId = `tmp_${++tmpSeq.current}`;
       setPending((prev) => [
@@ -376,7 +407,7 @@ export function InboxClient({
       const run = async (): Promise<string | null> => {
         const res = await fetch(`/api/conversations/${conversationId}/messages`, {
           method: "POST",
-          headers: { "content-type": "application/json", ...(tramoId ? { "x-vocero-tramo": tramoId } : {}) },
+          headers: { "content-type": "application/json", ...cabeceras },
           body: JSON.stringify(
             cita ? { text, replyToMessageId: cita.id } : { text }
           ),
@@ -404,7 +435,7 @@ export function InboxClient({
       sendQueue.current = queued.catch(() => null);
       return queued;
     },
-    [refetchMessages, refetchConversations, tramoSeleccionadoId]
+    [refetchMessages, refetchConversations, tramoSeleccionado, trabajoSeleccionado]
   );
 
   const patchConversation = useCallback(
@@ -457,6 +488,8 @@ export function InboxClient({
         )}
       >
         <ConversationList
+          puedeAsignar={puedeAsignar}
+          puedeRecepcion={puedeEnrutar}
           conversations={conversations}
           channels={channels}
           selectedId={selectedId}
@@ -538,13 +571,16 @@ export function InboxClient({
                 </button>
               )}
             </header>
+            <TrabajoHilo key={selected.id} hilo={selected} puedeAsignar={puedeAsignar}
+              puedeRecepcion={puedeEnrutar} actualizar={() => { void refetchJunta(); }} />
+            {selected.tramo && <EsperasHilo key={selected.tramo.id} id={selected.id} revision={detailRev} />}
             <Composer
               // 028: uno por conversación. Sin la llave, el borrador, el adjunto
               // elegido y el panel abierto pasaban a la siguiente conversación.
               // 043: el hilo va dentro (la zona donde se suelta una imagen es
               // la conversación entera), así que la llave también lo reinicia
               // a él: el aviso «Imagen reenviada a…» no pasa a otra.
-              key={`${selected.id}:${selected.tramo?.id ?? "historial"}`}
+              key={`${selected.id}:${selected.tramo?.id ?? "historial"}:${selected.trabajo?.propio ?? false}`}
               conversation={selected}
               onSend={sendText}
               replyTo={replyTo?.conversationId === selected.id ? replyTo : null}
@@ -576,7 +612,7 @@ export function InboxClient({
                 messages={thread}
                 notas={notas}
                 eventos={eventos}
-                onBorrarNota={selected.soloHistorial ? undefined : async (n) => {
+                onBorrarNota={!selected.trabajo?.propio ? undefined : async (n) => {
                   if (!window.confirm("¿Borrar esta nota interna?")) return;
                   const res = await fetch(`/api/conversations/${n.conversationId}/notes/${n.id}`, {
                     method: "DELETE",
@@ -587,12 +623,12 @@ export function InboxClient({
                 // 039: citar solo donde el canal lo permite y se puede escribir
                 // texto libre (con la ventana cerrada solo salen plantillas).
                 onReply={
-                  !selected.soloHistorial && selected.composer.quoteReply && selected.windowOpen
+                  selected.trabajo?.propio && selected.composer.quoteReply && selected.windowOpen
                     ? setReplyTo
                     : undefined
                 }
                 conversations={conversations ?? []}
-                onForwarded={selected.soloHistorial ? undefined : () => {
+                onForwarded={!selected.trabajo?.propio ? undefined : () => {
                   if (selectedIdRef.current) void refetchMessages(selectedIdRef.current);
                   void refetchConversations();
                 }}

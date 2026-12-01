@@ -10,6 +10,7 @@ import { AppNav } from "@/components/app-nav";
 import { BrandLogo } from "@/components/brand-mark";
 import { cn } from "@/lib/utils";
 import { BandaSinConexion } from "@/components/banda-sin-conexion";
+import { SenalesTurno } from "@/components/settings/turno-presencia";
 import { AtajosGlobales } from "@/components/atajos-globales";
 
 /**
@@ -88,6 +89,7 @@ export function AppShell({
         />
       )}
 
+      <SenalesTurno />
       <AppNav
         branding={branding}
         commit={commit}

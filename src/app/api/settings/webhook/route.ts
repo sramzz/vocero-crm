@@ -1,5 +1,4 @@
 import { apiError, withAuth } from "@/lib/api";
-import { canConfigure } from "@/lib/auth/roles";
 import { getEnv } from "@/lib/env";
 import { isChannelEnabled } from "@/server/channels/enabled";
 import { registerWebhookForNumber } from "@/server/whatsapp/connect";
@@ -19,7 +18,10 @@ export const dynamic = "force-dynamic";
  * viajan las tres URLs y la pantalla de cada canal enseña la suya. Las de un
  * canal apagado van en null: no existen en esta instancia (ADR-001).
  */
-export const GET = withAuth(async () => {
+export const GET = withAuth(async (session) => {
+  if (session.politica["canales.leer"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra ve la configuración del webhook");
+  }
   const env = getEnv();
   const url = webhookUrl("wa");
   return Response.json({
@@ -53,7 +55,7 @@ export const POST = withAuth(async (session, req: Request) => {
   } catch {
     // Sin cuerpo: el registro de siempre.
   }
-  if (recuperar && !canConfigure(session.role)) {
+  if (session.politica["negocio.configurar"] !== "organizacion") {
     return apiError(403, "forbidden", "Solo quien administra puede recuperar el webhook");
   }
   const creds = await getCredentialsByOrg(session.organizationId);

@@ -10,7 +10,7 @@ import {
 } from "@/lib/time/slots";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { bloquearEquipo } from "@/server/equipo/bloqueo";
+import { bloquearEquipo, type TransaccionEquipo } from "@/server/equipo/bloqueo";
 
 export type HorarioSemanal = Partial<Record<WeekdayKey, Interval[]>>;
 
@@ -134,8 +134,9 @@ export const HORARIO_PREDETERMINADO: ConfiguracionHorario = {
   fechasCerradas: [],
 };
 
-export async function horarioDeSede(organizationId: string, sedeId: string) {
-  const [fila] = await getDb().select().from(schema.horarioSede)
+export async function horarioDeSede(organizationId: string, sedeId: string,
+  db: ReturnType<typeof getDb> | TransaccionEquipo = getDb()) {
+  const [fila] = await db.select().from(schema.horarioSede)
     .where(scoped(schema.horarioSede.organizationId, organizationId,
       eq(schema.horarioSede.sedeId, sedeId)));
   return fila ? configuracionDeFila(fila) : HORARIO_PREDETERMINADO;
@@ -234,4 +235,3 @@ export function proximaApertura(
   }
   return null;
 }
-

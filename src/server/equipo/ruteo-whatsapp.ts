@@ -2,7 +2,7 @@ import { and, asc, eq } from "drizzle-orm";
 import type { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { bloquearEquipo } from "@/server/equipo/bloqueo";
+import { bloquearEquipo, type TransaccionEquipo } from "@/server/equipo/bloqueo";
 import type { configuracionWhatsappSchema } from "@/server/equipo/validacion";
 
 export type ConfiguracionWhatsapp = z.infer<typeof configuracionWhatsappSchema>;
@@ -140,8 +140,7 @@ export async function getWhatsappRoutingConfig({
 }: {
   organizationId: string;
   phoneNumberId: string;
-}): Promise<EnrutamientoWhatsapp | null> {
-  const db = getDb();
+}, db: ReturnType<typeof getDb> | TransaccionEquipo = getDb()): Promise<EnrutamientoWhatsapp | null> {
   const { sede, whatsappRouting, whatsappRoutingRule } = schema;
   const whereConfig = scoped(whatsappRouting.organizationId, organizationId,
     eq(whatsappRouting.phoneNumberId, phoneNumberId));
@@ -199,4 +198,3 @@ export async function listarConfigurableWhatsapp(organizationId: string) {
   const config = await getWhatsappRoutingConfig({ organizationId, phoneNumberId: conexion.phoneNumberId });
   return { connection: conexion, sedes, config };
 }
-

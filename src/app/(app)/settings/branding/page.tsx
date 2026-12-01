@@ -4,6 +4,7 @@ import { getBranding } from "@/server/branding";
 import { getSessionOrNull } from "@/lib/auth/session";
 import { enabledChannels } from "@/server/channels/enabled";
 import { navKicker } from "@/lib/channels";
+import { notFound } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,7 @@ export default async function BrandingSettingsPage() {
   // vista previa correcta en el primer render, sin un parpadeo del generado al
   // subido mientras un fetch del cliente va y vuelve.
   const session = await getSessionOrNull();
+  if (session?.politica["marca.editar"] !== "organizacion") notFound();
   const branding = await getBranding(session?.organizationId);
 
   return (

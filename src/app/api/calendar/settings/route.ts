@@ -21,6 +21,9 @@ export const dynamic = "force-dynamic";
  */
 export const GET = withAuth(async (session) => {
   if (!agendaEnabled()) return agendaDisabledResponse();
+  if (session.politica["negocio.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra configura la agenda del negocio");
+  }
   const settings = await getSettings(session.organizationId);
   return Response.json({ settings });
 });
@@ -56,6 +59,9 @@ const putSchema = z.object({
  */
 export const PUT = withAuth(async (session, req: Request) => {
   if (!agendaEnabled()) return agendaDisabledResponse();
+  if (session.politica["negocio.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra configura la agenda del negocio");
+  }
   const body = await parseBody(req, putSchema);
   if (!body.ok) return body.response;
 

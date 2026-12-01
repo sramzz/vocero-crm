@@ -1,4 +1,6 @@
-import { and, eq, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { dejarEnAtencionHumana } from "@/server/bot/handoff";
+import { barrerReparto } from "@/server/trabajo/worker";
+import { and, eq, inArray, lte, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { getEnv } from "@/lib/env";
@@ -361,24 +363,9 @@ export async function pasarAHumano(
   organizationId: string,
   conversationId: string
 ): Promise<void> {
-  const ahora = new Date();
-  const rows = await getDb()
-    .update(schema.conversation)
-    .set({
-      aiEnabled: false,
-      handoffAt: ahora,
-      handoffReason: "error",
-      updatedAt: ahora,
-    })
-    .where(
-      and(
-        eq(schema.conversation.id, conversationId),
-        eq(schema.conversation.organizationId, organizationId),
-        isNull(schema.conversation.handoffAt)
-      )
-    )
-    .returning({ id: schema.conversation.id });
-  if (!rows[0]) return;
+  const resultado = await dejarEnAtencionHumana(organizationId, conversationId, "error");
+  if (!resultado?.nuevo) return;
+  void barrerReparto();
   publish(organizationId, {
     type: "conversation.updated",
     data: { conversation: { id: conversationId, handoffReason: "error" } },

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { filtroDeAmbito, politicaDelRol, type Politica } from "@/lib/auth/capacidades";
+import { filtroDeAmbito, politicaDelRol, tieneCapacidad, type Politica } from "@/lib/auth/capacidades";
 import { ambitoEquipoSchema, crearCuentaSchema } from "@/server/equipo/validacion";
 
 const { listarSedes, listarNumerosRecepcion, requireSession } = vi.hoisted(() => ({
@@ -19,6 +19,28 @@ describe("capacidad y ámbito de Equipo", () => {
     for (const rol of ["admin", "member", "supervisor"]) {
       expect(politicaDelRol(rol)?.["equipo.crear"]).toBeUndefined();
     }
+  });
+
+  it("conserva el admin de configuración y limita las facultades de canal y marca al propietario", () => {
+    const deNegocio = [
+      "ia.configurar",
+      "agente.perfil.editar",
+      "agente.conocimiento.editar",
+      "lab.configurar",
+      "canales.leer",
+      "negocio.configurar",
+      "respuestas.editar",
+    ] as const;
+    for (const capacidad of deNegocio) {
+      expect(tieneCapacidad("owner", capacidad)).toBe(true);
+      expect(tieneCapacidad("admin", capacidad)).toBe(true);
+      expect(tieneCapacidad("member", capacidad)).toBe(false);
+      expect(tieneCapacidad("supervisor", capacidad)).toBe(false);
+    }
+    expect(tieneCapacidad("owner", "canales.editar")).toBe(true);
+    expect(tieneCapacidad("admin", "canales.editar")).toBe(false);
+    expect(tieneCapacidad("owner", "marca.editar")).toBe(true);
+    expect(tieneCapacidad("admin", "marca.editar")).toBe(false);
   });
 
   it("acepta una política adicional de solo lectura sin agregar condiciones de rol al POST", async () => {

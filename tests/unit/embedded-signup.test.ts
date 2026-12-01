@@ -92,7 +92,7 @@ beforeEach(() => {
   env.META_APP_ID = "1715957376325225";
   env.META_EMBEDDED_CONFIG_ID = "998877";
   env.META_APP_SECRET = "secreto-de-la-app";
-  mocks.session.mockResolvedValue({ organizationId: "org_1", userId: "usr_1", role: "owner" });
+  mocks.session.mockResolvedValue({ organizationId: "org_1", userId: "usr_1", role: "owner", politica: { "negocio.configurar": "organizacion" } });
   mocks.save.mockResolvedValue(undefined);
   mocks.webhook.mockResolvedValue(WEBHOOK_OK);
   mocks.descubrir.mockResolvedValue("163890796811554");
@@ -298,14 +298,14 @@ describe("la ruta /api/settings/whatsapp/embedded", () => {
       graphVersion: "v25.0",
     });
     expect(JSON.stringify(data)).not.toContain("secreto");
-    mocks.session.mockResolvedValue({ organizationId: "org_1", userId: "usr_2", role: "member" });
+    mocks.session.mockResolvedValue({ organizationId: "org_1", userId: "usr_2", role: "member", politica: {} });
     expect(await (await GET()).json()).toEqual({ ready: true, canManage: false });
   });
 
   it("un miembro, otro origen o un cuerpo inválido no llegan a Meta (CA-2)", async () => {
-    mocks.session.mockResolvedValue({ organizationId: "org_1", userId: "usr_2", role: "member" });
+    mocks.session.mockResolvedValue({ organizationId: "org_1", userId: "usr_2", role: "member", politica: {} });
     expect((await post(valido)).status).toBe(403);
-    mocks.session.mockResolvedValue({ organizationId: "org_1", userId: "usr_1", role: "owner" });
+    mocks.session.mockResolvedValue({ organizationId: "org_1", userId: "usr_1", role: "owner", politica: { "negocio.configurar": "organizacion" } });
     expect((await post(valido, "https://evil.test")).status).toBe(403);
     expect((await post({ ...valido, pin: "12" })).status).toBe(422);
     expect(canjes).toHaveLength(0);

@@ -53,7 +53,8 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
 
   try {
     const result = await escribirEnHilo({organizationId: session.organizationId, conversationId: id, actor: session,
-        tramoId: req.headers.get("x-vocero-tramo") ?? undefined}, () => forwardImage({
+        tramoId: req.headers.get("x-vocero-tramo") ?? undefined,
+        version: req.headers.get("x-vocero-version-trabajo") ?? undefined}, () => forwardImage({
       organizationId: session.organizationId,
       conversationId: id,
       ...body.data,

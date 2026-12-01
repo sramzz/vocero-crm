@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
-import { canConfigure } from "@/lib/auth/roles";
 import { newId } from "@/lib/db/ids";
 import { construirEventoOlvido } from "@/server/brains/contract";
 import { avisarOlvido, type ResultadoOlvido } from "@/server/brains/deliver";
 import { publish } from "@/server/events/bus";
 import { eliminarConversacion } from "@/server/inbox/eliminar";
 import { serializeConversation, getConversation, updateConversation } from "@/server/inbox/queries";
+import { conversacionVisible } from "@/server/inbox/acceso-tramos";
+import { trabajoPropio } from "@/server/trabajo/acceso";
 
 export const dynamic = "force-dynamic";
 
@@ -26,8 +27,12 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
     return apiError(404, "not_found", "Conversación no encontrada");
   }
 
-  const updated = await updateConversation(session.organizationId, id, body.data);
-  if (!updated) return apiError(404, "not_found", "Conversación no encontrada");
+  const modificaAtencion = body.data.aiEnabled !== undefined || body.data.reactivate !== undefined;
+  const updated = await updateConversation(session.organizationId, id, body.data,
+    conversacionVisible(session, id, true), modificaAtencion ? trabajoPropio(session, id) : undefined);
+  if (!updated) return modificaAtencion
+    ? apiError(403, "forbidden", "Solo la persona responsable puede cambiar la atención")
+    : apiError(404, "not_found", "Conversación no encontrada");
 
   const row = await getConversation(session, id, true);
   if (row) {
@@ -57,7 +62,7 @@ const FECHA_DE_CITA = new Intl.DateTimeFormat("es-MX", { dateStyle: "long" });
  * (propietario o administrador) y no solo operar la bandeja.
  */
 export const DELETE = withAuth(async (session, req: Request, ctx: Params) => {
-  if (!canConfigure(session.role)) {
+  if (session.role !== "owner") {
     return apiError(
       403,
       "forbidden",

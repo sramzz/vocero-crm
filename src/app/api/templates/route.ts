@@ -36,6 +36,9 @@ const createSchema = z.object({
 });
 
 export const POST = withAuth(async (session, req: Request) => {
+  if (session.politica["negocio.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra la instancia puede crear plantillas de WhatsApp");
+  }
   const body = await parseBody(req, createSchema);
   if (!body.ok) return body.response;
 

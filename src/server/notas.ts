@@ -8,6 +8,7 @@ import { publish } from "@/server/events/bus";
 import type { SessionContext } from "@/lib/auth/session";
 import { ambitoVisible, conversacionVisible, tramoVisible } from "@/server/inbox/acceso-tramos";
 import { asegurarTramo, conConversacionBloqueada } from "@/server/inbox/tramos";
+import { leerTrabajo } from "@/server/trabajo/estado";
 
 /**
  * 050 — Notas internas de una conversación.
@@ -109,6 +110,10 @@ export async function crearNota(
         eq(schema.conversation.id, conversationId), conversacionVisible(quien, conversationId, true)));
     if (!acceso) return null;
     const tramo = await asegurarTramo(tx, conversacion);
+    const trabajo = tramo ? await leerTrabajo(organizationId, conversationId, tx) : null;
+    if (tramo && trabajo?.memberId !== quien.memberId) {
+      throw new NotaError(403, "forbidden", "Solo la persona responsable puede escribir notas");
+    }
     const [nota] = await tx.insert(schema.conversationNote).values({
       id: newId("conversationNote"),
       organizationId,
@@ -129,6 +134,10 @@ export async function crearNota(
 
 export async function borrarNota(quien: Quien, conversationId: string, noteId: string): Promise<void> {
   await comprobarConversacion(quien, conversationId, true);
+  const trabajo = await leerTrabajo(quien.organizationId, conversationId);
+  if (trabajo?.memberId !== quien.memberId) {
+    throw new NotaError(403, "forbidden", "Solo la persona responsable puede borrar notas");
+  }
   const db = getDb();
   const [fila] = await db
     .select()

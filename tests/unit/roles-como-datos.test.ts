@@ -12,7 +12,7 @@ import { personasDelRol } from "@/server/lab/runner";
 /** 034 — Roles como datos: el catálogo, el Calificador y sus personas. */
 describe("el catálogo de herramientas", () => {
   it("las claves son contrato con el cerebro", () => {
-    expect(CLAVES_HERRAMIENTA).toEqual(["ficha", "etapa", "agendar", "reprogramar", "salida", "escalar"]);
+    expect(CLAVES_HERRAMIENTA).toEqual(["ficha", "etapa", "agendar", "reprogramar", "salida", "enrutar", "repartir", "escalar"]);
   });
 
   it("escalar es fija y las de agenda lo dicen", () => {
@@ -20,8 +20,9 @@ describe("el catálogo de herramientas", () => {
     expect(HERRAMIENTAS.filter((h) => h.agenda).map((h) => h.clave)).toEqual(["agendar", "reprogramar"]);
   });
 
-  it("null = todas; una lista vacía deja solo escalar; el orden es el del catálogo", () => {
-    expect(herramientasEfectivas(null)).toEqual([...CLAVES_HERRAMIENTA]);
+  it("null conserva las herramientas anteriores; enrutamiento y reparto se activan en el perfil", () => {
+    expect(herramientasEfectivas(null)).toEqual(["ficha", "etapa", "agendar", "reprogramar", "salida", "escalar"]);
+    expect(herramientasEfectivas(["repartir", "enrutar"])).toEqual(["enrutar", "repartir", "escalar"]);
     expect(herramientasEfectivas([])).toEqual(["escalar"]);
     expect(herramientasEfectivas(["salida", "ficha"])).toEqual(["ficha", "salida", "escalar"]);
   });

@@ -11,6 +11,7 @@ import {
 import { upsertFicha } from "@/server/bot/ficha";
 import { pauseConversations } from "@/server/contacts-import";
 import { contactoVisible } from "@/server/inbox/acceso-tramos";
+import { contactoOperable } from "@/server/trabajo/acceso";
 import { cuentaComoAnuncio } from "@/lib/anuncios";
 import {
   anuncioDelContacto,
@@ -71,6 +72,9 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   if (!await getContactById(session.organizationId, id, contactoVisible(session, id))) {
     return apiError(404, "not_found", "Contacto no encontrado");
   }
+  if (!await getContactById(session.organizationId, id, contactoOperable(session, id))) {
+    return apiError(403, "forbidden", "Solo la persona responsable puede editar este contacto");
+  }
 
   // La ficha va por su propia puerta —la MISMA que usa el cerebro externo en
   // `PUT /api/bot/ficha`— para heredar el merge y las cotas. Escribirla aquí
@@ -106,7 +110,7 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
         schema.contact.organizationId,
         session.organizationId,
         eq(schema.contact.id, id),
-        contactoVisible(session, id)
+        contactoOperable(session, id)
       )
     )
     .returning();

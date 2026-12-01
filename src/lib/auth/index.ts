@@ -24,6 +24,8 @@ const MUTACIONES_ORGANIZACION = [
   "/organization/remove-member",
   "/organization/update-member-role",
   "/organization/leave",
+  "/organization/list-members",
+  "/organization/get-full-organization",
 ];
 
 function createAuth(transaccionEquipo?: TransaccionEquipo) {

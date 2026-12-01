@@ -1,5 +1,4 @@
 import { apiError, parseBody, withAuth } from "@/lib/api";
-import { canConfigure } from "@/lib/auth/roles";
 import {
   borrarRespuesta,
   editarRespuesta,
@@ -13,7 +12,7 @@ type Params = { params: Promise<{ id: string }> };
 
 /** 049 — Editar una respuesta rápida: solo quien configura. */
 export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
-  if (!canConfigure(session.role)) {
+  if (session.politica["respuestas.editar"] !== "organizacion") {
     return apiError(403, "forbidden", "Solo quien administra edita respuestas rápidas");
   }
   const { id } = await ctx.params;
@@ -29,7 +28,7 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
 
 /** Borrar: solo quien configura. */
 export const DELETE = withAuth(async (session, _req: Request, ctx: Params) => {
-  if (!canConfigure(session.role)) {
+  if (session.politica["respuestas.editar"] !== "organizacion") {
     return apiError(403, "forbidden", "Solo quien administra borra respuestas rápidas");
   }
   const { id } = await ctx.params;

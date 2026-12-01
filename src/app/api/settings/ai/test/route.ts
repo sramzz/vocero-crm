@@ -18,6 +18,9 @@ export const dynamic = "force-dynamic";
  * de «recargué saldo» sin pegar la misma llave otra vez.
  */
 export const POST = withAuth(async (session, req: Request) => {
+  if (session.politica["ia.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra puede probar el proveedor de IA");
+  }
   const body = await parseBody(req, aiProbeSchema);
   if (!body.ok) return body.response;
 

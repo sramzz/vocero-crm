@@ -14,6 +14,9 @@ export const dynamic = "force-dynamic";
  * (`soportado: false`) y el modelo se escribe a mano.
  */
 export const POST = withAuth(async (session, req: Request) => {
+  if (session.politica["ia.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra puede consultar modelos");
+  }
   const body = await parseBody(req, aiModelsSchema);
   if (!body.ok) return body.response;
 

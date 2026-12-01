@@ -20,9 +20,12 @@ const haySociales = () => ZERNIO_CHANNELS.some((c) => isChannelEnabled(c));
  */
 export const GET = withAuth(async (session) => {
   if (!haySociales()) return channelDisabledResponse();
+  if (session.politica["canales.leer"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra ve el estado de los canales");
+  }
   return Response.json({
     channels: await channelsStatus(session.organizationId),
-    canManage: session.role === "owner",
+    canManage: session.politica["canales.editar"] === "organizacion",
   });
 });
 
@@ -33,7 +36,7 @@ export const GET = withAuth(async (session) => {
  */
 export const POST = withAuth(async (session) => {
   if (!haySociales()) return channelDisabledResponse();
-  if (session.role !== "owner") {
+  if (session.politica["canales.editar"] !== "organizacion") {
     return apiError(403, "forbidden", "Solo el propietario puede cambiar el webhook");
   }
   const r = await ensureWebhookForOrg(session.organizationId);

@@ -97,6 +97,23 @@
         "x-codigos-409": ["ai_paused", "herramienta_apagada", "etapa_no_permitida", "no_org"]
       }
     },
+    "/api/bot/routing": {
+      "post": {
+        "summary": "Resolver la sede o solicitar atención humana",
+        "description": "Con `enrutar`, compara la respuesta territorial con las reglas del número. Una respuesta desconocida deja el hilo en recepción y la ruta acertada conserva la IA. Con `repartir`, pausa la IA y devuelve la cola o asignación confirmada. Envía cualquier aviso al cliente antes de pedir el handoff. Repite `operationId` con el mismo cuerpo para recuperar el resultado.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "oneOf": [
+          { "type": "object", "additionalProperties": false, "required": ["conversationId", "operationId", "action", "response"], "properties": { "conversationId": { "type": "string" }, "operationId": { "type": "string" }, "action": { "const": "route" }, "response": { "type": "string" } } },
+          { "type": "object", "additionalProperties": false, "required": ["conversationId", "operationId", "action"], "properties": { "conversationId": { "type": "string" }, "operationId": { "type": "string" }, "action": { "const": "handoff" }, "reason": { "type": "string" }, "preferPrevious": { "type": "boolean" } } }
+        ] } } } },
+        "responses": {
+          "200": { "description": "Destino confirmado", "content": { "application/json": { "schema": { "type": "object", "required": ["state", "tramoId"], "properties": { "state": { "type": "string", "enum": ["reception", "routed", "queued", "assigned"] }, "tramoId": { "type": "string" }, "sedeId": { "type": "string" }, "memberId": { "type": "string" } } } } } },
+          "404": { "$ref": "#/components/responses/NoEncontrada" },
+          "409": { "description": "Herramienta apagada, sede ya decidida, IA pausada, Laboratorio, organización ausente o identificador de operación reutilizado con otro cuerpo.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "$ref": "#/components/responses/Invalido" }
+        },
+        "x-codigos-409": ["herramienta_apagada", "destino_decidido", "ai_paused", "sandbox_violation", "no_org", "operacion_reutilizada"]
+      }
+    },
     "/api/bot/handoff": {
       "post": {
         "summary": "Pasar la conversación a una persona",
@@ -250,13 +267,14 @@
           "conversation": { "type": "object", "properties": { "id": { "type": "string" }, "aiEnabled": { "type": "boolean" }, "handoffAt": { "type": ["string", "null"] }, "windowOpen": { "type": "boolean" }, "windowRemainingMs": { "type": ["integer", "null"] } } },
           "lead": { "type": ["object", "null"], "properties": { "id": { "type": "string" }, "stageName": { "type": "string" }, "nextStages": { "type": "array", "description": "038 — A qué etapas puede moverlo el cerebro con `POST /api/bot/stage`: las abiertas después de la actual, en el orden del pipeline. Vacía en la última abierta o en una de cierre.", "items": { "type": "object", "required": ["id", "name"], "properties": { "id": { "type": "string" }, "name": { "type": "string" } } } } } },
           "adOrigen": { "type": ["object", "null"], "description": "031 — De qué anuncio llegó la persona.", "properties": { "headline": { "type": ["string", "null"] }, "body": { "type": ["string", "null"] }, "sourceType": { "type": ["string", "null"] }, "sourceUrl": { "type": ["string", "null"] }, "hasCtwaClid": { "type": "boolean" }, "capturedAt": { "type": "string" } } },
-          "booking": { "type": "object", "description": "Solo con la agenda encendida.", "additionalProperties": true }
+          "booking": { "type": "object", "description": "Solo con la agenda encendida.", "additionalProperties": true },
+          "routing": { "type": "object", "description": "Ámbito vigente de la conversación. En recepción contiene la pregunta y las respuestas configuradas.", "properties": { "state": { "enum": ["reception", "routed"] }, "mode": { "enum": ["dedicated", "shared"] }, "tramoId": { "type": "string" }, "sedeId": { "type": "string" }, "nextOpening": { "type": ["string", "null"], "format": "date-time" }, "question": { "type": ["string", "null"] }, "options": { "type": "array", "items": { "type": "object", "properties": { "response": { "type": "string" }, "sedeId": { "type": "string" }, "sede": { "type": "string" } } } } } }
         }
       },
       "Perfil": {
         "type": "object",
         "properties": {
-          "profile": { "type": "object", "properties": { "name": { "type": "string" }, "tone": { "type": ["string", "null"] }, "instructions": { "type": ["string", "null"] }, "escalationRules": { "type": ["string", "null"] }, "greeting": { "type": ["string", "null"] }, "role": { "type": "string", "description": "034 — El rol del agente.", "examples": ["calificador"] }, "tools": { "type": "array", "description": "034 — Las herramientas encendidas. `escalar` siempre. Sin la llave, enciende todas.", "items": { "type": "string", "enum": ["ficha", "etapa", "agendar", "reprogramar", "salida", "escalar"] } } } },
+          "profile": { "type": "object", "properties": { "name": { "type": "string" }, "tone": { "type": ["string", "null"] }, "instructions": { "type": ["string", "null"] }, "escalationRules": { "type": ["string", "null"] }, "greeting": { "type": ["string", "null"] }, "role": { "type": "string", "description": "034 — El rol del agente.", "examples": ["calificador"] }, "tools": { "type": "array", "description": "Herramientas encendidas. `escalar` siempre. `enrutar` y `repartir` requieren activación explícita.", "items": { "type": "string", "enum": ["ficha", "etapa", "agendar", "reprogramar", "salida", "enrutar", "repartir", "escalar"] } } } },
           "kb": { "type": "string" },
           "resources": { "type": "array", "items": { "type": "object", "properties": { "label": { "type": "string" }, "url": { "type": "string" } } } },
           "llm": {

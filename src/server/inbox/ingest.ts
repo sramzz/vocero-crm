@@ -1,3 +1,4 @@
+import { barrerReparto } from "@/server/trabajo/worker";
 import { and, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -26,7 +27,8 @@ import { registrarAnuncioDeOrigen } from "@/server/attribution/store";
 import { onLeadActivity } from "@/server/inbox/lead-activity";
 import { despachoActivo } from "@/server/brains/config";
 import { despacharAlCerebro } from "@/server/dispatch/encolar";
-import { leerTrabajo, ponerEnCola, saldarEsperaHumana } from "@/server/trabajo/estado";
+import { leerTrabajo, ponerEnCola, registrarCambioTrabajo, saldarEsperaHumana } from "@/server/trabajo/estado";
+import { obtenerPresencia } from "@/server/equipo/presencia";
 import { getWhatsappRoutingConfig } from "@/server/equipo/ruteo-whatsapp";
 import {
   asegurarTramo,
@@ -466,8 +468,23 @@ async function guardarEntrante(conversationId: string, phoneNumberId: string | u
             .where(scoped(schema.agentProfile.organizationId, organizationId))
           : [];
         const trabajo = await leerTrabajo(organizationId, conversationId, tx);
-        if (!perfil?.enabled || trabajo) {
-          await ponerEnCola(tx, { organizationId, conversationId }, waTimestamp ?? mensaje.createdAt);
+        const espera = waTimestamp ?? mensaje.createdAt;
+        if (trabajo?.estado === "espera") {
+          const titular = trabajo.memberId
+            ? await obtenerPresencia({ organizationId, memberId: trabajo.memberId }, tx) : null;
+          const vuelve = titular?.estado === "online";
+          await registrarCambioTrabajo(tx, { organizationId, conversationId }, {
+            estado: vuelve ? "atencion" : "cola", memberId: vuelve ? trabajo.memberId : null,
+            tipo: vuelve ? "cliente_volvio" : "cobertura", enColaAt: trabajo.enColaAt,
+            esperaHumanaAt: trabajo.esperaHumanaAt ?? espera,
+          });
+        } else if (trabajo?.estado === "atencion" && !trabajo.esperaHumanaAt) {
+          const { trabajoConversacion } = schema;
+          await tx.update(trabajoConversacion).set({ esperaHumanaAt: espera })
+            .where(scoped(trabajoConversacion.organizationId, organizationId,
+              eq(trabajoConversacion.conversationId, conversationId)));
+        } else if (!perfil?.enabled) {
+          await ponerEnCola(tx, { organizationId, conversationId }, espera);
         }
       } else {
         await saldarEsperaHumana(tx, organizationId, conversationId);
@@ -569,6 +586,7 @@ export async function ingestInboundMessage(input: {
   // 036 — Quien contesta es el cerebro conectado; sin él, una persona. El
   // 025: `message.id` es lo que el despacho le debe al cerebro.
   if (despachoActivo()) await despacharAlCerebro(conversation.id, organizationId, message.id);
+  void barrerReparto();
 }
 
 function toDate(timestamp: string): Date {

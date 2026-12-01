@@ -1,8 +1,10 @@
 import { asc, desc, eq, gte, lt } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
+import type { SessionContext } from "@/lib/auth/session";
 import type { DateRange } from "@/lib/time/calendar";
 import { addDaysISO, partsInTz, zonedWallClockToUtc } from "@/lib/time/slots";
+import { filtroLecturaCitas } from "@/server/agenda/acceso";
 import { getSettings, type CalendarSettings } from "@/server/agenda/settings";
 
 /** 015 — Listado de citas para la UI, con la hora en la zona del negocio. */
@@ -66,14 +68,43 @@ function baseQuery() {
 /** Las últimas 200 citas: el listado de siempre, para quien no pide rango. */
 export async function listBookings(
   organizationId: string,
+  actor: SessionContext,
   settings?: CalendarSettings
 ): Promise<BookingListItem[]> {
   const resolved = settings ?? (await getSettings(organizationId));
   const rows = await baseQuery()
-    .where(scoped(schema.booking.organizationId, organizationId))
+    .where(
+      scoped(
+        schema.booking.organizationId,
+        organizationId,
+        filtroLecturaCitas(actor)
+      )
+    )
     .orderBy(desc(schema.booking.scheduledAt))
     .limit(LIST_LIMIT);
   return rows.map((r) => toListItem(r, resolved.timezone));
+}
+
+/** Detalle por URL: el mismo ámbito de lectura del calendario. */
+export async function getBookingById(
+  organizationId: string,
+  bookingId: string,
+  actor: SessionContext,
+  settings?: CalendarSettings
+): Promise<BookingListItem | null> {
+  const resolved = settings ?? (await getSettings(organizationId));
+  const rows = await baseQuery()
+    .where(
+      scoped(
+        schema.booking.organizationId,
+        organizationId,
+        eq(schema.booking.id, bookingId),
+        filtroLecturaCitas(actor)
+      )
+    )
+    .limit(1);
+  const row = rows[0];
+  return row ? toListItem(row, resolved.timezone) : null;
 }
 
 /**
@@ -86,6 +117,7 @@ export async function listBookings(
 export async function listBookingsInRange(
   organizationId: string,
   range: DateRange,
+  actor: SessionContext,
   settings?: CalendarSettings
 ): Promise<{ bookings: BookingListItem[]; truncated: boolean }> {
   const resolved = settings ?? (await getSettings(organizationId));
@@ -100,7 +132,8 @@ export async function listBookingsInRange(
         schema.booking.organizationId,
         organizationId,
         gte(schema.booking.scheduledAt, new Date(start.getTime() - LOOKBACK_MS)),
-        lt(schema.booking.scheduledAt, end)
+        lt(schema.booking.scheduledAt, end),
+        filtroLecturaCitas(actor)
       )
     )
     .orderBy(asc(schema.booking.scheduledAt))

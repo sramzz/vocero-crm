@@ -2,13 +2,16 @@ import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { herramientasEfectivas } from "@/lib/agent-roles";
-import { schema } from "@/lib/db";
+import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { registrarHandoff, toHandoffReason } from "@/server/bot/handoff";
 import { getWhatsappRoutingConfig, resolverDestinoWhatsapp } from "@/server/equipo/ruteo-whatsapp";
 import { publish } from "@/server/events/bus";
 import { abrirTramoEnSede, avisarTraslado } from "@/server/inbox/ruteo";
 import { conConversacionBloqueada, tramoVigente, type Tramo } from "@/server/inbox/tramos";
+import { repartirHiloBloqueado } from "@/server/trabajo/reparto";
+import { ponerEnCola } from "@/server/trabajo/estado";
+import { estaEnHorario, horarioDeSede, horarioDeRecepcion, proximaApertura } from "@/server/equipo/horarios";
 
 const id = z.string().trim().min(1).max(200);
 const operacion = { conversationId: id, operationId: id };
@@ -20,14 +23,31 @@ export const operacionRuteoSchema = z.discriminatedUnion("action", [
 
 export async function contextoDeRuteo(organizationId: string, tramo: Tramo | null) {
   if (!tramo) return null;
-  if (tramo.sedeId) return { state: "routed", tramoId: tramo.id, sedeId: tramo.sedeId };
+  const ahora = new Date();
+  if (tramo.sedeId) {
+    const { whatsappRouting } = schema;
+    const [horario, [config]] = await Promise.all([
+      horarioDeSede(organizationId, tramo.sedeId),
+      getDb().select({ mode: whatsappRouting.mode }).from(whatsappRouting)
+        .where(scoped(whatsappRouting.organizationId, organizationId)).limit(1),
+    ]);
+    return {
+      state: "routed", tramoId: tramo.id, sedeId: tramo.sedeId,
+      mode: config?.mode ?? "dedicated",
+      nextOpening: estaEnHorario(ahora, horario) ? null : proximaApertura(ahora, horario)?.toISOString() ?? null,
+    };
+  }
   if (!tramo.phoneNumberId) return null;
-  const config = await getWhatsappRoutingConfig({ organizationId, phoneNumberId: tramo.phoneNumberId });
+  const [config, horario] = await Promise.all([
+    getWhatsappRoutingConfig({ organizationId, phoneNumberId: tramo.phoneNumberId }),
+    horarioDeRecepcion(organizationId, tramo.phoneNumberId),
+  ]);
   return {
     state: "reception",
     mode: "shared",
     tramoId: tramo.id,
     question: config?.mode === "shared" ? config.pregunta : null,
+    nextOpening: estaEnHorario(ahora, horario) ? null : proximaApertura(ahora, horario)?.toISOString() ?? null,
     options: config?.mode === "shared"
       ? config.respuestas.map(({ respuesta, sedeId, sede }) => ({ response: respuesta, sedeId, sede }))
       : [],
@@ -69,7 +89,7 @@ export async function operarRuteo(organizationId: string, datos: z.infer<typeof 
     let avisar = false;
     let cuerpo: unknown;
     if (datos.action === "route" && tramo.phoneNumberId) {
-      const config = await getWhatsappRoutingConfig({ organizationId, phoneNumberId: tramo.phoneNumberId });
+      const config = await getWhatsappRoutingConfig({ organizationId, phoneNumberId: tramo.phoneNumberId }, tx);
       const destino = resolverDestinoWhatsapp(config, datos.response);
       if (destino?.kind === "routed") {
         const nuevo = await abrirTramoEnSede(tx, tramo, {
@@ -81,7 +101,9 @@ export async function operarRuteo(organizationId: string, datos: z.infer<typeof 
         cuerpo = { state: "reception", tramoId: tramo.id };
       }
     } else if (datos.action === "handoff") {
-      const { trabajo, nuevo } = await registrarHandoff(tx, conversacion, toHandoffReason(datos.reason));
+      const { nuevo } = await registrarHandoff(tx, conversacion, toHandoffReason(datos.reason));
+      await ponerEnCola(tx, { organizationId, conversationId }, new Date());
+      const trabajo = await repartirHiloBloqueado(tx, conversacion, { preferPrevious: datos.preferPrevious });
       cuerpo = trabajo?.memberId
         ? { state: "assigned", memberId: trabajo.memberId, tramoId: tramo.id }
         : { state: "queued", tramoId: tramo.id };

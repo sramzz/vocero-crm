@@ -15,6 +15,9 @@ const patchSchema = z.object({
 });
 
 export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
+  if (session.politica["agente.conocimiento.editar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra puede editar el conocimiento del agente");
+  }
   const { id } = await ctx.params;
   const body = await parseBody(req, patchSchema);
   if (!body.ok) return body.response;
@@ -36,6 +39,9 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
 });
 
 export const DELETE = withAuth(async (session, _req: Request, ctx: Params) => {
+  if (session.politica["agente.conocimiento.editar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra puede editar el conocimiento del agente");
+  }
   const { id } = await ctx.params;
   const db = getDb();
   const deleted = await db

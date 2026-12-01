@@ -28,6 +28,7 @@ const importSchema = z.object({
  * escriba después.
  */
 export const POST = withAuth(async (session, req: Request) => {
+  if (session.role !== "owner") return apiError(403, "forbidden", "Solo el propietario puede importar contactos");
   const body = await parseBody(req, importSchema);
   if (!body.ok) return body.response;
 

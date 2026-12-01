@@ -39,8 +39,22 @@ vi.mock("@/lib/env", () => ({ getEnv: () => env }));
 const sesion = vi.hoisted(() => ({ role: "owner" }));
 vi.mock("@/lib/auth/session", () => ({
   UnauthorizedError: class UnauthorizedError extends Error {},
-  requireSession: async () => ({ userId: "usr_1", organizationId: "org_a", role: sesion.role }),
-  getSessionOrNull: async () => ({ userId: "usr_1", organizationId: "org_a", role: sesion.role }),
+  requireSession: async () => ({
+    userId: "usr_1",
+    organizationId: "org_a",
+    role: sesion.role,
+    politica: sesion.role === "owner"
+      ? { "canales.leer": "organizacion", "negocio.configurar": "organizacion" }
+      : {},
+  }),
+  getSessionOrNull: async () => ({
+    userId: "usr_1",
+    organizationId: "org_a",
+    role: sesion.role,
+    politica: sesion.role === "owner"
+      ? { "canales.leer": "organizacion", "negocio.configurar": "organizacion" }
+      : {},
+  }),
 }));
 vi.mock("@/server/channels/enabled", () => ({ isChannelEnabled: () => false }));
 vi.mock("@/server/whatsapp/credentials", () => ({

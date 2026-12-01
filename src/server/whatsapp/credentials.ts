@@ -118,6 +118,11 @@ export async function saveCredentials(input: {
       input.organizationId,
       ne(schema.whatsappRouting.phoneNumberId, input.phoneNumberId)
     ));
+    await tx.delete(schema.horarioRecepcion).where(scoped(
+      schema.horarioRecepcion.organizationId,
+      input.organizationId,
+      ne(schema.horarioRecepcion.phoneNumberId, input.phoneNumberId)
+    ));
     await tx
       .insert(schema.metaCredentials)
       .values({

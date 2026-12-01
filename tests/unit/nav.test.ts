@@ -16,12 +16,11 @@ const labels = (groups: { items: { label: string }[] }[]) =>
   groups.map((g) => g.items.map((i) => i.label));
 
 describe("barra lateral agrupada", () => {
-  it("con todo apagado y como miembro: Trabajo, Agente y Resultados", () => {
+  it("como operador deja Trabajo y Resultados; la configuración queda fuera del menú", () => {
     const groups = appNavGroups({ role: "member" });
-    expect(groups.map((g) => g.title)).toEqual(["Trabajo", "Agente", undefined]);
+    expect(groups.map((g) => g.title)).toEqual(["Trabajo", undefined]);
     expect(labels(groups)).toEqual([
       ["Bandeja", "Pipeline", "Contactos"],
-      ["Agente", "Laboratorio"],
       ["Resultados"],
     ]);
   });
@@ -42,9 +41,11 @@ describe("barra lateral agrupada", () => {
       const agente = appNavGroups({ role })[1]!;
       expect(agente.items[0]).toMatchObject({ href: "/onboarding", label: "Guía de inicio" });
     }
-    for (const role of ["member", null, undefined]) {
-      const agente = appNavGroups({ role })[1]!;
-      expect(agente.items.map((i) => i.href)).not.toContain("/onboarding");
+    for (const role of ["member", "supervisor", null, undefined]) {
+      const hrefs = appNavGroups({ role }).flatMap((g) => g.items).map((i) => i.href);
+      expect(hrefs).not.toContain("/onboarding");
+      expect(hrefs).not.toContain("/agent");
+      expect(hrefs).not.toContain("/lab");
     }
   });
 
@@ -135,6 +136,24 @@ describe("ajustes en tres secciones", () => {
         "/settings/ads",
       ].sort()
     );
+  });
+
+  it("respeta permisos de lectura, edición y configuración heredada", () => {
+    const linksByRole = (role: string) =>
+      links(settingsSections({ role, instagram: true, atribucion: true }));
+
+    expect(linksByRole("owner").Canales).toEqual(["Estado", "WhatsApp", "Instagram"]);
+    expect(linksByRole("owner").Negocio).toContain("Marca");
+
+    expect(linksByRole("admin").Canales).toEqual(["Estado", "WhatsApp"]);
+    expect(linksByRole("admin").Agente).toEqual(["IA"]);
+    expect(linksByRole("admin").Negocio).toEqual([
+      "Apariencia", "Plantillas", "Respuestas rápidas", "Equipo", "Anuncios",
+    ]);
+
+    for (const role of ["member", "supervisor"]) {
+      expect(linksByRole(role)).toEqual({ Negocio: ["Apariencia"] });
+    }
   });
 
   it("el Laboratorio no está en Ajustes: sigue en el menú principal", () => {

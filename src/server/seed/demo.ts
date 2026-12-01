@@ -1,3 +1,4 @@
+import { scoped } from "@/lib/db/tenant";
 import { eq, inArray } from "drizzle-orm";
 import type { getDb } from "@/lib/db";
 import { schema } from "@/lib/db";
@@ -180,6 +181,10 @@ export async function seedDemo(
   const fallbackStage = stages[0]?.id;
   if (!fallbackStage) throw new Error("La organización no tiene etapas");
 
+  const [sede] = await db.select({ id: schema.sede.id }).from(schema.sede)
+    .where(scoped(schema.sede.organizationId, organizationId, eq(schema.sede.predeterminada, true)));
+  if (!sede) throw new Error("La organización no tiene sede predeterminada");
+
   // --- Contactos + conversaciones + mensajes + leads ---
   const now = Date.now();
   let position = 0;
@@ -191,6 +196,7 @@ export async function seedDemo(
       phone: demo.phone,
       waIdentity: demo.phone,
       name: demo.name,
+      sedeId: sede.id,
       notes: demo.notes ?? null,
     });
 
@@ -212,12 +218,20 @@ export async function seedDemo(
       unreadCount: demo.thread[demo.thread.length - 1]?.dir === "in" ? 1 : 0,
     });
 
+    const tramoId = newId("tramo");
+    await db.insert(schema.tramoConversacion).values({
+      id: tramoId, organizationId, conversationId, sedeId: sede.id,
+      abiertoAt: new Date(now - Math.max(...demo.thread.map((m) => m.hoursAgo)) * HOURS),
+      notasContacto: demo.notes ?? null,
+    });
+
     for (const msg of demo.thread) {
       const at = new Date(now - msg.hoursAgo * HOURS);
       await db.insert(schema.message).values({
         id: newId("message"),
         organizationId,
         conversationId,
+        tramoId,
         waMessageId: `wamid.demo.${newId("message")}`,
         direction: msg.dir,
         type: "text",

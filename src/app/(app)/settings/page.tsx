@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
+import { getSessionOrNull } from "@/lib/auth/session";
 
-export default function SettingsPage() {
-  redirect("/settings/whatsapp");
+export default async function SettingsPage() {
+  const session = await getSessionOrNull();
+  redirect(session?.politica["canales.leer"] === "organizacion" ? "/settings/whatsapp" : "/settings/appearance");
 }

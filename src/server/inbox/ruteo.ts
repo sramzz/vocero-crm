@@ -1,3 +1,4 @@
+import { barrerReparto } from "@/server/trabajo/worker";
 import { eq, inArray } from "drizzle-orm";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
@@ -19,7 +20,14 @@ export async function abrirTramoEnSede(tx: TransaccionEquipo, tramo: Tramo, dato
 }) {
   const { organizationId, conversationId } = tramo;
   const fecha = new Date();
-  await tx.update(schema.tramoConversacion).set({ cerradoAt: fecha })
+  const [contacto] = await tx.select({ ficha: schema.contact.ficha, notas: schema.contact.notes })
+    .from(schema.contact).where(scoped(schema.contact.organizationId,
+      organizationId, eq(schema.contact.id, datos.contactId))).for("update");
+  await tx.update(schema.tramoConversacion).set({
+    cerradoAt: fecha,
+    ficha: contacto?.ficha,
+    notasContacto: contacto?.notas,
+  })
     .where(scoped(schema.tramoConversacion.organizationId, organizationId, eq(schema.tramoConversacion.id, tramo.id)));
   const [nuevo] = await tx.insert(schema.tramoConversacion).values({
     id: newId("tramo"),
@@ -83,6 +91,7 @@ export async function moverConversacion(actor: SessionContext, conversationId: s
     return { estado: "ok", tramoId: nuevo.id, movido: true } as const;
   });
   if (resultado?.estado === "ok" && resultado.movido) avisarTraslado(organizationId, conversationId);
+  void barrerReparto();
   return resultado ?? { estado: "no_encontrado" } as const;
 }
 
