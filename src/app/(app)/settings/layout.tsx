@@ -1,6 +1,7 @@
 import { SettingsNav } from "@/components/settings/settings-nav";
 import { filtroDeAmbito } from "@/lib/auth/capacidades";
 import { getSessionOrNull } from "@/lib/auth/session";
+import { getEnv } from "@/lib/env";
 import { agendaEnabled } from "@/server/agenda/flag";
 import { atribucionEnabled } from "@/server/attribution/flag";
 import { isChannelEnabled } from "@/server/channels/enabled";
@@ -14,10 +15,16 @@ export default async function SettingsLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   const session = await getSessionOrNull();
+  const privacidadUrl = getEnv().POLITICA_PRIVACIDAD_URL;
   return (
     <div className="flex h-full flex-col">
-      <header className="border-b px-4 py-3 sm:px-6 sm:py-4">
+      <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b px-4 py-3 sm:px-6 sm:py-4">
         <h2 className="text-[17px] font-bold tracking-tight">Configuración</h2>
+        {privacidadUrl && (
+          <a className="text-sm text-text-2 underline underline-offset-4" href={privacidadUrl}>
+            Política de privacidad
+          </a>
+        )}
       </header>
       {/* En móvil las pestañas van arriba (en fila), no como columna lateral. */}
       <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
