@@ -155,6 +155,23 @@ export function permisoAvisos(): NotificationPermission | "unsupported" {
     : "unsupported";
 }
 
+const avisosDePagina = new Map<string, Notification>();
+
+export async function retirarAvisosSistema(conversationId?: string) {
+  for (const [id, aviso] of avisosDePagina) {
+    if (conversationId && id !== conversationId) continue;
+    aviso.close();
+    avisosDePagina.delete(id);
+  }
+  try {
+    const registro = await navigator.serviceWorker?.getRegistration();
+    const avisos = await registro?.getNotifications(conversationId ? { tag: conversationId } : undefined);
+    for (const aviso of avisos ?? []) aviso.close();
+  } catch {
+    // El navegador puede revocar el permiso con la pestaña abierta.
+  }
+}
+
 /**
  * 056 · D3 — Muestra el aviso del sistema. Con service worker (048) va por
  * `showNotification`, lo único que acepta Chrome en Android; sin él, por
@@ -187,6 +204,10 @@ export async function mostrarAvisoSistema(a: {
   }
   try {
     const n = new Notification(a.titulo, opciones);
+    avisosDePagina.set(a.tag, n);
+    n.onclose = () => {
+      if (avisosDePagina.get(a.tag) === n) avisosDePagina.delete(a.tag);
+    };
     n.onclick = () => {
       window.focus();
       a.alAbrir(a.url);

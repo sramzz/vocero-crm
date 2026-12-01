@@ -29,6 +29,7 @@ import {
   mostrarAvisoSistema,
   permisoAvisos,
   reproducirAviso,
+  retirarAvisosSistema,
   sonidoActivado,
   useDesbloquearAudio,
   useTituloNoLeidos,
@@ -154,8 +155,10 @@ export function AppNav({
     return () => sw.removeEventListener("message", alMensaje);
   }, [router]);
 
+  const revisionAvisos = useRef(0);
   useEvents({
     onMessageNew: async ({ conversationId, message }) => {
+      const revision = revisionAvisos.current;
       const m = message as Parameters<typeof cuerpoAviso>[0] & { direction?: string };
       if (debeSonar({ direction: m.direction, conversationId })) reproducirAviso();
       // 056 · D2 — Se decide ANTES de releer la lista: lo que cuenta es si el
@@ -173,7 +176,8 @@ export function AppNav({
         : await refetchUnread();
       // El nombre sale de la Bandeja: una conversación del Laboratorio no está
       // en la lista y no avisa.
-      const conv = avisar ? lista?.find((c) => c.id === conversationId) : undefined;
+      const conv = avisar && revision === revisionAvisos.current
+        ? lista?.find((c) => c.id === conversationId && !c.soloHistorial) : undefined;
       if (conv) {
         void mostrarAvisoSistema({
           titulo: conv.contact.name,
@@ -186,6 +190,17 @@ export function AppNav({
       }
     },
     onConversationUpdated: () => void refetchUnread(),
+    onConversationScope: ({ conversationId }) => {
+      revisionAvisos.current++;
+      void retirarAvisosSistema(conversationId);
+      void refetchUnread();
+    },
+    onAccessChanged: () => {
+      revisionAvisos.current++;
+      contar([]);
+      void retirarAvisosSistema();
+      void refetchUnread();
+    },
   });
 
   const version = commit ?? { commit: BUILD_COMMIT, verified: BUILD_COMMIT !== "" };

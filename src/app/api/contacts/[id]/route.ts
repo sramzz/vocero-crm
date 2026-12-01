@@ -10,6 +10,7 @@ import {
 } from "@/server/contacts";
 import { upsertFicha } from "@/server/bot/ficha";
 import { pauseConversations } from "@/server/contacts-import";
+import { contactoVisible } from "@/server/inbox/acceso-tramos";
 import { cuentaComoAnuncio } from "@/lib/anuncios";
 import {
   anuncioDelContacto,
@@ -22,7 +23,7 @@ type Params = { params: Promise<{ id: string }> };
 
 export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
   const { id } = await ctx.params;
-  const contact = await getContactById(session.organizationId, id);
+  const contact = await getContactById(session.organizationId, id, contactoVisible(session, id));
   if (!contact) return apiError(404, "not_found", "Contacto no encontrado");
   const [stageRow, anuncio] = await Promise.all([
     getContactStage(session.organizationId, id),
@@ -67,6 +68,9 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   const { id } = await ctx.params;
   const body = await parseBody(req, patchSchema);
   if (!body.ok) return body.response;
+  if (!await getContactById(session.organizationId, id, contactoVisible(session, id))) {
+    return apiError(404, "not_found", "Contacto no encontrado");
+  }
 
   // La ficha va por su propia puerta —la MISMA que usa el cerebro externo en
   // `PUT /api/bot/ficha`— para heredar el merge y las cotas. Escribirla aquí
@@ -76,6 +80,7 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
       organizationId: session.organizationId,
       contactId: id,
       ficha: body.data.ficha,
+      actor: session,
     });
     if (!res) return apiError(404, "not_found", "Contacto no encontrado");
   }
@@ -100,7 +105,8 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
       scoped(
         schema.contact.organizationId,
         session.organizationId,
-        eq(schema.contact.id, id)
+        eq(schema.contact.id, id),
+        contactoVisible(session, id)
       )
     )
     .returning();

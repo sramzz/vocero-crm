@@ -1,10 +1,8 @@
-import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { getDb, schema } from "@/lib/db";
 import { apiError, parseBody } from "@/lib/api";
 import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
 import { publish } from "@/server/events/bus";
-import { toHandoffReason } from "@/server/bot/handoff";
+import { dejarEnAtencionHumana, toHandoffReason } from "@/server/bot/handoff";
 
 export const dynamic = "force-dynamic";
 
@@ -37,36 +35,13 @@ export async function POST(req: Request) {
   const body = await parseBody(req, bodySchema);
   if (!body.ok) return body.response;
 
-  const db = getDb();
-  const rows = await db
-    .select({
-      id: schema.conversation.id,
-      handoffAt: schema.conversation.handoffAt,
-    })
-    .from(schema.conversation)
-    .where(
-      and(
-        eq(schema.conversation.organizationId, organizationId),
-        eq(schema.conversation.id, body.data.conversationId)
-      )
-    )
-    .limit(1);
-  const conv = rows[0];
-  if (!conv) return apiError(404, "not_found", "Conversación no encontrada");
-
-  if (!conv.handoffAt) {
-    await db
-      .update(schema.conversation)
-      .set({
-        aiEnabled: false,
-        handoffAt: new Date(),
-        handoffReason: toHandoffReason(body.data.reason),
-        updatedAt: new Date(),
-      })
-      .where(eq(schema.conversation.id, conv.id));
+  const { conversationId, reason } = body.data;
+  const cambio = await dejarEnAtencionHumana(organizationId, conversationId, toHandoffReason(reason));
+  if (!cambio) return apiError(404, "not_found", "Conversación no encontrada");
+  if (cambio.nuevo) {
     publish(organizationId, {
       type: "conversation.updated",
-      data: { conversation: { id: conv.id } },
+      data: { conversation: { id: conversationId } },
     });
   }
   return Response.json({ ok: true });

@@ -105,6 +105,12 @@ export async function rafagaDe(
   debidos: readonly string[] = []
 ): Promise<MensajeParaEvento[]> {
   const db = getDb();
+  const { tramoConversacion, message } = schema;
+  const tramo = sql`(${db.select({ id: tramoConversacion.id }).from(tramoConversacion)
+    .where(scoped(tramoConversacion.organizationId, organizationId,
+      eq(tramoConversacion.conversationId, conversationId),
+      sql`${tramoConversacion.cerradoAt} is null`))})`;
+  const mismoTramo = sql`${message.tramoId} is not distinct from ${tramo}`;
   const filas = await db
     .select(columnasDelMensaje())
     .from(schema.message)
@@ -116,7 +122,8 @@ export async function rafagaDe(
       scoped(
         schema.message.organizationId,
         organizationId,
-        eq(schema.message.conversationId, conversationId)
+        eq(schema.message.conversationId, conversationId),
+        mismoTramo
       )
     )
     .orderBy(desc(schema.message.createdAt))
@@ -152,12 +159,14 @@ export async function rafagaDe(
           eq(schema.message.conversationId, conversationId),
           eq(schema.message.direction, "in"),
           inArray(schema.message.id, faltan),
+          mismoTramo,
           sql`${schema.message.createdAt} > coalesce((
             select max(s.created_at) from message s
             where s.organization_id = ${organizationId}
               and s.conversation_id = ${conversationId}
               and s.direction = 'out'
               and s.ai_generated = false
+              and s.tramo_id is not distinct from ${message.tramoId}
           ), '-infinity'::timestamp)`
         )
       )

@@ -113,6 +113,11 @@ export async function saveCredentials(input: {
     const { miembroRecepcion } = schema;
     await tx.delete(miembroRecepcion).where(scoped(miembroRecepcion.organizationId,
       input.organizationId, ne(miembroRecepcion.phoneNumberId, input.phoneNumberId)));
+    await tx.delete(schema.whatsappRouting).where(scoped(
+      schema.whatsappRouting.organizationId,
+      input.organizationId,
+      ne(schema.whatsappRouting.phoneNumberId, input.phoneNumberId)
+    ));
     await tx
       .insert(schema.metaCredentials)
       .values({

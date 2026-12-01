@@ -9,7 +9,7 @@ import { newId } from "@/lib/db/ids";
 import { graphRequest, MetaApiError, normalizeRecipient } from "@/lib/meta/client";
 import { destinatarioMeta } from "@/lib/meta/destinatario";
 import { scoped } from "@/lib/db/tenant";
-import { publish } from "@/server/events/bus";
+import { dbDelHilo, escrituraActual, publicarEnHilo } from "@/server/inbox/escritura-hilo";
 import {
   cuentaDePlantillas,
   getCredentialsByOrg,
@@ -417,7 +417,7 @@ export async function sendTemplate(input: {
   templateId: string;
   variables?: string[];
 }): Promise<{ messageId: string }> {
-  const db = getDb();
+  const db = dbDelHilo();
 
   const templates = await db
     .select()
@@ -523,6 +523,8 @@ export async function sendTemplate(input: {
       id: newId("message"),
       organizationId: input.organizationId,
       conversationId: input.conversationId,
+      tramoId: escrituraActual()?.tramo?.id,
+      authorUserId: escrituraActual()?.actor?.userId,
       waMessageId,
       direction: "out",
       type: "template",
@@ -538,7 +540,7 @@ export async function sendTemplate(input: {
     .set({ lastMessageAt: new Date(), updatedAt: new Date() })
     .where(eq(schema.conversation.id, input.conversationId));
 
-  publish(input.organizationId, {
+  publicarEnHilo(input.organizationId, {
     type: "message.new",
     data: {
       conversationId: input.conversationId,

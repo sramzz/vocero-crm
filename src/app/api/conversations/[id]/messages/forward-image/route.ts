@@ -1,3 +1,4 @@
+import { escribirEnHilo, errorEscrituraHilo } from "@/server/inbox/escritura-hilo";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { getConversation } from "@/server/inbox/queries";
@@ -39,7 +40,7 @@ const SEND_ERROR_STATUS: Record<SendError["code"], number> = {
  */
 export const POST = withAuth(async (session, req: Request, ctx: Params) => {
   const { id } = await ctx.params;
-  const target = await getConversation(session.organizationId, id);
+  const target = await getConversation(session, id, true);
   if (!target) return apiError(404, "not_found", "Conversación no encontrada");
   if (target.conversation.isTest) {
     return apiError(403, "sandbox_violation", "No se reenvían imágenes al Laboratorio");
@@ -51,13 +52,16 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
   if (!body.ok) return body.response;
 
   try {
-    const result = await forwardImage({
+    const result = await escribirEnHilo({organizationId: session.organizationId, conversationId: id, actor: session,
+        tramoId: req.headers.get("x-vocero-tramo") ?? undefined}, () => forwardImage({
       organizationId: session.organizationId,
       conversationId: id,
       ...body.data,
-    });
+    }));
     return Response.json({ messageId: result.messageId }, { status: 201 });
   } catch (err) {
+    const alcance = errorEscrituraHilo(err);
+    if (alcance) return alcance;
     if (err instanceof ForwardImageError) return apiError(err.status, err.code, err.message);
     if (err instanceof MediaValidationError) {
       return apiError(err.code === "too_large" ? 413 : 415, err.code, err.message);

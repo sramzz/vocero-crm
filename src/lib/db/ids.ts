@@ -7,6 +7,7 @@ const prefixes = {
   organization: "org",
   member: "mem",
   sede: "sede",
+  tramo: "tr",
   contact: "ct",
   conversation: "cv",
   message: "msg",

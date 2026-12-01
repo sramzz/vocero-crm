@@ -1,6 +1,6 @@
 export async function guardarEquipo(
   ruta: string,
-  method: "POST" | "PATCH",
+  method: "POST" | "PATCH" | "PUT",
   datos: object,
   mensaje: string
 ): Promise<string | null> {

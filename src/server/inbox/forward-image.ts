@@ -1,3 +1,5 @@
+import { escrituraActual } from "@/server/inbox/escritura-hilo";
+import { tramoVisible } from "@/server/inbox/acceso-tramos";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -32,6 +34,7 @@ export async function forwardImage(input: {
   sourceMessageId: string;
   caption?: string;
 }): Promise<{ messageId: string }> {
+  const actor = escrituraActual()?.actor;
   const rows = await getDb()
     .select({
       message: schema.message,
@@ -57,7 +60,9 @@ export async function forwardImage(input: {
       scoped(
         schema.message.organizationId,
         input.organizationId,
-        eq(schema.message.id, input.sourceMessageId)
+        eq(schema.message.id, input.sourceMessageId),
+        actor && actor.politica["tramo.leer"] !== "organizacion"
+          ? tramoVisible(actor, schema.message.tramoId) : undefined
       )
     )
     .limit(1);

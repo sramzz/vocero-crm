@@ -2,6 +2,9 @@ import { apiError } from "@/lib/api";
 import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
 import { getCredentialsByOrg } from "@/server/whatsapp/credentials";
 import { downloadGraphMedia, MediaFetchError } from "@/server/whatsapp/media";
+import { and, eq, isNull } from "drizzle-orm";
+import { getDb, schema } from "@/lib/db";
+import { scoped } from "@/lib/db/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +38,16 @@ export async function GET(
   if (!/^[\w.-]{1,64}$/.test(mediaId)) {
     return apiError(422, "invalid", "mediaId inválido");
   }
+  const { message, mediaAsset, tramoConversacion } = schema;
+  const [adjunto] = await getDb().select({ id: mediaAsset.id }).from(mediaAsset)
+    .innerJoin(message, and(eq(message.organizationId, mediaAsset.organizationId),
+      eq(message.mediaAssetId, mediaAsset.id)))
+    .innerJoin(tramoConversacion, and(eq(tramoConversacion.organizationId, message.organizationId),
+      eq(tramoConversacion.id, message.tramoId)))
+    .where(scoped(mediaAsset.organizationId, organizationId,
+      eq(mediaAsset.waMediaId, mediaId), eq(message.direction, "in"), isNull(tramoConversacion.cerradoAt)))
+    .limit(1);
+  if (!adjunto) return apiError(404, "not_found", "Adjunto no encontrado");
 
   try {
     const { data, mimeType } = await downloadGraphMedia(

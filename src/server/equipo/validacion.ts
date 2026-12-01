@@ -38,3 +38,20 @@ export const editarRecepcionSchema = z.object({
   phoneNumberId: identificador,
   permitir: z.boolean(),
 }).strict();
+
+const reglaWhatsappSchema = z.object({
+  respuesta: z.string().trim().min(1).max(120),
+  sedeId: identificador,
+}).strict();
+
+export const configuracionWhatsappSchema = z.discriminatedUnion("mode", [
+  z.object({
+    mode: z.literal("dedicated"),
+    sedeId: identificador,
+  }).strict(),
+  z.object({
+    mode: z.literal("shared"),
+    pregunta: z.string().trim().min(1).max(500),
+    respuestas: z.array(reglaWhatsappSchema).min(1).max(100),
+  }).strict(),
+]);

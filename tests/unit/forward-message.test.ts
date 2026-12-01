@@ -42,6 +42,10 @@ vi.mock("@/server/inbox/send", async (original) => ({
   sendText: mocks.sendText,
 }));
 vi.mock("@/server/inbox/queries", () => ({ getConversation: mocks.conversation }));
+vi.mock("@/server/inbox/escritura-hilo", async (original) => ({
+  ...(await original<typeof import("@/server/inbox/escritura-hilo")>()),
+  escribirEnHilo: (_: unknown, ejecutar: () => Promise<unknown>) => ejecutar(),
+}));
 vi.mock("@/lib/auth/session", async (original) => ({
   ...(await original<typeof import("@/lib/auth/session")>()),
   requireSession: mocks.session,

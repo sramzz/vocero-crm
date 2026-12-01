@@ -250,6 +250,78 @@ try {
   assert.deepEqual(await api(propietario, "/api/dev/wa-mock/outbox", 200), outboxInicial);
   console.log("✓ T08: concesión, revocación, rechazo de número ajeno y reemplazo sin trasladar permisos");
 
+  const apiRuteo = "/api/settings/whatsapp/routing";
+  const dedicacion = (sedeId) => ({ phoneNumberId: numero, configuracion: { mode: "dedicated", sedeId } });
+  await api(anna, apiRuteo, 403);
+  await api(anna, apiRuteo, 403, { method: "PUT", data: dedicacion(ids.Centro) });
+  await api(propietario, apiRuteo, 200, { method: "PUT", data: dedicacion(ids.Centro) });
+  assert.deepEqual((await api(propietario, apiRuteo, 200)).config,
+    { mode: "dedicated", sedeId: ids.Centro });
+
+  const recepcionAjena = { mode: "dedicated", sedeId: "sede_ajena" };
+  await api(propietario, apiRuteo, 404, {
+    method: "PUT", data: { phoneNumberId: numero, configuracion: recepcionAjena },
+  });
+  await pagina.goto("/settings/whatsapp");
+  await pagina.getByRole("heading", { name: "Recepción por sede" }).waitFor();
+  await pagina.getByLabel("Sede del número").selectOption(ids.Norte);
+  await pagina.getByRole("button", { name: "Guardar recepción" }).click();
+  await pagina.getByRole("status").filter({ hasText: "Configuración guardada" }).waitFor();
+  await pagina.reload();
+  assert.equal(await pagina.getByLabel("Sede del número").inputValue(), ids.Norte);
+  assert.deepEqual((await api(propietario, apiRuteo, 200)).config,
+    { mode: "dedicated", sedeId: ids.Norte });
+  console.log("✓ T10: regla dedicada visible tras recargar y sede ajena rechazada");
+
+  await pagina.getByRole("radio", { name: "Este número se comparte entre varias sedes" }).check();
+  const pregunta = pagina.getByLabel("Pregunta para identificar la sede");
+  await pregunta.fill("¿En qué ciudad te encuentras?");
+  await pagina.getByRole("button", { name: "Añadir respuesta" }).click();
+  await pagina.getByRole("button", { name: "Añadir respuesta" }).click();
+  await pagina.getByRole("button", { name: "Añadir respuesta" }).click();
+  const respuestas = pagina.getByLabel("Ciudad o respuesta");
+  const sedesRespuesta = pagina.getByLabel("Sede asignada");
+  for (const [index, [ciudad, sedeId]] of [
+    ["Cali", ids.Norte], ["Palmira", ids.Norte], ["Bogotá", ids.Centro],
+  ].entries()) {
+    await respuestas.nth(index).fill(ciudad);
+    await sedesRespuesta.nth(index).selectOption(sedeId);
+  }
+  await pagina.getByRole("button", { name: "Guardar recepción" }).click();
+  await pagina.getByRole("status").filter({ hasText: "Configuración guardada" }).waitFor();
+  await pagina.reload();
+  assert.equal(await pregunta.inputValue(), "¿En qué ciudad te encuentras?");
+  assert.deepEqual(await Promise.all([0, 1, 2].map(async (index) => [
+    await respuestas.nth(index).inputValue(),
+    await sedesRespuesta.nth(index).inputValue(),
+  ])), [["Cali", ids.Norte], ["Palmira", ids.Norte], ["Bogotá", ids.Centro]]);
+
+  const compartida = (reglas) => ({
+    phoneNumberId: numero,
+    configuracion: {
+      mode: "shared",
+      pregunta: "¿En qué ciudad te encuentras?",
+      respuestas: reglas,
+    },
+  });
+  const configuracionCompartida = await api(propietario, apiRuteo, 200);
+  assert.equal(configuracionCompartida.config.mode, "shared");
+  assert.deepEqual(configuracionCompartida.config.respuestas.map(({ respuesta, normalizada, sedeId }) =>
+    [respuesta, normalizada, sedeId]), [
+    ["Cali", "cali", ids.Norte],
+    ["Palmira", "palmira", ids.Norte],
+    ["Bogotá", "bogota", ids.Centro],
+  ]);
+  await api(propietario, apiRuteo, 422, {
+    method: "PUT",
+    data: compartida([
+      { respuesta: "Bogotá", sedeId: ids.Centro },
+      { respuesta: " BOGOTA! ", sedeId: ids.Norte },
+    ]),
+  });
+  assert.deepEqual((await api(propietario, apiRuteo, 200)).config, configuracionCompartida.config);
+  console.log("✓ T11: varias respuestas por sede, recarga y equivalencias normalizadas rechazadas");
+
   await sql`UPDATE member SET role = 'desconocido' WHERE id = ${solId}`;
   await api(sol, "/api/settings/sedes", 401);
   await api(sol, "/api/settings/team/recepcion", 401);

@@ -1,3 +1,4 @@
+import { escribirEnHilo, errorEscrituraHilo } from "@/server/inbox/escritura-hilo";
 import {
   MAX_TEXT_CHARS_ANY_CHANNEL,
   TEXT_TOO_LONG_ANY_CHANNEL,
@@ -7,6 +8,8 @@ import { apiError, parseBody, withAuth } from "@/lib/api";
 import { getConversation, listMessages } from "@/server/inbox/queries";
 import { serializeMessage } from "@/server/inbox/ingest";
 import { resolverCitas } from "@/server/inbox/quotes";
+import { tramoVisible } from "@/server/inbox/acceso-tramos";
+import { schema } from "@/lib/db";
 import { SendError, sendStructured, sendText } from "@/server/inbox/send";
 
 export const dynamic = "force-dynamic";
@@ -15,21 +18,22 @@ type Params = { params: Promise<{ id: string }> };
 
 export const GET = withAuth(async (session, req: Request, ctx: Params) => {
   const { id } = await ctx.params;
-  const row = await getConversation(session.organizationId, id);
+  const row = await getConversation(session, id);
   if (!row) return apiError(404, "not_found", "Conversación no encontrada");
 
   const url = new URL(req.url);
   const sinceParam = url.searchParams.get("since");
   const since = sinceParam ? new Date(sinceParam) : undefined;
   const messages = await listMessages(
-    session.organizationId,
+    session,
     id,
     since && !Number.isNaN(since.getTime()) ? since : undefined
   );
   // 039: las citas del hilo se resuelven en un solo query.
   const citas = await resolverCitas(
     session.organizationId,
-    messages.map((r) => r.message)
+    messages.map((r) => r.message),
+    session.politica["tramo.leer"] === "organizacion" ? undefined : tramoVisible(session, schema.message.tramoId),
   );
   return Response.json({
     messages: messages.map((r) =>
@@ -97,36 +101,45 @@ const SEND_ERROR_STATUS: Record<SendError["code"], number> = {
 
 export const POST = withAuth(async (session, req: Request, ctx: Params) => {
   const { id } = await ctx.params;
+  if (!await getConversation(session, id, true)) {
+    return apiError(404, "not_found", "Conversación no encontrada");
+  }
   const body = await parseBody(req, sendSchema);
   if (!body.ok) return body.response;
 
   try {
     const data = body.data;
-    const result =
+    const result = await escribirEnHilo({
+      organizationId: session.organizationId, conversationId: id, actor: session,
+      tramoId: req.headers.get("x-vocero-tramo") ?? undefined,
+    }, () =>
       "text" in data
-        ? await sendText({
+        ? sendText({
             conversationId: id,
             organizationId: session.organizationId,
             text: data.text,
             replyToMessageId: data.replyToMessageId,
           })
         : data.type === "location"
-          ? await sendStructured({
+          ? sendStructured({
               conversationId: id,
               organizationId: session.organizationId,
               kind: "location",
               location: data.location,
               replyToMessageId: data.replyToMessageId,
             })
-          : await sendStructured({
+          : sendStructured({
               conversationId: id,
               organizationId: session.organizationId,
               kind: "contacts",
               contacts: data.contacts,
               replyToMessageId: data.replyToMessageId,
-            });
+            })
+    );
     return Response.json({ messageId: result.messageId });
   } catch (err) {
+    const alcance = errorEscrituraHilo(err);
+    if (alcance) return alcance;
     if (err instanceof SendError) {
       return apiError(SEND_ERROR_STATUS[err.code], err.code, err.message);
     }

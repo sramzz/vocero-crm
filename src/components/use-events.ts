@@ -26,6 +26,8 @@ export type EventHandlers = {
     contactId: string;
     contactDeleted: boolean;
   }) => void;
+  onConversationScope?: (data: { conversationId: string }) => void;
+  onAccessChanged?: () => void;
   onLabRun?: (data: {
     runId: string;
     status: string;
@@ -93,6 +95,10 @@ export function useEvents(handlers: EventHandlers): void {
       listen(es, "conversation.deleted", (d) =>
         handlersRef.current.onConversationDeleted?.(d as never)
       );
+      listen(es, "conversation.scope", (d) =>
+        handlersRef.current.onConversationScope?.(d as { conversationId: string })
+      );
+      listen(es, "access.changed", () => handlersRef.current.onAccessChanged?.());
       listen(es, "lab.run", (d) => handlersRef.current.onLabRun?.(d as never));
       listen(es, "booking.updated", (d) =>
         handlersRef.current.onBookingUpdated?.(d as never)

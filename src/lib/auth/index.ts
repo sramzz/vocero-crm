@@ -54,7 +54,7 @@ function createAuth(transaccionEquipo?: TransaccionEquipo) {
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         // Rate limit por IP en login/registro (FR-062): 10 / 10 min → 429.
-        if (!transaccionEquipo && RATE_LIMITED_PATHS.has(ctx.path)) {
+        if (RATE_LIMITED_PATHS.has(ctx.path)) {
           const ip = clientIp(ctx.headers);
           const result = checkRateLimit(`${ctx.path}:${ip}`, AUTH_RATE_LIMIT);
           if (!result.allowed) {

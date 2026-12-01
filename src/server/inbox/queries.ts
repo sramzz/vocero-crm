@@ -1,9 +1,11 @@
-import { and, desc, eq, gt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { isWindowOpen, replyWindow, windowRemainingMs } from "@/server/inbox/window";
 import { capabilitiesFor, windowMsFor } from "@/server/channels/capabilities";
 import type { ConversationDto } from "@/lib/types";
+import { ambitoVisible, conversacionVisible, tramoVisible } from "@/server/inbox/acceso-tramos";
 
 /**
  * 018 — El anuncio de origen viaja con la conversación. La llave única
@@ -40,21 +42,34 @@ function aAnuncioDeLista(
 }
 
 export async function listConversations(
-  organizationId: string,
+  actor: SessionContext,
   since?: Date
 ): Promise<ConversationDto[]> {
+  const { organizationId } = actor;
   const db = getDb();
+  const { message, tramoConversacion } = schema;
+  const todoElHistorial = actor.politica["tramo.leer"] === "organizacion";
+  const visible = todoElHistorial ? sql`true` : tramoVisible(actor, message.tramoId);
   // 064 — `organization_id` primero: es la primera columna de
   // `message_org_conv_idx`. Sin ella Postgres recorre TODOS los mensajes por
   // cada conversación de la lista (segundos con unas decenas de miles).
   const previewSql = sql<string | null>`(
-    select coalesce(m.text, m.type)
-    from message m
-    where m.organization_id = ${schema.conversation.organizationId}
-      and m.conversation_id = ${schema.conversation.id}
-    order by m.created_at desc
+    select coalesce(${message.text}, ${message.type})
+    from ${message}
+    where ${message.organizationId} = ${schema.conversation.organizationId}
+      and ${message.conversationId} = ${schema.conversation.id} and ${visible}
+    order by ${message.createdAt} desc
     limit 1
   )`;
+  const vigente = db.select({
+    id: tramoConversacion.id,
+    sedeId: tramoConversacion.sedeId,
+    phoneNumberId: tramoConversacion.phoneNumberId,
+  }).from(tramoConversacion)
+    .where(scoped(tramoConversacion.organizationId, organizationId,
+      eq(tramoConversacion.conversationId, schema.conversation.id),
+      isNull(tramoConversacion.cerradoAt), ambitoVisible(actor)))
+    .as("tramo_vigente");
   const stageSql = sql<string | null>`(
     select s.name from lead l
     join pipeline_stage s on s.id = l.stage_id
@@ -69,6 +84,7 @@ export async function listConversations(
       preview: previewSql,
       stageName: stageSql,
       anuncio: anuncioDeLista,
+      tramo: { id: vigente.id, sedeId: vigente.sedeId, phoneNumberId: vigente.phoneNumberId },
     })
     .from(schema.conversation)
     .innerJoin(
@@ -76,31 +92,39 @@ export async function listConversations(
       eq(schema.conversation.contactId, schema.contact.id)
     )
     .leftJoin(schema.adAttribution, anuncioDeLaConversacion)
+    .leftJoinLateral(vigente, sql`true`)
     .where(
       scoped(
         schema.conversation.organizationId,
         organizationId,
         eq(schema.conversation.isTest, false),
+        conversacionVisible(actor, schema.conversation.id),
         since ? gt(schema.conversation.updatedAt, since) : undefined
       )
     )
     .orderBy(desc(sql`coalesce(${schema.conversation.lastMessageAt}, ${schema.conversation.createdAt})`));
 
-  return rows.map((r) =>
-    serializeConversation(
-      r.conversation,
-      r.contact,
-      r.preview,
-      r.stageName,
-      aAnuncioDeLista(r.anuncio)
-    )
-  );
+  return rows.map((r) => {
+    const soloHistorial = !r.tramo && !todoElHistorial;
+    const conversacion = soloHistorial ? {
+      ...r.conversation, lastInboundAt: null, lastMessageAt: null, unreadCount: 0,
+      handoffAt: null, handoffReason: null, aiEnabled: false,
+    } : r.conversation;
+    return {
+      ...serializeConversation(conversacion, r.contact, r.preview,
+        soloHistorial ? null : r.stageName, todoElHistorial ? aAnuncioDeLista(r.anuncio) : null),
+      tramo: r.tramo,
+      soloHistorial,
+    };
+  });
 }
 
 export async function getConversation(
-  organizationId: string,
-  conversationId: string
+  actor: SessionContext,
+  conversationId: string,
+  vigente = false
 ) {
+  const { organizationId } = actor;
   const db = getDb();
   const rows = await db
     .select({
@@ -118,7 +142,8 @@ export async function getConversation(
       scoped(
         schema.conversation.organizationId,
         organizationId,
-        eq(schema.conversation.id, conversationId)
+        eq(schema.conversation.id, conversationId),
+        conversacionVisible(actor, schema.conversation.id, vigente)
       )
     )
     .limit(1);
@@ -127,10 +152,11 @@ export async function getConversation(
 }
 
 export async function listMessages(
-  organizationId: string,
+  actor: SessionContext,
   conversationId: string,
   since?: Date
 ) {
+  const { organizationId } = actor;
   const db = getDb();
   return db
     .select({ message: schema.message, media: schema.mediaAsset })
@@ -144,6 +170,7 @@ export async function listMessages(
         schema.message.organizationId,
         organizationId,
         eq(schema.message.conversationId, conversationId),
+        actor.politica["tramo.leer"] === "organizacion" ? undefined : tramoVisible(actor, schema.message.tramoId),
         since ? gt(schema.message.createdAt, since) : undefined
       )
     )

@@ -16,6 +16,7 @@
 export type ConversacionDeLista = {
   id: string;
   unreadCount: number;
+  soloHistorial?: boolean;
   contact: { name: string; phone: string | null };
 };
 

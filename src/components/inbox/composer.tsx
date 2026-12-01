@@ -384,7 +384,7 @@ export function Composer({
       if (replyTo) form.set("replyToMessageId", replyTo.id);
       const err = await apiSend(
         `/api/conversations/${conversation.id}/messages/media`,
-        { method: "POST", body: form }
+        { method: "POST", body: form, headers: conversation.tramo ? { "x-vocero-tramo": conversation.tramo.id } : {} }
       );
       setSending(false);
       mediaSending.current = false;
@@ -436,6 +436,7 @@ export function Composer({
     const err = await apiSend(`/api/conversations/${conversation.id}/messages/media`, {
       method: "POST",
       body: form,
+      headers: conversation.tramo ? { "x-vocero-tramo": conversation.tramo.id } : {},
     });
     setSending(false);
     mediaSending.current = false;
@@ -492,6 +493,17 @@ export function Composer({
     setGuardandoNota(false);
     if (err) setError(err);
     else setNota("");
+  }
+
+  if (conversation.soloHistorial) {
+    return (
+      <div className="thread-bg flex min-h-0 flex-1 flex-col bg-chat lg:tarjeta">
+        {children}
+        <p className="border-t bg-background px-4 py-3 text-sm text-muted-foreground">
+          Historial de tu sede · Solo lectura
+        </p>
+      </div>
+    );
   }
 
   if (onNota && modo === "nota") {
@@ -611,7 +623,7 @@ export function Composer({
             </p>
           </div>
         </div>
-        <TemplateSender conversationId={conversation.id} onSent={onSent} />
+        <TemplateSender conversationId={conversation.id} tramoId={conversation.tramo?.id} onSent={onSent} />
       </div>,
       true
     );

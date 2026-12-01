@@ -1,3 +1,4 @@
+import { escribirEnHilo, errorEscrituraHilo } from "@/server/inbox/escritura-hilo";
 import {
   MAX_TEXT_CHARS_ANY_CHANNEL,
   TEXT_TOO_LONG_ANY_CHANNEL,
@@ -78,14 +79,16 @@ export async function POST(req: Request) {
   }
 
   try {
-    const result = await sendText({
+    const result = await escribirEnHilo({ organizationId, conversationId: body.data.conversationId }, () => sendText({
       conversationId: body.data.conversationId,
       organizationId,
       text: body.data.text,
       aiGenerated: true,
-    });
+    }));
     return Response.json({ messageId: result.messageId });
   } catch (err) {
+    const alcance = errorEscrituraHilo(err);
+    if (alcance) return alcance;
     if (err instanceof SendError) {
       if (err.code === "window_closed") {
         return apiError(409, "window_closed", err.message);

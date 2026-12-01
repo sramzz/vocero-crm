@@ -9,6 +9,8 @@ import { windowMsFor } from "@/server/channels/capabilities";
 import { citasParaContexto } from "@/server/agenda/context";
 import { anuncioDelContacto } from "@/server/attribution/store";
 import { siguientesDelLead } from "@/server/bot/stage";
+import { contextoDeRuteo } from "@/server/bot/routing";
+import { tramoVigente } from "@/server/inbox/tramos";
 
 export const dynamic = "force-dynamic";
 
@@ -102,7 +104,7 @@ export async function GET(req: Request) {
     return apiError(404, "not_found", "Conversación no encontrada");
   }
 
-  const [leadRows, booking, anuncio] = await Promise.all([
+  const [leadRows, booking, anuncio, tramo] = await Promise.all([
     db
       .select({ lead: schema.lead, stage: schema.pipelineStage })
       .from(schema.lead)
@@ -119,6 +121,7 @@ export async function GET(req: Request) {
       .limit(1),
     citasParaContexto(organizationId, contact.id),
     anuncioDelContacto(organizationId, contact.id),
+    conversation.isTest ? null : tramoVigente(organizationId, conversation.id),
   ]);
   const nextStages = leadRows[0]
     ? await siguientesDelLead(organizationId, leadRows[0].lead.stageId)
@@ -134,7 +137,7 @@ export async function GET(req: Request) {
       waIdentity: contact.waIdentity,
       channel: contact.channel,
       phone: contact.phone,
-      ficha: serializeFicha(contact),
+      ficha: serializeFicha(tramo ? { ...contact, ficha: tramo.ficha } : contact),
     },
     conversation: {
       id: conversation.id,
@@ -173,5 +176,6 @@ export async function GET(req: Request) {
      * y uno que no lo lee no cambia. Aditivo.
      */
     ...(booking ? { booking } : {}),
+    ...(tramo ? { routing: await contextoDeRuteo(organizationId, tramo) } : {}),
   });
 }

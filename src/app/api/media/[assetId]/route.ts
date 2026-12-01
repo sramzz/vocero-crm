@@ -1,9 +1,10 @@
-import { eq } from "drizzle-orm";
+import { eq, exists } from "drizzle-orm";
 import { apiError, withAuth } from "@/lib/api";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { ensureAssetAvailable, leerAdjunto } from "@/server/whatsapp/media";
 import { mediaResponseHeaders } from "@/server/whatsapp/media-headers";
+import { tramoVisible } from "@/server/inbox/acceso-tramos";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,10 @@ export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
   }
 
   const db = getDb();
+  const { message } = schema;
+  const mensajeVisible = db.select({ id: message.id }).from(message)
+    .where(scoped(message.organizationId, session.organizationId,
+      eq(message.mediaAssetId, assetId), tramoVisible(session, message.tramoId)));
   const rows = await db
     .select()
     .from(schema.mediaAsset)
@@ -29,7 +34,8 @@ export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
       scoped(
         schema.mediaAsset.organizationId,
         session.organizationId,
-        eq(schema.mediaAsset.id, assetId)
+        eq(schema.mediaAsset.id, assetId),
+        session.politica["tramo.leer"] === "organizacion" ? undefined : exists(mensajeVisible)
       )
     )
     .limit(1);
@@ -64,6 +70,6 @@ export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
   }
   // #78: nosniff + CSP sandbox siempre; inline solo para lo previsualizable.
   return new Response(new Uint8Array(leido.data), {
-    headers: mediaResponseHeaders(leido.asset, leido.data.byteLength),
+    headers: { ...mediaResponseHeaders(leido.asset, leido.data.byteLength), "cache-control": "private, no-store" },
   });
 });

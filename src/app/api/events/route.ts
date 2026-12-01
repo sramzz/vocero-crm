@@ -1,5 +1,6 @@
 import { requireSession, UnauthorizedError } from "@/lib/auth/session";
 import { subscribe } from "@/server/events/bus";
+import { actorActual, eventoVisible } from "@/server/events/visibilidad";
 
 /**
  * Canal SSE de la bandeja (contrato sse.md).
@@ -37,17 +38,31 @@ export async function GET(req: Request) {
 
       send(`: conectado\n\n`);
 
+      let cerrada = false;
+      let pendientes = Promise.resolve();
       const unsubscribe = subscribe(organizationId, (event) => {
-        send(
-          `event: ${event.type}\n` +
-            `id: ${Date.now()}\n` +
-            `data: ${JSON.stringify(event.data)}\n\n`
-        );
+        pendientes = pendientes.then(async () => {
+          if (cerrada) return;
+          const actor = await actorActual(session);
+          if (!actor) {
+            send("event: access.changed\ndata: {}\n\n");
+            cleanup?.();
+            return;
+          }
+          const visible = await eventoVisible(actor, event);
+          if (!visible || cerrada) return;
+          send(
+            `event: ${visible.type}\n` +
+              `id: ${Date.now()}\n` +
+              `data: ${JSON.stringify(visible.data)}\n\n`
+          );
+        }).catch(() => cleanup?.());
       });
 
       const heartbeat = setInterval(() => send(`: ping\n\n`), HEARTBEAT_MS);
 
       cleanup = () => {
+        cerrada = true;
         clearInterval(heartbeat);
         unsubscribe();
         try {

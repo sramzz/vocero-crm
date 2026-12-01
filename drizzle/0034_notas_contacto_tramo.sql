@@ -1,0 +1,1 @@
+ALTER TABLE "tramo_conversacion" ADD COLUMN "notas_contacto" text;

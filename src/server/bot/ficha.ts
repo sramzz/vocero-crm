@@ -1,6 +1,8 @@
-import { eq } from "drizzle-orm";
+import { eq, isNull } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
+import type { SessionContext } from "@/lib/auth/session";
+import { contactoVisible } from "@/server/inbox/acceso-tramos";
 
 /**
  * Ficha de calificación del lead: lo que el cerebro externo va descubriendo
@@ -88,6 +90,7 @@ export async function upsertFicha(input: {
   organizationId: string;
   contactId: string;
   ficha: FichaInput;
+  actor?: SessionContext;
 }): Promise<{ ficha: Ficha } | null> {
   const db = getDb();
   const patch = normalizeFicha(input.ficha);
@@ -102,21 +105,25 @@ export async function upsertFicha(input: {
     eq(schema.contact.id, input.contactId)
   );
 
-  const rows = await db
-    .select({ ficha: schema.contact.ficha })
-    .from(schema.contact)
-    .where(alcance)
-    .limit(1);
-  if (!rows[0]) return null;
+  return db.transaction(async (tx) => {
+    const { contact, conversation, tramoConversacion } = schema;
+    const [conversacion] = await tx.select({ id: conversation.id }).from(conversation)
+      .where(scoped(conversation.organizationId, input.organizationId,
+        eq(conversation.contactId, input.contactId), eq(conversation.isTest, false))).for("update");
+    const acceso = input.actor ? contactoVisible(input.actor, input.contactId) : undefined;
+    const [contacto] = await tx.select({ ficha: contact.ficha }).from(contact)
+      .where(scoped(contact.organizationId, input.organizationId, alcance, acceso)).for("update");
+    if (!contacto) return null;
+    const merged = mergeFicha(normalizeFicha(contacto.ficha ?? {}), patch);
 
-  const merged = mergeFicha(rows[0].ficha as Ficha | null, patch);
-
-  await db
-    .update(schema.contact)
-    .set({ ficha: merged, updatedAt: new Date() })
-    .where(alcance);
-
-  return { ficha: merged };
+    await tx.update(contact).set({ ficha: merged, updatedAt: new Date() }).where(alcance);
+    if (conversacion) {
+      await tx.update(tramoConversacion).set({ ficha: merged })
+        .where(scoped(tramoConversacion.organizationId, input.organizationId,
+          eq(tramoConversacion.conversationId, conversacion.id), isNull(tramoConversacion.cerradoAt)));
+    }
+    return { ficha: merged };
+  });
 }
 
 /**

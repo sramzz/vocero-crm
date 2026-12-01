@@ -1,3 +1,4 @@
+import { escribirEnHilo, errorEscrituraHilo } from "@/server/inbox/escritura-hilo";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { SendError } from "@/server/inbox/send";
@@ -24,16 +25,19 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
   if (!body.ok) return body.response;
 
   try {
-    const result = await sendTemplate({
+    const result = await escribirEnHilo({organizationId: session.organizationId, conversationId: id, actor: session,
+        tramoId: req.headers.get("x-vocero-tramo") ?? undefined}, () => sendTemplate({
       organizationId: session.organizationId,
       conversationId: id,
       templateId: body.data.templateId,
       variables:
         body.data.variables ??
         (body.data.variable === undefined ? undefined : [body.data.variable]),
-    });
+    }));
     return Response.json({ messageId: result.messageId });
   } catch (err) {
+    const alcance = errorEscrituraHilo(err);
+    if (alcance) return alcance;
     if (err instanceof TemplateError) {
       return apiError(templateErrorStatus(err), err.code, err.message);
     }

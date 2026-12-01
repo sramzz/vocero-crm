@@ -17,6 +17,8 @@ export type ClaveHerramienta =
   | "agendar"
   | "reprogramar"
   | "salida"
+  | "enrutar"
+  | "repartir"
   | "escalar";
 
 export type Herramienta = {
@@ -25,6 +27,8 @@ export type Herramienta = {
   descripcion: string;
   /** Solo existe con la bandera `AGENDA` encendida. */
   agenda?: true;
+  /** Las herramientas nuevas se activan explícitamente en el perfil. */
+  optativa?: true;
   /** Red de seguridad: no se apaga (spec 034, D2). */
   fija?: true;
 };
@@ -63,6 +67,18 @@ export const HERRAMIENTAS: readonly Herramienta[] = [
     descripcion: "Despide con amabilidad a quien no califica, con recursos si los hay.",
   },
   {
+    clave: "enrutar",
+    etiqueta: "Identificar la sede",
+    descripcion: "Usa las respuestas autorizadas del número compartido para identificar el destino.",
+    optativa: true,
+  },
+  {
+    clave: "repartir",
+    etiqueta: "Solicitar reparto",
+    descripcion: "Solicita la cola de atención y, si corresponde, la preferencia por el representante anterior.",
+    optativa: true,
+  },
+  {
     clave: "escalar",
     etiqueta: "Pasar a una persona",
     descripcion:
@@ -87,7 +103,7 @@ export function esClaveHerramienta(valor: unknown): valor is ClaveHerramienta {
 export function herramientasEfectivas(
   tools: readonly string[] | null | undefined
 ): ClaveHerramienta[] {
-  if (!tools) return [...CLAVES_HERRAMIENTA];
+  if (!tools) return HERRAMIENTAS.filter((h) => !h.optativa).map((h) => h.clave);
   const encendidas = new Set(tools.filter(esClaveHerramienta));
   return HERRAMIENTAS.filter((h) => h.fija || encendidas.has(h.clave)).map((h) => h.clave);
 }

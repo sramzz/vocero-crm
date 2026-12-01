@@ -34,7 +34,9 @@ export type SseEvent =
     }
   /** 050 — una nota interna nueva o borrada: el hilo abierto la pinta o la quita. */
   | { type: "note.new"; data: { conversationId: string; note: unknown } }
-  | { type: "note.deleted"; data: { conversationId: string; noteId: string } }
+  | { type: "note.deleted"; tramoId?: string | null; data: { conversationId: string; noteId: string } }
+  | { type: "conversation.scope"; data: { conversationId: string } }
+  | { type: "access.changed"; memberId: string; data: Record<string, never> }
   /** 015 — algo cambió en la agenda: la pantalla de Citas se refresca sola. */
   | { type: "booking.updated"; data: { bookingId: string } }
   | {

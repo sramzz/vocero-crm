@@ -56,6 +56,20 @@ vi.mock("@/server/inbox/identity", async (importOriginal) => {
   };
 });
 
+vi.mock("@/server/equipo/ruteo-whatsapp", () => ({
+  getWhatsappRoutingConfig: async () => null,
+}));
+vi.mock("@/server/inbox/tramos", async () => {
+  const { getDb } = await import("@/lib/db");
+  return {
+    asegurarTramo: async () => null,
+    conConversacionBloqueada: (_org: string, _conv: string, operar: (
+      tx: ReturnType<typeof getDb>,
+      conversacion: { handoffAt: null },
+    ) => Promise<unknown>) => operar(getDb(), { handoffAt: null }),
+  };
+});
+
 vi.mock("@/server/inbox/lead-activity", () => ({
   onLeadActivity: vi.fn(async () => {}),
 }));

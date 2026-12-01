@@ -26,6 +26,13 @@ import { registrarAnuncioDeOrigen } from "@/server/attribution/store";
 import { onLeadActivity } from "@/server/inbox/lead-activity";
 import { despachoActivo } from "@/server/brains/config";
 import { despacharAlCerebro } from "@/server/dispatch/encolar";
+import { leerTrabajo, ponerEnCola, saldarEsperaHumana } from "@/server/trabajo/estado";
+import { getWhatsappRoutingConfig } from "@/server/equipo/ruteo-whatsapp";
+import {
+  asegurarTramo,
+  conConversacionBloqueada,
+  type DestinoTramo,
+} from "@/server/inbox/tramos";
 import {
   aCitaDto,
   citaDelWebhook,
@@ -313,6 +320,7 @@ export async function processMessagesValue(value: WebhookValue): Promise<void> {
       type: contenido.type,
       text: contenido.text,
       timestamp: msg.timestamp,
+      phoneNumberId,
       media: mediaInputFrom(msg),
       replyToWaMessageId: citaDelWebhook(msg),
       // 018: normalizado aquí, en el adaptador del canal; la ingesta no sabe
@@ -349,7 +357,7 @@ export async function processEchoesValue(value: WebhookValue): Promise<void> {
       continue;
     }
     try {
-      await ingestManualEcho(credentials.organizationId, echo);
+      await ingestManualEcho(credentials.organizationId, phoneNumberId, echo);
     } catch (err) {
       // Un echo malformado jamás tumba el webhook (edge case del spec).
       console.error(`[webhook] error procesando echo ${echo.id}:`, err);
@@ -359,9 +367,9 @@ export async function processEchoesValue(value: WebhookValue): Promise<void> {
 
 async function ingestManualEcho(
   organizationId: string,
+  phoneNumberId: string,
   echo: WebhookMessage
 ): Promise<void> {
-  const db = getDb();
   const identity = normalizeMx(echo.to!);
 
   const { contact } = await getOrCreateContactByIdentity(organizationId, {
@@ -376,59 +384,23 @@ async function ingestManualEcho(
 
   // Idempotencia dura: los mensajes ya registrados (o echoes repetidos) no
   // duplican efectos — mismo wa_message_id → sin inserción ni handoff extra.
-  const inserted = await db
-    .insert(schema.message)
-    .values({
-      id: newId("message"),
+  const message = await guardarEntrante(conversation.id, phoneNumberId, {
       organizationId,
-      conversationId: conversation.id,
-      waMessageId: echo.id,
       direction: "out",
+      waMessageId: echo.id,
       type: echo.type,
       text: echo.text?.body ?? null,
       status: "sent",
       origin: "manual",
-      // 039: el dueño también cita desde el teléfono.
       replyToWaMessageId: citaDelWebhook(echo),
       waTimestamp,
-    })
-    .onConflictDoNothing({ target: [schema.message.waMessageId] })
-    .returning();
-  const message = inserted[0];
-  if (!message) return; // duplicado
+  });
+  if (!message) return;
 
   const mediaInput = mediaInputFrom(echo);
   const asset = mediaInput
     ? await attachMediaAsset(organizationId, message.id, mediaInput)
     : null;
-
-  // Solo lastMessageAt: un mensaje del negocio NUNCA abre la ventana de 24 h.
-  await db
-    .update(schema.conversation)
-    .set({ lastMessageAt: waTimestamp, updatedAt: new Date() })
-    .where(eq(schema.conversation.id, conversation.id));
-
-  // Pausa automática de la IA, idempotente y atómica (solo si no hay handoff).
-  const paused = await db
-    .update(schema.conversation)
-    .set({
-      aiEnabled: false,
-      handoffAt: new Date(),
-      handoffReason: "manual_reply",
-      updatedAt: new Date(),
-    })
-    .where(
-      and(
-        eq(schema.conversation.id, conversation.id),
-        sql`${schema.conversation.handoffAt} is null`
-      )
-    )
-    .returning();
-  if (paused[0]) {
-    console.log(
-      `[webhook] respuesta manual del dueño en ${conversation.id} — IA pausada (manual_reply)`
-    );
-  }
 
   publish(organizationId, {
     type: "message.new",
@@ -447,6 +419,64 @@ async function ingestManualEcho(
   });
 }
 
+type MensajeEntrante = Omit<typeof schema.message.$inferInsert, "id" | "conversationId" | "tramoId">;
+
+async function destinoDeEntrada(organizationId: string, phoneNumberId?: string): Promise<DestinoTramo | undefined> {
+  if (!phoneNumberId) return undefined;
+  const config = await getWhatsappRoutingConfig({ organizationId, phoneNumberId });
+  if (!config) return undefined;
+  return config.mode === "dedicated"
+    ? { sedeId: config.sedeId, phoneNumberId: null }
+    : { sedeId: null, phoneNumberId };
+}
+
+async function guardarEntrante(conversationId: string, phoneNumberId: string | undefined, datos: MensajeEntrante) {
+  const { organizationId, waTimestamp, direction } = datos;
+  const destino = await destinoDeEntrada(organizationId, phoneNumberId);
+  return conConversacionBloqueada(organizationId, conversationId, async (tx, conversacion) => {
+    const tramo = await asegurarTramo(tx, conversacion, destino);
+    const [mensaje] = await tx
+    .insert(schema.message)
+    .values({
+      ...datos,
+      id: newId("message"),
+      conversationId,
+      tramoId: tramo?.id,
+    })
+    .onConflictDoNothing({ target: [schema.message.waMessageId] })
+    .returning();
+    if (!mensaje) return null;
+    await tx.update(schema.conversation).set({
+      lastMessageAt: waTimestamp,
+      updatedAt: new Date(),
+      ...(direction === "in" ? {
+        lastInboundAt: waTimestamp,
+        unreadCount: sql`${schema.conversation.unreadCount} + 1`,
+      } : conversacion.handoffAt ? {} : {
+        aiEnabled: false,
+        handoffAt: new Date(),
+        handoffReason: "manual_reply",
+      }),
+    }).where(scoped(schema.conversation.organizationId, organizationId,
+      eq(schema.conversation.id, conversationId)));
+    if (tramo) {
+      if (direction === "in") {
+        const [perfil] = despachoActivo() && conversacion.aiEnabled && !conversacion.handoffAt
+          ? await tx.select({ enabled: schema.agentProfile.enabled }).from(schema.agentProfile)
+            .where(scoped(schema.agentProfile.organizationId, organizationId))
+          : [];
+        const trabajo = await leerTrabajo(organizationId, conversationId, tx);
+        if (!perfil?.enabled || trabajo) {
+          await ponerEnCola(tx, { organizationId, conversationId }, waTimestamp ?? mensaje.createdAt);
+        }
+      } else {
+        await saldarEsperaHumana(tx, organizationId, conversationId);
+      }
+    }
+    return mensaje;
+  });
+}
+
 export async function ingestInboundMessage(input: {
   organizationId: string;
   identity: ResolvedIdentity;
@@ -454,6 +484,7 @@ export async function ingestInboundMessage(input: {
   type: string;
   text: string | null;
   timestamp: string;
+  phoneNumberId?: string;
   media?: MediaInput | null;
   /** 039: `wamid` del mensaje que el cliente citó, si citó alguno. */
   replyToWaMessageId?: string | null;
@@ -462,7 +493,6 @@ export async function ingestInboundMessage(input: {
   /** 016/018: el anuncio que abrió la conversación, ya normalizado por el canal. */
   anuncio?: AnuncioDeOrigen | null;
 }): Promise<void> {
-  const db = getDb();
   const { organizationId } = input;
 
   const { contact } = await getOrCreateContactByIdentity(
@@ -502,12 +532,8 @@ export async function ingestInboundMessage(input: {
   const waTimestamp = toDate(input.timestamp);
 
   // Idempotencia dura: mismo wa_message_id → sin efectos adicionales.
-  const inserted = await db
-    .insert(schema.message)
-    .values({
-      id: newId("message"),
+  const message = await guardarEntrante(conversation.id, input.phoneNumberId, {
       organizationId,
-      conversationId: conversation.id,
       waMessageId: input.waMessageId,
       direction: "in",
       type: input.type,
@@ -515,25 +541,12 @@ export async function ingestInboundMessage(input: {
       status: "delivered",
       replyToWaMessageId: input.replyToWaMessageId ?? null,
       waTimestamp,
-    })
-    .onConflictDoNothing({ target: [schema.message.waMessageId] })
-    .returning();
-  const message = inserted[0];
+  });
   if (!message) return; // duplicado
 
   const asset = input.media
     ? await attachMediaAsset(organizationId, message.id, input.media)
     : null;
-
-  await db
-    .update(schema.conversation)
-    .set({
-      lastInboundAt: waTimestamp,
-      lastMessageAt: waTimestamp,
-      unreadCount: sql`${schema.conversation.unreadCount} + 1`,
-      updatedAt: new Date(),
-    })
-    .where(eq(schema.conversation.id, conversation.id));
 
   await onLeadActivity(organizationId, contact.id, waTimestamp);
 

@@ -1,9 +1,11 @@
+import { escribirEnHilo, errorEscrituraHilo } from "@/server/inbox/escritura-hilo";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { getContactById } from "@/server/contacts";
+import { contactoVisible } from "@/server/inbox/acceso-tramos";
 import { getOrCreateConversation } from "@/server/inbox/ingest";
 import { SendError } from "@/server/inbox/send";
 import { isWindowOpen } from "@/server/inbox/window";
@@ -32,7 +34,7 @@ const bodySchema = z.object({
  */
 export const POST = withAuth(async (session, req: Request, ctx: Params) => {
   const { id } = await ctx.params;
-  const contact = await getContactById(session.organizationId, id);
+  const contact = await getContactById(session.organizationId, id, contactoVisible(session, id));
   if (!contact) return apiError(404, "not_found", "Contacto no encontrado");
   if (!contact.phone && !contact.waIdentity) {
     return apiError(422, "no_identity", "Este contacto no tiene a dónde escribir");
@@ -69,17 +71,20 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
     existing[0] ?? (await getOrCreateConversation(session.organizationId, id));
 
   try {
-    const result = await sendTemplate({
+    const result = await escribirEnHilo({organizationId: session.organizationId, conversationId: conversation.id, actor: session,
+        tramoId: req.headers.get("x-vocero-tramo") ?? undefined}, () => sendTemplate({
       organizationId: session.organizationId,
       conversationId: conversation.id,
       templateId: body.data.templateId,
       variables: body.data.variables,
-    });
+    }));
     return Response.json({
       messageId: result.messageId,
       conversationId: conversation.id,
     });
   } catch (err) {
+    const alcance = errorEscrituraHilo(err);
+    if (alcance) return alcance;
     if (err instanceof TemplateError) {
       return apiError(templateErrorStatus(err), err.code, err.message);
     }

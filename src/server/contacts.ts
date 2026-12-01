@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { effectiveSource } from "@/server/contact-source";
@@ -29,7 +29,8 @@ export function serializeContact(
 
 export async function getContactById(
   organizationId: string,
-  contactId: string
+  contactId: string,
+  acceso?: SQL
 ) {
   const db = getDb();
   const rows = await db
@@ -39,7 +40,8 @@ export async function getContactById(
       scoped(
         schema.contact.organizationId,
         organizationId,
-        eq(schema.contact.id, contactId)
+        eq(schema.contact.id, contactId),
+        acceso
       )
     )
     .limit(1);

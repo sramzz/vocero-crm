@@ -10,6 +10,7 @@ import { scoped } from "@/lib/db/tenant";
 import { autorizarCambioEquipo, listarNumerosRecepcion } from "@/server/equipo/acceso";
 import type { TransaccionEquipo } from "@/server/equipo/bloqueo";
 import type { ambitoEquipoSchema, crearCuentaSchema, editarRecepcionSchema } from "@/server/equipo/validacion";
+import { publish } from "@/server/events/bus";
 
 type DatosAmbito = z.infer<typeof ambitoEquipoSchema>;
 type DatosCuenta = z.infer<typeof crearCuentaSchema>;
@@ -133,7 +134,7 @@ export async function crearCuenta(actor: SessionContext, datos: DatosCuenta) {
 }
 
 export async function editarAmbito(actor: SessionContext, memberId: string, datos: DatosAmbito) {
-  return getDb().transaction(async (tx) => {
+  const resultado = await getDb().transaction(async (tx) => {
     if (!(await autorizarCambioEquipo(tx, actor, "equipo.editar"))) return "sin_permiso";
     const { organizationId } = actor;
     const { member, miembroSede, miembroRecepcion } = schema;
@@ -157,10 +158,14 @@ export async function editarAmbito(actor: SessionContext, memberId: string, dato
     }
     return "ok";
   });
+  if (resultado === "ok") {
+    publish(actor.organizationId, { type: "access.changed", memberId, data: {} });
+  }
+  return resultado;
 }
 
 export async function editarRecepcion(actor: SessionContext, datos: DatosRecepcion) {
-  return getDb().transaction(async (tx) => {
+  const resultado = await getDb().transaction(async (tx) => {
     if (!(await autorizarCambioEquipo(tx, actor, "recepcion.editar"))) return "sin_permiso";
     const { organizationId } = actor;
     const { member, miembroRecepcion, metaCredentials } = schema;
@@ -184,4 +189,8 @@ export async function editarRecepcion(actor: SessionContext, datos: DatosRecepci
     }
     return "ok";
   });
+  if (resultado === "ok") {
+    publish(actor.organizationId, { type: "access.changed", memberId: datos.memberId, data: {} });
+  }
+  return resultado;
 }

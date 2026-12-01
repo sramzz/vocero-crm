@@ -42,6 +42,10 @@ vi.mock("@/server/inbox/send", async (original) => ({
   sendMediaMessage: mocks.send,
 }));
 vi.mock("@/server/inbox/queries", () => ({ getConversation: mocks.conversation }));
+vi.mock("@/server/inbox/escritura-hilo", async (original) => ({
+  ...(await original<typeof import("@/server/inbox/escritura-hilo")>()),
+  escribirEnHilo: (_: unknown, ejecutar: () => Promise<unknown>) => ejecutar(),
+}));
 vi.mock("@/lib/auth/session", async (original) => ({
   ...(await original<typeof import("@/lib/auth/session")>()),
   requireSession: mocks.session,
@@ -171,7 +175,7 @@ describe("042 — ruta de reenvío", () => {
   it("busca el destino en la organización de la sesión; si no está, 404", async () => {
     mocks.conversation.mockResolvedValue(null);
     expect((await POST(request(), params)).status).toBe(404);
-    expect(mocks.conversation).toHaveBeenCalledWith("org_a", "cv_destino");
+    expect(mocks.conversation).toHaveBeenCalledWith({ organizationId: "org_a" }, "cv_destino", true);
     expect(mocks.read).not.toHaveBeenCalled();
   });
 

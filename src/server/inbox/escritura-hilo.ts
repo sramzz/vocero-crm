@@ -1,0 +1,83 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { eq } from "drizzle-orm";
+import { apiError } from "@/lib/api";
+import type { SessionContext } from "@/lib/auth/session";
+import { getDb, schema } from "@/lib/db";
+import { scoped } from "@/lib/db/tenant";
+import type { TransaccionEquipo } from "@/server/equipo/bloqueo";
+import { publish, type SseEvent } from "@/server/events/bus";
+import { tramoVisible } from "@/server/inbox/acceso-tramos";
+import { asegurarTramo, conConversacionBloqueada, type Tramo } from "@/server/inbox/tramos";
+
+type EscrituraHilo = {
+  tx: TransaccionEquipo;
+  tramo: Tramo | null;
+  actor: SessionContext | null;
+  eventos: SseEvent[];
+};
+
+const escritura = new AsyncLocalStorage<EscrituraHilo>();
+
+export function escrituraActual() {
+  return escritura.getStore();
+}
+
+export function dbDelHilo() {
+  return escrituraActual()?.tx ?? getDb();
+}
+
+export function publicarEnHilo(organizationId: string, evento: SseEvent) {
+  const actual = escrituraActual();
+  if (actual) actual.eventos.push(evento);
+  else publish(organizationId, evento);
+}
+
+export class EscrituraHiloError extends Error {
+  constructor(readonly estado: 404 | 409, readonly codigo: string, mensaje: string) {
+    super(mensaje);
+  }
+}
+
+export function errorEscrituraHilo(err: unknown) {
+  return err instanceof EscrituraHiloError ? apiError(err.estado, err.codigo, err.message) : null;
+}
+
+export async function escribirEnHilo<T>(input: {
+  organizationId: string;
+  conversationId: string;
+  actor?: SessionContext;
+  tramoId?: string;
+}, ejecutar: () => Promise<T>): Promise<T> {
+  const { organizationId, conversationId } = input;
+  const resultado = await conConversacionBloqueada(organizationId, conversationId, async (tx, conversacion) => {
+    const actor = input.actor ?? null;
+    const tramo = await asegurarTramo(tx, conversacion);
+    if (tramo && actor?.politica["tramo.leer"] !== "organizacion" && actor) {
+      const [visible] = await tx.select({ id: schema.tramoConversacion.id }).from(schema.tramoConversacion)
+        .where(scoped(schema.tramoConversacion.organizationId, organizationId,
+          eq(schema.tramoConversacion.id, tramo.id), tramoVisible(actor, tramo.id, true)));
+      if (!visible) throw new EscrituraHiloError(404, "not_found", "Conversación no encontrada");
+    }
+    if (input.tramoId && input.tramoId !== tramo?.id) {
+      throw new EscrituraHiloError(409, "tramo_cambiado", "La conversación cambió de sede. Vuelve a abrirla.");
+    }
+
+    const eventos: SseEvent[] = [];
+    return escritura.run({ tx, tramo, actor, eventos }, async () => {
+      try {
+        return { ok: true, respuesta: await ejecutar(), eventos } as const;
+      } catch (error) {
+        // El envío de un adjunto puede persistir una burbuja fallida para que
+        // siga visible en el hilo. Solo ese fallo se devuelve tras su commit.
+        if (error instanceof Error && "messageId" in error && typeof error.messageId === "string") {
+          return { ok: false, error, eventos } as const;
+        }
+        throw error;
+      }
+    });
+  });
+  if (!resultado) throw new EscrituraHiloError(404, "not_found", "Conversación no encontrada");
+  for (const evento of resultado.eventos) publish(organizationId, evento);
+  if (!resultado.ok) throw resultado.error;
+  return resultado.respuesta;
+}

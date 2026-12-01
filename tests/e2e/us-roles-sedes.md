@@ -29,3 +29,14 @@ Ejecutar la aplicación con Postgres 16 de pruebas y el mock de WhatsApp. Ejecut
 - Cambiar las sedes de la supervisora mediante Equipo. La siguiente lectura con su sesión abierta entrega el alcance nuevo. Probar la protección del último propietario y el rechazo de cambios equivalentes a través de Better Auth.
 - Con el número de prueba conectado, autorizar a Inés y Sol para Recepción. Ana recibe el listado vacío. Revocar a Sol y repetir con su misma sesión. Un número de otra organización devuelve 404.
 - Probar en Vitest el catálogo con una política de solo lectura en Norte y con un rol desconocido.
+
+## Hito B · Configuración de recepción (T10–T11)
+
+Con la sesión de Eva y el número de pruebas ya conectado:
+
+- Guarda el número dedicado a Centro, recarga WhatsApp y comprueba que Centro sigue seleccionado. El API rechaza 404 si se envía una sede de otra organización; un operador recibe 403.
+- Cambia el número a compartido. Guarda la pregunta «¿En qué ciudad te encuentras?» y asigna Cali y Palmira a Norte, Bogotá a Centro.
+- Recarga la pantalla. La pregunta, las tres respuestas y sus sedes deben conservarse. El GET de configuración muestra las respuestas normalizadas cali, palmira y bogota.
+- Intenta guardar «Bogotá» → Centro y « BOGOTA! » → Norte. Recibe 422 y conserva las reglas anteriores.
+- Verifica en Vitest que Cali y Palmira resuelven a una sede común, que una respuesta desconocida devuelve pregunta y destinos únicos de recepción, y que el modo dedicado siempre devuelve su sede.
+- Configura un número diferente. La regla anterior no aparece ni autoriza el nuevo número. Un POST directo con el número viejo devuelve 404.

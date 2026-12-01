@@ -1,3 +1,10 @@
+import { eq } from "drizzle-orm";
+import { schema } from "@/lib/db";
+import { scoped } from "@/lib/db/tenant";
+import type { TransaccionEquipo } from "@/server/equipo/bloqueo";
+import { conConversacionBloqueada } from "@/server/inbox/tramos";
+import { leerTrabajo, ponerEnCola } from "@/server/trabajo/estado";
+
 /**
  * Motivos por los que un cerebro externo devuelve la conversación a un humano.
  *
@@ -23,4 +30,29 @@ export function toHandoffReason(raw: string | undefined | null): HandoffReason {
   return (HANDOFF_REASONS as readonly string[]).includes(v)
     ? (v as HandoffReason)
     : "modelo";
+}
+
+
+export async function registrarHandoff(
+  tx: TransaccionEquipo,
+  conversacion: typeof schema.conversation.$inferSelect,
+  motivo: NonNullable<typeof schema.conversation.$inferSelect["handoffReason"]>
+) {
+  const { organizationId, id: conversationId, handoffAt, isTest } = conversacion;
+  if (handoffAt) return { nuevo: false, trabajo: await leerTrabajo(organizationId, conversationId, tx) };
+  const ahora = new Date();
+  await tx.update(schema.conversation)
+    .set({ aiEnabled: false, handoffAt: ahora, handoffReason: motivo, updatedAt: ahora })
+    .where(scoped(schema.conversation.organizationId, organizationId, eq(schema.conversation.id, conversationId)));
+  const trabajo = isTest ? null : await ponerEnCola(tx, { organizationId, conversationId }, ahora);
+  return { nuevo: true, trabajo };
+}
+
+export function dejarEnAtencionHumana(
+  organizationId: string,
+  conversationId: string,
+  motivo: NonNullable<typeof schema.conversation.$inferSelect["handoffReason"]>
+) {
+  return conConversacionBloqueada(organizationId, conversationId,
+    (tx, conversacion) => registrarHandoff(tx, conversacion, motivo));
 }

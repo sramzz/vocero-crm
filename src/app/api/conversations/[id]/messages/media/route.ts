@@ -1,3 +1,4 @@
+import { escribirEnHilo, errorEscrituraHilo } from "@/server/inbox/escritura-hilo";
 import { apiError, withAuth } from "@/lib/api";
 import { getConversation } from "@/server/inbox/queries";
 import { SendError, sendMediaMessage } from "@/server/inbox/send";
@@ -29,7 +30,7 @@ const SEND_ERROR_STATUS: Record<SendError["code"], number> = {
  */
 export const POST = withAuth(async (session, req: Request, ctx: Params) => {
   const { id } = await ctx.params;
-  const conv = await getConversation(session.organizationId, id);
+  const conv = await getConversation(session, id, true);
   if (!conv) return apiError(404, "not_found", "Conversación no encontrada");
 
   const form = await req.formData().catch(() => null);
@@ -58,7 +59,8 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
   const data = Buffer.from(await file.arrayBuffer());
 
   try {
-    const result = await sendMediaMessage({
+    const result = await escribirEnHilo({organizationId: session.organizationId, conversationId: id, actor: session,
+        tramoId: req.headers.get("x-vocero-tramo") ?? undefined}, () => sendMediaMessage({
       conversationId: id,
       organizationId: session.organizationId,
       file: {
@@ -69,9 +71,11 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
       caption,
       replyToMessageId,
       voz,
-    });
+    }));
     return Response.json({ messageId: result.messageId }, { status: 201 });
   } catch (err) {
+    const alcance = errorEscrituraHilo(err);
+    if (alcance) return alcance;
     if (err instanceof MediaValidationError) {
       return apiError(
         err.code === "too_large" ? 413 : 415,

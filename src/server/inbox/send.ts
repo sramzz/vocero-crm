@@ -3,7 +3,8 @@ import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { graphRequest, MetaApiError, normalizeRecipient } from "@/lib/meta/client";
 import { destinatarioMeta, type Destinatario } from "@/lib/meta/destinatario";
-import { publish } from "@/server/events/bus";
+import { dbDelHilo, escrituraActual, publicarEnHilo } from "@/server/inbox/escritura-hilo";
+import { tramoVisible } from "@/server/inbox/acceso-tramos";
 import {
   getCredentialsByOrg,
   markReconnectRequired,
@@ -376,7 +377,8 @@ async function resolverMensajeCitado(
       and(
         eq(schema.message.organizationId, target.conversation.organizationId),
         eq(schema.message.conversationId, target.conversation.id),
-        eq(schema.message.id, replyToMessageId)
+        eq(schema.message.id, replyToMessageId),
+        alcanceDeCita()
       )
     )
     .limit(1);
@@ -394,6 +396,14 @@ async function resolverMensajeCitado(
     );
   }
   return row;
+}
+
+function alcanceDeCita() {
+  const actual = escrituraActual();
+  if (!actual?.tramo) return undefined;
+  if (!actual.actor) return eq(schema.message.tramoId, actual.tramo.id);
+  return actual.actor.politica["tramo.leer"] === "organizacion"
+    ? undefined : tramoVisible(actual.actor, schema.message.tramoId);
 }
 
 async function persistOutbound(input: {
@@ -418,13 +428,15 @@ async function persistOutbound(input: {
   /** 039: el mensaje citado, ya validado por `resolverMensajeCitado`. */
   cita?: CitaEncontrada | null;
 }): Promise<string> {
-  const db = getDb();
+  const db = dbDelHilo();
   const inserted = await db
     .insert(schema.message)
     .values({
       id: newId("message"),
       organizationId: input.organizationId,
       conversationId: input.conversationId,
+      tramoId: escrituraActual()?.tramo?.id,
+      authorUserId: escrituraActual()?.actor?.userId,
       waMessageId: input.waMessageId,
       direction: "out",
       type: input.type,
@@ -444,11 +456,12 @@ async function persistOutbound(input: {
     .set({ lastMessageAt: new Date(), updatedAt: new Date() })
     .where(eq(schema.conversation.id, input.conversationId));
 
-  publish(input.organizationId, {
+  publicarEnHilo(input.organizationId, {
     type: "message.new",
     data: {
       conversationId: input.conversationId,
-      message: serializeMessage(message, input.media ?? null, input.cita ?? null),
+      message: serializeMessage(message, input.media ?? null,
+        input.cita && input.cita.message.tramoId === message.tramoId ? input.cita : null),
     },
   });
 
@@ -564,7 +577,7 @@ export async function sendMediaMessage(input: {
   }
   const cita = await resolverMensajeCitado(target, input.replyToMessageId);
 
-  const db = getDb();
+  const db = dbDelHilo();
   const assetId = newId("mediaAsset");
   const storagePath = await saveMediaFile(
     input.organizationId,
@@ -720,7 +733,7 @@ export async function sendStructured(
     )
   );
 
-  const db = getDb();
+  const db = dbDelHilo();
   const assetRows = await db
     .insert(schema.mediaAsset)
     .values({

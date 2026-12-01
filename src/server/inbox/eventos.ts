@@ -1,7 +1,9 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, exists, gt, isNull, lte, or } from "drizzle-orm";
+import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { textoEventoEtapa, textoTraspaso, type EventoHiloDto } from "@/lib/eventos-hilo";
+import { ambitoVisible, conversacionVisible } from "@/server/inbox/acceso-tramos";
 
 /**
  * 054 — Los eventos del hilo de una conversación, por hora: los cambios de
@@ -9,10 +11,19 @@ import { textoEventoEtapa, textoTraspaso, type EventoHiloDto } from "@/lib/event
  * persona. `null` si la conversación no es de la organización.
  */
 export async function eventosDeConversacion(
-  organizationId: string,
+  actor: SessionContext,
   conversationId: string
 ): Promise<EventoHiloDto[] | null> {
+  const { organizationId } = actor;
   const db = getDb();
+  const { tramoConversacion, leadStageEvent } = schema;
+  const tramoDeEtapa = db.select({ id: tramoConversacion.id }).from(tramoConversacion)
+    .where(scoped(tramoConversacion.organizationId, organizationId,
+      eq(tramoConversacion.conversationId, conversationId),
+      lte(tramoConversacion.abiertoAt, leadStageEvent.occurredAt),
+      or(isNull(tramoConversacion.cerradoAt), gt(tramoConversacion.cerradoAt, leadStageEvent.occurredAt)),
+      ambitoVisible(actor)));
+  const todoElHistorial = actor.politica["tramo.leer"] === "organizacion";
   const convRows = await db
     .select({
       contactId: schema.conversation.contactId,
@@ -25,7 +36,8 @@ export async function eventosDeConversacion(
       scoped(
         schema.conversation.organizationId,
         organizationId,
-        eq(schema.conversation.id, conversationId)
+        eq(schema.conversation.id, conversationId),
+        conversacionVisible(actor, conversationId)
       )
     )
     .limit(1);
@@ -56,7 +68,8 @@ export async function eventosDeConversacion(
           and(
             eq(schema.leadStageEvent.contactId, conv.contactId),
             // Una fecha sembrada en una migración no se observó (D1).
-            eq(schema.leadStageEvent.approximate, false)
+            eq(schema.leadStageEvent.approximate, false),
+            todoElHistorial ? undefined : exists(tramoDeEtapa)
           )
         )
       )
@@ -71,7 +84,12 @@ export async function eventosDeConversacion(
     }
   }
 
-  if (conv.handoffAt) {
+  const tramos = await db.select().from(tramoConversacion)
+    .where(scoped(tramoConversacion.organizationId, organizationId,
+      eq(tramoConversacion.conversationId, conversationId), ambitoVisible(actor)));
+  if (conv.handoffAt && (todoElHistorial || tramos.some((tramo) =>
+    conv.handoffAt && conv.handoffAt >= tramo.abiertoAt &&
+    (!tramo.cerradoAt || conv.handoffAt < tramo.cerradoAt)))) {
     eventos.push({
       id: `traspaso-${conversationId}`,
       tipo: "traspaso",

@@ -1,10 +1,13 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { NOTA_MAX, puedeBorrarNota, type NotaDto } from "@/lib/notas";
 import { publish } from "@/server/events/bus";
+import type { SessionContext } from "@/lib/auth/session";
+import { ambitoVisible, conversacionVisible, tramoVisible } from "@/server/inbox/acceso-tramos";
+import { asegurarTramo, conConversacionBloqueada } from "@/server/inbox/tramos";
 
 /**
  * 050 — Notas internas de una conversación.
@@ -27,13 +30,14 @@ export const notaSchema = z.object({
   texto: z.string().trim().min(1, "la nota no puede ir vacía").max(NOTA_MAX),
 });
 
-type Quien = { organizationId: string; userId: string; configura: boolean };
+type Quien = SessionContext & { configura: boolean };
 
-async function conversacionDeLaOrganizacion(organizationId: string, conversationId: string) {
+async function comprobarConversacion(quien: Quien, conversationId: string, vigente = false) {
   const [conv] = await getDb()
     .select({ id: schema.conversation.id })
     .from(schema.conversation)
-    .where(scoped(schema.conversation.organizationId, organizationId, eq(schema.conversation.id, conversationId)))
+    .where(scoped(schema.conversation.organizationId, quien.organizationId,
+      eq(schema.conversation.id, conversationId), conversacionVisible(quien, conversationId, vigente)))
     .limit(1);
   if (!conv) throw new NotaError(404, "not_found", "Conversación no encontrada");
 }
@@ -54,7 +58,7 @@ function aDto(
 }
 
 export async function listarNotas(quien: Quien, conversationId: string): Promise<NotaDto[]> {
-  await conversacionDeLaOrganizacion(quien.organizationId, conversationId);
+  await comprobarConversacion(quien, conversationId);
   const filas = await getDb()
     .select({ nota: schema.conversationNote, autor: schema.user.name })
     .from(schema.conversationNote)
@@ -63,11 +67,29 @@ export async function listarNotas(quien: Quien, conversationId: string): Promise
       scoped(
         schema.conversationNote.organizationId,
         quien.organizationId,
-        eq(schema.conversationNote.conversationId, conversationId)
+        eq(schema.conversationNote.conversationId, conversationId),
+        quien.politica["tramo.leer"] === "organizacion"
+          ? undefined : tramoVisible(quien, schema.conversationNote.tramoId)
       )
     )
     .orderBy(asc(schema.conversationNote.createdAt));
-  return filas.map((f) => aDto(f.nota, f.autor, quien));
+  const { tramoConversacion } = schema;
+  const traspasos = await getDb().select({ tramo: tramoConversacion, autor: schema.user.name })
+    .from(tramoConversacion)
+    .leftJoin(schema.user, eq(schema.user.id, tramoConversacion.actorUserId))
+    .where(scoped(tramoConversacion.organizationId, quien.organizationId,
+      eq(tramoConversacion.conversationId, conversationId), isNotNull(tramoConversacion.notaTraspaso),
+      ambitoVisible(quien)));
+  const notas = filas.map((f) => aDto(f.nota, f.autor, quien));
+  for (const { tramo, autor } of traspasos) {
+    if (!tramo.notaTraspaso) continue;
+    notas.push({
+      id: tramo.id, conversationId, texto: tramo.notaTraspaso,
+      createdAt: tramo.abiertoAt.toISOString(), puedeBorrar: false,
+      autor: tramo.actorUserId ? { id: tramo.actorUserId, nombre: autor ?? "Alguien del equipo" } : null,
+    });
+  }
+  return notas.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
 export async function crearNota(
@@ -75,23 +97,30 @@ export async function crearNota(
   conversationId: string,
   texto: string
 ): Promise<NotaDto> {
-  await conversacionDeLaOrganizacion(quien.organizationId, conversationId);
+  const { organizationId } = quien;
   const [autor] = await getDb()
     .select({ name: schema.user.name })
     .from(schema.user)
     .where(eq(schema.user.id, quien.userId))
     .limit(1);
-  const [fila] = await getDb()
-    .insert(schema.conversationNote)
-    .values({
+  const fila = await conConversacionBloqueada(organizationId, conversationId, async (tx, conversacion) => {
+    const [acceso] = await tx.select({ id: schema.conversation.id }).from(schema.conversation)
+      .where(scoped(schema.conversation.organizationId, organizationId,
+        eq(schema.conversation.id, conversationId), conversacionVisible(quien, conversationId, true)));
+    if (!acceso) return null;
+    const tramo = await asegurarTramo(tx, conversacion);
+    const [nota] = await tx.insert(schema.conversationNote).values({
       id: newId("conversationNote"),
-      organizationId: quien.organizationId,
+      organizationId,
       conversationId,
+      tramoId: tramo?.id,
       authorUserId: quien.userId,
       texto,
-    })
-    .returning();
-  const dto = aDto(fila!, autor?.name ?? null, quien);
+    }).returning();
+    return nota ?? null;
+  });
+  if (!fila) throw new NotaError(404, "not_found", "Conversación no encontrada");
+  const dto = aDto(fila, autor?.name ?? null, quien);
   // Al resto del equipo le llega con `puedeBorrar` calculado para el autor;
   // cada cliente lo corrige con lo que sabe de sí mismo (ver inbox-client).
   publish(quien.organizationId, { type: "note.new", data: { conversationId, note: dto } });
@@ -99,6 +128,7 @@ export async function crearNota(
 }
 
 export async function borrarNota(quien: Quien, conversationId: string, noteId: string): Promise<void> {
+  await comprobarConversacion(quien, conversationId, true);
   const db = getDb();
   const [fila] = await db
     .select()
@@ -108,7 +138,9 @@ export async function borrarNota(quien: Quien, conversationId: string, noteId: s
         schema.conversationNote.organizationId,
         quien.organizationId,
         eq(schema.conversationNote.id, noteId),
-        eq(schema.conversationNote.conversationId, conversationId)
+        eq(schema.conversationNote.conversationId, conversationId),
+        quien.politica["tramo.leer"] === "organizacion"
+          ? undefined : tramoVisible(quien, schema.conversationNote.tramoId, true)
       )
     )
     .limit(1);
@@ -119,5 +151,5 @@ export async function borrarNota(quien: Quien, conversationId: string, noteId: s
   await db
     .delete(schema.conversationNote)
     .where(scoped(schema.conversationNote.organizationId, quien.organizationId, eq(schema.conversationNote.id, noteId)));
-  publish(quien.organizationId, { type: "note.deleted", data: { conversationId, noteId } });
+  publish(quien.organizationId, { type: "note.deleted", tramoId: fila.tramoId, data: { conversationId, noteId } });
 }

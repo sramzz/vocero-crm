@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import type { WebhookMessage } from "@/server/inbox/webhook";
@@ -48,7 +48,8 @@ export function conCita<T extends Record<string, unknown>>(
 /** Busca, en un solo query, los mensajes citados por `mensajes`. */
 export async function resolverCitas(
   organizationId: string,
-  mensajes: Pick<MessageRow, "replyToWaMessageId">[]
+  mensajes: Pick<MessageRow, "replyToWaMessageId">[],
+  visibilidad?: SQL
 ): Promise<Map<string, CitaEncontrada>> {
   const wamids = [
     ...new Set(
@@ -71,7 +72,8 @@ export async function resolverCitas(
       scoped(
         schema.message.organizationId,
         organizationId,
-        inArray(schema.message.waMessageId, wamids)
+        inArray(schema.message.waMessageId, wamids),
+        visibilidad
       )
     );
   for (const r of rows) {
@@ -87,11 +89,12 @@ export async function resolverCitas(
  */
 export async function resolverCita(
   organizationId: string,
-  m: Pick<MessageRow, "replyToWaMessageId">
+  m: Pick<MessageRow, "replyToWaMessageId"> & Partial<Pick<MessageRow, "tramoId">>
 ): Promise<CitaEncontrada | null> {
   if (!m.replyToWaMessageId) return null;
   try {
-    const citas = await resolverCitas(organizationId, [m]);
+    const citas = await resolverCitas(organizationId, [m],
+      m.tramoId ? eq(schema.message.tramoId, m.tramoId) : undefined);
     return citas.get(m.replyToWaMessageId) ?? null;
   } catch (err) {
     console.warn("[citas] no se resolvió la cita:", err);

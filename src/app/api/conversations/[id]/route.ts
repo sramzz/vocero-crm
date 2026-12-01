@@ -22,11 +22,14 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   const { id } = await ctx.params;
   const body = await parseBody(req, patchSchema);
   if (!body.ok) return body.response;
+  if (!await getConversation(session, id, true)) {
+    return apiError(404, "not_found", "Conversación no encontrada");
+  }
 
   const updated = await updateConversation(session.organizationId, id, body.data);
   if (!updated) return apiError(404, "not_found", "Conversación no encontrada");
 
-  const row = await getConversation(session.organizationId, id);
+  const row = await getConversation(session, id, true);
   if (row) {
     const dto = serializeConversation(
       row.conversation,
@@ -37,7 +40,7 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
     );
     publish(session.organizationId, {
       type: "conversation.updated",
-      data: { conversation: dto },
+      data: { conversation: { id } },
     });
     return Response.json({ conversation: dto });
   }

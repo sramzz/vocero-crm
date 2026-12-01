@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { EmbeddedSignup } from "./embedded-signup";
 import { EntregasCard } from "./entregas-card";
+import { WhatsappRouting } from "@/components/settings/whatsapp-routing";
 
 type Connection = {
   wabaId: string;
@@ -54,7 +55,7 @@ type LastRegistration = {
   from: "save" | "button" | "embedded";
 };
 
-export function WhatsappWizard() {
+export function WhatsappWizard({ puedeConfigurarRecepcion }: { puedeConfigurarRecepcion: boolean }) {
   const [connection, setConnection] = useState<Connection | null>(null);
   const [webhook, setWebhook] = useState<WebhookInfo | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -123,6 +124,10 @@ export function WhatsappWizard() {
             }}
           />
         </div>
+      )}
+
+      {connection && connection.status === "connected" && puedeConfigurarRecepcion && (
+        <WhatsappRouting key={connection.phoneNumberId} phoneNumberId={connection.phoneNumberId} />
       )}
 
       {/* 066 — La conexión oficial con Meta. Sin la app configurada en la

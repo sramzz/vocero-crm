@@ -25,6 +25,8 @@ import {
 import { citaDe } from "./helpers";
 import { marcarBandejaMontada, publicarLista, unaALaVez } from "@/lib/lista-compartida";
 import { ContactPanel } from "./contact-panel";
+import { guardarBorrador, limpiarBorradores } from "@/lib/borradores";
+import { MoverSede } from "./mover-sede";
 
 /**
  * Texto que ya salió del compositor pero cuyo POST todavía viaja. Existe solo
@@ -52,10 +54,14 @@ const isWideEnoughForPanel = () =>
 export function InboxClient({
   channels,
   canDelete = false,
+  puedeTrasladar = false,
+  puedeEnrutar = false,
 }: {
   channels: readonly Channel[];
   /** 026 — Eliminar es irreversible: solo quien administra ve la opción. */
   canDelete?: boolean;
+  puedeTrasladar?: boolean;
+  puedeEnrutar?: boolean;
 }) {
   const multiChannel = channels.length > 1;
   const [conversations, setConversations] = useState<ConversationDto[] | null>(
@@ -92,6 +98,7 @@ export function InboxClient({
   }, []);
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
+  const revisionAcceso = useRef(0);
   // 045 — El aviso sonoro no suena por la conversación que ya estás mirando.
   useEffect(() => {
     setConversacionAbierta(selectedId);
@@ -105,9 +112,11 @@ export function InboxClient({
   const sendQueue = useRef<Promise<unknown>>(Promise.resolve());
 
   const refetchConversations = useCallback(async () => {
+    const revision = revisionAcceso.current;
     const res = await fetch("/api/conversations").catch(() => null);
     if (!res?.ok) return;
     const data = (await res.json()) as { conversations: ConversationDto[] };
+    if (revision !== revisionAcceso.current) return;
     setConversations(data.conversations);
     lastFetchRef.current = new Date().toISOString();
     // 064 — El menú y Ctrl+K toman la lista de aquí en vez de pedir otra.
@@ -120,12 +129,13 @@ export function InboxClient({
   useEffect(() => marcarBandejaMontada(), []);
 
   const refetchMessages = useCallback(async (conversationId: string) => {
+    const revision = revisionAcceso.current;
     const res = await fetch(
       `/api/conversations/${conversationId}/messages`
     ).catch(() => null);
     if (!res?.ok) return;
     const data = (await res.json()) as { messages: MessageDto[] };
-    if (selectedIdRef.current === conversationId) setMessages(data.messages);
+    if (selectedIdRef.current === conversationId && revision === revisionAcceso.current) setMessages(data.messages);
   }, []);
 
   const refetchNotas = useCallback(async (conversationId: string) => {
@@ -170,6 +180,7 @@ export function InboxClient({
     setConversations((prev) => prev?.filter((c) => c.id !== id) ?? prev);
     setPending((prev) => prev.filter((p) => p.conversationId !== id));
     if (selectedIdRef.current === id) {
+      selectedIdRef.current = null;
       setSelectedId(null);
       setMessages([]);
       setNotas([]);
@@ -264,6 +275,23 @@ export function InboxClient({
       quitarConversacion(conversationId);
       void refetchJunta();
     },
+    onConversationScope: ({ conversationId }) => {
+      revisionAcceso.current++;
+      guardarBorrador("responder", conversationId, "");
+      guardarBorrador("nota", conversationId, "");
+      quitarConversacion(conversationId);
+      publicarLista([]);
+      void refetchJunta();
+    },
+    onAccessChanged: () => {
+      revisionAcceso.current++;
+      limpiarBorradores();
+      if (selectedIdRef.current) quitarConversacion(selectedIdRef.current);
+      setConversations([]);
+      setPending([]);
+      publicarLista([]);
+      void refetchJunta();
+    },
     onReconnect: () => {
       // Catch-up tras reconexión (contrato sse.md): refetch completo.
       void refetchJunta();
@@ -276,6 +304,7 @@ export function InboxClient({
   });
 
   const selected = conversations?.find((c) => c.id === selectedId) ?? null;
+  const tramoSeleccionadoId = selected?.tramo?.id;
 
   /**
    * Hilo visible = lo confirmado + lo que aún viaja. El mensaje real puede
@@ -329,6 +358,7 @@ export function InboxClient({
     async (text: string, cita: MessageDto | null = null): Promise<string | null> => {
       const conversationId = selectedIdRef.current;
       if (!conversationId) return "Sin conversación seleccionada";
+      const tramoId = tramoSeleccionadoId;
 
       const tmpId = `tmp_${++tmpSeq.current}`;
       setPending((prev) => [
@@ -346,7 +376,7 @@ export function InboxClient({
       const run = async (): Promise<string | null> => {
         const res = await fetch(`/api/conversations/${conversationId}/messages`, {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: { "content-type": "application/json", ...(tramoId ? { "x-vocero-tramo": tramoId } : {}) },
           body: JSON.stringify(
             cita ? { text, replyToMessageId: cita.id } : { text }
           ),
@@ -374,7 +404,7 @@ export function InboxClient({
       sendQueue.current = queued.catch(() => null);
       return queued;
     },
-    [refetchMessages, refetchConversations]
+    [refetchMessages, refetchConversations, tramoSeleccionadoId]
   );
 
   const patchConversation = useCallback(
@@ -488,6 +518,16 @@ export function InboxClient({
                   </p>
                 </div>
               </div>
+              {selected.tramo && (selected.tramo.phoneNumberId ? puedeEnrutar : puedeTrasladar) && (
+                <MoverSede
+                  key={selected.tramo.id}
+                  conversacion={selected}
+                  alMover={() => {
+                    quitarConversacion(selected.id);
+                    void refetchJunta();
+                  }}
+                />
+              )}
               {!panelOpen && (
                 <button
                   onClick={() => togglePanel(true)}
@@ -504,7 +544,7 @@ export function InboxClient({
               // 043: el hilo va dentro (la zona donde se suelta una imagen es
               // la conversación entera), así que la llave también lo reinicia
               // a él: el aviso «Imagen reenviada a…» no pasa a otra.
-              key={selected.id}
+              key={`${selected.id}:${selected.tramo?.id ?? "historial"}`}
               conversation={selected}
               onSend={sendText}
               replyTo={replyTo?.conversationId === selected.id ? replyTo : null}
@@ -536,7 +576,7 @@ export function InboxClient({
                 messages={thread}
                 notas={notas}
                 eventos={eventos}
-                onBorrarNota={async (n) => {
+                onBorrarNota={selected.soloHistorial ? undefined : async (n) => {
                   if (!window.confirm("¿Borrar esta nota interna?")) return;
                   const res = await fetch(`/api/conversations/${n.conversationId}/notes/${n.id}`, {
                     method: "DELETE",
@@ -547,12 +587,12 @@ export function InboxClient({
                 // 039: citar solo donde el canal lo permite y se puede escribir
                 // texto libre (con la ventana cerrada solo salen plantillas).
                 onReply={
-                  selected.composer.quoteReply && selected.windowOpen
+                  !selected.soloHistorial && selected.composer.quoteReply && selected.windowOpen
                     ? setReplyTo
                     : undefined
                 }
                 conversations={conversations ?? []}
-                onForwarded={() => {
+                onForwarded={selected.soloHistorial ? undefined : () => {
                   if (selectedIdRef.current) void refetchMessages(selectedIdRef.current);
                   void refetchConversations();
                 }}
@@ -590,7 +630,7 @@ export function InboxClient({
             : "w-0 border-l-0 max-xl:translate-x-full xl:hidden"
         )}
       >
-        {selected && (
+        {selected && !selected.soloHistorial && (
           <div className="h-full w-[320px] max-xl:w-[min(320px,88vw)]">
             <ContactPanel
               conversation={selected}

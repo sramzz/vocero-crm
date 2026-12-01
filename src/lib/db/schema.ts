@@ -9,6 +9,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
@@ -126,11 +127,14 @@ export const sede = pgTable("sede", {
     .references(() => organization.id, { onDelete: "cascade" }),
   nombre: text("nombre").notNull(),
   predeterminada: boolean("predeterminada").notNull().default(false),
+  modoReparto: text("modo_reparto", { enum: ["shared", "individual"] }).notNull().default("shared"),
+  cupo: integer("cupo").notNull().default(5),
 }, (t) => [
   uniqueIndex("sede_org_id_uq").on(t.organizationId, t.id),
   uniqueIndex("sede_org_nombre_uq").on(t.organizationId, sql`lower(${t.nombre})`),
   uniqueIndex("sede_org_predeterminada_uq").on(t.organizationId)
     .where(sql`${t.predeterminada}`),
+    check("sede_cupo_positivo_ck", sql`${t.cupo} > 0`),
 ]);
 
 export const miembroSede = pgTable("miembro_sede", {
@@ -149,6 +153,51 @@ export const miembroSede = pgTable("miembro_sede", {
     columns: [t.organizationId, t.sedeId],
     foreignColumns: [sede.organizationId, sede.id],
     name: "miembro_sede_sede_fk",
+  }).onDelete("cascade"),
+]);
+
+export const turnoEquipo = pgTable("turno_equipo", {
+  organizationId: text("organization_id").notNull(),
+  memberId: text("member_id").notNull(),
+  disponible: boolean("disponible").notNull().default(false),
+  turnoIniciadoAt: timestamp("turno_iniciado_at"),
+}, (t) => [
+  primaryKey({ columns: [t.organizationId, t.memberId] }),
+  foreignKey({
+    columns: [t.organizationId, t.memberId],
+    foreignColumns: [member.organizationId, member.id],
+    name: "turno_equipo_member_fk",
+  }).onDelete("cascade"),
+]);
+
+export const turnoSesion = pgTable("turno_sesion", {
+  organizationId: text("organization_id").notNull(),
+  memberId: text("member_id").notNull(),
+  sessionId: text("session_id").notNull(),
+  lastSignalAt: timestamp("last_signal_at").notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.organizationId, t.memberId, t.sessionId] }),
+  index("turno_sesion_org_member_signal_idx").on(t.organizationId, t.memberId, t.lastSignalAt),
+  foreignKey({
+    columns: [t.organizationId, t.memberId],
+    foreignColumns: [member.organizationId, member.id],
+    name: "turno_sesion_member_fk",
+  }).onDelete("cascade"),
+]);
+
+export const horarioSede = pgTable("horario_sede", {
+  organizationId: text("organization_id").notNull(),
+  sedeId: text("sede_id").notNull(),
+  weeklyHours: jsonb("weekly_hours").notNull().$type<Partial<Record<"mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun", { start: string; end: string }[]>>>(),
+  timezone: text("timezone").notNull().default("America/Bogota"),
+  umbralMinutos: integer("umbral_minutos").notNull().default(25),
+  fechasCerradas: jsonb("fechas_cerradas").notNull().$type<string[]>().default(sql`'[]'::jsonb`),
+}, (t) => [
+  primaryKey({ columns: [t.organizationId, t.sedeId] }),
+  foreignKey({
+    columns: [t.organizationId, t.sedeId],
+    foreignColumns: [sede.organizationId, sede.id],
+    name: "horario_sede_sede_fk",
   }).onDelete("cascade"),
 ]);
 
@@ -227,6 +276,7 @@ export const contact = pgTable(
      */
     aiPaused: boolean("ai_paused").notNull().default(false),
     archivedAt: timestamp("archived_at"),
+    sedeId: text("sede_id"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -240,6 +290,12 @@ export const contact = pgTable(
     ),
     index("contact_org_wa_user_id_idx").on(t.organizationId, t.waUserId),
     index("contact_org_name_idx").on(t.organizationId, t.name),
+    index("contact_org_sede_idx").on(t.organizationId, t.sedeId),
+    foreignKey({
+      columns: [t.organizationId, t.sedeId],
+      foreignColumns: [sede.organizationId, sede.id],
+      name: "contact_sede_fk",
+    }),
   ]
 );
 
@@ -437,8 +493,107 @@ export const conversation = pgTable(
       .on(t.organizationId, t.contactId)
       .where(sql`${t.isTest} = false`),
     index("conversation_org_last_idx").on(t.organizationId, t.lastMessageAt),
+    uniqueIndex("conversation_org_id_uq").on(t.organizationId, t.id),
   ]
 );
+
+export const tramoConversacion = pgTable("tramo_conversacion", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull(),
+  conversationId: text("conversation_id").notNull(),
+  sedeId: text("sede_id"),
+  // Identidad histórica. Cambiar la credencial no reescribe tramos de recepción.
+  phoneNumberId: text("phone_number_id"),
+  abiertoAt: timestamp("abierto_at").notNull().defaultNow(),
+  cerradoAt: timestamp("cerrado_at"),
+  ficha: jsonb("ficha").$type<Record<string, unknown>>(),
+  notasContacto: text("notas_contacto"),
+  notaTraspaso: text("nota_traspaso"),
+  actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+}, (t) => [
+  unique("tramo_org_conversacion_id_uq").on(t.organizationId, t.conversationId, t.id),
+  uniqueIndex("tramo_org_conversacion_abierto_uq").on(t.organizationId, t.conversationId)
+    .where(sql`${t.cerradoAt} is null`),
+  index("tramo_org_sede_idx").on(t.organizationId, t.sedeId, t.conversationId),
+  index("tramo_org_numero_idx").on(t.organizationId, t.phoneNumberId, t.conversationId),
+  foreignKey({
+    columns: [t.organizationId, t.conversationId],
+    foreignColumns: [conversation.organizationId, conversation.id],
+    name: "tramo_conversacion_fk",
+  }).onDelete("cascade"),
+  foreignKey({
+    columns: [t.organizationId, t.sedeId],
+    foreignColumns: [sede.organizationId, sede.id],
+    name: "tramo_sede_fk",
+  }),
+  check("tramo_ambito_ck", sql`(${t.sedeId} is null) <> (${t.phoneNumberId} is null)`),
+]);
+
+export const operacionRuteo = pgTable("operacion_ruteo", {
+  organizationId: text("organization_id").notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  operationId: text("operation_id").notNull(),
+  conversationId: text("conversation_id").notNull(),
+  huella: text("huella").notNull(),
+  resultado: jsonb("resultado"),
+}, (t) => [
+  primaryKey({ columns: [t.organizationId, t.operationId] }),
+  index("operacion_ruteo_org_conversacion_idx").on(t.organizationId, t.conversationId),
+  foreignKey({
+    columns: [t.organizationId, t.conversationId],
+    foreignColumns: [conversation.organizationId, conversation.id],
+    name: "operacion_ruteo_conversacion_fk",
+  }).onDelete("cascade"),
+]);
+
+export const trabajoConversacion = pgTable("trabajo_conversacion", {
+  organizationId: text("organization_id").notNull(),
+  conversationId: text("conversation_id").notNull(),
+  estado: text("estado", { enum: ["cola", "atencion", "espera", "finalizado"] }).notNull(),
+  memberId: text("member_id"),
+  version: integer("version").notNull().default(1),
+  enColaAt: timestamp("en_cola_at").notNull().defaultNow(),
+  esperaHumanaAt: timestamp("espera_humana_at"),
+}, (t) => [
+  primaryKey({ columns: [t.organizationId, t.conversationId] }),
+  index("trabajo_org_estado_cola_idx").on(t.organizationId, t.estado, t.enColaAt),
+  index("trabajo_org_miembro_estado_idx").on(t.organizationId, t.memberId, t.estado),
+  foreignKey({
+    columns: [t.organizationId, t.conversationId],
+    foreignColumns: [conversation.organizationId, conversation.id],
+    name: "trabajo_conversacion_fk",
+  }).onDelete("cascade"),
+  foreignKey({
+    columns: [t.organizationId, t.memberId],
+    foreignColumns: [member.organizationId, member.id],
+    name: "trabajo_responsable_fk",
+  }),
+  check("trabajo_estado_responsable_ck",
+    sql`(${t.estado} in ('atencion', 'espera')) = (${t.memberId} is not null)`),
+]);
+
+export const eventoTrabajo = pgTable("evento_trabajo", {
+  organizationId: text("organization_id").notNull(),
+  conversationId: text("conversation_id").notNull(),
+  version: integer("version").notNull(),
+  tipo: text("tipo").notNull(),
+  responsableId: text("responsable_id"),
+  actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+  motivo: text("motivo"),
+  ocurridoAt: timestamp("ocurrido_at").notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.organizationId, t.conversationId, t.version] }),
+  foreignKey({
+    columns: [t.organizationId, t.conversationId],
+    foreignColumns: [trabajoConversacion.organizationId, trabajoConversacion.conversationId],
+    name: "evento_trabajo_conversacion_fk",
+  }).onDelete("cascade"),
+  foreignKey({
+    columns: [t.organizationId, t.responsableId],
+    foreignColumns: [member.organizationId, member.id],
+    name: "evento_trabajo_responsable_fk",
+  }),
+]);
 
 export const message = pgTable(
   "message",
@@ -450,6 +605,8 @@ export const message = pgTable(
     conversationId: text("conversation_id")
       .notNull()
       .references(() => conversation.id, { onDelete: "cascade" }),
+    tramoId: text("tramo_id"),
+    authorUserId: text("author_user_id").references(() => user.id, { onDelete: "set null" }),
     /** ID de WhatsApp — UNIQUE (idempotencia). Nullable en salientes de prueba. */
     waMessageId: text("wa_message_id").unique(),
     direction: text("direction", { enum: ["in", "out"] }).notNull(),
@@ -490,6 +647,12 @@ export const message = pgTable(
       t.conversationId,
       t.createdAt
     ),
+    index("message_org_tramo_idx").on(t.organizationId, t.tramoId, t.createdAt),
+    foreignKey({
+      columns: [t.organizationId, t.conversationId, t.tramoId],
+      foreignColumns: [tramoConversacion.organizationId, tramoConversacion.conversationId, tramoConversacion.id],
+      name: "message_tramo_fk",
+    }),
   ]
 );
 
@@ -575,6 +738,55 @@ export const metaCredentials = pgTable(
     uniqueIndex("meta_credentials_org_phone_uq").on(t.organizationId, t.phoneNumberId),
   ]
 );
+
+/** Configuración territorial del número conectado (068, T10–T11). */
+export const whatsappRouting = pgTable("whatsapp_routing", {
+  organizationId: text("organization_id").notNull(),
+  phoneNumberId: text("phone_number_id").notNull(),
+  mode: text("mode", { enum: ["dedicated", "shared"] }).notNull(),
+  sedeId: text("sede_id"),
+  question: text("question"),
+}, (t) => [
+  primaryKey({ columns: [t.organizationId, t.phoneNumberId], name: "whatsapp_routing_pk" }),
+  foreignKey({
+    columns: [t.organizationId, t.phoneNumberId],
+    foreignColumns: [metaCredentials.organizationId, metaCredentials.phoneNumberId],
+    name: "whatsapp_routing_number_fk",
+  }).onDelete("cascade"),
+  foreignKey({
+    columns: [t.organizationId, t.sedeId],
+    foreignColumns: [sede.organizationId, sede.id],
+    name: "whatsapp_routing_sede_fk",
+  }).onDelete("restrict"),
+  check("whatsapp_routing_mode_ck", sql`
+    (${t.mode} = 'dedicated' AND ${t.sedeId} IS NOT NULL AND ${t.question} IS NULL)
+    OR (${t.mode} = 'shared' AND ${t.sedeId} IS NULL AND ${t.question} IS NOT NULL)
+  `),
+]);
+
+export const whatsappRoutingRule = pgTable("whatsapp_routing_rule", {
+  organizationId: text("organization_id").notNull(),
+  phoneNumberId: text("phone_number_id").notNull(),
+  normalizedResponse: text("normalized_response").notNull(),
+  response: text("response").notNull(),
+  sedeId: text("sede_id").notNull(),
+}, (t) => [
+  primaryKey({
+    columns: [t.organizationId, t.phoneNumberId, t.normalizedResponse],
+    name: "whatsapp_routing_rule_pk",
+  }),
+  index("whatsapp_routing_rule_org_sede_idx").on(t.organizationId, t.sedeId),
+  foreignKey({
+    columns: [t.organizationId, t.phoneNumberId],
+    foreignColumns: [whatsappRouting.organizationId, whatsappRouting.phoneNumberId],
+    name: "whatsapp_routing_rule_config_fk",
+  }).onDelete("cascade"),
+  foreignKey({
+    columns: [t.organizationId, t.sedeId],
+    foreignColumns: [sede.organizationId, sede.id],
+    name: "whatsapp_routing_rule_sede_fk",
+  }).onDelete("restrict"),
+]);
 
 export const miembroRecepcion = pgTable("miembro_recepcion", {
   organizationId: text("organization_id").notNull(),
@@ -1448,6 +1660,7 @@ export const conversationNote = pgTable(
     conversationId: text("conversation_id")
       .notNull()
       .references(() => conversation.id, { onDelete: "cascade" }),
+    tramoId: text("tramo_id"),
     /** Si se borra la cuenta, la nota queda («Alguien del equipo»). */
     authorUserId: text("author_user_id").references(() => user.id, {
       onDelete: "set null",
@@ -1457,6 +1670,12 @@ export const conversationNote = pgTable(
   },
   (t) => [
     index("conversation_note_conv_idx").on(t.organizationId, t.conversationId, t.createdAt),
+    index("conversation_note_org_tramo_idx").on(t.organizationId, t.tramoId, t.createdAt),
+    foreignKey({
+      columns: [t.organizationId, t.conversationId, t.tramoId],
+      foreignColumns: [tramoConversacion.organizationId, tramoConversacion.conversationId, tramoConversacion.id],
+      name: "conversation_note_tramo_fk",
+    }),
   ]
 );
 
@@ -1483,3 +1702,19 @@ export const copiaEstado = pgTable("copia_estado", {
   resultado: text("resultado", { enum: ["en_curso", "completa", "fallida", "omitida"] }),
   avisoDesde: timestamp("aviso_desde"),
 }, (t) => [uniqueIndex("copia_estado_org_instancia_idx").on(t.organizationId, t.instanciaId)]);
+
+export const horarioRecepcion = pgTable("horario_recepcion", {
+  organizationId: text("organization_id").notNull(),
+  phoneNumberId: text("phone_number_id").notNull(),
+  weeklyHours: jsonb("weekly_hours").notNull().$type<Partial<Record<"mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun", { start: string; end: string }[]>>>(),
+  timezone: text("timezone").notNull().default("America/Bogota"),
+  umbralMinutos: integer("umbral_minutos").notNull().default(25),
+  fechasCerradas: jsonb("fechas_cerradas").notNull().$type<string[]>().default(sql`'[]'::jsonb`),
+}, (t) => [
+  primaryKey({ columns: [t.organizationId, t.phoneNumberId] }),
+  foreignKey({
+    columns: [t.organizationId, t.phoneNumberId],
+    foreignColumns: [metaCredentials.organizationId, metaCredentials.phoneNumberId],
+    name: "horario_recepcion_numero_fk",
+  }).onDelete("cascade"),
+]);

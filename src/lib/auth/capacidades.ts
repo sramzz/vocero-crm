@@ -3,6 +3,10 @@ export type Capacidad =
   | "equipo.editar"
   | "sedes.crear"
   | "sedes.leer"
+  | "tramo.leer"
+  | "tramo.trasladar"
+  | "trabajo.asignar"
+  | "recepcion.enrutar"
   | "recepcion.editar"
   | "recepcion.leer";
 
@@ -12,6 +16,8 @@ export type Politica = Readonly<
 
 const operacion = {
   "sedes.leer": "sedes",
+  "tramo.leer": "sedes",
+  "recepcion.enrutar": "numeros",
   "recepcion.leer": "numeros",
 } satisfies Politica;
 
@@ -21,12 +27,21 @@ const catalogo = new Map<string, Politica>([
     "equipo.editar": "organizacion",
     "sedes.crear": "organizacion",
     "sedes.leer": "organizacion",
+    "tramo.leer": "organizacion",
+    "tramo.trasladar": "organizacion",
+    "trabajo.asignar": "organizacion",
+    "recepcion.enrutar": "organizacion",
     "recepcion.editar": "organizacion",
     "recepcion.leer": "organizacion",
   }],
-  ["admin", {}],
+  ["admin", {
+    "sedes.leer": "organizacion",
+    "tramo.leer": "organizacion",
+    "trabajo.asignar": "organizacion",
+    "recepcion.leer": "organizacion",
+  }],
   ["member", operacion],
-  ["supervisor", operacion],
+  ["supervisor", { ...operacion, "tramo.trasladar": "sedes", "trabajo.asignar": "sedes" }],
 ]);
 
 export function politicaDelRol(rol: string | null | undefined): Politica | undefined {

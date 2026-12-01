@@ -8,6 +8,8 @@ import { normalizeMx } from "@/lib/meta/client";
 import { digitsOnly, normalizeText } from "@/lib/search";
 import { serializeContact } from "@/server/contacts";
 import { createLeadForContact } from "@/server/inbox/lead-activity";
+import { contactoVisible } from "@/server/inbox/acceso-tramos";
+import { listarSedes } from "@/server/equipo/acceso";
 
 export const dynamic = "force-dynamic";
 
@@ -81,6 +83,7 @@ export const GET = withAuth(async (session, req: Request) => {
       scoped(
         schema.contact.organizationId,
         session.organizationId,
+        contactoVisible(session, schema.contact.id),
         search,
         stageContactIds ? inArray(schema.contact.id, stageContactIds) : undefined
       )
@@ -124,6 +127,9 @@ export const POST = withAuth(async (session, req: Request) => {
   if (!body.ok) return body.response;
 
   const db = getDb();
+  const sedes = await listarSedes(session);
+  const destino = sedes.find((sede) => sede.predeterminada) ?? sedes[0];
+  if (!destino) return apiError(403, "forbidden", "Necesitas una sede para crear contactos");
   // 003: la identidad WhatsApp se deriva del teléfono normalizado.
   const phone = normalizeMx(body.data.phone);
   const inserted = await db
@@ -134,6 +140,7 @@ export const POST = withAuth(async (session, req: Request) => {
       name: body.data.name,
       phone,
       waIdentity: phone,
+      sedeId: destino.id,
       notes: body.data.notes ?? null,
       source: body.data.source ?? null,
     })
