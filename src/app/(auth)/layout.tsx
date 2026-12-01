@@ -1,5 +1,6 @@
 import { isVoceroName } from "@/lib/brand";
 import { DEFAULT_BRANDING } from "@/lib/branding";
+import { getEnv } from "@/lib/env";
 import { getBranding } from "@/server/branding";
 import { enabledChannels } from "@/server/channels/enabled";
 import { productName } from "@/lib/channels";
@@ -16,6 +17,7 @@ export default async function AuthLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   const branding = await getBranding().catch(() => DEFAULT_BRANDING);
   const vocero = isVoceroName(branding.name);
+  const privacidadUrl = getEnv().POLITICA_PRIVACIDAD_URL;
   return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-subtle p-4">
       <div className="brand-grid absolute inset-0" aria-hidden />
@@ -48,6 +50,13 @@ export default async function AuthLayout({
           )}
         </div>
         {children}
+        {privacidadUrl && (
+          <p className="mt-4 text-center text-sm text-text-2">
+            <a className="underline underline-offset-4" href={privacidadUrl}>
+              Política de privacidad
+            </a>
+          </p>
+        )}
       </div>
     </main>
   );

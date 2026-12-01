@@ -10,6 +10,7 @@ import { z } from "zod";
 
 export const envSchema = z.object({
   APP_BASE_URL: z.string().url(),
+  POLITICA_PRIVACIDAD_URL: z.string().url().startsWith("https://").optional().catch(undefined),
   DATABASE_URL: z.string().min(1),
   BETTER_AUTH_SECRET: z.string().min(16),
   ENCRYPTION_KEY: z
