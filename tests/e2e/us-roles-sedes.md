@@ -48,6 +48,7 @@ El mismo arnés conduce el webhook de WhatsApp simulado y el navegador. Para pro
 | Caso | Evidencia |
 |---|---|
 | Actualización | Una base hasta 0027 conserva los IDs del contacto, hilo, mensaje, adjunto y nota. El contacto importado recibe su sede. Una segunda pasada conserva las cantidades y la cola importada. |
+| Restauración de la actualización | Tras migrar desde 0027, se restauró un dump en otra base desechable de PostgreSQL 16 con `pg_restore --single-transaction --exit-on-error`. Se compararon `msg_hist`, `ma_hist`, `nota_hist`, la ficha y el estado `cola`. En ambas bases hubo dos sedes y un evento de trabajo del historial migrado. |
 | Entrada y asignación | El doble webhook dedicado crea un solo mensaje y una cola. Un operador no puede tomarla por POST. Dos solicitudes con la misma versión producen un ganador y un 409. |
 | Centro → Norte → Centro | Se conserva el mismo hilo. Centro lee sus dos tramos y Norte solo el propio. El adjunto anterior devuelve 404 en Norte, la cita no muestra su texto y solo llega la nota de traspaso. SSE entrega el entrante de Norte a la sesión autorizada y avisa del cambio de ámbito a Centro. |
 | Recepción | Una sesión sin permiso no encuentra el pendiente. Con la herramienta apagada hay 409. La respuesta desconocida conserva Recepción. «Cali» decide Norte y repetir el mismo `operationId` recupera el resultado. El handoff anterior conserva `{ok:true}`. |

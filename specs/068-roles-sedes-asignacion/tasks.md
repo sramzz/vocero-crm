@@ -89,7 +89,7 @@ Usar la [receta local del fork](../../docs/flujo-del-fork.md), PostgreSQL 16 y l
 - [x] **T59 · Ensayo de una sede** (T26, T29, T47, T50, T51, T52). Ejecutar QA01 y el caso manual de QA04 en una instalación vacía. Registrar UI, códigos de respuesta y número de salientes.
 - [ ] **T60 · Ensayo de tres sedes** (T23, T30, T31, T46, T47, T49, T53, T54, T55, T56, T57). Ejecutar QA02–QA04 y QA10 en la instalación compartida con dos sesiones simultáneas. Guardar evidencia por caso y versión del cerebro.
 - [ ] **T61 · Ensayo de operaciones** (T46, T47, T49, T58). Ejecutar QA05–QA08 con reloj y datos repetibles. Comparar métricas con el historial de asignaciones y mensajes.
-- [ ] **T62 · Ensayo de actualización** (T12, T25, T38, T58). Ejecutar QA09 desde la revisión anterior, registrar versión, conteos antes/después e identidades preservadas. Probar recuperación en base desechable.
+- [x] **T62 · Ensayo de actualización** (T12, T25, T38, T58). Ejecutar QA09 desde la revisión anterior, registrar versión, conteos antes/después e identidades preservadas. Probar recuperación en base desechable.
 - [ ] **T63 · Cierre de lanzamiento** (T59, T60, T61, T62). Registrar gates y SHA en staging según el plan, comprobar ambos modos CI y enlazar la evidencia de las dos instalaciones. Cerrar solo después de reproducir y corregir los fallos de los ensayos.
 
 ## Pruebas de aceptación para QA
@@ -112,3 +112,5 @@ Durante el desarrollo completar el guion en `tests/e2e/us-roles-sedes.md` y su a
 ## Evidencia local del incremento
 
 El [arnés integrado](../../scripts/e2e-roles-sedes.mjs) cubre el alta, la migración y los escenarios de WhatsApp simulado. El [arnés de una sede](../../scripts/e2e-roles-sedes-unica.mjs) prueba el despacho firmado, el handoff y la bandeja manual. El [guion](../../tests/e2e/us-roles-sedes.md) recoge las acciones y resultados. Las casillas abiertas conservan la verificación específica del ticket, incluidos el ensayo con Nea y el SHA de staging.
+
+QA10 requiere una imagen de Nea que consuma `/api/bot/routing`. La imagen `2.0.2` del Compose de Coolify conserva su herramienta `handoff` y requiere una actualización del consumidor para ensayar el enrutamiento y el reparto nuevos. [Herramientas de Nea 2.0.2](https://github.com/kevinrivm/nea-agent/blob/v2.0.2/app/tools.py)
