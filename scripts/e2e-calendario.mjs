@@ -99,7 +99,7 @@ async function enLotes(items, fn, n = 15) {
   return out;
 }
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
 const ctx = await browser.newContext({
   viewport: { width: 1440, height: 900 },
   timezoneId: TZ_NAVEGADOR,
@@ -110,7 +110,7 @@ const req = ctx.request;
 async function api(path, opts = {}) {
   const res = await req.fetch(`${BASE}${path}`, {
     method: opts.method ?? "GET",
-    headers: { origin: BASE, "content-type": "application/json" },
+    headers: { origin: BASE, "content-type": "application/json", ...opts.headers },
     data: opts.body,
     failOnStatusCode: false,
   });
@@ -193,6 +193,10 @@ async function main() {
   });
   ok("hay una conversación con quien agendar", Boolean(conv));
   if (!conv) return;
+  const toma = await api(`/api/conversations/${conv.id}/trabajo`, {
+    method: "POST", body: { accion: "asumir", version: conv.trabajo?.version ?? 0 },
+  });
+  ok("el propietario toma el hilo antes de operar sus citas", toma.status === 200);
 
   // Día de las citas: el primer día hábil con huecos a partir de pasado mañana.
   const avail = (await api("/api/calendar/availability")).json?.slots ?? [];
@@ -491,7 +495,109 @@ async function main() {
     await until(async () => mp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 5000)
   );
   await movil.close();
+  if (process.env.GOOGLE_CAL_BASE_URL === `${BASE}/api/dev/google-mock` &&
+      process.env.GOOGLE_OAUTH_BASE_URL === `${BASE}/api/dev/google-mock` && process.env.BOT_API_KEY) {
+    await probarEnlaceTardio(page);
+  }
   await page.close();
+}
+
+async function probarEnlaceTardio(page) {
+  console.log("\n== Oral 10: entrega tardía del enlace de Meet ==");
+  const bot = (path, body) => api(path, { method: body ? "POST" : "GET", body,
+    headers: { "x-api-key": process.env.BOT_API_KEY } });
+  const cambiaMock = (body) => api("/api/dev/google-mock/_config", { method: "POST", body });
+  const credenciales = { clientId: "cliente-prueba", clientSecret: "secreto-prueba", refreshToken: "refresco-prueba" };
+  const conectar = () => api("/api/settings/google", { method: "PUT", body: credenciales });
+  ok("conectar al Google simulado", (await conectar()).status === 200);
+  ok("seleccionar Google como conector", (await api("/api/calendar/settings", {
+    method: "PUT", body: { connector: "google" },
+  })).status === 200);
+  await cambiaMock({ lecturasPendientes: 8 });
+  const contacto = "Lead enlace tardío";
+  for (const [indice, text] of ["Quiero una cita", "¿Qué horarios tienen?", "Confirmo el horario"].entries()) {
+    await api("/api/dev/wa-mock/inbound", {
+      method: "POST", body: { phoneNumberId: PN, from: "5214627215002", name: contacto,
+        text, waMessageId: `wamid.e2e.enlace.${CORRIDA}.${indice}` },
+    });
+  }
+  let hilo;
+  await until(async () => {
+    hilo = (await api("/api/conversations")).json?.conversations?.find((c) => c.contact.name === contacto);
+    return hilo;
+  });
+  if (!hilo) throw new Error("No se encontró el contacto sintético del enlace tardío");
+  const oferta = await bot(`/api/bot/availability?conversationId=${hilo.id}&limit=8`);
+  const hueco = oferta.json?.slots?.[0];
+  if (!hueco) throw new Error(`Sin horario ofrecido (${oferta.status})`);
+  const antes = (await api("/api/dev/google-mock/_state")).json?.events?.length ?? 0;
+  const cita = await bot("/api/bot/bookings", { conversationId: hilo.id, startUtc: hueco.startUtc });
+  ok("la reserva queda confirmada con enlace pendiente", cita.status === 201 && cita.json?.linkPending === true &&
+    cita.json?.meetingLink === null);
+  const id = cita.json?.bookingId;
+  if (!id) throw new Error(`No quedó una reserva pendiente (${cita.status})`);
+  created.push(id);
+  const text = `Tu cita quedó confirmada para ${cita.json.label}. El enlace de Meet todavía está pendiente.`;
+  ok("el consumidor simulado confirma el horario al cliente", (await bot("/api/bot/messages",
+    { conversationId: hilo.id, text })).status === 200);
+  const confirmaciones = (await api("/api/dev/wa-mock/outbox")).json?.outbox ?? [];
+  ok("WhatsApp recibe la confirmación con aviso", confirmaciones.some((m) => m.body.text?.body === text));
+  const estado = (await api("/api/dev/google-mock/_state")).json?.events ?? [];
+  const evento = estado.at(-1)?.id;
+  ok("Google creó un solo evento", estado.length === antes + 1);
+  const detalle = () => api(`/api/bookings/${id}`);
+  const operar = (action) => api(`/api/bookings/${id}`, { method: "PATCH", body: { action } });
+  const fecha = (await detalle()).json?.booking?.date;
+  await page.goto(`${BASE}/bookings?vista=dia&fecha=${fecha}`);
+  await page.getByRole("button", { name: new RegExp(contacto) }).click();
+  const panel = page.getByRole("dialog", { name: `Cita: ${contacto}` });
+  await panel.getByText("Enlace pendiente", { exact: true }).waitFor();
+  ok("la agenda visible indica que solo el responsable puede reintentar",
+    (await panel.getByRole("button", { name: "Reintentar enlace" }).count()) === 0 &&
+    (await operar("retry_link")).status === 403);
+  const toma = await api(`/api/conversations/${hilo.id}/trabajo`, {
+    method: "POST", body: { accion: "asumir", version: hilo.trabajo?.version ?? 0 },
+  });
+  ok("la persona responsable queda a cargo de recuperar el enlace", toma.status === 200);
+  await cambiaMock({ lecturasPendientes: 8, rechazarCredenciales: true });
+  await panel.getByRole("button", { name: "Reintentar enlace" }).click();
+  await panel.getByText(/reconecte Google/).waitFor();
+  await cambiaMock({ lecturasPendientes: 0 });
+  ok("el equipo puede reconectar Google", (await conectar()).status === 200);
+  await panel.getByRole("button", { name: "Reintentar enlace" }).click();
+  await panel.getByRole("button", { name: "Enviar enlace al cliente" }).waitFor();
+  const actualizado = (await api("/api/dev/google-mock/_state")).json?.events ?? [];
+  const enlace = (await detalle()).json?.booking?.meetingLink;
+  ok("el reintento trae el enlace del mismo evento", actualizado.length === estado.length &&
+    actualizado.at(-1)?.id === evento && enlace === actualizado.at(-1)?.meetLink);
+  const db = sql ??= postgres(process.env.DATABASE_URL, { max: 1 });
+  await db`UPDATE conversation SET last_inbound_at = now() - interval '2 days' WHERE id = ${hilo.id}`;
+  const cerrado = await operar("send_link");
+  ok("la ventana cerrada deja pendiente el envío", cerrado.status === 409 &&
+    cerrado.json?.error?.code === "window_closed" && (await detalle()).json?.booking?.linkNeedsDelivery);
+  await db`UPDATE conversation SET last_inbound_at = now() WHERE id = ${hilo.id}`;
+  await panel.getByRole("button", { name: "Enviar enlace al cliente" }).click();
+  await panel.getByText(/Esperando acuse/).waitFor();
+  const primerEnvio = (await detalle()).json?.booking?.linkDelivery;
+  const duplicado = await operar("send_link");
+  ok("repetir la acción antes del acuse conserva el saliente", primerEnvio?.messageId &&
+    duplicado.json?.messageId === primerEnvio.messageId);
+  const outbox = async () => (await api("/api/dev/wa-mock/outbox")).json?.outbox
+    .filter((m) => m.body.text?.body?.includes(enlace)) ?? [];
+  const [saliente] = await outbox();
+  ok("el enlace llega al canal exactamente una vez", (await outbox()).length === 1);
+  const acuse = (waMessageId, status) => api("/api/dev/wa-mock/status", {
+    method: "POST", body: { waMessageId, status },
+  });
+  await acuse(saliente.waMessageId, "failed");
+  await panel.getByText(/envío falló/).waitFor();
+  await panel.getByRole("button", { name: "Reintentar envío" }).click();
+  await panel.getByText(/Esperando acuse/).waitFor();
+  const reenvios = await outbox();
+  ok("el fallo permite reintentar sin recrear el evento", reenvios.length === 2);
+  await acuse(reenvios.at(-1).waMessageId, "delivered");
+  await panel.getByText(/Entregado. Enviado por Operador E2E/).waitFor();
+  ok("el equipo ve el acuse y la autoría", (await detalle()).json?.booking?.linkDelivery?.status === "delivered");
 }
 
 try {

@@ -302,6 +302,20 @@
       "when": 1796129670406,
       "tag": "0042_espera_sin_titular",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796214232606,
+      "tag": "0043_estado_miembro",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796214557899,
+      "tag": "0044_entrega_enlace_cita",
+      "breakpoints": true
     }
   ]
 }

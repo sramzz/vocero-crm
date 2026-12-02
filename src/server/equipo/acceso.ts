@@ -14,7 +14,7 @@ export async function autorizarCambioEquipo(
   const [membresia] = await tx.select({ role: schema.member.role })
     .from(schema.member)
     .where(scoped(schema.member.organizationId, actor.organizationId,
-      eq(schema.member.id, actor.memberId)));
+      eq(schema.member.id, actor.memberId), eq(schema.member.activo, true)));
   return politicaDelRol(membresia?.role)?.[capacidad] === "organizacion";
 }
 

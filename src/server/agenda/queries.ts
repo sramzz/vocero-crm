@@ -1,4 +1,4 @@
-import { asc, desc, eq, gte, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import type { SessionContext } from "@/lib/auth/session";
@@ -6,6 +6,9 @@ import type { DateRange } from "@/lib/time/calendar";
 import { addDaysISO, partsInTz, zonedWallClockToUtc } from "@/lib/time/slots";
 import { filtroLecturaCitas } from "@/server/agenda/acceso";
 import { getSettings, type CalendarSettings } from "@/server/agenda/settings";
+import { capabilitiesFor } from "@/server/channels/capabilities";
+import { tramoVisible } from "@/server/inbox/acceso-tramos";
+import { contactoOperable } from "@/server/trabajo/acceso";
 
 /** 015 — Listado de citas para la UI, con la hora en la zona del negocio. */
 
@@ -26,6 +29,15 @@ export type BookingListItem = {
   meetingLink: string | null;
   /** El proveedor falló al crear la reunión: se puede reintentar. */
   linkPending: boolean;
+  linkNeedsDelivery?: boolean;
+  linkDelivery?: {
+    messageId: string | null;
+    author: string | null;
+    status: typeof schema.message.$inferSelect["status"];
+    hasReceipts: boolean;
+  } | null;
+  reconnectGoogle?: boolean;
+  canManageLink?: boolean;
   isTest: boolean;
   notes: string | null;
 };
@@ -52,17 +64,43 @@ type Row = {
   booking: typeof schema.booking.$inferSelect;
   contactId: string | null;
   contactName: string | null;
+  envio: {
+    id: string | null;
+    status: typeof schema.message.$inferSelect["status"] | null;
+    author: string | null;
+  } | null;
+  channel: typeof schema.conversation.$inferSelect["channel"] | null;
+  estadoGoogle: typeof schema.googleCredentials.$inferSelect["status"] | null;
+  puedeGestionar?: boolean;
 };
 
-function baseQuery() {
+function baseQuery(actor: SessionContext) {
+  const { booking, contact, conversation, message, user, googleCredentials } = schema;
+  const mensajeVisible = actor.politica["tramo.leer"] === "organizacion"
+    ? sql`true` : tramoVisible(actor, message.tramoId);
   return getDb()
     .select({
-      booking: schema.booking,
-      contactId: schema.contact.id,
-      contactName: schema.contact.name,
+      booking,
+      contactId: contact.id,
+      contactName: contact.name,
+      envio: {
+        id: sql<string | null>`case when ${mensajeVisible} then ${message.id} end`,
+        status: message.status,
+        author: sql<string | null>`case when ${mensajeVisible} then ${user.name} end`,
+      },
+      channel: conversation.channel,
+      estadoGoogle: googleCredentials.status,
+      puedeGestionar: sql<boolean>`case when ${booking.linkPending} or ${booking.linkNeedsDelivery}
+        then coalesce(${contactoOperable(actor, booking.contactId)}, false) else false end`,
     })
-    .from(schema.booking)
-    .leftJoin(schema.contact, eq(schema.booking.contactId, schema.contact.id));
+    .from(booking)
+    .leftJoin(contact, and(eq(booking.contactId, contact.id), eq(booking.organizationId, contact.organizationId)))
+    .leftJoin(conversation, and(eq(booking.conversationId, conversation.id), eq(booking.organizationId, conversation.organizationId)))
+    .leftJoin(message, and(eq(booking.linkMessageId, message.id), eq(booking.organizationId, message.organizationId),
+      eq(booking.conversationId, message.conversationId)))
+    .leftJoin(user, eq(message.authorUserId, user.id))
+    .leftJoin(googleCredentials, and(eq(booking.organizationId, googleCredentials.organizationId),
+      eq(booking.connector, "google"), eq(booking.linkPending, true)));
 }
 
 /** Las últimas 200 citas: el listado de siempre, para quien no pide rango. */
@@ -72,7 +110,7 @@ export async function listBookings(
   settings?: CalendarSettings
 ): Promise<BookingListItem[]> {
   const resolved = settings ?? (await getSettings(organizationId));
-  const rows = await baseQuery()
+  const rows = await baseQuery(actor)
     .where(
       scoped(
         schema.booking.organizationId,
@@ -93,7 +131,7 @@ export async function getBookingById(
   settings?: CalendarSettings
 ): Promise<BookingListItem | null> {
   const resolved = settings ?? (await getSettings(organizationId));
-  const rows = await baseQuery()
+  const rows = await baseQuery(actor)
     .where(
       scoped(
         schema.booking.organizationId,
@@ -126,7 +164,7 @@ export async function listBookingsInRange(
   const start = zonedWallClockToUtc(range.from, "00:00", tz)!;
   const end = zonedWallClockToUtc(addDaysISO(range.to, 1), "00:00", tz)!;
 
-  const rows = await baseQuery()
+  const rows = await baseQuery(actor)
     .where(
       scoped(
         schema.booking.organizationId,
@@ -169,6 +207,11 @@ function toListItem(r: Row, timezone: string): BookingListItem {
     connector: r.booking.connector,
     meetingLink: r.booking.meetingLink,
     linkPending: r.booking.linkPending,
+    linkNeedsDelivery: r.booking.linkNeedsDelivery,
+    linkDelivery: r.envio?.status ? { messageId: r.envio.id, author: r.envio.author, status: r.envio.status,
+      hasReceipts: r.channel ? capabilitiesFor(r.channel).deliveryReceipts : true } : null,
+    reconnectGoogle: r.booking.connector === "google" && r.booking.linkPending && r.estadoGoogle !== "connected",
+    canManageLink: Boolean(r.puedeGestionar),
     isTest: r.booking.isTest,
     notes: r.booking.notes,
   };

@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
 import { setTimeout as espera } from "node:timers/promises";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -35,6 +36,26 @@ const carpetaMigraciones = path.resolve("drizzle");
 const password = "Temporal-068-pruebas";
 const numero = "PN-068-RECEPCION";
 const ajeno = "PN-068-AJENO";
+const correos = [];
+let buzon;
+if (process.env.CORREO_RECUPERACION === "on") {
+  const relay = new URL(process.env.CORREO_RECUPERACION_URL);
+  assert.equal(relay.hostname, "127.0.0.1");
+  buzon = createServer(async (req, res) => {
+    if (req.method !== "POST" || req.headers.authorization !== `Bearer ${process.env.CORREO_RECUPERACION_TOKEN}`) {
+      res.writeHead(403).end();
+      return;
+    }
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    correos.push(JSON.parse(body));
+    res.writeHead(204).end();
+  });
+  await new Promise((resolve, reject) => {
+    buzon.once("error", reject);
+    buzon.listen(Number(relay.port), relay.hostname, resolve);
+  });
+}
 
 async function comprobarMigracion() {
   const [tablas] = await anterior`
@@ -160,11 +181,35 @@ try {
   await comprobarMigracion();
 
   await api(propietario, "/api/settings/team", 401);
-  await api(propietario, "/api/auth/sign-up/email", 200, {
-    method: "POST", data: { name: "Eva Propietaria", email: "eva@roles.test", password },
-  });
-  if (!salud.features.agenda) await api(propietario, "/api/bookings", 404);
   const pagina = await propietario.newPage();
+  await pagina.goto("/login");
+  await pagina.getByRole("link", { name: "Crear la cuenta inicial" }).click();
+  await pagina.getByLabel("Tu nombre").fill("Eva Propietaria");
+  await pagina.getByLabel("Correo").fill("eva@roles.test");
+  await pagina.getByLabel("Contraseña").fill(password);
+  const altaInicial = pagina.waitForResponse((res) => res.url().endsWith("/api/auth/sign-up/email"));
+  await pagina.getByRole("button", { name: "Crear cuenta" }).click();
+  assert.equal((await altaInicial).status(), 200);
+  await pagina.waitForURL((url) => url.pathname !== "/register");
+  const visita = await nuevaSesion();
+  const registroAnterior = await visita.newPage();
+  await registroAnterior.goto("/register");
+  if (process.env.ALLOW_SIGNUP === "true") {
+    await registroAnterior.getByLabel("Tu nombre").waitFor();
+    await registroAnterior.goto("/login");
+    await registroAnterior.getByRole("link", { name: "Crear la cuenta inicial" }).waitFor();
+  } else {
+    await registroAnterior.waitForURL("**/login");
+    await registroAnterior.getByRole("button", { name: "Entrar" }).waitFor();
+    assert.equal(await registroAnterior.getByLabel("Tu nombre").count(), 0);
+    assert.equal(await registroAnterior.getByRole("link", { name: "Crear la cuenta inicial" }).count(), 0);
+    await api(visita, "/api/auth/sign-up/email", 403, {
+      method: "POST", data: { name: "Otra cuenta de prueba", email: "registro@roles.test", password },
+    });
+  }
+  await visita.close();
+  console.log("✓ R1–R2: acceso al registro inicial y política de registro tras el alta");
+  if (!salud.features.agenda) await api(propietario, "/api/bookings", 404);
   await pagina.goto("/settings/team");
   await pagina.getByRole("link", { name: "Sedes", exact: true }).click();
   await pagina.getByText("Sede principal", { exact: true }).waitFor();
@@ -397,6 +442,16 @@ try {
   assert.equal(centro.trabajo.estado, "cola");
   assert.equal((await listarHilos(ines)).some((hilo) => hilo.id === centro.id), false);
   assert.equal((await mensajes(anna, centro.id)).length, 1);
+  const bandejaAna = await anna.newPage();
+  await bandejaAna.goto("/inbox");
+  await bandejaAna.getByLabel("Sede de la bandeja", { exact: true }).filter({ hasText: "Centro" }).waitFor();
+  await bandejaAna.getByRole("button", { name: "Ver sin asignar" }).click();
+  await bandejaAna.getByRole("button", { name: /María Tramos/ }).click();
+  await bandejaAna.getByLabel("Sede de la conversación").filter({ hasText: "Centro" }).waitFor();
+  const bandejaInes = await ines.newPage();
+  await bandejaInes.goto(`/inbox?conversation=${centro.id}`);
+  await bandejaInes.getByText("Elige una conversación para ver el hilo").waitFor();
+  assert.equal(await bandejaInes.getByRole("button", { name: /María Tramos/ }).count(), 0);
   const cita = "bk_068_sede";
   if (salud.features.agenda) {
     await sql`
@@ -445,10 +500,16 @@ try {
   };
   const [observadoraCentro, observadoraNorte] = await Promise.all([escuchar(anna), escuchar(ines)]);
   await pagina.goto(`/inbox?conversation=${centro.id}`);
+  const sedeBandeja = pagina.getByLabel("Sede de la bandeja", { exact: true });
+  assert.equal(await sedeBandeja.inputValue(), "");
+  await sedeBandeja.selectOption(ids.Centro);
+  await pagina.getByLabel("Sede de la conversación").filter({ hasText: "Centro" }).waitFor();
   await pagina.getByRole("button", { name: "Cambiar de sede" }).click();
   await pagina.getByLabel("Sede de destino", { exact: true }).selectOption(ids.Norte);
   await pagina.getByLabel("Nota para la sede de destino").fill("nota para Norte");
   await pagina.getByRole("button", { name: "Confirmar destino" }).click();
+  await pagina.getByLabel("Sede de la conversación").filter({ hasText: "Norte" }).waitFor();
+  assert.equal(await pagina.getByRole("button", { name: /María Tramos/ }).count(), 0);
   const norte = await esperarHasta(async () => (await listarHilos(ines)).find((hilo) => hilo.id === centro.id),
     "Inés debe ver el nuevo tramo");
   assert.notEqual(norte.tramo.id, centro.tramo.id);
@@ -530,6 +591,63 @@ try {
     assert.deepEqual(await bot("/api/bot/handoff", 200, viejo), { ok: true });
     console.log("✓ Recepción con permiso, herramienta apagada, enrutamiento idempotente y handoff compatible");
 
+    const solicitudHumana = { from: "573000680005", name: "Atención Oral 10",
+      waMessageId: "wamid.068.oral10", text: "Quiero hablar con una persona" };
+    await api(propietario, apiRuteo, 200, { method: "PUT", data: dedicacion(ids.Centro) });
+    await hablar(solicitudHumana);
+    const humano = await esperarHasta(async () => (await listarHilos(anna)).find(
+      (hilo) => hilo.contact.name === solicitudHumana.name), "El hilo de atención debe llegar a la sede");
+    // Aísla la transición del cerebro del estado manual por defecto de la instancia local.
+    await sql`UPDATE conversation SET ai_enabled = true, handoff_at = NULL, handoff_reason = NULL
+      WHERE id = ${humano.id} AND organization_id = ${membresia.organization_id}`;
+    const traspaso = { conversationId: humano.id, reason: "cliente" };
+    await bot("/api/bot/handoff", 200, traspaso);
+    await bot("/api/bot/handoff", 200, traspaso);
+    const recogido = (await listarHilos(anna)).find((hilo) => hilo.id === humano.id);
+    assert.equal(recogido.handoffReason, "cliente");
+    assert.equal(recogido.trabajo.estado, "cola");
+    assert.equal(recogido.trabajo.responsable, null);
+    await api(ines, `/api/conversations/${humano.id}/messages`, 404);
+
+    await pagina.goto(`/inbox?conversation=${humano.id}`);
+    const atencion = pagina.getByRole("region", { name: "Atención", exact: true });
+    await atencion.getByRole("button", { name: "Tomar conversación" }).click();
+    await atencion.getByText("A tu cargo", { exact: true }).waitFor();
+    const texto = "Ya te atiendo en Oral 10.";
+    await pagina.getByPlaceholder("Escribe una respuesta…").fill(texto);
+    await pagina.getByRole("button", { name: "Enviar", exact: true }).click();
+    await esperarHasta(async () => (await mensajes(propietario, humano.id)).find((m) => m.text === texto),
+      "La respuesta humana debe quedar visible");
+    const { outbox } = await api(propietario, "/api/dev/wa-mock/outbox", 200);
+    assert.equal(outbox.filter((m) => m.to === solicitudHumana.from && m.body.text?.body === texto).length, 1);
+    await cambiarTrabajo(propietario, humano.id, 409, { accion: "asumir", version: recogido.trabajo.version });
+    await atencion.getByRole("button", { name: "Asignar", exact: true }).click();
+    await atencion.getByText(/Fuera de turno:/).waitFor();
+    await bandejaAna.getByRole("button", { name: "Tu cuenta" }).click();
+    await bandejaAna.getByRole("link", { name: "Mi turno · Fuera de línea" }).click();
+    await bandejaAna.getByRole("button", { name: "Iniciar turno" }).click();
+    await bandejaAna.getByText("En línea", { exact: true }).first().waitFor();
+    const selector = atencion.getByLabel("Persona responsable");
+    const anaId = cuenta("ana@roles.test").id;
+    await selector.locator(`option[value="${anaId}"]`).waitFor({ state: "attached" });
+    await selector.selectOption(anaId);
+    const salirDeTurno = await api(anna, "/api/presencia/finalizar", 200);
+    await api(anna, "/api/presencia/finalizar", 200, {
+      method: "POST", data: { version: salirDeTurno.version, nuevoResponsable: null },
+    });
+    const actual = (await listarHilos(propietario)).find((hilo) => hilo.id === humano.id);
+    const fallo = await cambiarTrabajo(propietario, humano.id, 409,
+      { accion: "asignar", version: actual.trabajo.version, memberId: anaId });
+    assert.equal(fallo.error.code, "fuera_de_linea");
+    await atencion.getByText(/La persona elegida ya no está disponible/).waitFor();
+    await atencion.getByRole("button", { name: "Cancelar", exact: true }).click();
+    console.log("✓ O2: indicador de presencia, candidatos actualizados y revalidación del turno");
+    await sql`UPDATE conversation SET last_inbound_at = now() - interval '2 days', updated_at = now()
+      WHERE id = ${humano.id} AND organization_id = ${membresia.organization_id}`;
+    await pagina.reload();
+    await pagina.getByText("La ventana de 24 horas está cerrada.", { exact: true }).waitFor();
+    console.log("✓ H1–H2 y S1–S2: traspaso, toma en el compositor, envío único, versión obsoleta, ventana cerrada y traslado");
+
     await editarMiembro(cuenta("ines@roles.test").id, "member", [ids.Sur]);
     const horas = (abierto) => Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((dia) =>
       [dia, abierto ? [{ start: "00:00", end: "23:59" }] : []]));
@@ -595,6 +713,58 @@ try {
     assert(despuesDelTurno.every((hilo) => !hilo.trabajo.propio));
     console.log("✓ Dos handoffs simultáneos con cupo uno, reintento, crédito único y cierre atómico del turno");
 
+    await api(ines, "/api/presencia", 200, { method: "PUT", data: { accion: "conectar", sessionId: randomUUID() } });
+    const listo = await esperarHasta(async () => (await listarHilos(ines))
+      .find((h) => h.tramo?.sedeId === ids.Sur && h.trabajo?.propio && h.trabajo.estado === "atencion"),
+    "La recuperación de turno debe cubrir un hilo");
+    await cambiarTrabajo(ines, listo.id, 200, { accion: "espera", version: listo.trabajo.version });
+    const esperaAnterior = despuesDelTurno.find((hilo) => hilo.trabajo.estado === "espera");
+    await hablar({ from: esperaAnterior.contact.phone, name: esperaAnterior.contact.name,
+      waMessageId: "wamid.068.regresa-tras-turno", text: "Retomo la conversación" });
+    const estadoPrevio = await esperarHasta(async () => {
+      const list = (await listarHilos(ines)).filter((h) => h.tramo?.sedeId === ids.Sur && h.trabajo?.propio);
+      return list.length === 2 ? list : null;
+    }, "La baja tiene un hilo en espera y otro en atención");
+    const inactivar = `/api/settings/team/${cuenta("ines@roles.test").id}/estado`;
+    const baja = { method: "PATCH", data: { activo: false } };
+    await api(sol, inactivar, 403, baja);
+    const miRuta = `/api/settings/team/${cuenta("eva@roles.test").id}/estado`;
+    await Promise.all([api(propietario, miRuta, 409, baja), api(propietario, miRuta, 409, baja)]);
+    const stream = await escuchar(ines);
+    await pagina.goto("/settings/team");
+    const tarjeta = pagina.getByRole("article").filter({ hasText: "ines@roles.test" });
+    await tarjeta.getByRole("button", { name: "Desactivar", exact: true }).click();
+    await tarjeta.getByRole("button", { name: "Confirmar baja" }).click();
+    await tarjeta.getByText("Desactivado", { exact: true }).waitFor();
+    await stream.waitForFunction(() => window.eventos068?.some((e) => e.tipo === "access.changed"));
+    await api(ines, "/api/conversations", 401);
+    await api(propietario, inactivar, 200, baja);
+    const loginInes = { method: "POST", data: { email: "ines@roles.test", password } };
+    const reingreso = await nuevaSesion();
+    await api(reingreso, "/api/auth/sign-in/email", 403, loginInes);
+    const estadosBaja = new Map((await listarHilos(propietario)).map((h) => [h.id, h.trabajo]));
+    for (const hilo of estadoPrevio) {
+      assert.equal(estadosBaja.get(hilo.id).estado, hilo.trabajo.estado === "espera" ? "espera" : "cola");
+      assert.equal(estadosBaja.get(hilo.id).responsable, null);
+    }
+    const devuelto = estadoPrevio.find((h) => h.trabajo.estado === "atencion");
+    await cambiarTrabajo(propietario, devuelto.id, 200,
+      { accion: "asumir", version: estadosBaja.get(devuelto.id).version });
+    const esperando = estadoPrevio.find((h) => h.trabajo.estado === "espera");
+    await hablar({ from: esperando.contact.phone, name: esperando.contact.name,
+      waMessageId: "wamid.068.vuelve-tras-baja", text: "Vuelvo a escribir" });
+    await esperarHasta(async () => (await listarHilos(propietario)).find(
+      (h) => h.id === esperando.id && h.trabajo.estado === "cola"), "Un entrante recupera la espera sin titular");
+    await tarjeta.getByRole("button", { name: "Reactivar", exact: true }).click();
+    await tarjeta.getByRole("button", { name: "Confirmar reactivación" }).click();
+    await tarjeta.getByRole("button", { name: "Desactivar", exact: true }).waitFor();
+    await api(ines, "/api/conversations", 401);
+    await api(reingreso, "/api/auth/sign-in/email", 200, loginInes);
+    await api(reingreso, "/api/presencia", 200, { method: "PUT", data: { accion: "conectar", sessionId: randomUUID() } });
+    await esperarHasta(async () => (await listarHilos(reingreso))
+      .find((h) => h.tramo?.sedeId === ids.Sur && h.trabajo?.propio), "El equipo reactivado recibe cobertura");
+    assert.equal((await listarHilos(propietario)).find((h) => h.id === devuelto.id).trabajo.propio, true);
+    console.log("✓ E1–E3: baja, último propietario, SSE, revocación, cola, espera y reactivación");
   }
   await api(anna, "/api/analytics/sales", 403);
   const visiblesAna = await api(anna, "/api/analytics/equipo", 200);
@@ -605,7 +775,74 @@ try {
   await api(sol, "/api/settings/team/recepcion", 401);
   await api(sol, "/api/settings/team", 401, { method: "POST", data: altaLegacy("denegada@roles.test") });
   console.log("✓ T09: una sesión abierta con rol desconocido pierde acceso");
+
+  const segundaSesion = await nuevaSesion();
+  await entrar(segundaSesion, "ana@roles.test");
+  await bandejaAna.goto("/settings/account");
+  await bandejaAna.getByLabel("Contraseña actual").fill("Contraseña incorrecta de prueba");
+  const nuevaPassword = "Temporal-068-pruebas-nueva";
+  await bandejaAna.getByLabel("Contraseña nueva", { exact: true }).fill(nuevaPassword);
+  await bandejaAna.getByLabel("Confirma la contraseña nueva").fill(nuevaPassword);
+  await bandejaAna.getByRole("button", { name: "Guardar contraseña" }).click();
+  await bandejaAna.getByRole("alert").filter({ hasText: "La contraseña actual es incorrecta." }).waitFor();
+  await bandejaAna.getByLabel("Contraseña actual").fill(password);
+  await bandejaAna.getByRole("button", { name: "Guardar contraseña" }).click();
+  await bandejaAna.getByRole("status").filter({ hasText: "Contraseña cambiada." }).waitFor();
+  await api(segundaSesion, "/api/conversations", 401);
+  await api(anna, "/api/conversations", 200);
+  const nuevoLogin = await nuevaSesion();
+  const datosLogin = (password) => ({ method: "POST", data: { email: "ana@roles.test", password } });
+  await api(nuevoLogin, "/api/auth/sign-in/email", 401, datosLogin(password));
+  await api(nuevoLogin, "/api/auth/sign-in/email", 200, datosLogin(nuevaPassword));
+  console.log("✓ C1: contraseña actual incorrecta, cambio, revocación y nuevo login");
+  const visitaRecuperacion = await nuevaSesion();
+  const recuperar = await visitaRecuperacion.newPage();
+  await recuperar.goto("/login");
+  await recuperar.getByRole("link", { name: "Olvidé mi contraseña" }).click();
+  if (!buzon) {
+    await recuperar.getByText(/Pide al responsable/).waitFor();
+    assert.equal(await recuperar.getByLabel("Correo").count(), 0);
+    await api(visitaRecuperacion, "/api/auth/request-password-reset", 404,
+      { method: "POST", data: { email: "ana@roles.test" } });
+  } else {
+    async function solicitar(email) {
+      await recuperar.goto("/forgot-password");
+      await recuperar.getByLabel("Correo").fill(email);
+      await recuperar.getByRole("button", { name: "Solicitar enlace" }).click();
+      const mensaje = recuperar.getByRole("status").filter({ hasText: /Si el correo corresponde/ });
+      await mensaje.waitFor();
+      return mensaje.textContent();
+    }
+    const desconocido = await solicitar("inexistente@roles.test");
+    assert.equal(await solicitar("ana@roles.test"), desconocido);
+    const primerCorreo = await esperarHasta(() => Promise.resolve(correos[0]), "El buzón sintético recibe un enlace");
+    assert.equal(correos.length, 1);
+    assert.equal(primerCorreo.to, "ana@roles.test");
+    const enlace = primerCorreo.text.trim().split("\n").at(-1);
+    const recuperada = "Temporal-068-recuperada";
+    async function guardarPassword(enlace) {
+      await recuperar.goto(enlace);
+      await recuperar.getByLabel("Contraseña nueva", { exact: true }).fill(recuperada);
+      await recuperar.getByLabel("Confirma la contraseña nueva").fill(recuperada);
+      await recuperar.getByRole("button", { name: "Guardar contraseña" }).click();
+    }
+    await guardarPassword(enlace);
+    await recuperar.getByRole("status").filter({ hasText: "Contraseña restablecida." }).waitFor();
+    await api(nuevoLogin, "/api/conversations", 401);
+    await api(visitaRecuperacion, "/api/auth/sign-in/email", 200, datosLogin(recuperada));
+    await recuperar.goto("/forgot-password");
+    await guardarPassword(enlace);
+    await recuperar.getByRole("alert").filter({ hasText: "El enlace venció o ya se usó." }).waitFor();
+    await solicitar("ana@roles.test");
+    const segundoCorreo = await esperarHasta(() => Promise.resolve(correos[1]), "Segundo enlace sintético");
+    await sql`UPDATE verification SET expires_at = now() - interval '1 minute'
+      WHERE value = (SELECT id FROM "user" WHERE email = 'ana@roles.test')`;
+    await guardarPassword(segundoCorreo.text.trim().split("\n").at(-1));
+    await recuperar.getByRole("alert").filter({ hasText: "El enlace venció o ya se usó." }).waitFor();
+    console.log("✓ C2–C3: respuesta genérica, correo, enlace usado y vencido, y sesión revocada");
+  }
 } finally {
   await navegador.close();
   await Promise.all([sql.end(), anterior.end()]);
+  buzon?.close();
 }

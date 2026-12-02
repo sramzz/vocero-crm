@@ -5,7 +5,7 @@ import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { bloquearEquipo, type TransaccionEquipo } from "@/server/equipo/bloqueo";
-import { miembrosEnLinea, obtenerPresencia } from "@/server/equipo/presencia";
+import { cerrarPresencia, miembrosEnLinea, obtenerPresencia } from "@/server/equipo/presencia";
 import { publish } from "@/server/events/bus";
 import { registrarCambioTrabajo } from "@/server/trabajo/estado";
 
@@ -13,7 +13,8 @@ function huella(filas: { conversationId: string; version: number }[]) {
   return createHash("sha256").update(JSON.stringify(filas.map((f) => [f.conversationId, f.version]))).digest("hex");
 }
 
-function cartera(actor: SessionContext, db: TransaccionEquipo | ReturnType<typeof getDb> = getDb()) {
+export function cartera(actor: Pick<SessionContext, "organizationId" | "memberId">,
+  db: TransaccionEquipo | ReturnType<typeof getDb> = getDb()) {
   const { trabajoConversacion, tramoConversacion } = schema;
   return db.select({
     conversationId: trabajoConversacion.conversationId,
@@ -50,7 +51,7 @@ export async function prepararFinTurno(actor: SessionContext) {
 export async function finalizarTurno(actor: SessionContext, version: string, nuevoResponsable: string | null) {
   const { organizationId, memberId } = actor;
   const resultado = await getDb().transaction(async (tx) => {
-    const { conversation, sede, miembroSede, trabajoConversacion, turnoEquipo, turnoSesion } = schema;
+    const { conversation, sede, miembroSede, trabajoConversacion } = schema;
     const inicial = await cartera(actor, tx);
     if (inicial.length) {
       await tx.select({ id: conversation.id }).from(conversation)
@@ -96,10 +97,7 @@ export async function finalizarTurno(actor: SessionContext, version: string, nue
         enColaAt: fila.enColaAt, esperaHumanaAt: fila.esperaHumanaAt,
       });
     }
-    await tx.update(turnoEquipo).set({ disponible: false, turnoIniciadoAt: null })
-      .where(scoped(turnoEquipo.organizationId, organizationId, eq(turnoEquipo.memberId, memberId)));
-    await tx.delete(turnoSesion)
-      .where(scoped(turnoSesion.organizationId, organizationId, eq(turnoSesion.memberId, memberId)));
+    await cerrarPresencia(tx, organizationId, memberId);
     return { estado: "ok", hilos: actual.map((fila) => fila.conversationId) } as const;
   });
   if (resultado.estado === "ok") {

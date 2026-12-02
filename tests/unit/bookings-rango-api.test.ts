@@ -51,6 +51,11 @@ vi.mock("@/server/agenda/settings", async (importOriginal) => {
 
 vi.mock("@/server/inbox/acceso-tramos", () => ({
   contactoVisible: () => "contacto_visible",
+  tramoVisible: () => "tramo_visible",
+}));
+
+vi.mock("@/server/trabajo/acceso", () => ({
+  contactoOperable: () => "contacto_operable",
 }));
 
 // El tenant y los límites del rango, legibles en la prueba.

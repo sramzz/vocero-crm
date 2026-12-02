@@ -2,6 +2,7 @@ import { InboxClient } from "@/components/inbox/inbox-client";
 import { getSessionOrNull } from "@/lib/auth/session";
 import { CHANNEL_ORDER } from "@/lib/channels";
 import { enabledChannels } from "@/server/channels/enabled";
+import { listarSedes } from "@/server/equipo/acceso";
 
 export const dynamic = "force-dynamic";
 
@@ -19,8 +20,11 @@ export default async function InboxPage() {
   // 026 — Eliminar una conversación es de quien administra el negocio. El
   // servidor lo exige en la ruta; esto solo decide si la opción se enseña.
   const session = await getSessionOrNull();
+  const sedes = session ? await listarSedes(session) : [];
 
-  return <InboxClient channels={channels} canDelete={session?.role === "owner"}
+  return <InboxClient channels={channels} sedes={sedes}
+    todasLasSedes={session?.politica["sedes.leer"] === "organizacion"}
+    canDelete={session?.role === "owner"}
     puedeTrasladar={Boolean(session?.politica["tramo.trasladar"])}
     puedeAsignar={Boolean(session?.politica["trabajo.asignar"])}
     puedeEnrutar={Boolean(session?.politica["recepcion.enrutar"])} />;

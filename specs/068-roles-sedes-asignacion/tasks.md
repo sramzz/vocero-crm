@@ -114,3 +114,22 @@ Durante el desarrollo completar el guion en `tests/e2e/us-roles-sedes.md` y su a
 El [arnés integrado](../../scripts/e2e-roles-sedes.mjs) cubre el alta, la migración y los escenarios de WhatsApp simulado. El [arnés de una sede](../../scripts/e2e-roles-sedes-unica.mjs) prueba el despacho firmado, el handoff y la bandeja manual. El [guion](../../tests/e2e/us-roles-sedes.md) recoge las acciones y resultados. Las casillas abiertas conservan la verificación específica del ticket, incluidos el ensayo con Nea y el SHA de staging.
 
 QA10 requiere una imagen de Nea que consuma `/api/bot/routing`. La imagen `2.0.2` del Compose de Coolify conserva su herramienta `handoff` y requiere una actualización del consumidor para ensayar el enrutamiento y el reparto nuevos. [Herramientas de Nea 2.0.2](https://github.com/kevinrivm/nea-agent/blob/v2.0.2/app/tools.py)
+
+### Seguimiento Oral 10 · E1–E3
+
+- [x] Generar la migración aditiva y aplicar la membresía activa a sesión, SSE y presencia.
+- [x] Entregar baja y recuperación de trabajo en la misma transacción, con permisos y protección del último dueño.
+- [x] Mostrar estado y acción de reactivación en Equipo. Conservar el ámbito y el historial.
+- [x] Ejercer baja, repetición, reactivación y recuperación de cartera en el arnés Playwright.
+
+### Seguimiento Oral 10 · C2–C3
+
+- [x] Conectar la recuperación de Better Auth al relay opcional y limitar solicitudes.
+- [x] Mostrar ayuda sin relay y completar el cambio desde un enlace de un uso.
+- [x] Probar cuenta conocida y desconocida, token usado y vencido, y sesiones invalidadas.
+
+### Seguimiento Oral 10 · A3
+
+- [x] Conservar el enlace pendiente después de recuperarlo y enlazar el saliente.
+- [x] Mostrar el estado de entrega, el autor y la reconexión cuando Google la requiere.
+- [x] Probar demora, reintento del mismo evento, fallo de envío y entrega en el canal simulado.

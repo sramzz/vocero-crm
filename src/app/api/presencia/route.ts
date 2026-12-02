@@ -2,6 +2,7 @@ import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { politicaDelRol } from "@/lib/auth/capacidades";
 import { cambiarPresencia, obtenerPresencia } from "@/server/equipo/presencia";
+import { barrerReparto } from "@/server/trabajo/worker";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +32,7 @@ export const PUT = withAuth(async (session, req: Request) => {
   if (resultado === "turno_por_confirmar") {
     return apiError(409, "turno_por_confirmar", "Confirma el inicio de un turno nuevo para conectarte");
   }
+  if (body.data.accion === "conectar") void barrerReparto();
   return Response.json(await obtenerPresencia({
     organizationId: session.organizationId,
     memberId: session.memberId,

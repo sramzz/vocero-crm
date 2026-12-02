@@ -18,6 +18,13 @@ const finSchema = z.object({
 type Estado = z.infer<typeof respuestaSchema>["estado"];
 const INTERVALO_SENAL_MS = 60_000;
 const CLAVE_SESION = "vocero-turno-session";
+const TURNO_ACTUALIZADO = "vocero-turno-actualizado";
+
+export function textoDelTurno(estado: Estado | null) {
+  return estado === "online" ? "En línea"
+    : estado === "por_confirmar" ? "Por confirmar"
+    : estado === "offline" ? "Fuera de línea" : "Turno sin verificar";
+}
 
 function idDePestana(): string {
   const almacen = window.sessionStorage;
@@ -92,6 +99,7 @@ export function TurnoPresencia() {
         setError("No se pudo cambiar el turno. Vuelve a intentarlo.");
       } else {
         setEstado(validado.data.estado);
+        window.dispatchEvent(new Event(TURNO_ACTUALIZADO));
         if (validado.data.estado === "online") setError(null);
       }
     } catch {
@@ -118,6 +126,7 @@ export function TurnoPresencia() {
       }
       setFin(null);
       setEstado("offline");
+      window.dispatchEvent(new Event(TURNO_ACTUALIZADO));
     } catch {
       setError("No se pudo finalizar el turno.");
     } finally {
@@ -125,9 +134,6 @@ export function TurnoPresencia() {
     }
   }
 
-  const texto = estado === "online" ? "En línea"
-    : estado === "por_confirmar" ? "Por confirmar"
-      : estado === "offline" ? "Fuera de línea" : "Cargando…";
   const accion = estado === "online" ? "Finalizar turno"
     : estado === "por_confirmar" ? "Confirmar disponibilidad"
       : "Iniciar turno";
@@ -139,7 +145,7 @@ export function TurnoPresencia() {
         <CardDescription>Tu disponibilidad ayuda a repartir las conversaciones que requieren atención humana.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap items-center gap-3">
-        <span className="text-sm font-medium" role="status">{texto}</span>
+        <span className="text-sm font-medium" role="status">{textoDelTurno(estado)}</span>
         <Button type="button" variant={estado === "online" ? "outline" : "default"}
           disabled={guardando || estado === null} onClick={() => void cambiarTurno()}>
           {guardando ? "Actualizando…" : accion}
@@ -168,11 +174,17 @@ export function TurnoPresencia() {
 
 
 /** Mantiene la presencia mientras se navega por cualquier pantalla del CRM. */
-export function SenalesTurno() {
+export function useSenalesTurno() {
+  const [estado, setEstado] = useState<Estado | null>(null);
   useEffect(() => {
     let montado = true;
+    let revision = 0;
     async function enviar() {
-      if (await leerEstado() !== "online" || !montado) return;
+      const turno = ++revision;
+      const actual = await leerEstado();
+      if (!montado || turno !== revision) return;
+      setEstado(actual);
+      if (actual !== "online") return;
       await fetch("/api/presencia", {
         method: "PUT",
         headers: { "content-type": "application/json" },
@@ -185,11 +197,13 @@ export function SenalesTurno() {
     void enviar();
     const timer = setInterval(() => void enviar(), INTERVALO_SENAL_MS);
     document.addEventListener("visibilitychange", alVolver);
+    window.addEventListener(TURNO_ACTUALIZADO, alVolver);
     return () => {
       montado = false;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", alVolver);
+      window.removeEventListener(TURNO_ACTUALIZADO, alVolver);
     };
   }, []);
-  return null;
+  return estado;
 }

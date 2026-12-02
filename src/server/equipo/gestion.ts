@@ -28,7 +28,7 @@ export async function listarEquipo(actor: SessionContext) {
         inArray(miembroSede.sedeId, sedes.map((sede) => sede.id))));
     const filas = await db.select({ id: member.id, name: user.name, role: member.role }).from(member)
       .innerJoin(user, eq(member.userId, user.id))
-      .where(scoped(member.organizationId, organizationId, exists(colegas))).orderBy(user.name);
+      .where(scoped(member.organizationId, organizationId, eq(member.activo, true), exists(colegas))).orderBy(user.name);
     return { members: await Promise.all(filas.map(async (fila) => ({
       ...fila, presencia: (await obtenerPresencia({ organizationId, memberId: fila.id })).estado,
     }))) };
@@ -38,6 +38,7 @@ export async function listarEquipo(actor: SessionContext) {
     name: user.name,
     email: user.email,
     role: member.role,
+    activo: member.activo,
     createdAt: member.createdAt,
   }).from(member)
     .innerJoin(user, eq(member.userId, user.id))
@@ -152,11 +153,11 @@ export async function editarAmbito(actor: SessionContext, memberId: string, dato
     const { organizationId } = actor;
     const { member, miembroSede, miembroRecepcion } = schema;
     const objetivo = scoped(member.organizationId, organizationId, eq(member.id, memberId));
-    const [actual] = await tx.select({ role: member.role }).from(member).where(objetivo);
+    const [actual] = await tx.select({ role: member.role, activo: member.activo }).from(member).where(objetivo);
     if (!actual) return "miembro_inexistente";
-    if (actual.role === "owner" && datos.role !== "owner") {
+    if (actual.activo && actual.role === "owner" && datos.role !== "owner") {
       const [propietarios] = await tx.select({ total: count() }).from(member)
-        .where(scoped(member.organizationId, organizationId, eq(member.role, "owner")));
+        .where(scoped(member.organizationId, organizationId, eq(member.role, "owner"), eq(member.activo, true)));
       if ((propietarios?.total ?? 0) <= 1) return "ultimo_propietario";
     }
     if (!(await sedesDeOrganizacion(tx, organizationId, datos.sedeIds))) return "sede_inexistente";

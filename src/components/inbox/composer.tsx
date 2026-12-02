@@ -53,6 +53,7 @@ export function Composer({
   replyTo = null,
   onReplyChange,
   children,
+  atencion,
   onNota,
 }: {
   conversation: ConversationDto;
@@ -63,6 +64,7 @@ export function Composer({
   onReplyChange?: (m: MessageDto | null) => void;
   /** 043 — El hilo: la zona donde se suelta una imagen es la conversación entera. */
   children?: ReactNode;
+  atencion?: ReactNode;
   /**
    * 050 — Guardar una nota interna (solo la ve el equipo). Con ella aparecen
    * las pestañas «Responder | Nota interna», también con la ventana cerrada.
@@ -334,6 +336,7 @@ export function Composer({
         }}
       >
         {children}
+        {atencion}
         {content}
         {conError && error && (
           <p role="alert" className="bg-background px-[18px] pb-3 text-xs text-destructive">
@@ -501,6 +504,7 @@ export function Composer({
     return (
       <div className="thread-bg flex min-h-0 flex-1 flex-col bg-chat lg:tarjeta">
         {children}
+        {atencion}
         <p className="border-t bg-background px-4 py-3 text-sm text-muted-foreground">
           {conversation.soloHistorial ? "Historial de tu sede · Solo lectura" : "Solo la persona responsable puede responder"}
         </p>

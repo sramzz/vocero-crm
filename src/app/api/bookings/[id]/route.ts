@@ -10,6 +10,9 @@ import {
 import { bookingErrorResponse } from "@/server/agenda/http";
 import { getBookingById } from "@/server/agenda/queries";
 import { puedeOperarCita } from "@/server/agenda/acceso";
+import { enviarEnlaceDeCita } from "@/server/agenda/enviar-enlace";
+import { errorEscrituraHilo } from "@/server/inbox/escritura-hilo";
+import { SendError } from "@/server/inbox/send";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +26,7 @@ const patchSchema = z.discriminatedUnion("action", [
     status: z.enum(["realizada", "no_show"]),
   }),
   z.object({ action: z.literal("retry_link") }),
+  z.object({ action: z.literal("send_link") }),
 ]);
 
 export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
@@ -86,8 +90,17 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
           linkPending: result.linkPending,
         });
       }
+      case "send_link": {
+        const { messageId } = await enviarEnlaceDeCita(session, id);
+        return Response.json({ ok: true, messageId });
+      }
     }
   } catch (err) {
+    const escritura = errorEscrituraHilo(err);
+    if (escritura) return escritura;
+    if (err instanceof SendError) {
+      return apiError(err.code === "sandbox_violation" ? 403 : 409, err.code, err.message);
+    }
     return bookingErrorResponse(err);
   }
 });

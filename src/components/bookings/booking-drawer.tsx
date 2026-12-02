@@ -17,6 +17,14 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { bookingTitle, bookingTone, canRetrySync, statusLabel, type Booking } from "./booking-look";
 
+const estadoDelEnlace = {
+  pending: "Enviado al canal. Esperando acuse.",
+  sent: "Enviado.",
+  delivered: "Entregado.",
+  read: "Leído.",
+  failed: "El canal informó que el envío falló.",
+};
+
 /**
  * 215 — La cita, abierta, sin salir del calendario. Tiene TODO lo que tenía la
  * tarjeta de la lista de antes (acciones, enlace, notas y el reintento del
@@ -157,7 +165,7 @@ export function BookingDrawer({
                 </Badge>
               )}
               {b.isTest && <Badge variant="secondary">Prueba del Laboratorio</Badge>}
-              {canRetrySync(b) && <Badge variant="warning">Sin enlace</Badge>}
+              {canRetrySync(b) && <Badge variant="warning">Enlace pendiente</Badge>}
             </div>
 
             {active && endMs < nowMs && isSession && (
@@ -209,17 +217,44 @@ export function BookingDrawer({
             <section className="border-b p-4">
               <div className="space-y-2 rounded-sm bg-subtle p-3">
                 <p className="text-sm text-text-2">
-                  Esta cita quedó sin enlace: el proveedor no respondió.
+                  La cita está guardada. El proveedor todavía no entregó el enlace.
                 </p>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() => void run({ action: "retry_link" })}
-                >
-                  Reintentar enlace
-                </Button>
+                {b.reconnectGoogle && (
+                  <p className="text-sm text-warning-text">Pide al responsable que reconecte Google en Ajustes → Agenda.</p>
+                )}
+                {b.canManageLink ? (
+                  <Button size="sm" variant="secondary" disabled={busy}
+                    onClick={() => void run({ action: "retry_link" })}>
+                    Reintentar enlace
+                  </Button>
+                ) : (
+                  <p className="text-sm text-text-2">La persona responsable puede reintentar el enlace desde esta cita.</p>
+                )}
               </div>
+            </section>
+          )}
+
+          {b.linkNeedsDelivery && !b.linkPending && b.meetingLink && active && (
+            <section className="space-y-2 border-b p-4" aria-label="Entrega del enlace">
+              <p className="text-sm font-medium">Entrega del enlace</p>
+              {b.linkDelivery ? (
+                <p className="text-sm text-text-2" role="status">
+                  {estadoDelEnlace[b.linkDelivery.status]}
+                  {b.linkDelivery.author && ` Enviado por ${b.linkDelivery.author}.`}
+                </p>
+              ) : (
+                <p className="text-sm text-text-2">Enlace disponible. Falta enviarlo al cliente.</p>
+              )}
+              {b.conversationId && (!b.linkDelivery || b.linkDelivery.status === "failed") && (
+                b.canManageLink ? (
+                  <Button size="sm" variant="secondary" disabled={busy}
+                    onClick={() => void run({ action: "send_link" })}>
+                    {b.linkDelivery ? "Reintentar envío" : "Enviar enlace al cliente"}
+                  </Button>
+                ) : (
+                  <p className="text-sm text-text-2">Abre la conversación para ver quién puede enviar el enlace.</p>
+                )
+              )}
             </section>
           )}
 

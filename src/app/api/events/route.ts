@@ -59,7 +59,16 @@ export async function GET(req: Request) {
         }).catch(() => cleanup?.());
       });
 
-      const heartbeat = setInterval(() => send(`: ping\n\n`), HEARTBEAT_MS);
+      const heartbeat = setInterval(() => {
+        void actorActual(session).then((actor) => {
+          if (cerrada) return;
+          if (actor) send(`: ping\n\n`);
+          else {
+            send("event: access.changed\ndata: {}\n\n");
+            cleanup?.();
+          }
+        }).catch(() => cleanup?.());
+      }, HEARTBEAT_MS);
 
       cleanup = () => {
         cerrada = true;

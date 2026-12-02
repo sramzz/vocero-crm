@@ -2,17 +2,21 @@ import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { organization } from "better-auth/plugins";
+import { after } from "next/server";
+import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import { AUTH_RATE_LIMIT, checkRateLimit, clientIp } from "@/lib/rate-limit";
 import {
   onUserCreated,
-  resolveActiveOrganizationId,
+  resolveMembership,
+  accesoDeSesion,
 } from "@/server/auth/on-signup";
 import { isPublicSignupAllowed } from "@/server/auth/registration";
+import { correoDeRecuperacionActivo, enviarCorreoDeRecuperacion } from "@/server/auth/correo-recuperacion";
 import type { TransaccionEquipo } from "@/server/equipo/bloqueo";
 
-const RATE_LIMITED_PATHS = new Set(["/sign-in/email", "/sign-up/email"]);
+const RATE_LIMITED_PATHS = new Set(["/sign-in/email", "/sign-up/email", "/request-password-reset", "/reset-password"]);
 
 // Los cambios de equipo pasan por el CRM para actualizar roles y ámbitos juntos.
 const MUTACIONES_ORGANIZACION = [
@@ -30,6 +34,7 @@ const MUTACIONES_ORGANIZACION = [
 
 function createAuth(transaccionEquipo?: TransaccionEquipo) {
   const env = getEnv();
+  const recuperacion = correoDeRecuperacionActivo();
   return betterAuth({
     baseURL: env.APP_BASE_URL,
     secret: env.BETTER_AUTH_SECRET,
@@ -50,8 +55,24 @@ function createAuth(transaccionEquipo?: TransaccionEquipo) {
       requireEmailVerification: false,
       minPasswordLength: 8,
       autoSignIn: !transaccionEquipo,
+      resetPasswordTokenExpiresIn: 1800,
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: recuperacion ? async ({ user, token }) => {
+        after(async () => {
+          try {
+            if (!(await resolveMembership(user.id))?.activo) return;
+            const enlace = new URL("/reset-password", env.APP_BASE_URL);
+            enlace.hash = token;
+            await enviarCorreoDeRecuperacion(user.email, enlace);
+          } catch {
+            console.warn("[correo] No se pudo preparar el correo de recuperación");
+          }
+        });
+      } : undefined,
     },
-    disabledPaths: MUTACIONES_ORGANIZACION,
+    verification: { storeIdentifier: "hashed" },
+    disabledPaths: recuperacion ? MUTACIONES_ORGANIZACION
+      : [...MUTACIONES_ORGANIZACION, "/request-password-reset", "/reset-password", "/reset-password/:token"],
     plugins: [organization({ creatorRole: "owner" })],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
@@ -87,12 +108,21 @@ function createAuth(transaccionEquipo?: TransaccionEquipo) {
       session: {
         create: {
           before: async (session) => {
-            const organizationId = await resolveActiveOrganizationId(
-              session.userId
-            );
+            const membresia = await resolveMembership(session.userId, true);
+            if (membresia && !accesoDeSesion(membresia, session.createdAt)) {
+              throw new APIError("FORBIDDEN", { message: "No se pudo iniciar sesión" });
+            }
             return {
-              data: { ...session, activeOrganizationId: organizationId },
+              data: { ...session, activeOrganizationId: membresia?.organizationId ?? null },
             };
+          },
+          after: async (session) => {
+            const membresia = await resolveMembership(session.userId, true);
+            if (membresia && !accesoDeSesion(membresia, session.createdAt)) {
+              await getDb().delete(schema.session).where(and(eq(schema.session.id, session.id),
+                eq(schema.session.userId, session.userId)));
+              throw new APIError("FORBIDDEN", { message: "No se pudo iniciar sesión" });
+            }
           },
         },
       },

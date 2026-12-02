@@ -21,6 +21,7 @@ export type MiembroEquipo = {
   name: string;
   email?: string;
   createdAt?: string;
+  activo?: boolean;
   presencia?: "online" | "offline" | "por_confirmar";
   sedeIds?: string[];
   tieneRecepcion?: boolean;

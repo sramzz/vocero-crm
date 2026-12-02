@@ -7,7 +7,7 @@ const errores = {
   cuenta_duplicada: [409, "duplicate", "Ya existe una cuenta con ese correo"],
   cuenta_invalida: [422, "invalid", "No se pudo crear la cuenta"],
   miembro_inexistente: [404, "not_found", "Miembro no encontrado"],
-  ultimo_propietario: [409, "ultimo_propietario", "La organización debe conservar al menos un propietario"],
+  ultimo_propietario: [409, "ultimo_propietario", "La organización debe conservar al menos un propietario activo"],
   numero_inexistente: [404, "not_found", "Número de recepción no encontrado"],
   recepcion_invalida: [422, "invalid", "El permiso de recepción se concede a operadores y supervisores"],
 } as const;

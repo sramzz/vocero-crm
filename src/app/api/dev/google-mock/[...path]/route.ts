@@ -1,4 +1,6 @@
 import { mockGuard } from "@/lib/dev-guard";
+import { z } from "zod";
+import { parseBody } from "@/lib/api";
 import {
   googleMockSnapshot,
   googleMockState,
@@ -20,6 +22,10 @@ export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ path: string[] }> };
 
 const TOKEN = "google-token-de-mentira";
+const configuracionSchema = z.object({
+  lecturasPendientes: z.number().int().min(0).max(100),
+  rechazarCredenciales: z.boolean().default(false),
+});
 
 export async function POST(req: Request, ctx: Ctx) {
   const denied = mockGuard();
@@ -40,6 +46,14 @@ export async function POST(req: Request, ctx: Ctx) {
 
   if (route === "_reset") {
     resetGoogleMock();
+    return Response.json({ ok: true });
+  }
+  if (route === "_config") {
+    const config = await parseBody(req, configuracionSchema);
+    if (!config.ok) return config.response;
+    const estado = googleMockState();
+    estado.conferenceDelayReads = config.data.lecturasPendientes;
+    estado.rechazarCredenciales = config.data.rechazarCredenciales;
     return Response.json({ ok: true });
   }
 
@@ -89,6 +103,9 @@ export async function GET(req: Request, ctx: Ctx) {
   // GET /calendars/{id} — la prueba de conexión.
   if (path[0] === "calendars" && path.length === 2) {
     return Response.json({ id: path[1], summary: "Calendario de prueba" });
+  }
+  if (path[0] === "calendars" && path[2] === "events" && path.length === 3) {
+    return Response.json({ summary: "Calendario de prueba", items: [...googleMockState().events.values()] });
   }
 
   // GET /calendars/{id}/events/{eventId}
@@ -156,7 +173,7 @@ function eventFrom(path: string[]) {
 }
 
 function requireToken(req: Request): Response | null {
-  if (req.headers.get("authorization") === `Bearer ${TOKEN}`) return null;
+  if (!googleMockState().rechazarCredenciales && req.headers.get("authorization") === `Bearer ${TOKEN}`) return null;
   return Response.json(
     { error: { code: 401, message: "Invalid Credentials" } },
     { status: 401 }

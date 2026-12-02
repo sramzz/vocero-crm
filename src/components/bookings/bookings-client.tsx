@@ -172,7 +172,18 @@ export function BookingsClient({
   // pide al abrir «Reprogramar».
   const sse = useMemo(() => coalesce(() => void reload(), SSE_COALESCE_MS), [reload]);
   useEffect(() => () => sse.cancel(), [sse]);
-  useEvents({ onBookingUpdated: sse.trigger, onReconnect: sse.trigger });
+  useEvents({
+    onBookingUpdated: sse.trigger,
+    onReconnect: sse.trigger,
+    onMessageStatus: ({ messageId }) => {
+      if (loaded?.bookings.some((cita) => cita.linkDelivery?.messageId === messageId)) sse.trigger();
+    },
+    onConversationUpdated: ({ conversation }) => {
+      if (!conversation || typeof conversation !== "object" || !("id" in conversation)) return;
+      if (loaded?.bookings.some((cita) => cita.conversationId === conversation.id &&
+        (cita.linkPending || cita.linkNeedsDelivery))) sse.trigger();
+    },
+  });
 
   // La URL dice lo que se está viendo: recargar o compartir abre ahí mismo.
   useEffect(() => {

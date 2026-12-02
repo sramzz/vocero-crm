@@ -10,7 +10,7 @@ import { AppNav } from "@/components/app-nav";
 import { BrandLogo } from "@/components/brand-mark";
 import { cn } from "@/lib/utils";
 import { BandaSinConexion } from "@/components/banda-sin-conexion";
-import { SenalesTurno } from "@/components/settings/turno-presencia";
+import { textoDelTurno, useSenalesTurno } from "@/components/settings/turno-presencia";
 import { AtajosGlobales } from "@/components/atajos-globales";
 
 /**
@@ -60,6 +60,7 @@ export function AppShell({
   const pathname = usePathname();
   const esBandeja = pathname === "/inbox" || pathname.startsWith("/inbox/");
   const [navOpen, setNavOpen] = useState(false);
+  const turno = textoDelTurno(useSenalesTurno());
 
   // Navegar = cerrar el cajón. Sin esto, tocar "Pipeline" deja el velo encima
   // de la pantalla recién cargada.
@@ -89,12 +90,12 @@ export function AppShell({
         />
       )}
 
-      <SenalesTurno />
       <AppNav
         branding={branding}
         commit={commit}
         userName={userName}
         role={role}
+        turno={turno}
         apariencia={apariencia}
         agenda={agenda}
         kicker={kicker}

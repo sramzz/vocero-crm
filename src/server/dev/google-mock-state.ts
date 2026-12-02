@@ -24,6 +24,7 @@ type MockState = {
   nextId: number;
   /** Lecturas que tarda la conferencia en estar lista. */
   conferenceDelayReads: number;
+  rechazarCredenciales: boolean;
 };
 
 const globalForMock = globalThis as unknown as { __googleMock?: MockState };
@@ -35,6 +36,7 @@ export function googleMockState(): MockState {
       deleted: [],
       nextId: 1,
       conferenceDelayReads: 1,
+      rechazarCredenciales: false,
     };
   }
   return globalForMock.__googleMock;
@@ -46,6 +48,7 @@ export function resetGoogleMock(): void {
   s.deleted.length = 0;
   s.nextId = 1;
   s.conferenceDelayReads = 1;
+  s.rechazarCredenciales = false;
 }
 
 export function googleMockSnapshot() {

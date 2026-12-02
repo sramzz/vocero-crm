@@ -5,7 +5,12 @@ import type { Channel } from "@/lib/channels";
 export type ConversationDto = {
   tramo?: { id: string; sedeId: string | null; phoneNumberId: string | null } | null;
   soloHistorial?: boolean;
-  trabajo?: { estado: "cola" | "atencion" | "espera" | "finalizado"; propio: boolean; version: number } | null;
+  trabajo?: {
+    estado: "cola" | "atencion" | "espera" | "finalizado";
+    propio: boolean;
+    version: number;
+    responsable?: string | null;
+  } | null;
   puedeMarcarCompraNueva?: boolean;
   id: string;
   /** 014: canal de la conversacion, para el distintivo de la bandeja. */

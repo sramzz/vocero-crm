@@ -91,6 +91,7 @@ export async function listConversations(
       anuncio: anuncioDeLista,
       tramo: { id: vigente.id, sedeId: vigente.sedeId, phoneNumberId: vigente.phoneNumberId },
       trabajo: schema.trabajoConversacion,
+      responsable: schema.user.name,
       etapaCerrada,
     })
     .from(schema.conversation)
@@ -104,6 +105,9 @@ export async function listConversations(
       eq(schema.trabajoConversacion.organizationId, schema.conversation.organizationId),
       eq(schema.trabajoConversacion.conversationId, schema.conversation.id),
     ))
+    .leftJoin(schema.member, scoped(schema.member.organizationId, organizationId,
+      eq(schema.member.id, schema.trabajoConversacion.memberId)))
+    .leftJoin(schema.user, eq(schema.user.id, schema.member.userId))
     .where(
       scoped(
         schema.conversation.organizationId,
@@ -130,6 +134,7 @@ export async function listConversations(
         estado: r.trabajo.estado,
         propio: r.trabajo.memberId === actor.memberId,
         version: r.trabajo.version,
+        responsable: r.responsable,
       } : null,
       puedeMarcarCompraNueva: Boolean(r.trabajo?.memberId === actor.memberId && r.tramo?.sedeId && r.etapaCerrada),
     };

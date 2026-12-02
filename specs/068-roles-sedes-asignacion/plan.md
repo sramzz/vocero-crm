@@ -62,3 +62,59 @@ Cada PR pasa `pnpm typecheck`, `pnpm lint`, `pnpm test` y `pnpm build`. Añadir 
 ## Decisiones de implementación
 
 El identificador `member` se conserva para operadores existentes. La sede predeterminada se llama «Sede principal». El cupo inicial es cinco y el dueño puede cambiarlo por sede. Las herramientas `enrutar` y `repartir` se activan explícitamente en el perfil del agente. La configuración del número se elimina al reemplazarlo, y los tramos anteriores conservan su identificación histórica.
+
+## Desactivación y reactivación · seguimiento Oral 10
+
+La baja es reversible. La membresía conserva el rol, las sedes, Recepción y
+las referencias históricas. Una columna aditiva indica el estado y otra guarda
+la última revocación de sesiones. La política del servidor exige un propietario
+activo y protege al último propietario activo bajo el bloqueo de equipo.
+
+La baja bloquea los hilos de la cartera antes de tomar el bloqueo de equipo.
+Si otro proceso agregó trabajo en ese intervalo, la transacción reintenta con
+la cartera actual. En una sola transacción revoca las sesiones, termina el
+turno y registra los cambios de atención. Los hilos activos vuelven a la cola
+de su mismo ámbito. Los hilos en espera quedan sin responsable y recuperan
+cobertura con el próximo entrante. La invalidación de SSE y el reparto se
+disparan después del commit. Reactivar permite un nuevo login con el ámbito
+guardado y mantiene el historial de sesiones revocadas.
+
+**Puerta constitucional.** Escrituras y lecturas de dominio acotadas por
+organización, baja repetible, migración aditiva y sin dependencias externas.
+La API de Equipo es interna; los contratos públicos del cerebro se conservan.
+La verificación viva usa cuentas de prueba y mide el siguiente acceso y el
+estado de cada hilo después de confirmar la baja.
+
+## Recuperación de contraseña · seguimiento Oral 10
+
+El conector opcional entrega un único correo de recuperación mediante un relay
+HTTPS administrado por la instancia. El CRM envía un POST autenticado con
+`to`, `subject` y `text`. Se activa con `CORREO_RECUPERACION=on`, URL y
+token de runtime. Sin esas variables, el login indica cómo pedir ayuda al
+responsable. La API deja el flujo deshabilitado. Sin respuesta del relay se
+registra el fallo sin el correo ni el enlace. La respuesta pública es genérica.
+
+Better Auth almacena el identificador de verificación con hash, consume el token
+una sola vez y expira el enlace a los 30 minutos. El enlace lleva el token en el
+fragmento para que no llegue a los logs HTTP. Después del cambio se invalidan
+las sesiones y se vuelve al login.
+
+**Puerta constitucional.** Proveedor apagado por defecto, aislado tras el
+adaptador y con el token en los secretos de runtime. La verificación usa un
+buzón sintético y cubre el modo deshabilitado. El relay se configura y comprueba
+con un destinatario de prueba antes de activar la entrega en una instancia.
+
+## Enlace tardío · seguimiento Oral 10
+
+La cita conserva la marca de que el enlace llegó tarde y una referencia al
+mensaje enviado desde Citas. El reintento consulta el evento de Google ya
+creado. Cuando haya enlace, la persona responsable puede enviarlo desde el
+detalle de la cita. Se aplican las guardas de ventana, ámbito, responsabilidad
+y Laboratorio de la bandeja. La entrega queda visible hasta que el canal informa
+«entregado» o «leído». Un fallo sigue visible y permite repetir el envío cuando
+la ventana lo admita. La confirmación inicial sigue en el cerebro y consume el
+contrato público existente de reservas.
+
+**Puerta constitucional.** Migración aditiva, campos solo en la API interna,
+envíos por el adaptador existente, lecturas de estado acotadas al ámbito y
+deduplicación de clics bajo el bloqueo del hilo.

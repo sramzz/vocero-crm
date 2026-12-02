@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import { getAuth } from "@/lib/auth";
 import { politicaDelRol, type Politica } from "@/lib/auth/capacidades";
-import { resolveMembership } from "@/server/auth/on-signup";
+import { accesoDeSesion, resolveMembership } from "@/server/auth/on-signup";
 
 export type SessionContext = {
   userId: string;
@@ -9,6 +9,7 @@ export type SessionContext = {
   organizationId: string;
   role: string;
   politica: Politica;
+  sesionId?: string;
 };
 
 export class UnauthorizedError extends Error {
@@ -29,15 +30,18 @@ export async function requireSession(): Promise<SessionContext> {
   // La sesión puede crearse antes de que la membresía exista (registro
   // inicial) — la membresía en BD es la fuente de verdad de org + rol.
   const membership = await resolveMembership(session.user.id);
-  if (!membership) {
+  if (!membership || !accesoDeSesion(membership, session.session.createdAt)) {
     throw new UnauthorizedError("Sesión sin organización activa");
   }
   const politica = politicaDelRol(membership.role);
   if (!politica) throw new UnauthorizedError("Rol de equipo desconocido");
   return {
     userId: session.user.id,
-    ...membership,
+    memberId: membership.memberId,
+    organizationId: membership.organizationId,
+    role: membership.role,
     politica,
+    sesionId: session.session.id,
   };
 }
 

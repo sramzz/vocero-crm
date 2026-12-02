@@ -98,6 +98,8 @@ export const member = pgTable("member", {
   role: text("role").notNull().default("member"),
   nombre: text("nombre"),
   apellido: text("apellido"),
+  activo: boolean("activo").notNull().default(true),
+  accesoRevocadoAt: timestamp("acceso_revocado_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => [
   uniqueIndex("member_org_id_uq").on(t.organizationId, t.id),
@@ -1203,6 +1205,8 @@ export const booking = pgTable(
      * caído no cuesta la conversión— y el operador reintenta desde "Citas".
      */
     linkPending: boolean("link_pending").notNull().default(false),
+    linkNeedsDelivery: boolean("link_needs_delivery").notNull().default(false),
+    linkMessageId: text("link_message_id").references(() => message.id, { onDelete: "set null" }),
     /** Conversación del Laboratorio: jamás llama a un conector real. */
     isTest: boolean("is_test").notNull().default(false),
     notes: text("notes"),

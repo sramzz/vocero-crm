@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
@@ -24,6 +24,7 @@ import {
 import { ConnectorError } from "@/server/agenda/connectors/types";
 import { moveLeadToStage } from "@/server/leads/stage-history";
 import { publish } from "@/server/events/bus";
+import type { TransaccionEquipo } from "@/server/equipo/bloqueo";
 
 /**
  * 015 — Ciclo de vida de la cita y las dos reglas INNEGOCIABLES:
@@ -479,15 +480,18 @@ export async function retryMeetingLink(input: {
   organizationId: string;
   bookingId: string;
 }): Promise<BookingResult> {
-  const booking = await getOwnBooking(input.organizationId, input.bookingId);
-  if (!booking.linkPending) {
-    throw new BookingError("invalid", "Esta cita no tiene un enlace pendiente");
-  }
   const settings = await getSettings(input.organizationId);
-  const contactName = booking.contactId
-    ? await getContactName(input.organizationId, booking.contactId)
-    : "";
-  const delivered = await deliverMeeting(booking, settings, contactName);
+  const delivered = await getDb().transaction(async (tx) => {
+    const [booking] = await tx.select().from(schema.booking)
+      .where(scoped(schema.booking.organizationId, input.organizationId, eq(schema.booking.id, input.bookingId)))
+      .for("update");
+    if (!booking) throw new BookingError("not_found", "Cita no encontrada");
+    if (!booking.linkPending || booking.status === "cancelada") {
+      throw new BookingError("invalid", "Esta cita no tiene un enlace pendiente");
+    }
+    const contactName = booking.contactId ? await getContactName(input.organizationId, booking.contactId) : "";
+    return deliverMeeting(booking, settings, contactName, tx);
+  });
 
   publish(input.organizationId, {
     type: "booking.updated",
@@ -511,7 +515,8 @@ export async function retryMeetingLink(input: {
 async function deliverMeeting(
   booking: BookingRow,
   settings: CalendarSettings,
-  contactName: string
+  contactName: string,
+  db: TransaccionEquipo | ReturnType<typeof getDb> = getDb()
 ): Promise<BookingRow> {
   if (booking.isTest) return booking;
   const connectorId = (booking.connector ?? settings.connector) as ConnectorId;
@@ -537,14 +542,14 @@ async function deliverMeeting(
             notes: booking.notes ?? undefined,
           });
 
-    return await persistDelivery(booking.id, {
+    return await persistDelivery(booking, {
       externalRef: meeting.externalId ?? booking.externalRef,
       meetingLink: meeting.joinUrl,
       // Un conector que promete enlace por cita y no lo trajo todavía deja la
       // cita "sin enlace" — reintentable. `enlace-fijo` sin sala configurada,
       // en cambio, no tiene nada pendiente: simplemente no hay enlace.
       linkPending: CONNECTOR_META[connectorId].perBookingLink && !meeting.joinUrl,
-    });
+    }, db);
   } catch (err) {
     console.warn(
       `[agenda] el conector ${connectorId} no pudo entregar la reunión: ${err}`
@@ -557,27 +562,31 @@ async function deliverMeeting(
     // La cita ya existe y se queda: el enlace es lo único que falta. Se
     // conserva la referencia externa si ya la había, para que el reintento
     // sepa que no debe crear otra reunión.
-    return await persistDelivery(booking.id, {
+    return await persistDelivery(booking, {
       externalRef: booking.externalRef,
       meetingLink: null,
       linkPending: true,
-    });
+    }, db);
   }
 }
 
 async function persistDelivery(
-  bookingId: string,
+  booking: Pick<BookingRow, "id" | "organizationId">,
   values: {
     externalRef: string | null;
     meetingLink: string | null;
     linkPending: boolean;
-  }
+  },
+  db: TransaccionEquipo | ReturnType<typeof getDb>
 ): Promise<BookingRow> {
-  const db = getDb();
   const rows = await db
     .update(schema.booking)
-    .set({ ...values, updatedAt: new Date() })
-    .where(eq(schema.booking.id, bookingId))
+    .set({
+      ...values,
+      linkNeedsDelivery: sql`${schema.booking.linkNeedsDelivery} or ${schema.booking.linkPending} or ${values.linkPending}`,
+      updatedAt: new Date(),
+    })
+    .where(scoped(schema.booking.organizationId, booking.organizationId, eq(schema.booking.id, booking.id)))
     .returning();
   return rows[0]!;
 }

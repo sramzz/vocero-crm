@@ -187,8 +187,28 @@ export function TeamClient({ miembros, sedes, numero, puedeCrear, puedeEditar }:
   puedeCrear: boolean;
   puedeEditar: boolean;
 }) {
+  const router = useRouter();
   const [editando, setEditando] = useState<string | null>(null);
+  const [confirmando, setConfirmando] = useState<string | null>(null);
+  const [guardandoEstado, setGuardandoEstado] = useState(false);
+  const [falloEstado, setFalloEstado] = useState<string | null>(null);
   const nombresDeSede = new Map(sedes.map((sede) => [sede.id, sede.nombre]));
+
+  async function cambiarEstado(miembro: MiembroEquipo) {
+    setGuardandoEstado(true);
+    try {
+      const fallo = await guardarEquipo(`/api/settings/team/${encodeURIComponent(miembro.id)}/estado`,
+        "PATCH", { activo: miembro.activo === false }, "No se pudo cambiar el acceso del miembro.");
+      if (fallo) {
+        setFalloEstado(fallo);
+        return;
+      }
+      setConfirmando(null);
+      router.refresh();
+    } finally {
+      setGuardandoEstado(false);
+    }
+  }
 
   return (
     <div className="max-w-2xl space-y-6">
@@ -218,14 +238,39 @@ export function TeamClient({ miembros, sedes, numero, puedeCrear, puedeEditar }:
                   {nombres && <p className="text-xs text-muted-foreground">{nombres}</p>}
                 </div>
                 <Badge variant={role === "owner" ? "default" : "secondary"}>{etiqueta}</Badge>
+                {miembro.activo === false && <Badge variant="outline">Desactivado</Badge>}
                 {puedeEditar && editando !== id && (
                   <Button type="button" size="sm" variant="ghost" onClick={() => setEditando(id)}>Editar rol y sedes</Button>
+                )}
+                {puedeEditar && confirmando !== id && (
+                  <Button type="button" size="sm" variant="outline" disabled={guardandoEstado} onClick={() => {
+                    setFalloEstado(null);
+                    setConfirmando(id);
+                  }}>
+                    {miembro.activo === false ? "Reactivar" : "Desactivar"}
+                  </Button>
                 )}
               </div>
               {puedeEditar && editando === id && (
                 <EditarAmbito miembro={miembro} sedes={sedes} cerrar={() => setEditando(null)} />
               )}
               {numero && puedeRecibir && <PermisoRecepcion miembro={miembro} numero={numero} />}
+              {puedeEditar && confirmando === id && (
+                <div className="space-y-2 border-t pt-3">
+                  <p className="text-sm">
+                    {miembro.activo === false ? `${name} podrá iniciar sesión con su rol y sedes actuales.`
+                      : `Se cerrarán las sesiones de ${name} y su atención pendiente volverá a la cola.`}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" size="sm" disabled={guardandoEstado} onClick={() => void cambiarEstado(miembro)}>
+                      {miembro.activo === false ? "Confirmar reactivación" : "Confirmar baja"}
+                    </Button>
+                    <Button type="button" size="sm" variant="ghost" disabled={guardandoEstado}
+                      onClick={() => setConfirmando(null)}>Cancelar</Button>
+                  </div>
+                  {falloEstado && <p role="alert" className="text-sm text-destructive">{falloEstado}</p>}
+                </div>
+              )}
             </article>
           );
         })}

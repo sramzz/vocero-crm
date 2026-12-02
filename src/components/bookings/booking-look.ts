@@ -50,7 +50,7 @@ export function bookingTone(b: Booking): { box: string; dot: string } {
 /**
  * El proveedor falló al crear la reunión: la cita existe y lo único que falta
  * es el enlace, que se reintenta desde el panel. En esta edición la entrega
- * es eso —el enlace del conector—; no hay más estados que vigilar.
+ * distingue el estado del proveedor y el del mensaje enviado al cliente.
  */
 export function canRetrySync(b: Booking): boolean {
   return b.linkPending && b.status !== "cancelada";
@@ -58,5 +58,9 @@ export function canRetrySync(b: Booking): boolean {
 
 /** Aviso pequeño en la rejilla: la cita quedó sin enlace de la reunión. */
 export function hasDeliveryIssue(b: Booking): boolean {
-  return canRetrySync(b);
+  if (canRetrySync(b)) return true;
+  if (!b.linkNeedsDelivery || b.status !== "agendada") return false;
+  const envio = b.linkDelivery;
+  return !(envio?.status === "delivered" || envio?.status === "read" ||
+    (envio?.status === "sent" && !envio.hasReceipts));
 }

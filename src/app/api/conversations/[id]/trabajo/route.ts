@@ -6,9 +6,9 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ id: string }> };
 export const GET = withAuth(async (actor, _req: Request, ctx: Params) => {
   const { id } = await ctx.params;
-  const candidatos = await candidatosDeTrabajo(actor, id);
-  if (!candidatos) return apiError(404, "not_found", "Conversación no encontrada");
-  return Response.json({ candidatos });
+  const equipo = await candidatosDeTrabajo(actor, id);
+  if (!equipo) return apiError(404, "not_found", "Conversación no encontrada");
+  return Response.json(equipo);
 });
 
 export const POST = withAuth(async (actor, req: Request, ctx: Params) => {

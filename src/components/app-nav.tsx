@@ -72,6 +72,7 @@ export function AppNav({
   branding,
   userName,
   role,
+  turno,
   apariencia,
   commit,
   agenda = false,
@@ -82,6 +83,7 @@ export function AppNav({
   branding: Branding;
   userName: string;
   role: string;
+  turno: string;
   apariencia: Apariencia;
   /**
    * Commit resuelto en el servidor. Gana al de build porque puede venir de la
@@ -286,6 +288,7 @@ export function AppNav({
       unread={unread}
       userName={userName}
       role={role}
+      turno={turno}
       apariencia={apariencia}
       campana={campana}
       version={versionTexto}
@@ -358,9 +361,12 @@ export function AppNav({
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[13px] font-semibold">{userName}</span>
-          <span className="block truncate text-[11px] text-text-3">
-            {role === "owner" ? "Propietario" : "Equipo"} · En línea
-          </span>
+          <Link href="/settings/team" onClick={onClose} className="block truncate text-[11px] text-text-3 hover:underline">
+            Mi turno · {turno}
+          </Link>
+          <Link href="/settings/account" onClick={onClose} className="block truncate text-[11px] text-text-3 hover:underline">
+            Cambiar contraseña
+          </Link>
         </span>
         <span className="flex shrink-0 items-center">
           {campana}
@@ -412,6 +418,7 @@ function Riel({
   unread,
   userName,
   role,
+  turno,
   apariencia,
   campana,
   version,
@@ -424,6 +431,7 @@ function Riel({
   unread: number;
   userName: string;
   role: string;
+  turno: string;
   apariencia: Apariencia;
   campana: React.ReactNode;
   version: React.ReactNode;
@@ -515,9 +523,15 @@ function Riel({
               <div className="px-2.5 pb-1.5 pt-1">
                 <p className="truncate text-[14px] font-semibold">{userName}</p>
                 <p className="text-[12px] text-text-3">
-                  {role === "owner" ? "Propietario" : "Equipo"} · En línea
+                  {role === "owner" ? "Propietario" : "Equipo"}
                 </p>
               </div>
+              <Link href="/settings/team" onClick={() => setCuenta(false)} className={navItemClass(false)}>
+                Mi turno · {turno}
+              </Link>
+              <Link href="/settings/account" onClick={() => setCuenta(false)} className={navItemClass(false)}>
+                Cambiar contraseña
+              </Link>
               <div className="flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[13.5px] text-text-2">
                 Tema
                 <ThemeToggle initial={apariencia} />

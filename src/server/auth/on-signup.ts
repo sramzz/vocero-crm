@@ -64,25 +64,26 @@ export async function onUserCreated(userId: string, userName: string) {
   });
 }
 
-/** Organización activa de un usuario (su primera membresía). */
-export async function resolveActiveOrganizationId(
-  userId: string
-): Promise<string | null> {
-  return (await resolveMembership(userId))?.organizationId ?? null;
-}
-
-export async function resolveMembership(
-  userId: string
-) {
+export async function resolveMembership(userId: string, bloquear = false) {
   const db = getDb();
-  const rows = await db
+  const consulta = db
     .select({
       memberId: schema.member.id,
       organizationId: schema.member.organizationId,
       role: schema.member.role,
+      activo: schema.member.activo,
+      accesoRevocadoAt: schema.member.accesoRevocadoAt,
     })
     .from(schema.member)
     .where(eq(schema.member.userId, userId))
     .limit(1);
+  const rows = await (bloquear ? consulta.for("share") : consulta);
   return rows[0] ?? null;
+}
+
+export function accesoDeSesion(
+  membresia: Pick<typeof schema.member.$inferSelect, "activo" | "accesoRevocadoAt">,
+  creadaAt: Date
+) {
+  return membresia.activo && (!membresia.accesoRevocadoAt || creadaAt > membresia.accesoRevocadoAt);
 }

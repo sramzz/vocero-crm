@@ -43,8 +43,6 @@ function InboxEmptyState({
   channels,
 }: {
   onSeeded: () => void;
-  puedeAsignar?: boolean;
-  puedeRecepcion?: boolean;
   channels: readonly Channel[];
 }) {
   const [seeding, setSeeding] = useState(false);
@@ -89,6 +87,8 @@ export function ConversationList({
   selectedId,
   onSelect,
   onSeeded,
+  sedes,
+  todasLasSedes,
   puedeAsignar = false,
   puedeRecepcion = false,
 }: {
@@ -98,11 +98,16 @@ export function ConversationList({
   selectedId: string | null;
   onSelect: (id: string) => void;
   onSeeded: () => void;
+  sedes: readonly { id: string; nombre: string }[];
+  todasLasSedes: boolean;
   puedeAsignar?: boolean;
   puedeRecepcion?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [modo, setModo] = useState(puedeAsignar ? "sede" : "propias");
+  const [sedeElegida, setSedeElegida] = useState("");
+  const sedeId = sedes.some((sede) => sede.id === sedeElegida) ? sedeElegida : "";
+  const todas = todasLasSedes ? "Todas las sedes" : "Mis sedes";
   const modos = [
     ["propias", "Mis conversaciones"], ["cola", "Sin asignar"], ["sede", "Toda la sede"],
     ...(puedeRecepcion ? [["recepcion", "Recepción"]] : []),
@@ -183,7 +188,8 @@ export function ConversationList({
   // miraba el preview, y como el agente nombra al dueño en sus propios
   // mensajes, buscar ese nombre devolvía media bandeja. Encima era una
   // búsqueda de mensajes a medias: solo el último de cada hilo, no el historial.
-  const enModo = conversations.filter((c) => {
+  const enSede = conversations.filter((c) => !sedeId || c.tramo?.sedeId === sedeId);
+  const enModo = enSede.filter((c) => {
     if (modo === "recepcion") return Boolean(c.tramo?.phoneNumberId);
     if (c.tramo?.phoneNumberId) return false;
     if (modo === "propias") return c.trabajo?.propio;
@@ -212,6 +218,7 @@ export function ConversationList({
   const filtrado = inInbox.filter(
     (c) => (!soloPorVencer || porVencer(c)) && (!soloAnuncios || c.anuncio !== null)
   );
+  const enCola = enSede.filter((c) => !c.tramo?.phoneNumberId && c.trabajo?.estado === "cola");
   const unreadCount = filtrado.filter((c) => c.unreadCount > 0).length;
   const visible = filter === "unread" ? filtrado.filter((c) => c.unreadCount > 0) : filtrado;
   visibleRef.current = visible.map((c) => c.id);
@@ -231,7 +238,7 @@ export function ConversationList({
 
   // Etapas presentes en la bandeja, en el orden en que llegan del pipeline.
   const stages: string[] = [];
-  for (const c of conversations) {
+  for (const c of enSede) {
     if (c.stageName && !stages.includes(c.stageName)) stages.push(c.stageName);
   }
 
@@ -269,12 +276,16 @@ export function ConversationList({
       </div>
       <div className="flex min-h-0 flex-1 flex-col bg-background lg:tarjeta lg:overflow-hidden">
       <header className="space-y-3 border-b px-4 pb-3 pt-3.5">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-[17px] font-bold tracking-tight">Bandeja</h2>
-          <span className="font-mono text-[12px] text-text-3">{enModo.length}</span>
-          <select aria-label="Bandeja de trabajo" value={modo} onChange={(evento) => setModo(evento.target.value)}
+          <select aria-label="Bandeja de trabajo" value={modo} onChange={(evento) => {
+            setModo(evento.target.value);
+            if (evento.target.value === "recepcion") setSedeElegida("");
+          }}
             className="max-w-full rounded-md border bg-background px-2 py-1 text-xs">
-            {modos.map(([id, etiqueta]) => <option key={id} value={id}>{etiqueta}</option>)}
+            {modos.map(([id, etiqueta]) => <option key={id} value={id}>
+              {id === "cola" ? `${etiqueta} (${enCola.length})` : etiqueta}
+            </option>)}
           </select>
           {multiChannel && (
             <div className="ml-auto flex items-center gap-1">
@@ -310,6 +321,20 @@ export function ConversationList({
             </div>
           )}
         </div>
+        {modo !== "recepcion" && (
+          todasLasSedes || sedes.length > 1 ? (
+            <label className="flex items-center gap-2 text-xs text-text-2">
+              Sede de la bandeja
+              <select aria-label="Sede de la bandeja" value={sedeId} onChange={(evento) => setSedeElegida(evento.target.value)}
+                className="min-w-0 rounded-md border bg-background px-2 py-1 text-foreground">
+                <option value="">{todas}</option>
+                {sedes.map((sede) => <option key={sede.id} value={sede.id}>{sede.nombre}</option>)}
+              </select>
+            </label>
+          ) : sedes[0] && (
+            <p aria-label="Sede de la bandeja" className="truncate text-xs text-text-2">{sedes[0].nombre}</p>
+          )
+        )}
       </header>
 
       {/* 052 (enmienda) — «Todas | No leídas» y un solo botón «Filtrar»: la
@@ -440,10 +465,11 @@ export function ConversationList({
       <div className="flex-1 overflow-y-auto">
         {loading ? (
           <p className="p-6 text-center text-xs text-text-3">Cargando…</p>
-        ) : conversations.length === 0 ? (
+        ) : conversations.length === 0 && todasLasSedes && modo === "sede" && !sedeId ? (
           <InboxEmptyState onSeeded={onSeeded} channels={channels} />
         ) : visible.length === 0 ? (
-          <p className="p-6 text-center text-xs text-text-3">
+          <div className="space-y-2 p-6 text-center text-xs text-text-3">
+            <p>
             {/* 028: un canal en el que nadie ha escrito no es una búsqueda fallida. */}
             {inbox !== "all" &&
             !query &&
@@ -452,7 +478,18 @@ export function ConversationList({
             !conversations.some((c) => c.channel === inbox)
               ? `Nadie ha escrito por ${CHANNEL_LABEL[inbox]} todavía.`
               : "Sin resultados para este filtro."}
-          </p>
+            </p>
+            {modo === "propias" && (
+              <Button size="sm" variant="outline" onClick={() => {
+                clearQuery();
+                limpiarFiltros();
+                setFilter("all");
+                setModo("cola");
+              }}>
+                Ver sin asignar
+              </Button>
+            )}
+          </div>
         ) : (
           <ul>
             {visible.map((c) => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, PanelRight } from "lucide-react";
 import { cn, formatPhone } from "@/lib/utils";
 import { ContactAvatar } from "@/components/avatar";
@@ -56,12 +56,16 @@ const isWideEnoughForPanel = () =>
 
 export function InboxClient({
   channels,
+  sedes,
+  todasLasSedes,
   canDelete = false,
   puedeTrasladar = false,
   puedeEnrutar = false,
   puedeAsignar = false,
 }: {
   channels: readonly Channel[];
+  sedes: readonly { id: string; nombre: string }[];
+  todasLasSedes: boolean;
   /** 026 — Eliminar es irreversible: solo quien administra ve la opción. */
   canDelete?: boolean;
   puedeTrasladar?: boolean;
@@ -69,6 +73,7 @@ export function InboxClient({
   puedeAsignar?: boolean;
 }) {
   const multiChannel = channels.length > 1;
+  const router = useRouter();
   const [conversations, setConversations] = useState<ConversationDto[] | null>(
     null
   );
@@ -104,6 +109,7 @@ export function InboxClient({
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
   const revisionAcceso = useRef(0);
+  const reabrirTrasCambio = useRef<string | null>(null);
   const ultimaLista = useRef<ConversationDto[]>([]);
   const limpiarLectura = useCallback(() => {
     selectedIdRef.current = null;
@@ -175,17 +181,19 @@ export function InboxClient({
   }, []);
 
   const refetchNotas = useCallback(async (conversationId: string) => {
+    const revision = revisionAcceso.current;
     const res = await fetch(`/api/conversations/${conversationId}/notes`).catch(() => null);
     if (!res?.ok) return;
     const data = (await res.json()) as { notas: NotaDto[] };
-    if (selectedIdRef.current === conversationId) setNotas(data.notas);
+    if (selectedIdRef.current === conversationId && revision === revisionAcceso.current) setNotas(data.notas);
   }, []);
 
   const refetchEventos = useCallback(async (conversationId: string) => {
+    const revision = revisionAcceso.current;
     const res = await fetch(`/api/conversations/${conversationId}/eventos`).catch(() => null);
     if (!res?.ok) return;
     const data = (await res.json()) as { eventos: EventoHiloDto[] };
-    if (selectedIdRef.current === conversationId) setEventos(data.eventos);
+    if (selectedIdRef.current === conversationId && revision === revisionAcceso.current) setEventos(data.eventos);
   }, []);
 
   useEffect(() => {
@@ -194,6 +202,8 @@ export function InboxClient({
 
   const select = useCallback(
     (id: string) => {
+      reabrirTrasCambio.current = null;
+      selectedIdRef.current = id;
       setSelectedId(id);
       setMessages([]);
       setNotas([]);
@@ -241,6 +251,20 @@ export function InboxClient({
     const match = conversations?.find((c) => c.contact.id === contactParam);
     if (match) select(match.id);
   }, [contactParam, conversations, select]);
+
+  function actualizarAmbito(id: string) {
+    if (selectedIdRef.current === id) reabrirTrasCambio.current = id;
+    const revision = ++revisionAcceso.current;
+    guardarBorrador("responder", id, "");
+    guardarBorrador("nota", id, "");
+    quitarConversacion(id);
+    publicarLista([]);
+    void refetchJunta().then(() => {
+      if (revision !== revisionAcceso.current || reabrirTrasCambio.current !== id) return;
+      reabrirTrasCambio.current = null;
+      if (!selectedIdRef.current && ultimaLista.current.some((hilo) => hilo.id === id && hilo.tramo)) select(id);
+    });
+  }
 
   useEvents({
     // 050 — Se relee la lista: `puedeBorrar` depende de quién mira.
@@ -304,22 +328,17 @@ export function InboxClient({
       quitarConversacion(conversationId);
       void refetchJunta();
     },
-    onConversationScope: ({ conversationId }) => {
-      revisionAcceso.current++;
-      guardarBorrador("responder", conversationId, "");
-      guardarBorrador("nota", conversationId, "");
-      quitarConversacion(conversationId);
-      publicarLista([]);
-      void refetchJunta();
-    },
+    onConversationScope: ({ conversationId }) => actualizarAmbito(conversationId),
     onAccessChanged: () => {
       revisionAcceso.current++;
+      reabrirTrasCambio.current = null;
       limpiarBorradores();
       if (selectedIdRef.current) quitarConversacion(selectedIdRef.current);
       setConversations([]);
       ultimaLista.current = [];
       setPending([]);
       publicarLista([]);
+      router.refresh();
       void refetchJunta();
     },
     onReconnect: () => {
@@ -491,6 +510,8 @@ export function InboxClient({
           puedeAsignar={puedeAsignar}
           puedeRecepcion={puedeEnrutar}
           conversations={conversations}
+          sedes={sedes}
+          todasLasSedes={todasLasSedes}
           channels={channels}
           selectedId={selectedId}
           onSelect={select}
@@ -526,6 +547,12 @@ export function InboxClient({
                     {multiChannel && <ChannelBadge channel={selected.channel} />}
                     <span className="truncate">{selected.contact.name}</span>
                   </p>
+                  {selected.tramo && (
+                    <p aria-label="Sede de la conversación" className="mt-0.5 truncate text-xs text-text-2">
+                      {selected.tramo.phoneNumberId ? "Recepción"
+                        : sedes.find((sede) => sede.id === selected.tramo?.sedeId)?.nombre}
+                    </p>
+                  )}
                   <p
                     className={cn(
                       "mt-0.5 font-mono text-[10.5px] tracking-[0.04em]",
@@ -555,10 +582,7 @@ export function InboxClient({
                 <MoverSede
                   key={selected.tramo.id}
                   conversacion={selected}
-                  alMover={() => {
-                    quitarConversacion(selected.id);
-                    void refetchJunta();
-                  }}
+                  alMover={() => actualizarAmbito(selected.id)}
                 />
               )}
               {!panelOpen && (
@@ -571,8 +595,6 @@ export function InboxClient({
                 </button>
               )}
             </header>
-            <TrabajoHilo key={selected.id} hilo={selected} puedeAsignar={puedeAsignar}
-              puedeRecepcion={puedeEnrutar} actualizar={() => { void refetchJunta(); }} />
             {selected.tramo && <EsperasHilo key={selected.tramo.id} id={selected.id} revision={detailRev} />}
             <Composer
               // 028: uno por conversación. Sin la llave, el borrador, el adjunto
@@ -582,6 +604,8 @@ export function InboxClient({
               // a él: el aviso «Imagen reenviada a…» no pasa a otra.
               key={`${selected.id}:${selected.tramo?.id ?? "historial"}:${selected.trabajo?.propio ?? false}`}
               conversation={selected}
+              atencion={<TrabajoHilo hilo={selected} puedeAsignar={puedeAsignar}
+                puedeRecepcion={puedeEnrutar} actualizar={() => { void refetchJunta(); }} />}
               onSend={sendText}
               replyTo={replyTo?.conversationId === selected.id ? replyTo : null}
               onReplyChange={setReplyTo}

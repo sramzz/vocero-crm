@@ -39,12 +39,13 @@ export async function obtenerPresencia(input: {
   ahora?: Date;
 }, db: ReturnType<typeof getDb> | TransaccionEquipo = getDb()) {
   const { organizationId, memberId, ahora = new Date() } = input;
+  const { turnoEquipo, member } = schema;
   const [turno] = await db.select({
-    disponible: schema.turnoEquipo.disponible,
-    turnoIniciadoAt: schema.turnoEquipo.turnoIniciadoAt,
-  }).from(schema.turnoEquipo)
-    .where(scoped(schema.turnoEquipo.organizationId, organizationId,
-      eq(schema.turnoEquipo.memberId, memberId)));
+    disponible: turnoEquipo.disponible,
+    turnoIniciadoAt: turnoEquipo.turnoIniciadoAt,
+  }).from(turnoEquipo).innerJoin(member,
+    scoped(member.organizationId, organizationId, eq(member.id, turnoEquipo.memberId), eq(member.activo, true)))
+    .where(scoped(turnoEquipo.organizationId, organizationId, eq(turnoEquipo.memberId, memberId)));
   if (!turno) return { estado: "offline" as const, turnoIniciadoAt: null };
 
   const senales = await senalesRecientes(organizationId, memberId, ahora, db);
@@ -71,7 +72,7 @@ export async function cambiarPresencia(input: {
     await bloquearEquipo(tx, organizationId);
     const { turnoEquipo, turnoSesion, member } = schema;
     const [integrante] = await tx.select({ id: member.id }).from(member)
-      .where(scoped(member.organizationId, organizationId, eq(member.id, memberId)));
+      .where(scoped(member.organizationId, organizationId, eq(member.id, memberId), eq(member.activo, true)));
     if (!integrante) return "turno_por_confirmar";
 
     if (accion === "desconectar") {
@@ -80,11 +81,7 @@ export async function cambiarPresencia(input: {
         .where(scoped(trabajoConversacion.organizationId, organizationId,
           eq(trabajoConversacion.memberId, memberId))).limit(1);
       if (aCargo) return "turno_por_confirmar";
-      await tx.update(turnoEquipo).set({ disponible: false, turnoIniciadoAt: null })
-        .where(scoped(turnoEquipo.organizationId, organizationId,
-          eq(turnoEquipo.memberId, memberId)));
-      await tx.delete(turnoSesion).where(scoped(turnoSesion.organizationId, organizationId,
-        eq(turnoSesion.memberId, memberId)));
+      await cerrarPresencia(tx, organizationId, memberId);
       return "ok";
     }
 
@@ -135,15 +132,25 @@ export async function cambiarPresencia(input: {
   });
 }
 
+export async function cerrarPresencia(tx: TransaccionEquipo, organizationId: string, memberId: string) {
+  const { turnoEquipo, turnoSesion } = schema;
+  await tx.update(turnoEquipo).set({ disponible: false, turnoIniciadoAt: null })
+    .where(scoped(turnoEquipo.organizationId, organizationId, eq(turnoEquipo.memberId, memberId)));
+  await tx.delete(turnoSesion)
+    .where(scoped(turnoSesion.organizationId, organizationId, eq(turnoSesion.memberId, memberId)));
+}
+
 export async function miembrosEnLinea(input: {
   organizationId: string;
   sedeId: string;
   ahora?: Date;
 }, db: ReturnType<typeof getDb> | TransaccionEquipo = getDb()) {
   const { organizationId, sedeId, ahora = new Date() } = input;
-  const { miembroSede, turnoEquipo, turnoSesion } = schema;
+  const { miembroSede, turnoEquipo, turnoSesion, member } = schema;
   const integrantes = await db.select({ memberId: miembroSede.memberId })
     .from(miembroSede)
+    .innerJoin(member, scoped(member.organizationId, organizationId,
+      eq(member.id, miembroSede.memberId), eq(member.activo, true)))
     .where(scoped(miembroSede.organizationId, organizationId,
       eq(miembroSede.sedeId, sedeId)));
   const memberIds = integrantes.map(({ memberId }) => memberId);

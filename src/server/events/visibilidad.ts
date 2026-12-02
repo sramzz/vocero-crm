@@ -1,4 +1,4 @@
-import { eq, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { politicaDelRol } from "@/lib/auth/capacidades";
 import type { SessionContext } from "@/lib/auth/session";
@@ -11,10 +11,14 @@ const conId = z.object({ id: z.string() });
 type Visible = { type: SseEvent["type"]; data: unknown };
 
 export async function actorActual(actor: SessionContext): Promise<SessionContext | null> {
-  const { member } = schema;
+  const { member, session } = schema;
   const [fila] = await getDb().select({ role: member.role }).from(member)
+    .leftJoin(session, actor.sesionId ? and(eq(session.id, actor.sesionId), eq(session.userId, member.userId))
+      : eq(session.id, ""))
     .where(scoped(member.organizationId, actor.organizationId,
-      eq(member.id, actor.memberId), eq(member.userId, actor.userId)));
+      eq(member.id, actor.memberId), eq(member.userId, actor.userId), eq(member.activo, true),
+      actor.sesionId ? and(gt(session.expiresAt, new Date()),
+        or(isNull(member.accesoRevocadoAt), gt(session.createdAt, member.accesoRevocadoAt))) : undefined));
   const politica = politicaDelRol(fila?.role);
   return fila && politica ? { ...actor, role: fila.role, politica } : null;
 }

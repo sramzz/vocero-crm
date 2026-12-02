@@ -1,10 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import type { ConversationDto } from "@/lib/types";
 
-type Candidato = { id: string; nombre: string };
+const equipoSchema = z.object({
+  candidatos: z.array(z.object({ id: z.string(), nombre: z.string() })),
+  omitidos: z.object({ sinTurno: z.number(), sinCupo: z.number() }),
+});
 
 export function TrabajoHilo({ hilo, puedeAsignar, puedeRecepcion, actualizar }: {
   hilo: ConversationDto;
@@ -12,7 +16,9 @@ export function TrabajoHilo({ hilo, puedeAsignar, puedeRecepcion, actualizar }: 
   puedeRecepcion: boolean;
   actualizar: () => void;
 }) {
-  const [candidatos, setCandidatos] = useState<Candidato[] | null>(null);
+  const [selectorAbierto, setSelectorAbierto] = useState(false);
+  const [equipo, setEquipo] = useState<z.infer<typeof equipoSchema> | null>(null);
+  const [falloEquipo, setFalloEquipo] = useState(false);
   const [destino, setDestino] = useState("");
   const [porDemora, setPorDemora] = useState(false);
   const [compraNueva, setCompraNueva] = useState(false);
@@ -22,10 +28,38 @@ export function TrabajoHilo({ hilo, puedeAsignar, puedeRecepcion, actualizar }: 
   const propio = Boolean(hilo.trabajo?.propio);
   const recepcion = Boolean(hilo.tramo?.phoneNumberId);
   const estado = hilo.trabajo?.estado;
+  useEffect(() => {
+    if (!selectorAbierto) return;
+    const solicitud = new AbortController();
+    let consultando = false;
+    async function cargar() {
+      if (consultando) return;
+      consultando = true;
+      try {
+        const respuesta = await fetch(`/api/conversations/${hilo.id}/trabajo`, { signal: solicitud.signal });
+        const datos = equipoSchema.safeParse(await respuesta.json());
+        if (solicitud.signal.aborted) return;
+        if (!respuesta.ok || !datos.success) throw new Error("Equipo no disponible");
+        setEquipo(datos.data);
+        setFalloEquipo(false);
+      } catch {
+        if (!solicitud.signal.aborted) setFalloEquipo(true);
+      } finally {
+        consultando = false;
+      }
+    }
+    void cargar();
+    const intervalo = setInterval(() => void cargar(), 3000);
+    return () => {
+      solicitud.abort();
+      clearInterval(intervalo);
+    };
+  }, [hilo.id, selectorAbierto]);
   if (hilo.soloHistorial) return null;
-  const etiqueta = recepcion ? "Recepción" : estado === "cola" ? "Sin asignar"
+  const etiqueta = estado === "cola" ? "Sin asignar"
     : estado === "espera" ? "Esperando al cliente" : propio ? "A tu cargo"
-    : estado === "atencion" ? "En atención" : "Agente";
+    : estado === "atencion" ? "En atención" : estado === "finalizado" ? "Atención finalizada"
+    : hilo.handoffAt ? "Atención humana" : "Agente";
 
   async function cambiar(accion: string, memberId?: string) {
     setOcupado(true);
@@ -45,7 +79,7 @@ export function TrabajoHilo({ hilo, puedeAsignar, puedeRecepcion, actualizar }: 
         const dato: { error?: { message?: string } } = await respuesta.json();
         setError(dato.error?.message ?? "No se pudo cambiar la atención");
       } else {
-        setCandidatos(null);
+        setSelectorAbierto(false);
         setDestino("");
         setPorDemora(false);
         setCompraNueva(false);
@@ -58,17 +92,17 @@ export function TrabajoHilo({ hilo, puedeAsignar, puedeRecepcion, actualizar }: 
     }
   }
 
-  async function cargar() {
-    setError(null);
-    const respuesta = await fetch(`/api/conversations/${hilo.id}/trabajo`).catch(() => null);
-    if (!respuesta?.ok) return setError("No se pudo cargar el equipo");
-    const datos: { candidatos: Candidato[] } = await respuesta.json();
-    setCandidatos(datos.candidatos);
-  }
+  const candidatos = equipo?.candidatos ?? [];
+  const candidatoVigente = candidatos.some(({ id }) => id === destino);
 
   return (
-    <section aria-label="Atención" className="flex flex-wrap items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm">
-      <span className="mr-auto font-medium">{etiqueta}</span>
+    <section aria-label="Atención" className="flex shrink-0 flex-wrap items-center gap-2 border-t bg-card px-3 py-2 text-sm">
+      <div className="mr-auto">
+        <span className="font-medium">{etiqueta}</span>
+        {!propio && hilo.trabajo?.responsable && (
+          <p className="text-xs text-muted-foreground">Responsable: {hilo.trabajo.responsable}</p>
+        )}
+      </div>
       {!propio && (puedeAsignar || (recepcion && puedeRecepcion)) && (
         <Button size="sm" variant="outline" disabled={ocupado} onClick={() => cambiar("asumir")}>
           Tomar conversación
@@ -100,16 +134,24 @@ export function TrabajoHilo({ hilo, puedeAsignar, puedeRecepcion, actualizar }: 
           <Button size="sm" variant="ghost" onClick={() => setCompraNueva(false)}>Cancelar</Button>
         </div>
       )}
-      {(puedeAsignar || (propio && !recepcion)) && candidatos === null && (
-        <Button size="sm" variant="ghost" disabled={ocupado} onClick={cargar}>
+      {(puedeAsignar || (propio && !recepcion)) && !selectorAbierto && (
+        <Button size="sm" variant="ghost" disabled={ocupado} onClick={() => {
+          setError(null);
+          setEquipo(null);
+          setDestino("");
+          setFalloEquipo(false);
+          setSelectorAbierto(true);
+        }}>
           {puedeAsignar ? "Asignar" : "Ceder"}
         </Button>
       )}
-      {candidatos && (
+      {selectorAbierto && (
         <div className="flex flex-wrap gap-2">
-          <select aria-label="Persona responsable" value={destino} onChange={(e) => setDestino(e.target.value)}
+          <select aria-label="Persona responsable" value={candidatoVigente ? destino : ""}
+            disabled={!candidatos.length || falloEquipo} onChange={(e) => setDestino(e.target.value)}
             className="rounded-md border bg-background px-2 py-1">
-            <option value="">{candidatos.length ? "Elige una persona" : "Nadie en línea"}</option>
+            <option value="">{falloEquipo ? "No se pudo cargar el equipo" : !equipo ? "Cargando equipo…"
+              : candidatos.length ? "Elige una persona" : "Sin personas disponibles"}</option>
             {candidatos.map(({ id, nombre }) => <option key={id} value={id}>{nombre}</option>)}
           </select>
           {puedeAsignar && hilo.trabajo?.estado === "atencion" && (
@@ -118,10 +160,19 @@ export function TrabajoHilo({ hilo, puedeAsignar, puedeRecepcion, actualizar }: 
               Reasignar por demora
             </label>
           )}
-          <Button size="sm" disabled={!destino || ocupado} onClick={() => cambiar(puedeAsignar ? "asignar" : "ceder", destino)}>
+          <Button size="sm" disabled={!candidatoVigente || ocupado || falloEquipo} onClick={() => cambiar(puedeAsignar ? "asignar" : "ceder", destino)}>
             Confirmar
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => setCandidatos(null)}>Cancelar</Button>
+          <Button size="sm" variant="ghost" onClick={() => setSelectorAbierto(false)}>Cancelar</Button>
+          {!falloEquipo && equipo && (
+            <p className="basis-full text-xs text-muted-foreground" aria-live="polite">
+              {equipo.omitidos.sinTurno > 0 && `Fuera de turno: ${equipo.omitidos.sinTurno}. `}
+              {equipo.omitidos.sinCupo > 0 && `Sin cupo: ${equipo.omitidos.sinCupo}. `}
+              {!candidatos.length && !equipo.omitidos.sinTurno && !equipo.omitidos.sinCupo &&
+                "No hay personas elegibles en este ámbito."}
+              {destino && !candidatoVigente && "La persona elegida ya no está disponible."}
+            </p>
+          )}
         </div>
       )}
       {error && <p role="alert" className="basis-full text-xs text-destructive">{error}</p>}
