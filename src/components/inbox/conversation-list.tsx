@@ -189,12 +189,15 @@ export function ConversationList({
   // mensajes, buscar ese nombre devolvía media bandeja. Encima era una
   // búsqueda de mensajes a medias: solo el último de cada hilo, no el historial.
   const enSede = conversations.filter((c) => !sedeId || c.tramo?.sedeId === sedeId);
+  const propias = enSede.filter((c) => c.trabajo?.propio);
+  const buscando = Boolean(query.trim());
   const enModo = enSede.filter((c) => {
+    if (modo === "propias") return c.trabajo?.propio;
     if (modo === "recepcion") return Boolean(c.tramo?.phoneNumberId);
     if (c.tramo?.phoneNumberId) return false;
-    if (modo === "propias") return c.trabajo?.propio;
     if (modo === "cola") return c.trabajo?.estado === "cola";
-    return puedeAsignar || Boolean(query.trim());
+    const abierta = Boolean(c.tramo?.sedeId && c.trabajo && c.trabajo.estado !== "finalizado");
+    return puedeAsignar || buscando || abierta;
   });
   const searched = enModo.filter(
     (c) =>
@@ -287,6 +290,16 @@ export function ConversationList({
               {id === "cola" ? `${etiqueta} (${enCola.length})` : etiqueta}
             </option>)}
           </select>
+          <Button type="button" size="sm" variant="outline" aria-pressed={modo === "propias"}
+            onClick={() => {
+              clearQuery();
+              limpiarFiltros();
+              setInbox("all");
+              setFilter("all");
+              setModo("propias");
+            }}>
+            A mi cargo <span className="font-mono tabular-nums">{loading ? "…" : propias.length}</span>
+          </Button>
           {multiChannel && (
             <div className="ml-auto flex items-center gap-1">
               {channels.map((ch) => {
@@ -495,6 +508,8 @@ export function ConversationList({
             {visible.map((c) => {
               const unread = c.unreadCount > 0;
               const active = selectedId === c.id;
+              const titular = c.trabajo?.propio ? "A tu cargo" : c.trabajo?.estado === "cola" ? "Sin asignar"
+                : c.trabajo?.responsable ? "Asignada" : null;
               return (
                 <li key={c.id} className="relative border-b border-border">
                   <button
@@ -561,7 +576,12 @@ export function ConversationList({
                           </span>
                         )}
                       </span>
-                      <span className="mt-1.5 flex items-center gap-1.5">
+                      <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        {modo === "sede" && titular && (
+                          <span className="rounded-full border border-border-strong bg-chip px-2 py-0.5 text-[11px] font-medium text-text-2">
+                            {titular}
+                          </span>
+                        )}
                         {c.stageName && (
                           <span className="inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-chip px-2 py-0.5 text-[11px] font-medium text-text-2">
                             <span

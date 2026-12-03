@@ -162,6 +162,19 @@ describe("autorización de Agenda", () => {
     expect(state.llamadas).toEqual(["autorizar-cita"]);
   });
 
+  it("permite al propietario cancelar sin asumir el hilo", async () => {
+    state.puedeOperarCita = false;
+    expect((await patch({ action: "cancel" })).status).toBe(200);
+    expect(state.llamadas).toEqual(["cancelar"]);
+  });
+
+  it("sigue exigiendo responsabilidad al propietario para reprogramar o enviar el enlace", async () => {
+    state.puedeOperarCita = false;
+    expect((await patch({ action: "reschedule", startUtc: "2026-12-03T14:00:00Z" })).status).toBe(404);
+    expect((await patch({ action: "send_link" })).status).toBe(404);
+    expect(state.llamadas).toEqual(["autorizar-cita", "autorizar-cita"]);
+  });
+
   it("mantiene las rutas de Agenda en 404 si la bandera está apagada", async () => {
     state.agendaOn = false;
     expect((await post({ kind: "session", contactId: "ct_1", startUtc: "2026-12-02T14:00:00Z" })).status).toBe(404);

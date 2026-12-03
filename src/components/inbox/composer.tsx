@@ -506,7 +506,9 @@ export function Composer({
         {children}
         {atencion}
         <p className="border-t bg-background px-4 py-3 text-sm text-muted-foreground">
-          {conversation.soloHistorial ? "Historial de tu sede · Solo lectura" : "Solo la persona responsable puede responder"}
+          {conversation.soloHistorial ? "Historial de tu sede · Solo lectura"
+            : conversation.trabajo?.responsable ? "Solo lectura · Conversación asignada"
+              : "Solo la persona responsable puede responder"}
         </p>
       </div>
     );

@@ -115,6 +115,8 @@ El [arnés integrado](../../scripts/e2e-roles-sedes.mjs) cubre el alta, la migra
 
 QA10 requiere una imagen de Nea que consuma `/api/bot/routing`. La imagen `2.0.2` del Compose de Coolify conserva su herramienta `handoff` y requiere una actualización del consumidor para ensayar el enrutamiento y el reparto nuevos. [Herramientas de Nea 2.0.2](https://github.com/kevinrivm/nea-agent/blob/v2.0.2/app/tools.py)
 
+El [seguimiento de Oral 10](seguimiento-oral-10.md) recoge la evidencia de `4200555` y las comprobaciones pendientes del prelanzamiento. Cada ticket Txx mantiene su propio criterio de cierre.
+
 ### Seguimiento Oral 10 · E1–E3
 
 - [x] Generar la migración aditiva y aplicar la membresía activa a sesión, SSE y presencia.

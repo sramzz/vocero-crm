@@ -547,7 +547,7 @@ async function probarEnlaceTardio(page) {
   ok("Google creó un solo evento", estado.length === antes + 1);
   const detalle = () => api(`/api/bookings/${id}`);
   const operar = (action) => api(`/api/bookings/${id}`, { method: "PATCH", body: { action } });
-  const fecha = (await detalle()).json?.booking?.date;
+  const fecha = dayIn((await detalle()).json?.booking?.scheduledAtUtc);
   await page.goto(`${BASE}/bookings?vista=dia&fecha=${fecha}`);
   await page.getByRole("button", { name: new RegExp(contacto) }).click();
   const panel = page.getByRole("dialog", { name: `Cita: ${contacto}` });
@@ -598,6 +598,19 @@ async function probarEnlaceTardio(page) {
   await acuse(reenvios.at(-1).waMessageId, "delivered");
   await panel.getByText(/Entregado. Enviado por Operador E2E/).waitFor();
   ok("el equipo ve el acuse y la autoría", (await detalle()).json?.booking?.linkDelivery?.status === "delivered");
+
+  const hiloActual = (await api("/api/conversations")).json?.conversations?.find((fila) => fila.id === hilo.id);
+  const finalizacion = await api(`/api/conversations/${hilo.id}/trabajo`, {
+    method: "POST", body: { accion: "finalizar", version: hiloActual.trabajo.version },
+  });
+  ok("el hilo queda sin titular antes de cancelar la cita", finalizacion.status === 200);
+  const cancelada = await operar("cancel");
+  ok("el propietario cancela sin titular y el CRM conserva el estado",
+    cancelada.status === 200 && (await detalle()).json?.booking?.status === "cancelada");
+  ok("repetir la cancelación conserva el resultado", (await operar("cancel")).status === 200);
+  const google = (await api("/api/dev/google-mock/_state")).json;
+  ok("Google retiró una sola vez el evento de la cita", Boolean(evento) &&
+    !google.events.some(({ id }) => id === evento) && google.deleted.filter((id) => id === evento).length === 1);
 }
 
 try {

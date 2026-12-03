@@ -171,7 +171,7 @@ async function entrar(ctx, email) {
 
 const navegador = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
 try {
-  const nuevaSesion = () => navegador.newContext({ baseURL: base.origin });
+  const nuevaSesion = (opciones = {}) => navegador.newContext({ baseURL: base.origin, ...opciones });
   const propietario = await nuevaSesion();
   const salud = await api(propietario, "/api/health", 200);
   assert.equal(salud.ok, true);
@@ -471,6 +471,28 @@ try {
   assert.deepEqual(simultaneas.map((res) => res.status()).sort(), [200, 409]);
   const titular = simultaneas[0].ok() ? propietario : sol;
   const trabajo = (await listarHilos(titular)).find((hilo) => hilo.id === centro.id).trabajo;
+  await bandejaAna.getByLabel("Bandeja de trabajo").selectOption("sede");
+  await bandejaAna.getByRole("button", { name: /María Tramos/ }).waitFor({ timeout: 6000 });
+  await bandejaAna.getByRole("button", { name: /^A mi cargo\s*0$/ }).waitFor();
+  await bandejaAna.getByText("Solo lectura · Conversación asignada", { exact: true }).waitFor();
+  await bandejaAna.getByLabel("Buscar conversación").fill(nueva.name);
+  await bandejaAna.getByRole("tab", { name: /^Todas\s*1$/ }).waitFor();
+  await bandejaAna.getByRole("tab", { name: /^No leídas\s*0$/ }).click();
+  assert.equal(await bandejaAna.getByRole("button", { name: /María Tramos/ }).count(), 0);
+  await bandejaAna.getByRole("tab", { name: /^Todas\s*1$/ }).click();
+  await bandejaAna.getByRole("button", { name: /María Tramos/ }).waitFor();
+  console.log("✓ El operador ve trabajo abierto ajeno sin buscar, identifica la lectura y conserva su contador");
+  const bandejaSol = await sol.newPage();
+  await bandejaSol.goto("/inbox");
+  const sedesDeSol = bandejaSol.getByLabel("Sede de la bandeja", { exact: true });
+  await sedesDeSol.selectOption(ids.Norte);
+  assert.deepEqual(await sedesDeSol.locator("option").allTextContents(), ["Mis sedes", "Centro", "Norte"]);
+  await bandejaSol.getByLabel("Bandeja de trabajo").selectOption("cola");
+  await bandejaSol.getByLabel("Buscar conversación").fill(nueva.name);
+  await bandejaSol.getByRole("tab", { name: /^Todas\s*0$/ }).waitFor();
+  await bandejaSol.getByRole("tab", { name: /^No leídas\s*0$/ }).click();
+  assert.equal(await bandejaSol.getByRole("button", { name: /María Tramos/ }).count(), 0);
+  await bandejaSol.close();
   await api(titular, `/api/conversations/${centro.id}/notes`, 201,
     { method: "POST", data: { texto: "nota privada Centro" } });
   await api(titular, `/api/contacts/${centro.contact.id}`, 200,
@@ -486,9 +508,10 @@ try {
   await api(ines, `/api/media/${adjunto.assetId}`, 404);
   const escuchar = async (ctx) => {
     const observadora = await ctx.newPage();
-    await observadora.goto("/settings/team");
+    await observadora.goto("/api/health");
     await observadora.evaluate(() => new Promise((resolve, reject) => {
       const stream = new EventSource("/api/events");
+      window.stream068 = stream;
       window.eventos068 = [];
       for (const tipo of ["message.new", "conversation.scope", "access.changed"]) {
         stream.addEventListener(tipo, (evento) => window.eventos068.push({ tipo, datos: evento.data }));
@@ -517,7 +540,22 @@ try {
   assert.equal(norte.trabajo.estado, "cola");
   if (salud.features.agenda) {
     await api(anna, `/api/bookings/${cita}`, 404);
-    await api(ines, `/api/bookings/${cita}`, 200);
+    await api(anna, `/api/bookings/${cita}`, 404, { method: "PATCH", data: { action: "cancel" } });
+    await api(ines, `/api/bookings/${cita}`, 403, { method: "PATCH", data: { action: "cancel" } });
+    const { booking } = await api(propietario, `/api/bookings/${cita}`, 200);
+    const { settings } = await api(propietario, "/api/calendar/settings", 200);
+    const fecha = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: settings.timezone, year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(new Date(booking.scheduledAtUtc));
+    await pagina.goto(`/bookings?vista=dia&fecha=${fecha}`);
+    await pagina.getByRole("button", { name: /María Tramos/ }).click();
+    await pagina.getByRole("button", { name: "Cancelar cita", exact: true }).click();
+    await pagina.getByRole("dialog", { name: "Cita: María Tramos" })
+      .getByText("Cancelada", { exact: true }).waitFor();
+    assert.equal((await api(ines, `/api/bookings/${cita}`, 200)).booking.status, "cancelada");
+    assert.equal((await listarHilos(propietario)).find((hilo) => hilo.id === centro.id).trabajo.estado, "cola");
+    await api(propietario, `/api/bookings/${cita}`, 200, { method: "PATCH", data: { action: "cancel" } });
+    console.log("✓ Propietario cancela desde Citas sin asumir el hilo; el acceso fuera de sede permanece cerrado");
     console.log("✓ Agenda activa aplica lectura por sede y operación por responsable");
   }
 
@@ -566,6 +604,8 @@ try {
   assert.equal(enRecepcion.tramo.phoneNumberId, numero);
   assert((await listarHilos(anna)).every((hilo) => hilo.id !== enRecepcion.id));
   await api(anna, `/api/conversations/${enRecepcion.id}/messages`, 404);
+  await pagina.goto(`/inbox?conversation=${enRecepcion.id}`);
+  await pagina.getByLabel("Sede de la conversación").filter({ hasText: "Recepción" }).waitFor();
   if (process.env.BOT_API_KEY) {
     const bot = async (ruta, estado, data) => {
       const res = await propietario.request.fetch(ruta, {
@@ -641,6 +681,13 @@ try {
     assert.equal(fallo.error.code, "fuera_de_linea");
     await atencion.getByText(/La persona elegida ya no está disponible/).waitFor();
     await atencion.getByRole("button", { name: "Cancelar", exact: true }).click();
+    const rutaCandidatos = `**/api/conversations/${humano.id}/trabajo`;
+    await pagina.route(rutaCandidatos, (ruta) => ruta.fulfill({ status: 503, json: {} }));
+    await atencion.getByRole("button", { name: "Asignar", exact: true }).click();
+    await atencion.getByLabel("Persona responsable").locator("option").first()
+      .filter({ hasText: "No se pudo cargar el equipo" }).waitFor({ state: "attached" });
+    await atencion.getByRole("button", { name: "Cancelar", exact: true }).click();
+    await pagina.unroute(rutaCandidatos);
     console.log("✓ O2: indicador de presencia, candidatos actualizados y revalidación del turno");
     await sql`UPDATE conversation SET last_inbound_at = now() - interval '2 days', updated_at = now()
       WHERE id = ${humano.id} AND organization_id = ${membresia.organization_id}`;
@@ -675,6 +722,15 @@ try {
       return lista.some((hilo) => hilo.trabajo.propio) ? lista : null;
     }, "La apertura debe activar el reparto");
     assert.deepEqual(atendiendo.map((hilo) => hilo.trabajo.estado).sort(), ["atencion", "cola"]);
+    const enCola = atendiendo.find((hilo) => hilo.trabajo.estado === "cola");
+    await pagina.goto(`/inbox?conversation=${enCola.id}`);
+    const atencionSur = pagina.getByRole("region", { name: "Atención", exact: true });
+    await atencionSur.getByRole("button", { name: "Asignar", exact: true }).click();
+    await atencionSur.getByText(/Sin cupo: 1/).waitFor();
+    const equipoSur = await api(propietario, `/api/conversations/${enCola.id}/trabajo`, 200);
+    assert.deepEqual(equipoSur, { candidatos: [], omitidos: { sinTurno: 0, sinCupo: 1 } });
+    const equipoCentro = await api(propietario, `/api/conversations/${humano.id}/trabajo`, 200);
+    assert(!equipoCentro.candidatos.some(({ id }) => id === cuenta("ines@roles.test").id));
     const creditos = await sql`
       SELECT count(*)::int AS total FROM episodio_comercial
       WHERE organization_id = ${membresia.organization_id}
@@ -682,6 +738,14 @@ try {
     `;
     assert.equal(creditos[0].total, 1);
     const asignado = atendiendo.find((hilo) => hilo.trabajo.propio);
+    await bandejaInes.goto("/inbox");
+    await bandejaInes.getByLabel("Bandeja de trabajo").selectOption("sede");
+    await bandejaInes.getByRole("button", { name: new RegExp(enCola.contact.name) }).waitFor();
+    await bandejaInes.getByRole("button", { name: /^A mi cargo\s*1$/ }).click();
+    assert.equal(await bandejaInes.getByLabel("Bandeja de trabajo").inputValue(), "propias");
+    await bandejaInes.getByRole("button", { name: new RegExp(asignado.contact.name) }).waitFor();
+    assert.equal(await bandejaInes.getByRole("button", { name: new RegExp(enCola.contact.name) }).count(), 0);
+    console.log("✓ A mi cargo muestra una asignación y abre solo el trabajo propio");
     const respuesta = await ines.request.post(`/api/conversations/${asignado.id}/messages`, {
       data: { text: "Respuesta humana de prueba" },
       headers: {
@@ -696,6 +760,9 @@ try {
       WHERE m.id = ${messageId}
     `;
     assert.deepEqual(saliente, { tramo_id: asignado.tramo.id, email: "ines@roles.test" });
+    const entregas = (await api(propietario, "/api/dev/wa-mock/outbox", 200)).outbox;
+    assert.equal(entregas.filter((m) => m.to === asignado.contact.phone &&
+      m.body.text?.body === "Respuesta humana de prueba").length, 1);
     assert.equal((await api(ines, "/api/analytics/equipo", 200)).atendidos, 1);
     await cambiarTrabajo(ines, asignado.id, 200, { accion: "espera", version: asignado.trabajo.version });
     await esperarHasta(async () => {
@@ -727,6 +794,15 @@ try {
     }, "La baja tiene un hilo en espera y otro en atención");
     const inactivar = `/api/settings/team/${cuenta("ines@roles.test").id}/estado`;
     const baja = { method: "PATCH", data: { activo: false } };
+    const enAtencion = estadoPrevio.find((hilo) => hilo.trabajo.estado === "atencion");
+    const candidatosAntes = await api(propietario, `/api/conversations/${enAtencion.id}/trabajo`, 200);
+    assert(candidatosAntes.candidatos.some(({ id }) => id === cuenta("ines@roles.test").id));
+    const leerCreditos = () => sql`
+      SELECT id, credito_member_id FROM episodio_comercial
+      WHERE organization_id = ${membresia.organization_id} AND sede_origen_id = ${ids.Sur}
+      ORDER BY id
+    `;
+    const creditosAntes = await leerCreditos();
     await api(sol, inactivar, 403, baja);
     const miRuta = `/api/settings/team/${cuenta("eva@roles.test").id}/estado`;
     await Promise.all([api(propietario, miRuta, 409, baja), api(propietario, miRuta, 409, baja)]);
@@ -737,11 +813,20 @@ try {
     await tarjeta.getByRole("button", { name: "Confirmar baja" }).click();
     await tarjeta.getByText("Desactivado", { exact: true }).waitFor();
     await stream.waitForFunction(() => window.eventos068?.some((e) => e.tipo === "access.changed"));
+    await stream.waitForFunction(() => window.stream068?.readyState === EventSource.CLOSED);
     await api(ines, "/api/conversations", 401);
     await api(propietario, inactivar, 200, baja);
     const loginInes = { method: "POST", data: { email: "ines@roles.test", password } };
     const reingreso = await nuevaSesion();
     await api(reingreso, "/api/auth/sign-in/email", 403, loginInes);
+    const candidatosDespues = await api(propietario, `/api/conversations/${enAtencion.id}/trabajo`, 200);
+    assert.deepEqual(candidatosDespues, { candidatos: [], omitidos: { sinTurno: 0, sinCupo: 0 } });
+    assert.deepEqual(await leerCreditos(), creditosAntes);
+    const [autorConservado] = await sql`
+      SELECT m.tramo_id, u.email FROM message m JOIN "user" u ON u.id = m.author_user_id
+      WHERE m.id = ${messageId} AND m.organization_id = ${membresia.organization_id}
+    `;
+    assert.deepEqual(autorConservado, saliente);
     const estadosBaja = new Map((await listarHilos(propietario)).map((h) => [h.id, h.trabajo]));
     for (const hilo of estadoPrevio) {
       assert.equal(estadosBaja.get(hilo.id).estado, hilo.trabajo.estado === "espera" ? "espera" : "cola");
@@ -764,6 +849,13 @@ try {
     await esperarHasta(async () => (await listarHilos(reingreso))
       .find((h) => h.tramo?.sedeId === ids.Sur && h.trabajo?.propio), "El equipo reactivado recibe cobertura");
     assert.equal((await listarHilos(propietario)).find((h) => h.id === devuelto.id).trabajo.propio, true);
+    const recuperado = (await listarHilos(reingreso)).find((h) => h.tramo?.sedeId === ids.Sur && h.trabajo?.propio);
+    await cambiarTrabajo(reingreso, recuperado.id, 200, { accion: "espera", version: recuperado.trabajo.version });
+    await hablar({ from: "573000680007", name: "Nuevo tras reactivar",
+      waMessageId: "wamid.068.nuevo-reactivado", text: "Hola desde un hilo nuevo" });
+    await esperarHasta(async () => (await listarHilos(reingreso))
+      .find((h) => h.contact.name === "Nuevo tras reactivar" && h.trabajo?.propio),
+    "La cuenta reactivada recibe un hilo nuevo");
     console.log("✓ E1–E3: baja, último propietario, SSE, revocación, cola, espera y reactivación");
   }
   await api(anna, "/api/analytics/sales", 403);
@@ -795,7 +887,7 @@ try {
   await api(nuevoLogin, "/api/auth/sign-in/email", 401, datosLogin(password));
   await api(nuevoLogin, "/api/auth/sign-in/email", 200, datosLogin(nuevaPassword));
   console.log("✓ C1: contraseña actual incorrecta, cambio, revocación y nuevo login");
-  const visitaRecuperacion = await nuevaSesion();
+  const visitaRecuperacion = await nuevaSesion({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.68" } });
   const recuperar = await visitaRecuperacion.newPage();
   await recuperar.goto("/login");
   await recuperar.getByRole("link", { name: "Olvidé mi contraseña" }).click();
@@ -820,10 +912,10 @@ try {
     assert.equal(primerCorreo.to, "ana@roles.test");
     const enlace = primerCorreo.text.trim().split("\n").at(-1);
     const recuperada = "Temporal-068-recuperada";
-    async function guardarPassword(enlace) {
+    async function guardarPassword(enlace, password = recuperada) {
       await recuperar.goto(enlace);
-      await recuperar.getByLabel("Contraseña nueva", { exact: true }).fill(recuperada);
-      await recuperar.getByLabel("Confirma la contraseña nueva").fill(recuperada);
+      await recuperar.getByLabel("Contraseña nueva", { exact: true }).fill(password);
+      await recuperar.getByLabel("Confirma la contraseña nueva").fill(password);
       await recuperar.getByRole("button", { name: "Guardar contraseña" }).click();
     }
     await guardarPassword(enlace);
@@ -839,7 +931,16 @@ try {
       WHERE value = (SELECT id FROM "user" WHERE email = 'ana@roles.test')`;
     await guardarPassword(segundoCorreo.text.trim().split("\n").at(-1));
     await recuperar.getByRole("alert").filter({ hasText: "El enlace venció o ya se usó." }).waitFor();
-    console.log("✓ C2–C3: respuesta genérica, correo, enlace usado y vencido, y sesión revocada");
+    await solicitar("ana@roles.test");
+    const tercerCorreo = await esperarHasta(() => Promise.resolve(correos[2]), "Enlace antes de dar de baja");
+    await api(propietario, `/api/settings/team/${cuenta("ana@roles.test").id}/estado`, 200,
+      { method: "PATCH", data: { activo: false } });
+    const recuperadaInactiva = "Temporal-068-cuenta-desactivada";
+    await guardarPassword(tercerCorreo.text.trim().split("\n").at(-1), recuperadaInactiva);
+    await recuperar.getByRole("status").filter({ hasText: "Contraseña restablecida." }).waitFor();
+    await api(visitaRecuperacion, "/api/conversations", 401);
+    await api(visitaRecuperacion, "/api/auth/sign-in/email", 403, datosLogin(recuperadaInactiva));
+    console.log("✓ C2–C3: respuesta genérica, enlace usado y vencido, sesiones revocadas y cuenta desactivada");
   }
 } finally {
   await navegador.close();

@@ -431,7 +431,7 @@ export async function cancelBooking(input: {
   await db
     .update(schema.booking)
     .set({ status: "cancelada", updatedAt: new Date() })
-    .where(eq(schema.booking.id, booking.id));
+    .where(scoped(schema.booking.organizationId, input.organizationId, eq(schema.booking.id, booking.id)));
 
   const settings = await getSettings(input.organizationId);
   await withConnector(booking, settings, async (conn, externalRef) => {

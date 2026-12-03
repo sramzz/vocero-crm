@@ -62,3 +62,16 @@ El mismo arnés conduce el webhook de WhatsApp simulado y el navegador. Para pro
 Arranca la app sobre una base de pruebas vacía con las migraciones aplicadas y el mock de WhatsApp activo. Configura `BRAIN_DISPATCH_URL=http://127.0.0.1:3568/dispatch`, `BRAIN_HEALTH_URL=http://127.0.0.1:3568/health` y una `BOT_API_KEY` ficticia. Ejecuta `node scripts/e2e-roles-sedes-unica.mjs` con las mismas variables y Chromium de Playwright o `PLAYWRIGHT_CHROMIUM_EXECUTABLE` apuntando a un Chromium local. El arnés inicia el cerebro simulado, comprueba la firma del despacho y registra dos salientes por el hilo del agente y uno por el hilo manual. El trabajo humano aparece al pedir el traspaso o al escribir con el agente apagado. En el navegador, «Sin asignar» muestra el entrante manual y «Tomar conversación» devuelve 200 y cambia el estado visible a «A tu cargo».
 
 Las pruebas unitarias de 068 cubren el catálogo de capacidades, los permisos de Ajustes y Agenda, la normalización de respuestas, la distribución de seis altas y el reloj de servicio. El cierre de lanzamiento en staging debe registrar el SHA aprobado y reproducir el flujo con la versión de Nea que consume las herramientas nuevas.
+
+## Seguimiento de Oral 10
+
+Ejecutar el arnés integrado con una base migrada vacía, una segunda base vacía para migración, el mock de WhatsApp y una llave de bot ficticia. Para probar la recuperación por correo, configurar en la app y el arnés `CORREO_RECUPERACION=on`, la URL de un puerto local libre en `127.0.0.1` y el mismo token ficticio. El arnés abre el buzón en ese puerto. Repetir con el correo apagado para comprobar la ayuda del login.
+
+| Caso | Evidencia observable |
+|---|---|
+| Bandeja y ámbito | Un hilo leído aparece en la búsqueda de cobertura y queda fuera de «No leídas». La supervisora solo elige sus sedes. La búsqueda en una sede sin coincidencias muestra ambos contadores en cero. El encabezado distingue Recepción y el cambio de sede actualiza el hilo y la lista. |
+| Candidatos | El selector distingue turno, cupo y fallo del servicio. Una persona disponible de otra sede no aparece. Una asignación con turno revocado recibe un rechazo. |
+| Baja y reactivación | La sesión anterior pierde API y SSE. El operador sale de candidatos. Autor y crédito previos se conservan. Tras reactivar, la cuenta puede iniciar turno y recibir un hilo nuevo. |
+| Recuperación | La cuenta conocida y la desconocida reciben la misma respuesta pública. Solo la conocida recibe un enlace. Los enlaces usados o vencidos se rechazan. Un enlace emitido antes de desactivar no devuelve acceso a la cuenta desactivada. |
+| Conversaciones abiertas y carga propia | En «Toda la sede», con el buscador vacío, se ven los hilos abiertos de la sede, incluidos los asignados a colegas. El compositor de un hilo ajeno muestra «Solo lectura · Conversación asignada». «A mi cargo» indica cero sin asignaciones y abre la bandeja personal cuando el reparto suma una. |
+| Cancelación por propietario | Desde Citas, el propietario cancela una cita visible cuyo hilo está en cola. El estado del hilo se conserva. Un operador sin responsabilidad recibe 403 dentro de su sede y 404 fuera de su ámbito. |

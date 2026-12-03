@@ -47,7 +47,8 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   const { id } = await ctx.params;
   const body = await parseBody(req, patchSchema);
   if (!body.ok) return body.response;
-  if (!(await puedeOperarCita(session, id))) {
+  const cancelaComoPropietario = body.data.action === "cancel" && session.role === "owner";
+  if (!cancelaComoPropietario && !(await puedeOperarCita(session, id))) {
     if (await getBookingById(session.organizationId, id, session)) {
       return apiError(403, "forbidden", "Solo la persona responsable puede operar esta cita");
     }
