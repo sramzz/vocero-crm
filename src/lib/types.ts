@@ -12,6 +12,7 @@ export type ConversationDto = {
     responsable?: string | null;
   } | null;
   puedeMarcarCompraNueva?: boolean;
+  tieneCitaAgendada?: boolean;
   id: string;
   /** 014: canal de la conversacion, para el distintivo de la bandeja. */
   channel: Channel;

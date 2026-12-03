@@ -103,6 +103,14 @@ Coolify desplegó `01e7e12` en Oral 10 a las 10:36 de Bogotá. `/api/health` con
 - **Evidencia local.** Playwright confirmó la cola al abrir, el responsable en la fila, el contador de Recepción por permiso, el contexto del traspaso y la cita manual con recuperación de conflicto. Pasaron el arnés de roles y sedes, las 74 comprobaciones de calendario, 1.502 pruebas unitarias, tipos, lint y build.
 - [ ] **Aceptación en Oral 10.** Confirmar el estado real del hilo de prueba en su sede o en Recepción, los mensajes del traspaso y el recorrido de cita manual. Registrar resultado y SHA con un contacto de prueba operado por el equipo.
 
+### Tercera prueba de bandeja y agenda
+
+- **Sin asignar.** El arnés reprodujo la ausencia de un hilo a cargo de la IA, porque el filtro exigía una fila de trabajo con estado `cola`. El contador y la vista ahora usan los hilos abiertos sin responsable humano dentro del alcance de la sesión. «Cola humana» filtra los hilos pendientes de reparto, y «En atención con IA» identifica los que atiende el agente.
+- **Encabezado.** El equipo confirmó que pudo reservar una cita manual en Oral 10. Los controles de atención de un hilo propio aparecen junto al contacto o en una fila inferior del mismo encabezado cuando falta ancho. El distintivo «Cita agendada» lee las próximas citas confirmadas y se actualiza al reservar o cancelar.
+- **Notas y ficha.** [Las notas internas](../050-notas-internas/spec.md) son mensajes de trabajo del equipo y se guardan aparte. El cerebro usa la ficha para los datos que el equipo elige compartir con él. Los campos libres de la ficha, incluido `role`, se pueden escribir desde la bandeja o desde la API del cerebro. Se conserva el último valor, sin autoría por campo. Los permisos de equipo dependen de la cuenta en Ajustes → Equipo.
+- **Evidencia local.** Playwright confirmó la vista sin responsable, el filtro humano, el alcance de Recepción, los controles en móvil y el distintivo al reservar y cancelar sin recargar. Pasaron el arnés completo de roles y sedes, 1.502 pruebas unitarias, las 74 comprobaciones de calendario, tipos, lint y build.
+- [ ] **Aceptación en Oral 10.** Comprobar el hilo reportado desde las sesiones del equipo, anotar si atiende la IA o está en cola humana y confirmar el distintivo con una cita futura de prueba.
+
 ## Evidencia local y de la instancia
 
 - Oral 10 informó v2.7.0, SHA verificado `6d04044`, Agenda activa y WhatsApp como único canal. Las dos ramas del fork apuntaban a ese SHA antes del cambio. La imagen declarada del cerebro en el Compose de ese SHA es Nea 2.0.2. Falta constatar la versión que participa en el próximo ensayo vivo.

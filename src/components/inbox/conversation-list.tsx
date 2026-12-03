@@ -81,6 +81,16 @@ function InboxEmptyState({
   );
 }
 
+function estaAbierta(hilo: ConversationDto): boolean {
+  return Boolean(hilo.tramo && !hilo.soloHistorial &&
+    (hilo.trabajo ? hilo.trabajo.estado !== "finalizado" : hilo.lastMessageAt));
+}
+
+function sinResponsable(hilo: ConversationDto): boolean {
+  const trabajo = hilo.trabajo;
+  return estaAbierta(hilo) && !trabajo?.propio && !trabajo?.responsable && trabajo?.estado !== "atencion";
+}
+
 export function ConversationList({
   conversations: conversationsProp,
   channels,
@@ -109,7 +119,7 @@ export function ConversationList({
   const sedeId = sedes.some((sede) => sede.id === sedeElegida) ? sedeElegida : "";
   const todas = todasLasSedes ? "Todas las sedes" : "Mis sedes";
   const modos = [
-    ["propias", "Mis conversaciones"], ["cola", "Sin asignar"], ["sede", "Toda la sede"],
+    ["propias", "Mis conversaciones"], ["cola", "Sin asignar"], ["colaHumana", "Cola humana"], ["sede", "Toda la sede"],
     ...(puedeRecepcion ? [["recepcion", "Recepción"]] : []),
   ];
   // 052 (enmienda) — Dos pestañas y un botón «Filtrar» con lo demás.
@@ -190,14 +200,16 @@ export function ConversationList({
   // búsqueda de mensajes a medias: solo el último de cada hilo, no el historial.
   const enSede = conversations.filter((c) => !sedeId || c.tramo?.sedeId === sedeId);
   const propias = enSede.filter((c) => c.trabajo?.propio);
+  const sinAsignar = enSede.filter((c) => sinResponsable(c) &&
+    Boolean(c.tramo?.sedeId || (puedeRecepcion && c.tramo?.phoneNumberId)));
   const buscando = Boolean(query.trim());
-  const enModo = enSede.filter((c) => {
+  const enModo = modo === "cola" ? sinAsignar : enSede.filter((c) => {
     if (modo === "propias") return c.trabajo?.propio;
     if (modo === "recepcion") return Boolean(c.tramo?.phoneNumberId);
+    if (modo === "colaHumana") return c.trabajo?.estado === "cola" &&
+      Boolean(c.tramo?.sedeId || (puedeRecepcion && c.tramo?.phoneNumberId));
     if (c.tramo?.phoneNumberId) return false;
-    if (modo === "cola") return c.trabajo?.estado === "cola";
-    const abierta = Boolean(c.tramo?.sedeId && c.trabajo && c.trabajo.estado !== "finalizado");
-    return puedeAsignar || buscando || abierta;
+    return puedeAsignar || buscando || estaAbierta(c);
   });
   const searched = enModo.filter(
     (c) =>
@@ -221,8 +233,7 @@ export function ConversationList({
   const filtrado = inInbox.filter(
     (c) => (!soloPorVencer || porVencer(c)) && (!soloAnuncios || c.anuncio !== null)
   );
-  const enCola = enSede.filter((c) => !c.tramo?.phoneNumberId && c.trabajo?.estado === "cola");
-  const enColaRecepcion = conversations.filter((c) => c.tramo?.phoneNumberId && c.trabajo?.estado === "cola");
+  const sinAsignarRecepcion = conversations.filter((c) => c.tramo?.phoneNumberId && sinResponsable(c)).length;
   const unreadCount = filtrado.filter((c) => c.unreadCount > 0).length;
   const visible = filter === "unread" ? filtrado.filter((c) => c.unreadCount > 0) : filtrado;
   visibleRef.current = visible.map((c) => c.id);
@@ -297,7 +308,7 @@ export function ConversationList({
           }}
             className="max-w-full rounded-md border bg-background px-2 py-1 text-xs">
             {modos.map(([id, etiqueta]) => <option key={id} value={id}>
-              {id === "recepcion" && !loading ? `${etiqueta} (${enColaRecepcion.length})` : etiqueta}
+              {id === "recepcion" && !loading ? `${etiqueta} (${sinAsignarRecepcion})` : etiqueta}
             </option>)}
           </select>
           <Button type="button" size="sm" variant="outline" aria-pressed={modo === "propias"}
@@ -306,7 +317,7 @@ export function ConversationList({
           </Button>
           <Button type="button" size="sm" variant="outline" aria-pressed={modo === "cola"}
             onClick={() => abrirContador("cola")}>
-            Sin asignar <span className="font-mono tabular-nums">{loading ? "…" : enCola.length}</span>
+            Sin asignar <span className="font-mono tabular-nums">{loading ? "…" : sinAsignar.length}</span>
           </Button>
           {multiChannel && (
             <div className="ml-auto flex items-center gap-1">
@@ -343,10 +354,10 @@ export function ConversationList({
           )}
         </div>
         {modo === "cola" && (
-          <p className="text-xs text-text-2">Conversaciones de sede pendientes de atención humana.</p>
+          <p className="text-xs text-text-2">Conversaciones abiertas sin responsable humano.</p>
         )}
         {modo === "recepcion" && !loading && (
-          <p className="text-xs text-text-2">Sin asignar en Recepción: {enColaRecepcion.length}</p>
+          <p className="text-xs text-text-2">Sin asignar en Recepción: {sinAsignarRecepcion}</p>
         )}
         {modo !== "recepcion" && (
           todasLasSedes || sedes.length > 1 ? (
@@ -504,8 +515,10 @@ export function ConversationList({
             nFiltros === 0 &&
             !conversations.some((c) => c.channel === inbox)
               ? `Nadie ha escrito por ${CHANNEL_LABEL[inbox]} todavía.`
-              : modo === "cola" && enCola.length === 0
-                ? "No hay conversaciones de sede pendientes de asignación."
+              : modo === "cola" && sinAsignar.length === 0
+                ? "No hay conversaciones abiertas sin responsable humano."
+                : modo === "colaHumana" && enModo.length === 0
+                  ? "No hay conversaciones pendientes de atención humana."
                 : "Sin resultados para este filtro."}
             </p>
           </div>
@@ -516,9 +529,9 @@ export function ConversationList({
               const active = selectedId === c.id;
               const titular = c.trabajo?.propio ? "A tu cargo"
                 : c.trabajo?.responsable ? `A cargo de ${c.trabajo.responsable}`
-                : c.trabajo?.estado === "cola" ? "Sin asignar"
+                : c.trabajo?.estado === "cola" ? "En cola humana"
                 : c.trabajo?.estado === "espera" ? "Esperando al cliente"
-                : !c.trabajo && !c.soloHistorial && c.aiEnabled && !c.handoffAt ? "En atención con IA"
+                : !c.trabajo && estaAbierta(c) ? c.aiEnabled && !c.handoffAt ? "En atención con IA" : "Sin responsable"
                 : null;
               return (
                 <li key={c.id} className="relative border-b border-border">

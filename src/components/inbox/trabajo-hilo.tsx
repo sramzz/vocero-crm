@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import type { ConversationDto, MessageDto } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { AgendarHilo } from "./agendar-hilo";
 
 const equipoSchema = z.object({
@@ -11,10 +12,11 @@ const equipoSchema = z.object({
   omitidos: z.object({ sinTurno: z.number(), sinCupo: z.number() }),
 });
 
-export function TrabajoHilo({ hilo, mensajes, agendaActiva, puedeAsignar, puedeRecepcion, actualizar }: {
+export function TrabajoHilo({ hilo, mensajes, agendaActiva, enEncabezado, puedeAsignar, puedeRecepcion, actualizar }: {
   hilo: ConversationDto;
   mensajes: readonly MessageDto[];
   agendaActiva: boolean;
+  enEncabezado: boolean;
   puedeAsignar: boolean;
   puedeRecepcion: boolean;
   actualizar: () => void;
@@ -64,7 +66,7 @@ export function TrabajoHilo({ hilo, mensajes, agendaActiva, puedeAsignar, puedeR
     mensaje.conversationId === hilo.id && mensaje.direction === "in" && mensaje.text?.trim()
     && mensaje.createdAt <= traspaso
   ).slice(-3) : [];
-  const etiqueta = estado === "cola" ? "Sin asignar"
+  const etiqueta = estado === "cola" ? "En cola humana"
     : estado === "espera" ? "Esperando al cliente" : propio ? "A tu cargo"
     : estado === "atencion" ? "En atención" : estado === "finalizado" ? "Atención finalizada"
     : hilo.handoffAt ? "Atención humana" : hilo.aiEnabled ? "En atención con IA" : "IA en pausa";
@@ -104,7 +106,9 @@ export function TrabajoHilo({ hilo, mensajes, agendaActiva, puedeAsignar, puedeR
   const candidatoVigente = candidatos.some(({ id }) => id === destino);
 
   return (
-    <section aria-label="Atención" className="flex shrink-0 flex-wrap items-center gap-2 border-t bg-card px-3 py-2 text-sm">
+    <section aria-label="Atención" className={cn("flex min-w-0 max-w-full flex-wrap items-center gap-2 text-sm",
+      enEncabezado ? "order-last w-full border-t px-1 pt-2 lg:w-auto lg:max-w-[65%] lg:border-0 lg:pt-0"
+        : "shrink-0 border-t bg-card px-3 py-2")}>
       <div className="mr-auto">
         <span className="font-medium">{etiqueta}</span>
         {!propio && hilo.trabajo?.responsable && (

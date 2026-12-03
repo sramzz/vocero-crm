@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronLeft, PanelRight } from "lucide-react";
+import { CalendarCheck2, ChevronLeft, PanelRight } from "lucide-react";
 import { cn, formatPhone } from "@/lib/utils";
 import { ContactAvatar } from "@/components/avatar";
+import { Badge } from "@/components/ui/badge";
 import type { NotaDto } from "@/lib/notas";
 import type { EventoHiloDto } from "@/lib/eventos-hilo";
 import type {
@@ -331,6 +332,9 @@ export function InboxClient({
       void refetchJunta();
     },
     onConversationScope: ({ conversationId }) => actualizarAmbito(conversationId),
+    onBookingUpdated: () => {
+      if (agendaActiva) void refetchJunta();
+    },
     onAccessChanged: () => {
       revisionAcceso.current++;
       reabrirTrasCambio.current = null;
@@ -496,6 +500,13 @@ export function InboxClient({
     [quitarConversacion, refetchConversations]
   );
 
+  const trabajoEnEncabezado = Boolean(selected?.trabajo?.propio);
+  const controlesDeAtencion = selected && (
+    <TrabajoHilo key={`${selected.id}:${selected.tramo?.id ?? "historial"}`} hilo={selected}
+      enEncabezado={trabajoEnEncabezado} puedeAsignar={puedeAsignar} agendaActiva={agendaActiva}
+      mensajes={messages} puedeRecepcion={puedeEnrutar} actualizar={() => { void refetchJunta(); }} />
+  );
+
   return (
     // 061 · D3 — En escritorio, la lista, el hilo y el panel son tarjetas
     // separadas sobre el marco.
@@ -529,7 +540,7 @@ export function InboxClient({
       >
         {selected ? (
           <>
-            <header className="flex items-center justify-between gap-1 border-b bg-background px-2 py-2.5 md:px-4 lg:tarjeta lg:border-b-0 lg:px-5 lg:py-3">
+            <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b bg-background px-2 py-2.5 md:px-4 lg:tarjeta lg:border-b-0 lg:px-5 lg:py-3">
               {/* Volver a la lista: en móvil el hilo ocupa toda la pantalla. */}
               <button
                 onClick={() => setSelectedId(null)}
@@ -538,7 +549,7 @@ export function InboxClient({
               >
                 <ChevronLeft className="h-5 w-5" strokeWidth={1.8} />
               </button>
-              <div className="flex min-w-0 flex-1 items-center gap-3 p-1">
+              <div className="flex min-w-0 flex-1 basis-40 items-center gap-3 p-1">
                 <ContactAvatar
                   name={selected.contact.name}
                   seed={selected.contact.id}
@@ -578,8 +589,15 @@ export function InboxClient({
                           // sería contestar una pregunta que nadie hizo.
                           CHANNEL_LABEL[selected.channel]}
                   </p>
+                  {agendaActiva && selected.tieneCitaAgendada && (
+                    <Badge variant="secondary" className="mt-1 gap-1">
+                      <CalendarCheck2 className="h-3.5 w-3.5" aria-hidden />
+                      Cita agendada
+                    </Badge>
+                  )}
                 </div>
               </div>
+              {trabajoEnEncabezado && controlesDeAtencion}
               {selected.tramo && (selected.tramo.phoneNumberId ? puedeEnrutar : puedeTrasladar) && (
                 <MoverSede
                   key={selected.tramo.id}
@@ -606,9 +624,7 @@ export function InboxClient({
               // a él: el aviso «Imagen reenviada a…» no pasa a otra.
               key={`${selected.id}:${selected.tramo?.id ?? "historial"}:${selected.trabajo?.propio ?? false}`}
               conversation={selected}
-              atencion={<TrabajoHilo hilo={selected} puedeAsignar={puedeAsignar}
-                agendaActiva={agendaActiva} mensajes={messages}
-                puedeRecepcion={puedeEnrutar} actualizar={() => { void refetchJunta(); }} />}
+              atencion={trabajoEnEncabezado ? null : controlesDeAtencion}
               onSend={sendText}
               replyTo={replyTo?.conversationId === selected.id ? replyTo : null}
               onReplyChange={setReplyTo}

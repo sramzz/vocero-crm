@@ -450,6 +450,25 @@ try {
   await bandejaAna.getByRole("button", { name: /María Tramos/ }).click();
   assert.equal(await bandejaAna.getByRole("button", { name: "Agendar cita", exact: true }).count(), 0);
   await bandejaAna.getByLabel("Sede de la conversación").filter({ hasText: "Centro" }).waitFor();
+
+  // Un entrante que atiende la IA todavía carece de fila de trabajo humano.
+  const atendidaPorIa = { from: "573000680009", name: "Cliente con IA", waMessageId: "wamid.068.con-ia", text: "¿Cuál es el horario?" };
+  await hablar(atendidaPorIa);
+  const hiloIa = await esperarHasta(async () => (await listarHilos(anna)).find((hilo) => hilo.contact.name === atendidaPorIa.name),
+    "La sede debe recibir el hilo de prueba");
+  await sql`DELETE FROM trabajo_conversacion WHERE organization_id = ${membresia.organization_id}
+    AND conversation_id = ${hiloIa.id}`;
+  const habilitadoIa = (await listarHilos(anna)).find((hilo) => hilo.id === hiloIa.id);
+  assert(habilitadoIa.aiEnabled && !habilitadoIa.handoffAt && !habilitadoIa.trabajo);
+  await bandejaAna.reload();
+  await bandejaAna.getByRole("button", { name: /^Sin asignar\s*\d+$/ }).click();
+  await bandejaAna.getByRole("button", { name: /Cliente con IA/ }).getByText("En atención con IA", { exact: true }).waitFor({ timeout: 6000 });
+  await bandejaAna.getByRole("button", { name: /^Sin asignar\s*2$/ }).waitFor();
+  await bandejaAna.getByLabel("Bandeja de trabajo").selectOption("colaHumana");
+  await bandejaAna.getByRole("button", { name: /María Tramos/ }).click();
+  assert.equal(await bandejaAna.getByRole("button", { name: /Cliente con IA/ }).count(), 0);
+  assert(!(await listarHilos(ines)).some((hilo) => hilo.id === hiloIa.id));
+  console.log("✓ Sin asignar distingue IA de la cola humana y respeta la sede");
   const bandejaInes = await ines.newPage();
   await bandejaInes.goto(`/inbox?conversation=${centro.id}`);
   await bandejaInes.getByText("Elige una conversación para ver el hilo").waitFor();
@@ -610,6 +629,8 @@ try {
   await pagina.goto(`/inbox?conversation=${enRecepcion.id}`);
   await pagina.getByLabel("Sede de la conversación").filter({ hasText: "Recepción" }).waitFor();
   await pagina.getByRole("option", { name: "Recepción (1)" }).waitFor({ state: "attached" });
+  await pagina.getByRole("button", { name: /^Sin asignar\s*\d+$/ }).click();
+  await pagina.getByRole("button", { name: /Cliente Recepción/ }).waitFor();
   await bandejaAna.getByLabel("Bandeja de trabajo").selectOption("recepcion");
   await bandejaAna.getByText("Sin asignar en Recepción: 0", { exact: true }).waitFor();
   assert.equal(await bandejaAna.getByRole("button", { name: /Cliente Recepción/ }).count(), 0);
@@ -765,7 +786,20 @@ try {
         maxDaysAhead: 3, connector: "enlace-fijo", meetingLink: "https://meet.ejemplo.test/operador",
       } });
       await bandejaInes.getByRole("button", { name: new RegExp(asignado.contact.name) }).click();
-      await bandejaInes.getByRole("button", { name: "Agendar cita", exact: true }).click();
+      const encabezado = bandejaInes.locator("header").filter({ has: bandejaInes.getByLabel("Sede de la conversación", { exact: true }) });
+      const distintivo = encabezado.getByText("Cita agendada", { exact: true });
+      const agendar = encabezado.getByRole("button", { name: "Agendar cita", exact: true });
+      for (const control of ["Agendar cita", "Esperando al cliente", "Finalizar atención", "Ceder"]) {
+        await encabezado.getByRole("button", { name: control, exact: true }).waitFor();
+      }
+      await encabezado.getByText("A tu cargo", { exact: true }).waitFor();
+      assert.equal(await distintivo.count(), 0);
+      const escritorio = bandejaInes.viewportSize();
+      await bandejaInes.setViewportSize({ width: 390, height: 844 });
+      await agendar.waitFor();
+      assert(await encabezado.evaluate((elemento) => elemento.scrollWidth <= elemento.clientWidth));
+      await bandejaInes.setViewportSize(escritorio);
+      await agendar.click();
       const agenda = bandejaInes.getByRole("dialog", { name: "Agendar cita" });
       const primerosHorarios = agenda.getByRole("group", { name: "Horarios libres" }).getByRole("button");
       await primerosHorarios.first().click();
@@ -797,7 +831,10 @@ try {
       assert.equal(citas[0].contact.id, asignado.contact.id);
       assert.equal(citas[0].meetingLink, "https://meet.ejemplo.test/operador");
       await agenda.getByRole("button", { name: "Cerrar", exact: true }).click();
-      console.log("✓ Agendar desde el hilo propio, conflicto recuperable y cita visible sin acceso a la cola ajena");
+      await distintivo.waitFor();
+      await api(ines, `/api/bookings/${citas[0].id}`, 200, { method: "PATCH", data: { action: "cancel" } });
+      await distintivo.waitFor({ state: "hidden" });
+      console.log("✓ Controles de atención en el encabezado y distintivo de cita al agendar y cancelar sin recargar");
     }
     const respuesta = await ines.request.post(`/api/conversations/${asignado.id}/messages`, {
       data: { text: "Respuesta humana de prueba" },

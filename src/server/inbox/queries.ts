@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, exists, gt, gte, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -6,6 +6,7 @@ import { isWindowOpen, replyWindow, windowRemainingMs } from "@/server/inbox/win
 import { capabilitiesFor, windowMsFor } from "@/server/channels/capabilities";
 import type { ConversationDto } from "@/lib/types";
 import { ambitoVisible, conversacionVisible, tramoVisible } from "@/server/inbox/acceso-tramos";
+import { agendaEnabled } from "@/server/agenda/flag";
 
 /**
  * 018 — El anuncio de origen viaja con la conversación. La llave única
@@ -81,6 +82,12 @@ export async function listConversations(
     where l.organization_id = ${organizationId} and l.contact_id = ${schema.contact.id}
       and s.kind in ('won', 'lost')
   )`;
+  const { booking } = schema;
+  const tieneCitaAgendada = agendaEnabled() ? exists(db.select({ id: booking.id }).from(booking)
+    .where(scoped(booking.organizationId, organizationId,
+      isNotNull(vigente.id), eq(booking.contactId, schema.conversation.contactId),
+      eq(booking.kind, "session"), eq(booking.status, "agendada"), eq(booking.isTest, false),
+      gte(booking.scheduledAt, new Date())))).mapWith(Boolean) : sql<boolean>`false`;
 
   const rows = await db
     .select({
@@ -93,6 +100,7 @@ export async function listConversations(
       trabajo: schema.trabajoConversacion,
       responsable: schema.user.name,
       etapaCerrada,
+      tieneCitaAgendada,
     })
     .from(schema.conversation)
     .innerJoin(
@@ -137,6 +145,7 @@ export async function listConversations(
         responsable: r.responsable,
       } : null,
       puedeMarcarCompraNueva: Boolean(r.trabajo?.memberId === actor.memberId && r.tramo?.sedeId && r.etapaCerrada),
+      tieneCitaAgendada: r.tieneCitaAgendada,
     };
   });
 }
