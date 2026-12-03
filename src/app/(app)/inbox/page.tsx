@@ -3,6 +3,7 @@ import { getSessionOrNull } from "@/lib/auth/session";
 import { CHANNEL_ORDER } from "@/lib/channels";
 import { enabledChannels } from "@/server/channels/enabled";
 import { listarSedes } from "@/server/equipo/acceso";
+import { agendaEnabled } from "@/server/agenda/flag";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,7 @@ export default async function InboxPage() {
   const sedes = session ? await listarSedes(session) : [];
 
   return <InboxClient channels={channels} sedes={sedes}
+    agendaActiva={agendaEnabled()}
     todasLasSedes={session?.politica["sedes.leer"] === "organizacion"}
     canDelete={session?.role === "owner"}
     puedeTrasladar={Boolean(session?.politica["tramo.trasladar"])}

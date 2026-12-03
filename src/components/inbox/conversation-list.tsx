@@ -104,7 +104,7 @@ export function ConversationList({
   puedeRecepcion?: boolean;
 }) {
   const [query, setQuery] = useState("");
-  const [modo, setModo] = useState(puedeAsignar ? "sede" : "propias");
+  const [modo, setModo] = useState("sede");
   const [sedeElegida, setSedeElegida] = useState("");
   const sedeId = sedes.some((sede) => sede.id === sedeElegida) ? sedeElegida : "";
   const todas = todasLasSedes ? "Todas las sedes" : "Mis sedes";
@@ -222,6 +222,7 @@ export function ConversationList({
     (c) => (!soloPorVencer || porVencer(c)) && (!soloAnuncios || c.anuncio !== null)
   );
   const enCola = enSede.filter((c) => !c.tramo?.phoneNumberId && c.trabajo?.estado === "cola");
+  const enColaRecepcion = conversations.filter((c) => c.tramo?.phoneNumberId && c.trabajo?.estado === "cola");
   const unreadCount = filtrado.filter((c) => c.unreadCount > 0).length;
   const visible = filter === "unread" ? filtrado.filter((c) => c.unreadCount > 0) : filtrado;
   visibleRef.current = visible.map((c) => c.id);
@@ -249,6 +250,15 @@ export function ConversationList({
     if (inputRef.current) inputRef.current.value = "";
     setQuery("");
     inputRef.current?.focus();
+  }
+
+  function abrirContador(vista: "propias" | "cola") {
+    if (inputRef.current) inputRef.current.value = "";
+    setQuery("");
+    limpiarFiltros();
+    setInbox("all");
+    setFilter("all");
+    setModo(vista);
   }
 
   return (
@@ -287,18 +297,16 @@ export function ConversationList({
           }}
             className="max-w-full rounded-md border bg-background px-2 py-1 text-xs">
             {modos.map(([id, etiqueta]) => <option key={id} value={id}>
-              {id === "cola" ? `${etiqueta} (${enCola.length})` : etiqueta}
+              {id === "recepcion" && !loading ? `${etiqueta} (${enColaRecepcion.length})` : etiqueta}
             </option>)}
           </select>
           <Button type="button" size="sm" variant="outline" aria-pressed={modo === "propias"}
-            onClick={() => {
-              clearQuery();
-              limpiarFiltros();
-              setInbox("all");
-              setFilter("all");
-              setModo("propias");
-            }}>
+            onClick={() => abrirContador("propias")}>
             A mi cargo <span className="font-mono tabular-nums">{loading ? "…" : propias.length}</span>
+          </Button>
+          <Button type="button" size="sm" variant="outline" aria-pressed={modo === "cola"}
+            onClick={() => abrirContador("cola")}>
+            Sin asignar <span className="font-mono tabular-nums">{loading ? "…" : enCola.length}</span>
           </Button>
           {multiChannel && (
             <div className="ml-auto flex items-center gap-1">
@@ -334,6 +342,12 @@ export function ConversationList({
             </div>
           )}
         </div>
+        {modo === "cola" && (
+          <p className="text-xs text-text-2">Conversaciones de sede pendientes de atención humana.</p>
+        )}
+        {modo === "recepcion" && !loading && (
+          <p className="text-xs text-text-2">Sin asignar en Recepción: {enColaRecepcion.length}</p>
+        )}
         {modo !== "recepcion" && (
           todasLasSedes || sedes.length > 1 ? (
             <label className="flex items-center gap-2 text-xs text-text-2">
@@ -490,26 +504,22 @@ export function ConversationList({
             nFiltros === 0 &&
             !conversations.some((c) => c.channel === inbox)
               ? `Nadie ha escrito por ${CHANNEL_LABEL[inbox]} todavía.`
-              : "Sin resultados para este filtro."}
+              : modo === "cola" && enCola.length === 0
+                ? "No hay conversaciones de sede pendientes de asignación."
+                : "Sin resultados para este filtro."}
             </p>
-            {modo === "propias" && (
-              <Button size="sm" variant="outline" onClick={() => {
-                clearQuery();
-                limpiarFiltros();
-                setFilter("all");
-                setModo("cola");
-              }}>
-                Ver sin asignar
-              </Button>
-            )}
           </div>
         ) : (
           <ul>
             {visible.map((c) => {
               const unread = c.unreadCount > 0;
               const active = selectedId === c.id;
-              const titular = c.trabajo?.propio ? "A tu cargo" : c.trabajo?.estado === "cola" ? "Sin asignar"
-                : c.trabajo?.responsable ? "Asignada" : null;
+              const titular = c.trabajo?.propio ? "A tu cargo"
+                : c.trabajo?.responsable ? `A cargo de ${c.trabajo.responsable}`
+                : c.trabajo?.estado === "cola" ? "Sin asignar"
+                : c.trabajo?.estado === "espera" ? "Esperando al cliente"
+                : !c.trabajo && !c.soloHistorial && c.aiEnabled && !c.handoffAt ? "En atención con IA"
+                : null;
               return (
                 <li key={c.id} className="relative border-b border-border">
                   <button
@@ -577,8 +587,8 @@ export function ConversationList({
                         )}
                       </span>
                       <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                        {modo === "sede" && titular && (
-                          <span className="rounded-full border border-border-strong bg-chip px-2 py-0.5 text-[11px] font-medium text-text-2">
+                        {titular && (
+                          <span title={titular} className="max-w-full truncate rounded-full border border-border-strong bg-chip px-2 py-0.5 text-[11px] font-medium text-text-2">
                             {titular}
                           </span>
                         )}

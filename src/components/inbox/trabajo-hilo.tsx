@@ -3,15 +3,18 @@
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
-import type { ConversationDto } from "@/lib/types";
+import type { ConversationDto, MessageDto } from "@/lib/types";
+import { AgendarHilo } from "./agendar-hilo";
 
 const equipoSchema = z.object({
   candidatos: z.array(z.object({ id: z.string(), nombre: z.string() })),
   omitidos: z.object({ sinTurno: z.number(), sinCupo: z.number() }),
 });
 
-export function TrabajoHilo({ hilo, puedeAsignar, puedeRecepcion, actualizar }: {
+export function TrabajoHilo({ hilo, mensajes, agendaActiva, puedeAsignar, puedeRecepcion, actualizar }: {
   hilo: ConversationDto;
+  mensajes: readonly MessageDto[];
+  agendaActiva: boolean;
   puedeAsignar: boolean;
   puedeRecepcion: boolean;
   actualizar: () => void;
@@ -56,10 +59,15 @@ export function TrabajoHilo({ hilo, puedeAsignar, puedeRecepcion, actualizar }: 
     };
   }, [hilo.id, selectorAbierto]);
   if (hilo.soloHistorial) return null;
+  const traspaso = hilo.handoffAt;
+  const contexto = traspaso && estado !== "finalizado" ? mensajes.filter((mensaje) =>
+    mensaje.conversationId === hilo.id && mensaje.direction === "in" && mensaje.text?.trim()
+    && mensaje.createdAt <= traspaso
+  ).slice(-3) : [];
   const etiqueta = estado === "cola" ? "Sin asignar"
     : estado === "espera" ? "Esperando al cliente" : propio ? "A tu cargo"
     : estado === "atencion" ? "En atención" : estado === "finalizado" ? "Atención finalizada"
-    : hilo.handoffAt ? "Atención humana" : "Agente";
+    : hilo.handoffAt ? "Atención humana" : hilo.aiEnabled ? "En atención con IA" : "IA en pausa";
 
   async function cambiar(accion: string, memberId?: string) {
     setOcupado(true);
@@ -103,6 +111,7 @@ export function TrabajoHilo({ hilo, puedeAsignar, puedeRecepcion, actualizar }: 
           <p className="text-xs text-muted-foreground">Responsable: {hilo.trabajo.responsable}</p>
         )}
       </div>
+      {agendaActiva && propio && hilo.tramo && <AgendarHilo hilo={hilo} />}
       {!propio && (puedeAsignar || (recepcion && puedeRecepcion)) && (
         <Button size="sm" variant="outline" disabled={ocupado} onClick={() => cambiar("asumir")}>
           Tomar conversación
@@ -176,6 +185,20 @@ export function TrabajoHilo({ hilo, puedeAsignar, puedeRecepcion, actualizar }: 
         </div>
       )}
       {error && <p role="alert" className="basis-full text-xs text-destructive">{error}</p>}
+      {contexto.length > 0 && (
+        <section aria-label="Contexto del traspaso" className="basis-full border-t pt-2 text-xs">
+          <details>
+            <summary className="cursor-pointer font-medium text-brand-ink">Mensajes del cliente antes del traspaso</summary>
+            <ul className="mt-1 max-h-24 space-y-1 overflow-y-auto text-muted-foreground">
+              {contexto.map((mensaje) => (
+                <li key={mensaje.id} className="break-words border-l-2 border-border pl-2">
+                  {mensaje.text}
+                </li>
+              ))}
+            </ul>
+          </details>
+        </section>
+      )}
     </section>
   );
 }

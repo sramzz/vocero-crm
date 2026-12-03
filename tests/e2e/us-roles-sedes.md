@@ -65,6 +65,14 @@ Las pruebas unitarias de 068 cubren el catálogo de capacidades, los permisos de
 
 ## Seguimiento de Oral 10
 
+### Cola, contexto del traspaso y cita manual
+
+1. Enviar un mensaje al número dedicado con un contacto ficticio y dejarlo en cola. Abrir la bandeja como operador de la sede. «Toda la sede» debe mostrar el hilo sin buscarlo. Abrir «Sin asignar» desde su contador y comprobar que conserva el hilo incluso después de leerlo.
+2. Asignar el hilo a otra persona y volver a «Toda la sede». La fila debe mostrar «A cargo de» con su nombre. Deben quedar disponibles la lectura y la búsqueda. El operador que consulta sigue sin poder responder ni agendar en ese hilo. Desde otra sede, comprobar que el hilo sigue fuera del listado.
+3. Enviar por un número compartido sin resolver la sede. Con permiso sobre ese número, comprobar el pendiente en «Recepción». Con la cuenta sin acceso al número, comprobar que el contador sigue en cero y el hilo queda fuera del listado.
+4. Simular un traspaso del cerebro. Abrir «Mensajes del cliente antes del traspaso» en el hilo y comprobar que se cita el mensaje original. Usar la prueba de notas internas para verificar que el cerebro solo recibe la ficha y los datos de su contrato.
+5. Con `AGENDA=on`, abrir la conversación propia y pulsar «Agendar cita». Elegir un horario. Ocuparlo con un bloqueo del propietario y confirmar. El operador debe ver el conflicto, elegir de nuevo entre los huecos actualizados y confirmar una sola cita para el contacto. Abrir «Ver en Citas» para consultar el día reservado. Una solicitud de cita sobre el hilo sin asignar debe quedar rechazada.
+
 Ejecutar el arnés integrado con una base migrada vacía, una segunda base vacía para migración, el mock de WhatsApp y una llave de bot ficticia. Para probar la recuperación por correo, configurar en la app y el arnés `CORREO_RECUPERACION=on`, la URL de un puerto local libre en `127.0.0.1` y el mismo token ficticio. El arnés abre el buzón en ese puerto. Repetir con el correo apagado para comprobar la ayuda del login.
 
 | Caso | Evidencia observable |

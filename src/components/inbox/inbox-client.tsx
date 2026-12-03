@@ -58,6 +58,7 @@ export function InboxClient({
   channels,
   sedes,
   todasLasSedes,
+  agendaActiva,
   canDelete = false,
   puedeTrasladar = false,
   puedeEnrutar = false,
@@ -66,6 +67,7 @@ export function InboxClient({
   channels: readonly Channel[];
   sedes: readonly { id: string; nombre: string }[];
   todasLasSedes: boolean;
+  agendaActiva: boolean;
   /** 026 — Eliminar es irreversible: solo quien administra ve la opción. */
   canDelete?: boolean;
   puedeTrasladar?: boolean;
@@ -605,6 +607,7 @@ export function InboxClient({
               key={`${selected.id}:${selected.tramo?.id ?? "historial"}:${selected.trabajo?.propio ?? false}`}
               conversation={selected}
               atencion={<TrabajoHilo hilo={selected} puedeAsignar={puedeAsignar}
+                agendaActiva={agendaActiva} mensajes={messages}
                 puedeRecepcion={puedeEnrutar} actualizar={() => { void refetchJunta(); }} />}
               onSend={sendText}
               replyTo={replyTo?.conversationId === selected.id ? replyTo : null}

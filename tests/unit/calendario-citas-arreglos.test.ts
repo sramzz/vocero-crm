@@ -118,8 +118,9 @@ describe("fallo 3 · un evento SSE ya no recalcula la disponibilidad", () => {
     expect(read("bookings-client.tsx")).not.toContain("/api/calendar/availability");
     // …y el panel de la cita la pide una sola vez, al montar «Mover a».
     const drawer = read("booking-drawer.tsx");
-    expect(drawer.match(/\/api\/calendar\/availability/g)).toHaveLength(1);
-    expect(drawer).toContain("function Reschedule(");
+    expect(drawer).not.toContain("/api/calendar/availability");
+    expect(drawer).toMatch(/\{rescheduling && \(\s*<SelectorHorario/);
+    expect(read("selector-horario.tsx").match(/\/api\/calendar\/availability/g)).toHaveLength(1);
   });
 });
 
