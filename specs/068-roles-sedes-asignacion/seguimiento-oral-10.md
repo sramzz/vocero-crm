@@ -115,12 +115,20 @@ Coolify desplegó `01e7e12` en Oral 10 a las 10:36 de Bogotá. `/api/health` con
 
 - [x] **Bandeja con Nea.** Aprobada la aparición del hilo en «Sin asignar» mientras Nea lo atiende.
 - [x] **Contexto del traspaso.** El operador abrió «Mensajes del cliente antes del traspaso». El hilo quedó visible en «Cola humana» y «Sin asignar».
-- [x] **Traspaso fuera de horario.** La prueba fue a las 21:29 de Bogotá, el jueves 3 de diciembre. El hilo estaba en Sede principal, con horario de 09:00 a 18:00 y cupo configurado de cinco por operador. El reparto automático espera la apertura de la sede aunque haya un operador en línea.
+- [x] **Traspaso fuera de horario.** Aprobado por el responsable de Oral 10. En la prueba de las 21:29 de Bogotá del jueves 3 de diciembre, el hilo quedó en cola porque Sede principal atiende de 09:00 a 18:00. El reparto se reintenta al abrir la sede, por orden de entrada, con un operador en línea y por debajo de su cupo de cinco conversaciones activas.
 - [ ] **Asignación automática y respuesta en horario.** La aceptación requiere repetir el traspaso con la sede abierta y un operador elegible para verificar la asignación y un solo saliente.
 - **Visibilidad del horario.** Ajustes → Sedes mostraba un error al leer la política. El horario predeterminado omitía sábado y domingo, que el formulario requiere. Se muestran los días cerrados sin turnos. El horario efectivo y el reparto conservan la misma política.
 - **Evidencia local.** Playwright abrió el horario predeterminado y comprobó que el traspaso queda en cola con la sede cerrada y un operador en línea. Luego verificó el reparto al abrir la sede. Pasaron el arnés de roles y sedes, 1.503 pruebas unitarias, tipos, lint y build.
 - [x] **Reserva y cancelación manual.** Aprobadas en Oral 10 por el equipo.
 - **Caso anterior de la ficha.** Sin posibilidad de repetirlo con ese hilo porque fue eliminado. No se atribuye el valor a un autor.
+
+### Pulido de bandeja · resumen de trabajo
+
+- **Base en Oral 10 · `2cefa5b`.** El encabezado del hilo agrupa nombre, sede y estado. «Agendar cita» tiene el mayor peso entre las acciones. «A tu cargo» se presenta como estado y los controles se distribuyen en dos columnas en móvil. La fila muestra un icono accesible cuando hay una cita próxima confirmada.
+- **Evidencia de la base.** Se revisaron anchos de 320, 390, 1160 y 1440 px, temas claro y oscuro y el retorno del foco del diálogo de agenda. Playwright confirmó el alta y retiro del icono al agendar y cancelar. Pasaron el arnés de roles y sedes, 1.503 pruebas unitarias, tipos, lint y build. El SHA quedó verificado en Oral 10.
+- **Aceptación operativa.** El responsable aprobó el traspaso fuera de horario. La aceptación viva de la asignación y del saliente en horario se registra por separado.
+- **Controles de la bandeja.** La sede se muestra junto al título y se puede cambiar cuando hay varios ámbitos. «Toda la sede», «A mi cargo» y «Sin asignar» son accesos directos, con «Cola humana» y «Recepción» en una segunda fila. La selección es visible y se anuncia con `aria-pressed`. Las pestañas y filtros se aplican a la vista activa.
+- **Evidencia local.** Se revisaron los controles de propietario y operador a 320, 390, 1160 y 1440 px, en claro y oscuro. Playwright verificó el foco, el cambio de vista con teclado, el alcance de sede, Recepción y el panel de filtros. Pasaron los arneses de una sede y de roles y sedes, 1.503 pruebas unitarias, tipos, lint y build.
 
 ## Evidencia local y de la instancia
 

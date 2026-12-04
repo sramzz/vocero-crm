@@ -144,7 +144,7 @@ try {
     assert.equal(autenticacion.status(), 200);
     const pagina = await sesion.newPage();
     await pagina.goto("/inbox");
-    await pagina.getByRole("combobox", { name: "Bandeja de trabajo" }).selectOption({ label: "Sin asignar" });
+    await pagina.getByRole("group", { name: "Bandeja de trabajo" }).getByRole("button", { name: /^Sin asignar\s*\d+$/ }).click();
     await pagina.getByText("Consulta manual", { exact: true }).click();
     const toma = pagina.waitForResponse((respuesta) => respuesta.request().method() === "POST" &&
       new URL(respuesta.url()).pathname === `/api/conversations/${manual.id}/trabajo`);

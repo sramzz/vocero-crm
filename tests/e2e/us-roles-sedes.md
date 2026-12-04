@@ -80,6 +80,12 @@ Las pruebas unitarias de 068 cubren el catálogo de capacidades, los permisos de
 3. Abrir el hilo propio. Comprobar «A tu cargo», «Agendar cita», «Esperando al cliente», «Finalizar atención» y «Ceder» en el encabezado. Repetir el acceso con un viewport de 390 px de ancho.
 4. Agendar desde ese hilo. «Cita agendada» aparece en el encabezado y la fila muestra solo el icono, con «Cita agendada» como nombre accesible. Cancelar la cita desde otra sesión o desde la API autenticada. Ambos indicadores desaparecen en la misma pestaña.
 
+### Controles de la bandeja
+
+1. Con una cuenta de una sede, comprobar que su nombre se lee junto a «Bandeja». Con una cuenta de varias sedes, cambiar el ámbito desde el selector y comprobar que la lista y los contadores respetan la sede elegida.
+2. Abrir «Toda la sede», «A mi cargo», «Sin asignar», «Cola humana» y, cuando esté disponible, «Recepción». Cada vista indica su selección. Activar una con teclado y comprobar el foco. «Recepción» muestra su contador y oculta el selector de sede mientras está activa.
+3. Cambiar entre «Todas» y «No leídas» y aplicar «Filtrar» dentro de una vista. Comprobar el total y la lista. Repetir con los controles en el ancho de un teléfono y con los temas claro y oscuro.
+
 Ejecutar el arnés integrado con una base migrada vacía, una segunda base vacía para migración, el mock de WhatsApp y una llave de bot ficticia. Para probar la recuperación por correo, configurar en la app y el arnés `CORREO_RECUPERACION=on`, la URL de un puerto local libre en `127.0.0.1` y el mismo token ficticio. El arnés abre el buzón en ese puerto. Repetir con el correo apagado para comprobar la ayuda del login.
 
 | Caso | Evidencia observable |

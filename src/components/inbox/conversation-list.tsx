@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CalendarCheck2, Clock3, Inbox, Megaphone, SlidersHorizontal, Search, Sparkles, UserRound, X } from "lucide-react";
+import { CalendarCheck2, ChevronDown, Clock3, Inbox, MapPin, Megaphone, SlidersHorizontal, Search, Sparkles, UserRound, X } from "lucide-react";
 import type { ConversationDto } from "@/lib/types";
 import { etiquetaDeOrigen, titularDeOrigen } from "@/lib/anuncios";
 import { CHANNEL_LABEL, type Channel } from "@/lib/channels";
@@ -37,6 +37,8 @@ const STAGE_DOT_FALLBACK = "var(--text-3)";
  */
 const FOCO_SEPARADO =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+
+type VistaDeTrabajo = "sede" | "propias" | "cola" | "colaHumana" | "recepcion";
 
 function InboxEmptyState({
   onSeeded,
@@ -114,14 +116,10 @@ export function ConversationList({
   puedeRecepcion?: boolean;
 }) {
   const [query, setQuery] = useState("");
-  const [modo, setModo] = useState("sede");
+  const [modo, setModo] = useState<VistaDeTrabajo>("sede");
   const [sedeElegida, setSedeElegida] = useState("");
   const sedeId = sedes.some((sede) => sede.id === sedeElegida) ? sedeElegida : "";
   const todas = todasLasSedes ? "Todas las sedes" : "Mis sedes";
-  const modos = [
-    ["propias", "Mis conversaciones"], ["cola", "Sin asignar"], ["colaHumana", "Cola humana"], ["sede", "Toda la sede"],
-    ...(puedeRecepcion ? [["recepcion", "Recepción"]] : []),
-  ];
   // 052 (enmienda) — Dos pestañas y un botón «Filtrar» con lo demás.
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [soloPorVencer, setSoloPorVencer] = useState(false);
@@ -202,6 +200,11 @@ export function ConversationList({
   const propias = enSede.filter((c) => c.trabajo?.propio);
   const sinAsignar = enSede.filter((c) => sinResponsable(c) &&
     Boolean(c.tramo?.sedeId || (puedeRecepcion && c.tramo?.phoneNumberId)));
+  const vistas: { id: VistaDeTrabajo; nombre: string; cantidad?: number }[] = [
+    { id: "sede", nombre: "Toda la sede" },
+    { id: "propias", nombre: "A mi cargo", cantidad: propias.length },
+    { id: "cola", nombre: "Sin asignar", cantidad: sinAsignar.length },
+  ];
   const buscando = Boolean(query.trim());
   const enModo = modo === "cola" ? sinAsignar : enSede.filter((c) => {
     if (modo === "propias") return c.trabajo?.propio;
@@ -263,12 +266,15 @@ export function ConversationList({
     inputRef.current?.focus();
   }
 
-  function abrirContador(vista: "propias" | "cola") {
-    if (inputRef.current) inputRef.current.value = "";
-    setQuery("");
-    limpiarFiltros();
-    setInbox("all");
-    setFilter("all");
+  function abrirVista(vista: VistaDeTrabajo) {
+    if (vista === "propias" || vista === "cola") {
+      if (inputRef.current) inputRef.current.value = "";
+      setQuery("");
+      limpiarFiltros();
+      setInbox("all");
+      setFilter("all");
+    }
+    if (vista === "recepcion") setSedeElegida("");
     setModo(vista);
   }
 
@@ -299,28 +305,65 @@ export function ConversationList({
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col bg-background lg:tarjeta lg:overflow-hidden">
-      <header className="space-y-3 border-b px-4 pb-3 pt-3.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-[17px] font-bold tracking-tight">Bandeja</h2>
-          <select aria-label="Bandeja de trabajo" value={modo} onChange={(evento) => {
-            setModo(evento.target.value);
-            if (evento.target.value === "recepcion") setSedeElegida("");
-          }}
-            className="max-w-full rounded-md border bg-background px-2 py-1 text-xs">
-            {modos.map(([id, etiqueta]) => <option key={id} value={id}>
-              {id === "recepcion" && !loading ? `${etiqueta} (${sinAsignarRecepcion})` : etiqueta}
-            </option>)}
-          </select>
-          <Button type="button" size="sm" variant="outline" aria-pressed={modo === "propias"}
-            onClick={() => abrirContador("propias")}>
-            A mi cargo <span className="font-mono tabular-nums">{loading ? "…" : propias.length}</span>
-          </Button>
-          <Button type="button" size="sm" variant="outline" aria-pressed={modo === "cola"}
-            onClick={() => abrirContador("cola")}>
-            Sin asignar <span className="font-mono tabular-nums">{loading ? "…" : sinAsignar.length}</span>
-          </Button>
+      <header className="space-y-2 border-b px-4 pb-2 pt-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-lg font-bold tracking-tight">Bandeja</h2>
+          {modo !== "recepcion" && (
+            todasLasSedes || sedes.length > 1 ? (
+              <label className="relative min-w-0 max-w-[60%]">
+                <MapPin className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-2" strokeWidth={1.8} aria-hidden />
+                <select aria-label="Sede de la bandeja" value={sedeId}
+                  onChange={(evento) => setSedeElegida(evento.target.value)}
+                  className={cn("h-8 w-full cursor-pointer appearance-none truncate rounded-md border border-border-strong bg-background pl-8 pr-7 text-xs font-semibold text-foreground hover:border-foreground", FOCO_SEPARADO)}>
+                  <option value="">{todas}</option>
+                  {sedes.map((sede) => <option key={sede.id} value={sede.id}>{sede.nombre}</option>)}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-2" strokeWidth={1.8} aria-hidden />
+              </label>
+            ) : sedes[0] && (
+              <p aria-label="Sede de la bandeja" title={sedes[0].nombre} className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-text-2">
+                <MapPin className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} aria-hidden />
+                <span className="truncate">{sedes[0].nombre}</span>
+              </p>
+            )
+          )}
+        </div>
+        <div role="group" aria-label="Bandeja de trabajo" className="space-y-1">
+          <div className="grid grid-cols-3 gap-1 rounded-lg bg-subtle p-1">
+            {vistas.map(({ id, nombre, cantidad }) => (
+              <button key={id} type="button" aria-pressed={modo === id} onClick={() => abrirVista(id)}
+                className={cn(
+                  "flex min-h-9 min-w-0 items-center justify-center gap-1 rounded-md border px-1 py-1 text-xs font-semibold leading-tight transition-colors duration-150 motion-reduce:transition-none",
+                  FOCO_SEPARADO,
+                  modo === id ? "border-brand-soft bg-background text-brand-ink"
+                    : "border-transparent text-text-2 hover:bg-row-hover hover:text-foreground",
+                )}>
+                <span>{nombre}</span>
+                {cantidad !== undefined && (
+                  <span className="shrink-0 rounded bg-accent px-1 py-0.5 text-[10px] font-semibold tabular-nums text-text-2">
+                    {loading ? "…" : cantidad}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            <button type="button" aria-pressed={modo === "colaHumana"} onClick={() => abrirVista("colaHumana")}
+              className={cn("min-h-8 rounded-md px-2 text-xs font-semibold transition-colors duration-150 motion-reduce:transition-none", FOCO_SEPARADO,
+                modo === "colaHumana" ? "bg-brand-tint text-brand-ink" : "text-text-2 hover:bg-subtle hover:text-foreground")}>
+              Cola humana
+            </button>
+            {puedeRecepcion && (
+              <button type="button" aria-pressed={modo === "recepcion"} onClick={() => abrirVista("recepcion")}
+                className={cn("inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-xs font-semibold transition-colors duration-150 motion-reduce:transition-none", FOCO_SEPARADO,
+                  modo === "recepcion" ? "bg-brand-tint text-brand-ink" : "text-text-2 hover:bg-subtle hover:text-foreground")}>
+                Recepción <span className="text-[10px] tabular-nums">{loading ? "…" : sinAsignarRecepcion}</span>
+              </button>
+            )}
+          </div>
+        </div>
           {multiChannel && (
-            <div className="ml-auto flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1">
               {channels.map((ch) => {
                 const on = inbox === ch;
                 return (
@@ -352,26 +395,11 @@ export function ConversationList({
               })}
             </div>
           )}
-        </div>
         {modo === "cola" && (
           <p className="text-xs text-text-2">Conversaciones abiertas sin responsable humano.</p>
         )}
         {modo === "recepcion" && !loading && (
           <p className="text-xs text-text-2">Sin asignar en Recepción: {sinAsignarRecepcion}</p>
-        )}
-        {modo !== "recepcion" && (
-          todasLasSedes || sedes.length > 1 ? (
-            <label className="flex items-center gap-2 text-xs text-text-2">
-              Sede de la bandeja
-              <select aria-label="Sede de la bandeja" value={sedeId} onChange={(evento) => setSedeElegida(evento.target.value)}
-                className="min-w-0 rounded-md border bg-background px-2 py-1 text-foreground">
-                <option value="">{todas}</option>
-                {sedes.map((sede) => <option key={sede.id} value={sede.id}>{sede.nombre}</option>)}
-              </select>
-            </label>
-          ) : sedes[0] && (
-            <p aria-label="Sede de la bandeja" className="truncate text-xs text-text-2">{sedes[0].nombre}</p>
-          )
         )}
       </header>
 

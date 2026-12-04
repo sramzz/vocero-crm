@@ -449,6 +449,8 @@ try {
   const bandejaAna = await anna.newPage();
   await bandejaAna.goto("/inbox");
   await bandejaAna.getByLabel("Sede de la bandeja", { exact: true }).filter({ hasText: "Centro" }).waitFor();
+  const vistasAna = bandejaAna.getByRole("group", { name: "Bandeja de trabajo" });
+  assert.equal(await vistasAna.getByRole("button", { name: "Toda la sede", exact: true }).getAttribute("aria-pressed"), "true");
   await bandejaAna.getByRole("button", { name: /María Tramos/ }).waitFor({ timeout: 6000 });
   await bandejaAna.getByRole("button", { name: /^Sin asignar\s*1$/ }).click();
   await bandejaAna.getByRole("button", { name: /María Tramos/ }).click();
@@ -468,7 +470,11 @@ try {
   await bandejaAna.getByRole("button", { name: /^Sin asignar\s*\d+$/ }).click();
   await bandejaAna.getByRole("button", { name: /Cliente con IA/ }).getByText("En atención con IA", { exact: true }).waitFor({ timeout: 6000 });
   await bandejaAna.getByRole("button", { name: /^Sin asignar\s*2$/ }).waitFor();
-  await bandejaAna.getByLabel("Bandeja de trabajo").selectOption("colaHumana");
+  const colaHumana = vistasAna.getByRole("button", { name: "Cola humana", exact: true });
+  await colaHumana.focus();
+  await bandejaAna.keyboard.press("Space");
+  assert.equal(await colaHumana.getAttribute("aria-pressed"), "true");
+  assert.equal(await vistasAna.locator('button[aria-pressed="true"]').count(), 1);
   await bandejaAna.getByRole("button", { name: /María Tramos/ }).click();
   assert.equal(await bandejaAna.getByRole("button", { name: /Cliente con IA/ }).count(), 0);
   assert(!(await listarHilos(ines)).some((hilo) => hilo.id === hiloIa.id));
@@ -496,7 +502,7 @@ try {
   assert.deepEqual(simultaneas.map((res) => res.status()).sort(), [200, 409]);
   const titular = simultaneas[0].ok() ? propietario : sol;
   const trabajo = (await listarHilos(titular)).find((hilo) => hilo.id === centro.id).trabajo;
-  await bandejaAna.getByLabel("Bandeja de trabajo").selectOption("sede");
+  await vistasAna.getByRole("button", { name: "Toda la sede", exact: true }).click();
   await bandejaAna.getByRole("button", { name: /María Tramos/ }).waitFor({ timeout: 6000 });
   await bandejaAna.getByRole("button", { name: /María Tramos/ }).getByText(`A cargo de ${trabajo.responsable}`, { exact: true }).waitFor();
   await bandejaAna.getByRole("button", { name: /^A mi cargo\s*0$/ }).waitFor();
@@ -513,7 +519,7 @@ try {
   const sedesDeSol = bandejaSol.getByLabel("Sede de la bandeja", { exact: true });
   await sedesDeSol.selectOption(ids.Norte);
   assert.deepEqual(await sedesDeSol.locator("option").allTextContents(), ["Mis sedes", "Centro", "Norte"]);
-  await bandejaSol.getByLabel("Bandeja de trabajo").selectOption("cola");
+  await bandejaSol.getByRole("button", { name: /^Sin asignar\s*\d+$/ }).click();
   await bandejaSol.getByLabel("Buscar conversación").fill(nueva.name);
   await bandejaSol.getByRole("tab", { name: /^Todas\s*0$/ }).waitFor();
   await bandejaSol.getByRole("tab", { name: /^No leídas\s*0$/ }).click();
@@ -632,10 +638,11 @@ try {
   await api(anna, `/api/conversations/${enRecepcion.id}/messages`, 404);
   await pagina.goto(`/inbox?conversation=${enRecepcion.id}`);
   await pagina.getByLabel("Sede de la conversación").filter({ hasText: "Recepción" }).waitFor();
-  await pagina.getByRole("option", { name: "Recepción (1)" }).waitFor({ state: "attached" });
+  await pagina.getByRole("button", { name: /^Recepción\s*1$/ }).waitFor();
   await pagina.getByRole("button", { name: /^Sin asignar\s*\d+$/ }).click();
   await pagina.getByRole("button", { name: /Cliente Recepción/ }).waitFor();
-  await bandejaAna.getByLabel("Bandeja de trabajo").selectOption("recepcion");
+  await vistasAna.getByRole("button", { name: /^Recepción\s*0$/ }).click();
+  assert.equal(await bandejaAna.getByLabel("Sede de la bandeja", { exact: true }).count(), 0);
   await bandejaAna.getByText("Sin asignar en Recepción: 0", { exact: true }).waitFor();
   assert.equal(await bandejaAna.getByRole("button", { name: /Cliente Recepción/ }).count(), 0);
   if (process.env.BOT_API_KEY) {
@@ -778,13 +785,13 @@ try {
     assert.equal(creditos[0].total, 1);
     const asignado = atendiendo.find((hilo) => hilo.trabajo.propio);
     await bandejaInes.goto("/inbox");
-    await bandejaInes.getByLabel("Bandeja de trabajo").selectOption("sede");
+    await bandejaInes.getByRole("button", { name: "Toda la sede", exact: true }).click();
     await bandejaInes.getByRole("button", { name: new RegExp(enCola.contact.name) }).waitFor();
     await bandejaInes.getByRole("button", { name: /^Sin asignar\s*1$/ }).click();
     await bandejaInes.getByRole("button", { name: new RegExp(enCola.contact.name) }).waitFor();
     assert.equal(await bandejaInes.getByRole("button", { name: new RegExp(asignado.contact.name) }).count(), 0);
     await bandejaInes.getByRole("button", { name: /^A mi cargo\s*1$/ }).click();
-    assert.equal(await bandejaInes.getByLabel("Bandeja de trabajo").inputValue(), "propias");
+    assert.equal(await bandejaInes.getByRole("button", { name: /^A mi cargo\s*1$/ }).getAttribute("aria-pressed"), "true");
     await bandejaInes.getByRole("button", { name: new RegExp(asignado.contact.name) }).waitFor();
     assert.equal(await bandejaInes.getByRole("button", { name: new RegExp(enCola.contact.name) }).count(), 0);
     console.log("✓ A mi cargo muestra una asignación y abre solo el trabajo propio");
