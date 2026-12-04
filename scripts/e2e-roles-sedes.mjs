@@ -745,7 +745,16 @@ try {
       horario: { weeklyHours: horas(abierto), timezone: "America/Bogota", umbralMinutos: 25, fechasCerradas: [] },
     });
     await api(ines, "/api/settings/operacion", 403, { method: "PUT", data: politicaSur(true) });
-    await api(propietario, "/api/settings/operacion", 200, { method: "PUT", data: politicaSur(false) });
+    const zona = "America/Bogota";
+    const hoy = new Intl.DateTimeFormat("en-CA", { timeZone: zona, dateStyle: "short" }).format(new Date());
+    const reapertura = new Date(Date.parse(`${hoy}T14:00:00Z`) + 2 * 86_400_000);
+    const manana = new Date(Date.parse(`${hoy}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    const cerrado = politicaSur(true);
+    cerrado.horario.fechasCerradas = [hoy, manana];
+    for (const dia of Object.keys(cerrado.horario.weeklyHours)) {
+      cerrado.horario.weeklyHours[dia] = [{ start: "09:00", end: "18:00" }];
+    }
+    await api(propietario, "/api/settings/operacion", 200, { method: "PUT", data: cerrado });
     await api(propietario, apiRuteo, 200, { method: "PUT", data: dedicacion(ids.Sur) });
     await api(ines, "/api/presencia", 200, { method: "PUT", data: { accion: "conectar", sessionId: randomUUID() } });
     await hablar({ from: "573000680003", name: "Cola Sur uno", waMessageId: "wamid.068.sur1", text: "Consulta uno" });
@@ -755,14 +764,44 @@ try {
       return hilos.length === 2 ? hilos : null;
     }, "Dos hilos listos en la cola de Sur");
     assert(pendientes.every((hilo) => hilo.trabajo.estado === "cola"));
-    const traspasoFueraDeHorario = { conversationId: pendientes[0].id, reason: "cliente" };
+    const primero = pendientes.find((hilo) => hilo.contact.name === "Cola Sur uno");
+    const segundo = pendientes.find((hilo) => hilo.contact.name === "Cola Sur dos");
+    for (const hilo of [primero, segundo]) {
+      await sql`UPDATE conversation SET ai_enabled = true, handoff_at = NULL, handoff_reason = NULL
+        WHERE id = ${hilo.id} AND organization_id = ${membresia.organization_id}`;
+    }
+    const traspasoFueraDeHorario = { conversationId: primero.id, reason: "cliente" };
     assert.equal((await api(ines, "/api/presencia", 200)).estado, "online");
-    assert.deepEqual(await bot("/api/bot/handoff", 200, traspasoFueraDeHorario), { ok: true });
+    const reintentos = await Promise.all([1, 2].map(() => bot("/api/bot/handoff", 200, traspasoFueraDeHorario)));
+    assert.deepEqual(reintentos, [{ ok: true }, { ok: true }]);
     assert.equal((await listarHilos(ines)).find((hilo) => hilo.id === traspasoFueraDeHorario.conversationId).trabajo.estado, "cola");
+    const fechaLocal = new Intl.DateTimeFormat("es-CO", {
+      timeZone: zona, weekday: "long", day: "numeric", month: "long",
+    }).format(reapertura);
+    const horaLocal = new Intl.DateTimeFormat("es-CO", {
+      timeZone: zona, hour: "numeric", minute: "2-digit", hour12: true,
+    }).format(reapertura);
+    const avisos = async (hilo) => (await api(propietario, "/api/dev/wa-mock/outbox", 200)).outbox
+      .filter((m) => m.to === hilo.contact.phone && m.body.text?.body.startsWith("El equipo está fuera de horario."));
+    assert.deepEqual((await avisos(primero)).map((m) => m.body.text.body), [
+      `El equipo está fuera de horario. Podrá retomar tu conversación el ${fechaLocal} a partir de las ${horaLocal}`,
+    ]);
+    await hablar({ from: "573000680006", name: "Ventana cerrada Sur", waMessageId: "wamid.068.sur.ventana", text: "Quiero hablar con el equipo" });
+    const sinVentana = await esperarHasta(async () => (await listarHilos(ines)).find((hilo) => hilo.contact.name === "Ventana cerrada Sur"),
+      "El hilo para probar la ventana debe llegar a Sur");
+    await sql`UPDATE conversation SET ai_enabled = true, handoff_at = NULL, handoff_reason = NULL,
+      last_inbound_at = now() - interval '2 days' WHERE id = ${sinVentana.id} AND organization_id = ${membresia.organization_id}`;
+    const falloAviso = { action: "handoff", conversationId: sinVentana.id, operationId: randomUUID(), reason: "cliente" };
+    assert.equal((await bot("/api/bot/routing", 200, falloAviso)).state, "queued");
+    assert.equal((await bot(`/api/bot/context?conversationId=${sinVentana.id}`, 200)).conversation.aiEnabled, false);
+    assert.equal((await avisos(sinVentana)).length, 0);
+    await api(propietario, `/api/conversations/${sinVentana.id}`, 200, { method: "DELETE" });
     await api(propietario, "/api/settings/operacion", 200, { method: "PUT", data: politicaSur(true) });
     const handoffs = pendientes.map(({ id }) => ({ action: "handoff", conversationId: id, operationId: randomUUID() }));
     const resultados = await Promise.all(handoffs.map((data) => bot("/api/bot/routing", 200, data)));
     assert.deepEqual(await bot("/api/bot/routing", 200, handoffs[0]), resultados[0]);
+    assert.equal((await avisos(segundo)).length, 0);
+    console.log("✓ Aviso de apertura local tras dos fechas cerradas, un solo envío, omisión en horario y cola con ventana cerrada");
     const atendiendo = await esperarHasta(async () => {
       const lista = (await listarHilos(ines)).filter((hilo) => hilo.contact.name.startsWith("Cola Sur"));
       return lista.some((hilo) => hilo.trabajo.propio) ? lista : null;

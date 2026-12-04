@@ -144,8 +144,9 @@ export async function horarioDeSede(organizationId: string, sedeId: string,
   return fila ? configuracionDeFila(fila) : HORARIO_PREDETERMINADO;
 }
 
-export async function horarioDeRecepcion(organizationId: string, phoneNumberId: string) {
-  const [fila] = await getDb().select().from(schema.horarioRecepcion)
+export async function horarioDeRecepcion(organizationId: string, phoneNumberId: string,
+  db: ReturnType<typeof getDb> | TransaccionEquipo = getDb()) {
+  const [fila] = await db.select().from(schema.horarioRecepcion)
     .where(scoped(schema.horarioRecepcion.organizationId, organizationId,
       eq(schema.horarioRecepcion.phoneNumberId, phoneNumberId)));
   return fila ? configuracionDeFila(fila) : HORARIO_PREDETERMINADO;

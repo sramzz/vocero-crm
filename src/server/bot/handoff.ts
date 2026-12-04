@@ -4,6 +4,8 @@ import { scoped } from "@/lib/db/tenant";
 import type { TransaccionEquipo } from "@/server/equipo/bloqueo";
 import { conConversacionBloqueada } from "@/server/inbox/tramos";
 import { leerTrabajo, ponerEnCola } from "@/server/trabajo/estado";
+import { publish, type SseEvent } from "@/server/events/bus";
+import { avisarFueraDeHorario } from "@/server/bot/aviso-handoff";
 
 /**
  * Motivos por los que un cerebro externo devuelve la conversación a un humano.
@@ -36,11 +38,15 @@ export function toHandoffReason(raw: string | undefined | null): HandoffReason {
 export async function registrarHandoff(
   tx: TransaccionEquipo,
   conversacion: typeof schema.conversation.$inferSelect,
-  motivo: NonNullable<typeof schema.conversation.$inferSelect["handoffReason"]>
+  motivo: NonNullable<typeof schema.conversation.$inferSelect["handoffReason"]>,
+  eventosAviso?: SseEvent[],
 ) {
   const { organizationId, id: conversationId, handoffAt, isTest } = conversacion;
   if (handoffAt) return { nuevo: false, trabajo: await leerTrabajo(organizationId, conversationId, tx) };
   const ahora = new Date();
+  if (eventosAviso && !isTest && conversacion.aiEnabled) {
+    eventosAviso.push(...await avisarFueraDeHorario(tx, organizationId, conversationId, ahora));
+  }
   await tx.update(schema.conversation)
     .set({ aiEnabled: false, handoffAt: ahora, handoffReason: motivo, updatedAt: ahora })
     .where(scoped(schema.conversation.organizationId, organizationId, eq(schema.conversation.id, conversationId)));
@@ -48,11 +54,15 @@ export async function registrarHandoff(
   return { nuevo: true, trabajo };
 }
 
-export function dejarEnAtencionHumana(
+export async function dejarEnAtencionHumana(
   organizationId: string,
   conversationId: string,
-  motivo: NonNullable<typeof schema.conversation.$inferSelect["handoffReason"]>
+  motivo: NonNullable<typeof schema.conversation.$inferSelect["handoffReason"]>,
+  opciones: { avisarHorario?: boolean } = {},
 ) {
-  return conConversacionBloqueada(organizationId, conversationId,
-    (tx, conversacion) => registrarHandoff(tx, conversacion, motivo));
+  const eventos: SseEvent[] = [];
+  const resultado = await conConversacionBloqueada(organizationId, conversationId,
+    (tx, conversacion) => registrarHandoff(tx, conversacion, motivo, opciones.avisarHorario ? eventos : undefined));
+  for (const evento of eventos) publish(organizationId, evento);
+  return resultado;
 }

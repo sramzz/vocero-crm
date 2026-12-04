@@ -19,6 +19,10 @@ type EscrituraHilo = {
 
 const escritura = new AsyncLocalStorage<EscrituraHilo>();
 
+export function conEscrituraActiva<T>(contexto: EscrituraHilo, ejecutar: () => Promise<T>) {
+  return escritura.run(contexto, ejecutar);
+}
+
 export function escrituraActual() {
   return escritura.getStore();
 }
@@ -78,7 +82,7 @@ export async function escribirEnHilo<T>(input: {
     }
 
     const eventos: SseEvent[] = [];
-    return escritura.run({ tx, tramo, actor, eventos }, async () => {
+    return conEscrituraActiva({ tx, tramo, actor, eventos }, async () => {
       try {
         return { ok: true, respuesta: await ejecutar(), eventos } as const;
       } catch (error) {

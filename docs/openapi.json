@@ -100,7 +100,7 @@
     "/api/bot/routing": {
       "post": {
         "summary": "Resolver la sede o solicitar atención humana",
-        "description": "Con `enrutar`, compara la respuesta territorial con las reglas del número. Una respuesta desconocida deja el hilo en recepción y la ruta acertada conserva la IA. Con `repartir`, pausa la IA y devuelve la cola o asignación confirmada. Envía cualquier aviso al cliente antes de pedir el handoff. Repite `operationId` con el mismo cuerpo para recuperar el resultado.",
+        "description": "Con `enrutar`, compara la respuesta territorial con las reglas del número. Una respuesta desconocida deja el hilo en recepción y la ruta acertada conserva la IA. Con `repartir`, pausa la IA y devuelve la cola o asignación confirmada. Fuera del horario de la sede o recepción, el CRM intenta avisar al cliente de la próxima apertura antes de pausar. El traspaso continúa si falla el aviso. Repite `operationId` con el mismo cuerpo para recuperar el resultado.",
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "oneOf": [
           { "type": "object", "additionalProperties": false, "required": ["conversationId", "operationId", "action", "response"], "properties": { "conversationId": { "type": "string" }, "operationId": { "type": "string" }, "action": { "const": "route" }, "response": { "type": "string" } } },
           { "type": "object", "additionalProperties": false, "required": ["conversationId", "operationId", "action"], "properties": { "conversationId": { "type": "string" }, "operationId": { "type": "string" }, "action": { "const": "handoff" }, "reason": { "type": "string" }, "preferPrevious": { "type": "boolean" } } }
@@ -117,7 +117,7 @@
     "/api/bot/handoff": {
       "post": {
         "summary": "Pasar la conversación a una persona",
-        "description": "Pausa la IA en esa conversación. Despídete ANTES: después, `/api/bot/messages` responde 409 `ai_paused`.",
+        "description": "Pausa la IA en esa conversación. La despedida del agente se envía antes. Fuera del horario de la sede o recepción, el CRM intenta avisar al cliente de la próxima apertura antes de pausar. El traspaso continúa si falla el aviso y un reintento no lo duplica. Después de pausar, `/api/bot/messages` responde 409 `ai_paused`.",
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["conversationId"], "properties": { "conversationId": { "type": "string" }, "reason": { "type": "string", "enum": ["cliente", "modelo", "error", "ventana", "hostilidad"] } } } } } },
         "responses": {
           "200": { "description": "Hecho", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Ok" } } } },

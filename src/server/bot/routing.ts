@@ -6,7 +6,7 @@ import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { registrarHandoff, toHandoffReason } from "@/server/bot/handoff";
 import { getWhatsappRoutingConfig, resolverDestinoWhatsapp } from "@/server/equipo/ruteo-whatsapp";
-import { publish } from "@/server/events/bus";
+import { publish, type SseEvent } from "@/server/events/bus";
 import { abrirTramoEnSede, avisarTraslado } from "@/server/inbox/ruteo";
 import { conConversacionBloqueada, tramoVigente, type Tramo } from "@/server/inbox/tramos";
 import { repartirHiloBloqueado } from "@/server/trabajo/reparto";
@@ -57,6 +57,7 @@ export async function contextoDeRuteo(organizationId: string, tramo: Tramo | nul
 export async function operarRuteo(organizationId: string, datos: z.infer<typeof operacionRuteoSchema>) {
   const { conversationId, operationId, action } = datos;
   const huella = createHash("sha256").update(JSON.stringify(datos)).digest("hex");
+  const eventos: SseEvent[] = [];
   const resultado = await conConversacionBloqueada(organizationId, conversationId, async (tx, conversacion) => {
     const { operacionRuteo, agentProfile } = schema;
     const clave = scoped(operacionRuteo.organizationId, organizationId, eq(operacionRuteo.operationId, operationId));
@@ -101,7 +102,7 @@ export async function operarRuteo(organizationId: string, datos: z.infer<typeof 
         cuerpo = { state: "reception", tramoId: tramo.id };
       }
     } else if (datos.action === "handoff") {
-      const { nuevo } = await registrarHandoff(tx, conversacion, toHandoffReason(datos.reason));
+      const { nuevo } = await registrarHandoff(tx, conversacion, toHandoffReason(datos.reason), eventos);
       await ponerEnCola(tx, { organizationId, conversationId }, new Date());
       const trabajo = await repartirHiloBloqueado(tx, conversacion, { preferPrevious: datos.preferPrevious });
       cuerpo = trabajo?.memberId
@@ -114,6 +115,7 @@ export async function operarRuteo(organizationId: string, datos: z.infer<typeof 
     return { estado: "ok", cuerpo, avisar } as const;
   });
   if (!resultado) return { estado: "not_found" } as const;
+  for (const evento of eventos) publish(organizationId, evento);
   if (resultado.estado === "ok" && resultado.avisar) {
     if (action === "route") avisarTraslado(organizationId, conversationId);
     else publish(organizationId, { type: "conversation.updated", data: { conversation: { id: conversationId } } });

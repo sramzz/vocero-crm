@@ -37,7 +37,7 @@ export async function POST(req: Request) {
   if (!body.ok) return body.response;
 
   const { conversationId, reason } = body.data;
-  const cambio = await dejarEnAtencionHumana(organizationId, conversationId, toHandoffReason(reason));
+  const cambio = await dejarEnAtencionHumana(organizationId, conversationId, toHandoffReason(reason), { avisarHorario: true });
   if (!cambio) return apiError(404, "not_found", "Conversación no encontrada");
   if (cambio.nuevo) {
     publish(organizationId, {
