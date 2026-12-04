@@ -705,18 +705,24 @@ try {
     await cambiarTrabajo(propietario, humano.id, 409, { accion: "asumir", version: recogido.trabajo.version });
     await atencion.getByRole("button", { name: "Asignar", exact: true }).click();
     await atencion.getByText(/Fuera de turno:/).waitFor();
-    await bandejaAna.getByRole("button", { name: "Tu cuenta" }).click();
-    await bandejaAna.getByRole("link", { name: "Mi turno · Fuera de línea" }).click();
-    await bandejaAna.getByRole("button", { name: "Iniciar turno" }).click();
-    await bandejaAna.getByText("En línea", { exact: true }).first().waitFor();
+    const turnoAna = bandejaAna.getByRole("group", { name: "Mi turno" });
+    await turnoAna.getByText("Fuera de línea", { exact: true }).waitFor();
+    await turnoAna.getByRole("button", { name: "Iniciar turno" }).click();
+    await turnoAna.getByText("En línea", { exact: true }).waitFor();
     const selector = atencion.getByLabel("Persona responsable");
     const anaId = cuenta("ana@roles.test").id;
     await selector.locator(`option[value="${anaId}"]`).waitFor({ state: "attached" });
     await selector.selectOption(anaId);
-    const salirDeTurno = await api(anna, "/api/presencia/finalizar", 200);
-    await api(anna, "/api/presencia/finalizar", 200, {
-      method: "POST", data: { version: salirDeTurno.version, nuevoResponsable: null },
-    });
+    const finalizarTurno = turnoAna.getByRole("button", { name: "Finalizar turno" });
+    await finalizarTurno.click();
+    const cierre = bandejaAna.getByRole("dialog", { name: "Finalizar turno" });
+    await cierre.waitFor();
+    await bandejaAna.keyboard.press("Escape");
+    await cierre.waitFor({ state: "hidden" });
+    assert(await finalizarTurno.evaluate((elemento) => elemento === document.activeElement));
+    await finalizarTurno.click();
+    await cierre.getByRole("button", { name: "Finalizar turno" }).click();
+    await turnoAna.getByText("Fuera de línea", { exact: true }).waitFor();
     const actual = (await listarHilos(propietario)).find((hilo) => hilo.id === humano.id);
     const fallo = await cambiarTrabajo(propietario, humano.id, 409,
       { accion: "asignar", version: actual.trabajo.version, memberId: anaId });
@@ -934,11 +940,20 @@ try {
       const lista = (await listarHilos(ines)).filter((hilo) => hilo.contact.name.startsWith("Cola Sur"));
       return lista.every((hilo) => hilo.trabajo.propio) ? lista : null;
     }, "Esperar al cliente libera el cupo para el segundo hilo");
-    const paraCerrar = await api(ines, "/api/presencia/finalizar", 200);
-    assert.equal(paraCerrar.total, 2);
-    await api(ines, "/api/presencia/finalizar", 200, {
-      method: "POST", data: { version: paraCerrar.version, nuevoResponsable: null },
-    });
+    const vistaAntesDelCierre = bandejaInes.viewportSize();
+    await bandejaInes.setViewportSize({ width: 320, height: 740 });
+    await bandejaInes.goto(`/inbox?conversation=${asignado.id}`);
+    const turnoInes = bandejaInes.getByRole("group", { name: "Mi turno" });
+    await turnoInes.getByText("En línea", { exact: true }).waitFor();
+    const botonCierre = turnoInes.getByRole("button", { name: "Finalizar turno" });
+    assert(await botonCierre.evaluate((elemento) => elemento.getBoundingClientRect().right <= innerWidth));
+    await botonCierre.click();
+    const cierreMovil = bandejaInes.getByRole("dialog", { name: "Finalizar turno" });
+    await cierreMovil.getByText(/Conversaciones a tu cargo: 2/).waitFor();
+    assert.equal(await cierreMovil.getByLabel("Destino de las conversaciones").inputValue(), "");
+    await cierreMovil.getByRole("button", { name: "Finalizar turno" }).click();
+    await turnoInes.getByText("Fuera de línea", { exact: true }).waitFor();
+    await bandejaInes.setViewportSize(vistaAntesDelCierre);
     assert.equal((await api(ines, "/api/presencia", 200)).estado, "offline");
     const despuesDelTurno = (await listarHilos(ines)).filter((hilo) => hilo.contact.name.startsWith("Cola Sur"));
     assert.deepEqual(despuesDelTurno.map((hilo) => hilo.trabajo.estado).sort(), ["cola", "espera"]);

@@ -10,7 +10,7 @@ import { AppNav } from "@/components/app-nav";
 import { BrandLogo } from "@/components/brand-mark";
 import { cn } from "@/lib/utils";
 import { BandaSinConexion } from "@/components/banda-sin-conexion";
-import { textoDelTurno, useSenalesTurno } from "@/components/settings/turno-presencia";
+import { TurnoPresencia } from "@/components/turno-presencia";
 import { AtajosGlobales } from "@/components/atajos-globales";
 
 /**
@@ -60,7 +60,6 @@ export function AppShell({
   const pathname = usePathname();
   const esBandeja = pathname === "/inbox" || pathname.startsWith("/inbox/");
   const [navOpen, setNavOpen] = useState(false);
-  const turno = textoDelTurno(useSenalesTurno());
 
   // Navegar = cerrar el cajón. Sin esto, tocar "Pipeline" deja el velo encima
   // de la pantalla recién cargada.
@@ -95,7 +94,6 @@ export function AppShell({
         commit={commit}
         userName={userName}
         role={role}
-        turno={turno}
         apariencia={apariencia}
         agenda={agenda}
         kicker={kicker}
@@ -104,16 +102,19 @@ export function AppShell({
       />
 
       <div className="flex min-w-0 flex-1 flex-col bg-background lg:gap-[var(--hueco)] lg:bg-transparent">
-        <header className="flex h-12 shrink-0 items-center gap-1.5 border-b bg-background px-2 text-foreground lg:hidden">
-          <button
-            onClick={() => setNavOpen(true)}
-            aria-label="Abrir el menú"
-            aria-expanded={navOpen}
-            className="rounded-md p-2 text-text-2 hover:bg-accent hover:text-foreground"
-          >
-            <Menu className="h-5 w-5" strokeWidth={1.8} />
-          </button>
-          <BrandLogo branding={branding} className="min-w-0" />
+        <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-2 border-b bg-background px-2 text-foreground lg:min-h-9 lg:border-0 lg:bg-transparent lg:px-0">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 lg:hidden">
+            <button
+              onClick={() => setNavOpen(true)}
+              aria-label="Abrir el menú"
+              aria-expanded={navOpen}
+              className="grid size-11 shrink-0 place-items-center rounded-md text-text-2 hover:bg-accent hover:text-foreground"
+            >
+              <Menu className="h-5 w-5" strokeWidth={1.8} />
+            </button>
+            <BrandLogo branding={branding} className="min-w-0 overflow-hidden [&>span:last-child]:truncate max-[399px]:[&>span:last-child]:sr-only" />
+          </div>
+          <TurnoPresencia />
         </header>
 
         {aviso}

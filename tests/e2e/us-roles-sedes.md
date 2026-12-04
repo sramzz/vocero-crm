@@ -65,6 +65,12 @@ Las pruebas unitarias de 068 cubren el catálogo de capacidades, los permisos de
 
 ## Seguimiento de Oral 10
 
+### Estado y controles del turno
+
+1. Abrir la Bandeja como operador. La cabecera muestra «Fuera de línea» y permite iniciar el turno desde la misma pantalla. Al empezar, cambiar el estado a «En línea» y comprobar que la acción ahora es «Finalizar turno».
+2. Abrir el cierre y cancelarlo con Escape. El operador sigue en línea y recupera el foco en «Finalizar turno». Al confirmar el cierre, comprobar que aparece «Fuera de línea».
+3. Repetir en móvil. Con conversaciones a cargo, comprobar que el cierre muestra el total y ofrece devolverlas a la cola o elegir una persona elegible.
+
 ### Aviso al traspasar fuera de horario
 
 1. Con la sede cerrada, pedir a Nea que pase el chat al equipo. WhatsApp recibe una despedida contextual con el día y la hora local de la próxima apertura. Las fechas de cierre se saltan. El hilo queda en «Cola humana» aunque haya un operador en línea.
