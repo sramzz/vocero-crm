@@ -10,6 +10,7 @@ import { serializeContact } from "@/server/contacts";
 import { createLeadForContact } from "@/server/inbox/lead-activity";
 import { contactoVisible } from "@/server/inbox/acceso-tramos";
 import { listarSedes } from "@/server/equipo/acceso";
+import { exigirSedesActivas } from "@/server/equipo/bloqueo";
 
 export const dynamic = "force-dynamic";
 
@@ -132,30 +133,38 @@ export const POST = withAuth(async (session, req: Request) => {
   if (!destino) return apiError(403, "forbidden", "Necesitas una sede para crear contactos");
   // 003: la identidad WhatsApp se deriva del teléfono normalizado.
   const phone = normalizeMx(body.data.phone);
-  const inserted = await db
-    .insert(schema.contact)
-    .values({
-      id: newId("contact"),
-      organizationId: session.organizationId,
-      name: body.data.name,
-      phone,
-      waIdentity: phone,
-      sedeId: destino.id,
-      notes: body.data.notes ?? null,
-      source: body.data.source ?? null,
-    })
-    // El canal entra en el target porque entra en el índice único desde 014
-    // (`contact_org_channel_identity_uq`). Postgres exige que el ON CONFLICT
-    // nombre EXACTAMENTE las columnas de un índice existente: sin `channel`,
-    // el alta manual falla con "no unique or exclusion constraint matching".
-    .onConflictDoNothing({
-      target: [
-        schema.contact.organizationId,
-        schema.contact.channel,
-        schema.contact.waIdentity,
-      ],
-    })
-    .returning();
+  // 069 S05b: la sede de destino se confirma activa dentro de la misma transacción
+  // que el alta (candado compartido de su fila): un retiro simultáneo no la deja con este contacto.
+  const inserted = await db.transaction(async (tx) => {
+    if (!(await exigirSedesActivas(tx, session.organizationId, [destino.id]))) return null;
+    return tx
+      .insert(schema.contact)
+      .values({
+        id: newId("contact"),
+        organizationId: session.organizationId,
+        name: body.data.name,
+        phone,
+        waIdentity: phone,
+        sedeId: destino.id,
+        notes: body.data.notes ?? null,
+        source: body.data.source ?? null,
+      })
+      // El canal entra en el target porque entra en el índice único desde 014
+      // (`contact_org_channel_identity_uq`). Postgres exige que el ON CONFLICT
+      // nombre EXACTAMENTE las columnas de un índice existente: sin `channel`,
+      // el alta manual falla con "no unique or exclusion constraint matching".
+      .onConflictDoNothing({
+        target: [
+          schema.contact.organizationId,
+          schema.contact.channel,
+          schema.contact.waIdentity,
+        ],
+      })
+      .returning();
+  });
+  if (!inserted) {
+    return apiError(409, "sede_retirada", "La sede de destino ya no está activa; vuelve a intentarlo");
+  }
   if (!inserted[0]) {
     return apiError(409, "duplicate", "Ya existe un contacto con ese teléfono");
   }

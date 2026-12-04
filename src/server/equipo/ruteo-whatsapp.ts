@@ -1,8 +1,8 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import type { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { bloquearEquipo, type TransaccionEquipo } from "@/server/equipo/bloqueo";
+import { bloquearEquipo, exigirSedesActivas, type TransaccionEquipo } from "@/server/equipo/bloqueo";
 import type { configuracionWhatsappSchema } from "@/server/equipo/validacion";
 
 export type ConfiguracionWhatsapp = z.infer<typeof configuracionWhatsappSchema>;
@@ -81,7 +81,7 @@ export async function guardarConfiguracionWhatsapp(
   const db = getDb();
   return db.transaction(async (tx) => {
     await bloquearEquipo(tx, organizationId);
-    const { metaCredentials, sede, whatsappRouting, whatsappRoutingRule } = schema;
+    const { metaCredentials, whatsappRouting, whatsappRoutingRule } = schema;
     const [numero] = await tx.select({ phoneNumberId: metaCredentials.phoneNumberId })
       .from(metaCredentials)
       .where(scoped(metaCredentials.organizationId, organizationId,
@@ -92,11 +92,8 @@ export async function guardarConfiguracionWhatsapp(
     const sedeIds = configuracion.mode === "dedicated"
       ? [configuracion.sedeId]
       : configuracion.respuestas.map((regla) => regla.sedeId);
-    const sedes = await tx.select({ id: sede.id })
-      .from(sede)
-      .where(scoped(sede.organizationId, organizationId));
-    const permitidas = new Set(sedes.map((fila) => fila.id));
-    if (sedeIds.some((sedeId) => !permitidas.has(sedeId))) return "sede_inexistente";
+    // 069 S05a: solo sedes activas; el candado compartido de cada fila dura hasta el commit.
+    if (!(await exigirSedesActivas(tx, organizationId, sedeIds))) return "sede_inexistente";
 
     const datos = configuracion.mode === "dedicated"
       ? {
@@ -194,7 +191,7 @@ export async function listarConfigurableWhatsapp(organizationId: string) {
     id: sede.id,
     nombre: sede.nombre,
     predeterminada: sede.predeterminada,
-  }).from(sede).where(scoped(sede.organizationId, organizationId)).orderBy(sede.nombre);
+  }).from(sede).where(scoped(sede.organizationId, organizationId, isNull(sede.retiradaAt))).orderBy(sede.nombre);
   const config = await getWhatsappRoutingConfig({ organizationId, phoneNumberId: conexion.phoneNumberId });
   return { connection: conexion, sedes, config };
 }

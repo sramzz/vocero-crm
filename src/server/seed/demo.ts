@@ -1,5 +1,5 @@
 import { scoped } from "@/lib/db/tenant";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, isNull } from "drizzle-orm";
 import type { getDb } from "@/lib/db";
 import { schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -182,7 +182,7 @@ export async function seedDemo(
   if (!fallbackStage) throw new Error("La organización no tiene etapas");
 
   const [sede] = await db.select({ id: schema.sede.id }).from(schema.sede)
-    .where(scoped(schema.sede.organizationId, organizationId, eq(schema.sede.predeterminada, true)));
+    .where(scoped(schema.sede.organizationId, organizationId, eq(schema.sede.predeterminada, true), isNull(schema.sede.retiradaAt)));
   if (!sede) throw new Error("La organización no tiene sede predeterminada");
 
   // --- Contactos + conversaciones + mensajes + leads ---

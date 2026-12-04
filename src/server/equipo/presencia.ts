@@ -1,4 +1,4 @@
-import { eq, gte, inArray, lt } from "drizzle-orm";
+import { eq, gte, inArray, isNull, lt } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { bloquearEquipo, type TransaccionEquipo } from "@/server/equipo/bloqueo";
@@ -44,7 +44,7 @@ export async function obtenerPresencia(input: {
     disponible: turnoEquipo.disponible,
     turnoIniciadoAt: turnoEquipo.turnoIniciadoAt,
   }).from(turnoEquipo).innerJoin(member,
-    scoped(member.organizationId, organizationId, eq(member.id, turnoEquipo.memberId), eq(member.activo, true)))
+    scoped(member.organizationId, organizationId, eq(member.id, turnoEquipo.memberId), eq(member.activo, true), isNull(member.retiradoAt)))
     .where(scoped(turnoEquipo.organizationId, organizationId, eq(turnoEquipo.memberId, memberId)));
   if (!turno) return { estado: "offline" as const, turnoIniciadoAt: null };
 
@@ -72,7 +72,8 @@ export async function cambiarPresencia(input: {
     await bloquearEquipo(tx, organizationId);
     const { turnoEquipo, turnoSesion, member } = schema;
     const [integrante] = await tx.select({ id: member.id }).from(member)
-      .where(scoped(member.organizationId, organizationId, eq(member.id, memberId), eq(member.activo, true)));
+      .where(scoped(member.organizationId, organizationId, eq(member.id, memberId), eq(member.activo, true),
+        isNull(member.retiradoAt)));
     if (!integrante) return "turno_por_confirmar";
 
     if (accion === "desconectar") {
@@ -150,7 +151,7 @@ export async function miembrosEnLinea(input: {
   const integrantes = await db.select({ memberId: miembroSede.memberId })
     .from(miembroSede)
     .innerJoin(member, scoped(member.organizationId, organizationId,
-      eq(member.id, miembroSede.memberId), eq(member.activo, true)))
+      eq(member.id, miembroSede.memberId), eq(member.activo, true), isNull(member.retiradoAt)))
     .where(scoped(miembroSede.organizationId, organizationId,
       eq(miembroSede.sedeId, sedeId)));
   const memberIds = integrantes.map(({ memberId }) => memberId);

@@ -8,7 +8,7 @@ import { contactoOperable } from "@/server/trabajo/acceso";
 import type { ResolvedPeriod } from "@/server/analytics/period";
 
 export async function resultadosDeEquipo(actor: SessionContext, periodo: ResolvedPeriod, sedeId?: string) {
-  const sedes = (await listarSedes(actor)).filter((sede) => !sedeId || sede.id === sedeId);
+  const sedes = (await listarSedes(actor, { incluirRetiradas: true })).filter((sede) => !sedeId || sede.id === sedeId);
   if (sedeId && !sedes.length) return null;
   const ids = sedes.map((sede) => sede.id);
   const db = getDb();

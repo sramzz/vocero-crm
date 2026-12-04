@@ -73,6 +73,7 @@ export async function resolveMembership(userId: string, bloquear = false) {
       role: schema.member.role,
       activo: schema.member.activo,
       accesoRevocadoAt: schema.member.accesoRevocadoAt,
+      retiradoAt: schema.member.retiradoAt,
     })
     .from(schema.member)
     .where(eq(schema.member.userId, userId))
@@ -82,8 +83,10 @@ export async function resolveMembership(userId: string, bloquear = false) {
 }
 
 export function accesoDeSesion(
-  membresia: Pick<typeof schema.member.$inferSelect, "activo" | "accesoRevocadoAt">,
+  membresia: Pick<typeof schema.member.$inferSelect, "activo" | "accesoRevocadoAt"> &
+    Partial<Pick<typeof schema.member.$inferSelect, "retiradoAt">>,
   creadaAt: Date
 ) {
-  return membresia.activo && (!membresia.accesoRevocadoAt || creadaAt > membresia.accesoRevocadoAt);
+  // 069: la baja definitiva corta el acceso a la organización para siempre.
+  return membresia.activo && !membresia.retiradoAt && (!membresia.accesoRevocadoAt || creadaAt > membresia.accesoRevocadoAt);
 }

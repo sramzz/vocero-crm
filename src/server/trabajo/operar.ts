@@ -56,7 +56,7 @@ export async function operarTrabajo(actor: SessionContext, conversationId: strin
     const { member } = schema;
     const [integrante] = await tx.select({ id: member.id }).from(member)
       .where(scoped(member.organizationId, organizationId, eq(member.id, memberId),
-        eq(member.role, actor.role), eq(member.activo, true)));
+        eq(member.role, actor.role), eq(member.activo, true), isNull(member.retiradoAt)));
     if (!integrante) return { estado: "forbidden" } as const;
     const tramo = await asegurarTramo(tx, conv);
     if (!tramo) return { estado: "not_found" } as const;
@@ -80,7 +80,8 @@ export async function operarTrabajo(actor: SessionContext, conversationId: strin
     if (responsable !== memberId) {
       const { miembroSede, miembroRecepcion } = schema;
       const [membresia] = await tx.select({ role: member.role }).from(member)
-        .where(scoped(member.organizationId, organizationId, eq(member.id, responsable), eq(member.activo, true)));
+        .where(scoped(member.organizationId, organizationId, eq(member.id, responsable), eq(member.activo, true),
+          isNull(member.retiradoAt)));
       if (!membresia || !["member", "supervisor"].includes(membresia.role)) {
         return { estado: "destino_invalido" } as const;
       }
@@ -162,7 +163,7 @@ export async function candidatosDeTrabajo(actor: SessionContext, conversationId:
   const equipo = await db.select({ id: member.id, nombre: user.name }).from(member)
     .innerJoin(user, eq(user.id, member.userId))
     .where(scoped(member.organizationId, organizationId, inArray(member.id, ids),
-      inArray(member.role, ["member", "supervisor"]), eq(member.activo, true)))
+      inArray(member.role, ["member", "supervisor"]), eq(member.activo, true), isNull(member.retiradoAt)))
     .orderBy(user.name);
   const [enLinea, { cupo, cargas }] = await Promise.all([
     tramo.sedeId

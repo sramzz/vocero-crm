@@ -13,7 +13,8 @@ export default async function SedesPage() {
   if (filtroDeAmbito(session.politica, "sedes.leer", "sedes") === "ninguno") notFound();
   return (
     <div className="space-y-8">
-      <SedesClient sedes={await listarSedes(session)} puedeCrear={session.politica["sedes.crear"] === "organizacion"} />
+      <SedesClient sedes={await listarSedes(session)} puedeCrear={session.politica["sedes.crear"] === "organizacion"}
+        puedeRetirar={session.politica["sedes.retirar"] === "organizacion"} />
       {session.politica["sedes.crear"] === "organizacion" && <OperacionClient />}
     </div>
   );

@@ -1,5 +1,5 @@
 import { barrerReparto } from "@/server/trabajo/worker";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -76,8 +76,11 @@ export async function moverConversacion(actor: SessionContext, conversationId: s
     if (!recepcion && !datos.nota) return { estado: "falta_nota" } as const;
 
     const { sede, miembroSede } = schema;
+    // 069 S05b: una sede retirada no recibe traslados; el candado compartido de su fila
+    // se conserva hasta el commit para que un retiro simultáneo vea este traslado.
     const [destino] = await tx.select({ id: sede.id }).from(sede)
-      .where(scoped(sede.organizationId, organizationId, eq(sede.id, datos.sedeId)));
+      .where(and(scoped(sede.organizationId, organizationId, eq(sede.id, datos.sedeId)), isNull(sede.retiradaAt)))
+      .for("share");
     if (!destino) return { estado: "no_encontrado" } as const;
     if (!recepcion && permiso === "sedes" && tramo.sedeId) {
       const sedes = await tx.select({ id: miembroSede.sedeId }).from(miembroSede)
@@ -111,7 +114,7 @@ export async function destinosDeRuteo(actor: SessionContext, conversationId: str
   if (candidato.phoneNumberId) {
     if (!actor.politica["recepcion.enrutar"]) return [];
     return db.select({ id: sede.id, nombre: sede.nombre }).from(sede)
-      .where(scoped(sede.organizationId, actor.organizationId)).orderBy(sede.nombre);
+      .where(scoped(sede.organizationId, actor.organizationId, isNull(sede.retiradaAt))).orderBy(sede.nombre);
   }
   if (!actor.politica["tramo.trasladar"]) return [];
   return (await listarSedes(actor)).filter(({ id }) => id !== candidato.sedeId);

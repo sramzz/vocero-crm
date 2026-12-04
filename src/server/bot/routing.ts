@@ -6,6 +6,7 @@ import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { registrarHandoff, toHandoffReason } from "@/server/bot/handoff";
 import { horarioDeAtencionHumana } from "@/server/bot/horario-handoff";
+import { exigirSedesActivas } from "@/server/equipo/bloqueo";
 import { getWhatsappRoutingConfig, resolverDestinoWhatsapp } from "@/server/equipo/ruteo-whatsapp";
 import { publish, type SseEvent } from "@/server/events/bus";
 import { abrirTramoEnSede, avisarTraslado } from "@/server/inbox/ruteo";
@@ -93,7 +94,8 @@ export async function operarRuteo(organizationId: string, datos: z.infer<typeof 
     if (datos.action === "route" && tramo.phoneNumberId) {
       const config = await getWhatsappRoutingConfig({ organizationId, phoneNumberId: tramo.phoneNumberId }, tx);
       const destino = resolverDestinoWhatsapp(config, datos.response);
-      if (destino?.kind === "routed") {
+      // 069 S05b: una regla hacia una sede ya retirada no adscribe al contacto; sigue en recepción.
+      if (destino?.kind === "routed" && await exigirSedesActivas(tx, organizationId, [destino.sedeId])) {
         const nuevo = await abrirTramoEnSede(tx, tramo, {
           contactId: conversacion.contactId, sedeId: destino.sedeId, actorUserId: null, nota: null,
         });

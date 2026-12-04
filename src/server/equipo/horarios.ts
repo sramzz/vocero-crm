@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, isNull } from "drizzle-orm";
 import {
   addDaysISO,
   dayIsoInTz,
@@ -37,7 +37,7 @@ export async function configuracionDeOperacion(organizationId: string) {
     modoReparto: schema.sede.modoReparto,
     cupo: schema.sede.cupo,
   }).from(schema.sede)
-    .where(scoped(schema.sede.organizationId, organizationId))
+    .where(scoped(schema.sede.organizationId, organizationId, isNull(schema.sede.retiradaAt)))
     .orderBy(schema.sede.nombre, schema.sede.id);
   const schedules = sedes.length
     ? await db.select().from(schema.horarioSede)
@@ -76,7 +76,7 @@ export async function guardarConfiguracionSede(
     const [sede] = await tx.select({ id: schema.sede.id })
       .from(schema.sede)
       .where(scoped(schema.sede.organizationId, organizationId,
-        eq(schema.sede.id, input.sedeId)))
+        eq(schema.sede.id, input.sedeId), isNull(schema.sede.retiradaAt)))
       .for("update");
     if (!sede) return false;
     await tx.update(schema.sede).set({
