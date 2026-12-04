@@ -78,9 +78,9 @@ Una casilla se cierra con la evidencia que pide su criterio. A3, O2, S1–S2, E1
 
 | Casillas | Evidencia pendiente |
 |---|---|
-| H1–H2 | Trazar la llamada real de Nea sobre el mismo hilo con propietario y Operador 2. Comprobar la recepción de una sola respuesta en el WhatsApp de prueba. |
+| H1–H2 | En Oral 10, Nea dejó el hilo en cola y el operador leyó el contexto. Falta confirmar la asignación en horario de servicio y la recepción de una sola respuesta. |
 | O1 | El arnés comprueba la búsqueda de un hilo leído que atiende un colega y la vista de una operadora ficticia al recibir una asignación simulada. Falta seguir el mismo hilo real del traspaso en las vistas correspondientes. |
-| O3 | El arnés comprueba el cupo, la reapertura, la recuperación de cola y el crédito único. Falta verificar el reparto a Operador 2 en la traza real. |
+| O3 | El arnés comprueba el cupo, la reapertura, la recuperación de cola y el crédito único. La prueba viva fue fuera del horario de Sede principal. Falta comprobar la asignación automática en horario de servicio en Oral 10. |
 
 ## Retroalimentación del 3 de diciembre
 
@@ -110,6 +110,17 @@ Coolify desplegó `01e7e12` en Oral 10 a las 10:36 de Bogotá. `/api/health` con
 - **Notas y ficha.** [Las notas internas](../050-notas-internas/spec.md) son mensajes de trabajo del equipo y se guardan aparte. El cerebro usa la ficha para los datos que el equipo elige compartir con él. Los campos libres de la ficha, incluido `role`, se pueden escribir desde la bandeja o desde la API del cerebro. Se conserva el último valor, sin autoría por campo. Los permisos de equipo dependen de la cuenta en Ajustes → Equipo.
 - **Evidencia local.** Playwright confirmó la vista sin responsable, el filtro humano, el alcance de Recepción, los controles en móvil y el distintivo al reservar y cancelar sin recargar. Pasaron el arnés completo de roles y sedes, 1.502 pruebas unitarias, las 74 comprobaciones de calendario, tipos, lint y build.
 - [ ] **Aceptación en Oral 10.** Comprobar el hilo reportado desde las sesiones del equipo, anotar si atiende la IA o está en cola humana y confirmar el distintivo con una cita futura de prueba.
+
+### Resultado del equipo en Oral 10 · `62737b9`
+
+- [x] **Bandeja con Nea.** Aprobada la aparición del hilo en «Sin asignar» mientras Nea lo atiende.
+- [x] **Contexto del traspaso.** El operador abrió «Mensajes del cliente antes del traspaso». El hilo quedó visible en «Cola humana» y «Sin asignar».
+- [x] **Traspaso fuera de horario.** La prueba fue a las 21:29 de Bogotá, el jueves 3 de diciembre. El hilo estaba en Sede principal, con horario de 09:00 a 18:00 y cupo configurado de cinco por operador. El reparto automático espera la apertura de la sede aunque haya un operador en línea.
+- [ ] **Asignación automática y respuesta en horario.** La aceptación requiere repetir el traspaso con la sede abierta y un operador elegible para verificar la asignación y un solo saliente.
+- **Visibilidad del horario.** Ajustes → Sedes mostraba un error al leer la política. El horario predeterminado omitía sábado y domingo, que el formulario requiere. Se muestran los días cerrados sin turnos. El horario efectivo y el reparto conservan la misma política.
+- **Evidencia local.** Playwright abrió el horario predeterminado y comprobó que el traspaso queda en cola con la sede cerrada y un operador en línea. Luego verificó el reparto al abrir la sede. Pasaron el arnés de roles y sedes, 1.503 pruebas unitarias, tipos, lint y build.
+- [x] **Reserva y cancelación manual.** Aprobadas en Oral 10 por el equipo.
+- **Caso anterior de la ficha.** Sin posibilidad de repetirlo con ese hilo porque fue eliminado. No se atribuye el valor a un autor.
 
 ## Evidencia local y de la instancia
 

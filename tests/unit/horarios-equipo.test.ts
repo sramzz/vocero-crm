@@ -7,7 +7,7 @@ import {
   superaUmbral,
 } from "@/server/equipo/horarios";
 import { estadoTurno, GRACIA_PRESENCIA_MS } from "@/server/equipo/presencia";
-import { horarioSchema } from "@/server/equipo/validacion-operacion";
+import { horarioSchema, operacionesResponseSchema } from "@/server/equipo/validacion-operacion";
 
 const intervaloDePrueba = {
   desde: new Date("2026-12-04T22:50:00.000Z"),
@@ -73,6 +73,16 @@ describe("horario de servicio por sede", () => {
 });
 
 describe("validación del horario de servicio", () => {
+  it("abre la configuración cuando la sede y Recepción usan el horario predeterminado", () => {
+    const respuesta = operacionesResponseSchema.parse({
+      sedes: [{ id: "sede_principal", nombre: "Sede principal", modoReparto: "shared",
+        cupo: 5, horario: HORARIO_PREDETERMINADO }],
+      recepcion: { phoneNumberId: "numero_de_prueba", displayPhoneNumber: null, horario: HORARIO_PREDETERMINADO },
+    });
+    expect(respuesta.sedes[0]?.horario.weeklyHours.sat).toEqual([]);
+    expect(respuesta.recepcion?.horario.weeklyHours.sun).toEqual([]);
+  });
+
   const completo = {
     weeklyHours: {
       mon: [{ start: "09:00", end: "18:00" }],

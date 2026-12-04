@@ -12,7 +12,7 @@ import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { bloquearEquipo, type TransaccionEquipo } from "@/server/equipo/bloqueo";
 
-export type HorarioSemanal = Partial<Record<WeekdayKey, Interval[]>>;
+export type HorarioSemanal = Record<WeekdayKey, Interval[]>;
 
 export type ConfiguracionHorario = {
   weeklyHours: HorarioSemanal;
@@ -128,6 +128,8 @@ export const HORARIO_PREDETERMINADO: ConfiguracionHorario = {
     wed: [{ start: "09:00", end: "18:00" }],
     thu: [{ start: "09:00", end: "18:00" }],
     fri: [{ start: "09:00", end: "18:00" }],
+    sat: [],
+    sun: [],
   },
   timezone: "America/Bogota",
   umbralMinutos: 25,
@@ -150,13 +152,14 @@ export async function horarioDeRecepcion(organizationId: string, phoneNumberId: 
 }
 
 function configuracionDeFila(fila: {
-  weeklyHours: HorarioSemanal;
+  weeklyHours: Partial<HorarioSemanal>;
   timezone: string;
   umbralMinutos: number;
   fechasCerradas: string[];
 }): ConfiguracionHorario {
+  const { mon = [], tue = [], wed = [], thu = [], fri = [], sat = [], sun = [] } = fila.weeklyHours;
   return {
-    weeklyHours: fila.weeklyHours,
+    weeklyHours: { mon, tue, wed, thu, fri, sat, sun },
     timezone: fila.timezone,
     umbralMinutos: fila.umbralMinutos,
     fechasCerradas: fila.fechasCerradas,

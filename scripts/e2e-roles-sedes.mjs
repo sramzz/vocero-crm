@@ -212,8 +212,12 @@ try {
   if (!salud.features.agenda) await api(propietario, "/api/bookings", 404);
   await pagina.goto("/settings/team");
   await pagina.getByRole("link", { name: "Sedes", exact: true }).click();
-  await pagina.getByText("Sede principal", { exact: true }).waitFor();
+  await pagina.getByRole("listitem").filter({ hasText: "Predeterminada" }).getByText("Sede principal", { exact: true }).waitFor();
   await pagina.getByText("Predeterminada", { exact: true }).waitFor();
+  const operacion = pagina.getByRole("region", { name: "Operación y horarios" });
+  await operacion.getByRole("group", { name: "Jueves", exact: true }).getByLabel("Hasta").waitFor();
+  assert.equal(await operacion.getByRole("group", { name: "Jueves", exact: true }).getByLabel("Hasta").inputValue(), "18:00");
+  assert.equal(await operacion.getByRole("group", { name: "Sábado", exact: true }).getByLabel("Desde").count(), 0);
   for (const nombre of ["Centro", "Norte", "Sur"]) {
     await pagina.getByLabel("Nombre de la sede").fill(nombre);
     await pagina.getByRole("button", { name: "Crear sede" }).click();
@@ -744,6 +748,10 @@ try {
       return hilos.length === 2 ? hilos : null;
     }, "Dos hilos listos en la cola de Sur");
     assert(pendientes.every((hilo) => hilo.trabajo.estado === "cola"));
+    const traspasoFueraDeHorario = { conversationId: pendientes[0].id, reason: "cliente" };
+    assert.equal((await api(ines, "/api/presencia", 200)).estado, "online");
+    assert.deepEqual(await bot("/api/bot/handoff", 200, traspasoFueraDeHorario), { ok: true });
+    assert.equal((await listarHilos(ines)).find((hilo) => hilo.id === traspasoFueraDeHorario.conversationId).trabajo.estado, "cola");
     await api(propietario, "/api/settings/operacion", 200, { method: "PUT", data: politicaSur(true) });
     const handoffs = pendientes.map(({ id }) => ({ action: "handoff", conversationId: id, operationId: randomUUID() }));
     const resultados = await Promise.all(handoffs.map((data) => bot("/api/bot/routing", 200, data)));
