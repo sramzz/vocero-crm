@@ -100,6 +100,13 @@ export const member = pgTable("member", {
   apellido: text("apellido"),
   activo: boolean("activo").notNull().default(true),
   accesoRevocadoAt: timestamp("acceso_revocado_at"),
+  /**
+   * 069 — baja definitiva del directorio. Distinta de `activo` (068): inactivo
+   * es reversible; con `retiradoAt` la persona deja de listarse, de ser
+   * candidata y de poder reactivarse. La fila y el `userId` se conservan
+   * (autoría histórica). null ⇒ no retirado.
+   */
+  retiradoAt: timestamp("retirado_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => [
   uniqueIndex("member_org_id_uq").on(t.organizationId, t.id),
@@ -131,11 +138,17 @@ export const sede = pgTable("sede", {
   predeterminada: boolean("predeterminada").notNull().default(false),
   modoReparto: text("modo_reparto", { enum: ["shared", "individual"] }).notNull().default("shared"),
   cupo: integer("cupo").notNull().default(5),
+  /**
+   * 069 — baja de sede. La fila y su id se conservan (historial, tramos,
+   * episodios). null ⇒ activa. Una sede retirada no puede ser predeterminada;
+   * su nombre sigue reservado (la unicidad de nombre no la excluye).
+   */
+  retiradaAt: timestamp("retirada_at"),
 }, (t) => [
   uniqueIndex("sede_org_id_uq").on(t.organizationId, t.id),
   uniqueIndex("sede_org_nombre_uq").on(t.organizationId, sql`lower(${t.nombre})`),
   uniqueIndex("sede_org_predeterminada_uq").on(t.organizationId)
-    .where(sql`${t.predeterminada}`),
+    .where(sql`${t.predeterminada} and ${t.retiradaAt} is null`),
     check("sede_cupo_positivo_ck", sql`${t.cupo} > 0`),
 ]);
 
@@ -1148,6 +1161,12 @@ export const calendarSettings = pgTable(
     connector: text("connector").notNull().default("enlace-fijo"),
     /** Sala fija del conector `enlace-fijo`; null ⇒ citas sin link. */
     meetingLink: text("meeting_link"),
+    /**
+     * 069 — valor por defecto de «Con Meet» para las citas nuevas del conector
+     * Google (personal y cerebro). Solo el propietario lo cambia. true por
+     * compatibilidad: Google siempre pidió Meet.
+     */
+    googleMeetPorDefecto: boolean("google_meet_por_defecto").notNull().default(true),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -1207,6 +1226,32 @@ export const booking = pgTable(
     linkPending: boolean("link_pending").notNull().default(false),
     linkNeedsDelivery: boolean("link_needs_delivery").notNull().default(false),
     linkMessageId: text("link_message_id").references(() => message.id, { onDelete: "set null" }),
+    /**
+     * 069 — modalidad EFECTIVA de la cita, resuelta al crear (opción explícita
+     * o valor de la organización) y copiada: cambiar el ajuste no reescribe el
+     * pasado. Solo significa algo con conector `google`: true ⇒ con Meet,
+     * false ⇒ sin videollamada. null ⇒ no aplica (Zoom, enlace fijo, bloqueo).
+     */
+    incluyeGoogleMeet: boolean("incluye_google_meet"),
+    /** 069 — resumen/título del evento; null ⇒ «Cita — nombre». */
+    titulo: text("titulo"),
+    /** 069 — ubicación del evento (p. ej. consultorio); null ⇒ sin ubicación. */
+    ubicacion: text("ubicacion"),
+    /**
+     * 069 — el EVENTO de Calendar falta por crear/sincronizar (fallo del
+     * proveedor al insertar). Independiente de `linkPending` (falta el enlace
+     * Meet) y de `linkNeedsDelivery` (falta avisar al cliente). Una cita sin
+     * Meet jamás tiene linkPending ni linkNeedsDelivery; sí puede tener esto.
+     */
+    calendarSyncPending: boolean("calendar_sync_pending").notNull().default(false),
+    /**
+     * 069 — identidad idempotente del evento en el proveedor, asignada y
+     * persistida ANTES de llamarlo (derivada del id de la cita; para Google,
+     * base32hex minúscula). Un reintento tras «evento creado, respuesta
+     * perdida» reutiliza este id: el proveedor responde 409 y se recupera el
+     * evento en vez de duplicarlo. `externalRef` sigue siendo la confirmación.
+     */
+    externalEventId: text("external_event_id"),
     /** Conversación del Laboratorio: jamás llama a un conector real. */
     isTest: boolean("is_test").notNull().default(false),
     notes: text("notes"),
@@ -1224,6 +1269,9 @@ export const booking = pgTable(
      * alternativas frescas. Las citas de prueba quedan fuera: no consumen la
      * agenda real.
      */
+    uniqueIndex("booking_org_external_event_uq")
+      .on(t.organizationId, t.externalEventId)
+      .where(sql`${t.externalEventId} is not null`),
     uniqueIndex("booking_org_active_slot_uq")
       .on(t.organizationId, t.scheduledAt)
       .where(

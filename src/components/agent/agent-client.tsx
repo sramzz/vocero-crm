@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Plus, Sparkles, Trash2 } from "lucide-react";
+import { Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
 import { BrainStatusCard } from "@/components/agent/brain-status-card";
 import { externalDown, type BrainStatusDto } from "@/lib/brain-status";
 import { Badge } from "@/components/ui/badge";
@@ -44,6 +44,9 @@ export function AgentClient() {
   const [aiMensaje, setAiMensaje] = useState<string | null>(null);
   const [entries, setEntries] = useState<KbEntry[]>([]);
   const [kbSize, setKbSize] = useState<{ chars: number; warnAt: number; warning: boolean } | null>(null);
+  // 069 — la misma facultad que protege GET/PATCH /api/kb: si la lectura la
+  // rechaza, no se ofrece «Editar».
+  const [puedeEditarKb, setPuedeEditarKb] = useState(false);
   const [saved, setSaved] = useState(false);
   // 036 — Por qué no se pudo encender (409 `sin_cerebro`): el mensaje del
   // servidor, tal cual, junto al interruptor.
@@ -73,6 +76,7 @@ export function AgentClient() {
       setAiMensaje(p.aiMensaje ?? null);
       setAgendaEnabled(p.agendaEnabled === true);
     }
+    setPuedeEditarKb(kb != null);
     if (kb) setEntries(kb.entries);
     if (size) setKbSize(size);
   }, [loadBrain]);
@@ -217,7 +221,7 @@ export function AgentClient() {
           onPreset={() => void cargarPreset()}
         />
         <ProfileSection profile={profile} onSave={saveProfile} />
-        <KbSection entries={entries} kbSize={kbSize} onChanged={() => void refetch()} />
+        <KbSection entries={entries} kbSize={kbSize} puedeEditar={puedeEditarKb} onChanged={() => void refetch()} />
       </div>
     </div>
   );
@@ -372,10 +376,12 @@ function ProfileSection({
 function KbSection({
   entries,
   kbSize,
+  puedeEditar,
   onChanged,
 }: {
   entries: KbEntry[];
   kbSize: { chars: number; warnAt: number; warning: boolean } | null;
+  puedeEditar: boolean;
   onChanged: () => void;
 }) {
   const [question, setQuestion] = useState("");
@@ -472,26 +478,13 @@ function KbSection({
 
         <ul className="space-y-2">
           {entries.map((e) => (
-            <li key={e.id} className="flex items-start gap-2 rounded-md border p-3">
-              <div className="min-w-0 flex-1 text-sm">
-                {e.kind === "qa" ? (
-                  <>
-                    <p className="font-medium">{e.question}</p>
-                    <p className="mt-0.5 text-muted-foreground">{e.answer}</p>
-                  </>
-                ) : (
-                  <p className="whitespace-pre-wrap text-muted-foreground">{e.content}</p>
-                )}
-              </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Eliminar entrada"
-                onClick={() => void remove(e.id)}
-              >
-                <Trash2 className="h-4 w-4" />
-              </Button>
-            </li>
+            <KbEntryRow
+              key={e.id}
+              entry={e}
+              puedeEditar={puedeEditar}
+              onRemove={() => void remove(e.id)}
+              onSaved={onChanged}
+            />
           ))}
           {entries.length === 0 && (
             <p className="py-2 text-center text-xs text-muted-foreground">
@@ -501,5 +494,139 @@ function KbSection({
         </ul>
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * Una entrada del conocimiento, con su editor en línea (069). Guardar hace un
+ * PATCH a la MISMA fila (id, tipo y orden no cambian); Cancelar descarta el
+ * borrador sin tocar la red; un fallo deja el borrador y el error a la vista.
+ */
+function KbEntryRow({
+  entry,
+  puedeEditar,
+  onRemove,
+  onSaved,
+}: {
+  entry: KbEntry;
+  puedeEditar: boolean;
+  onRemove: () => void;
+  onSaved: () => void;
+}) {
+  const [editando, setEditando] = useState(false);
+  const [pregunta, setPregunta] = useState("");
+  const [respuesta, setRespuesta] = useState("");
+  const [texto, setTexto] = useState("");
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function abrir() {
+    setPregunta(entry.question ?? "");
+    setRespuesta(entry.answer ?? "");
+    setTexto(entry.content ?? "");
+    setError(null);
+    setEditando(true);
+  }
+
+  const valido =
+    entry.kind === "qa" ? pregunta.trim() !== "" && respuesta.trim() !== "" : texto.trim() !== "";
+
+  async function guardar() {
+    if (!valido || guardando) return;
+    setGuardando(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/kb/${entry.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(
+          entry.kind === "qa" ? { question: pregunta, answer: respuesta } : { content: texto }
+        ),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        setError(body?.error?.message ?? "No se pudo guardar. Inténtalo de nuevo.");
+        return;
+      }
+      setEditando(false);
+      onSaved();
+    } catch {
+      setError("No se pudo guardar: revisa tu conexión e inténtalo de nuevo.");
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  if (editando) {
+    return (
+      <li className="space-y-2 rounded-md border p-3" data-kb-editor={entry.id}>
+        {entry.kind === "qa" ? (
+          <>
+            <Label htmlFor={`kb-q-${entry.id}`}>Pregunta</Label>
+            <Input
+              id={`kb-q-${entry.id}`}
+              value={pregunta}
+              maxLength={500}
+              onChange={(e) => setPregunta(e.target.value)}
+            />
+            <Label htmlFor={`kb-a-${entry.id}`}>Respuesta</Label>
+            <Textarea
+              id={`kb-a-${entry.id}`}
+              rows={3}
+              value={respuesta}
+              maxLength={4000}
+              onChange={(e) => setRespuesta(e.target.value)}
+            />
+          </>
+        ) : (
+          <>
+            <Label htmlFor={`kb-t-${entry.id}`}>Texto</Label>
+            <Textarea
+              id={`kb-t-${entry.id}`}
+              rows={4}
+              value={texto}
+              maxLength={8000}
+              onChange={(e) => setTexto(e.target.value)}
+            />
+          </>
+        )}
+        {error && (
+          <p role="alert" className="text-xs text-destructive">
+            {error}
+          </p>
+        )}
+        <div className="flex gap-2">
+          <Button size="sm" onClick={() => void guardar()} disabled={!valido || guardando}>
+            {guardando ? "Guardando…" : "Guardar"}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setEditando(false)} disabled={guardando}>
+            Cancelar
+          </Button>
+        </div>
+      </li>
+    );
+  }
+
+  return (
+    <li className="flex items-start gap-2 rounded-md border p-3" data-kb-entry={entry.id}>
+      <div className="min-w-0 flex-1 text-sm">
+        {entry.kind === "qa" ? (
+          <>
+            <p className="font-medium">{entry.question}</p>
+            <p className="mt-0.5 text-muted-foreground">{entry.answer}</p>
+          </>
+        ) : (
+          <p className="whitespace-pre-wrap text-muted-foreground">{entry.content}</p>
+        )}
+      </div>
+      {puedeEditar && (
+        <Button variant="ghost" size="sm" aria-label="Editar entrada" onClick={abrir}>
+          <Pencil className="h-4 w-4" /> Editar
+        </Button>
+      )}
+      <Button variant="ghost" size="icon" aria-label="Eliminar entrada" onClick={onRemove}>
+        <Trash2 className="h-4 w-4" />
+      </Button>
+    </li>
   );
 }

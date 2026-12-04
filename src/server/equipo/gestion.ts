@@ -1,5 +1,5 @@
 import { APIError } from "better-auth/api";
-import { count, eq, exists, inArray } from "drizzle-orm";
+import { count, eq, exists, inArray, isNull } from "drizzle-orm";
 import type { z } from "zod";
 import { crearUsuarioEquipo } from "@/lib/auth";
 import { politicaDelRol } from "@/lib/auth/capacidades";
@@ -28,7 +28,7 @@ export async function listarEquipo(actor: SessionContext) {
         inArray(miembroSede.sedeId, sedes.map((sede) => sede.id))));
     const filas = await db.select({ id: member.id, name: user.name, role: member.role }).from(member)
       .innerJoin(user, eq(member.userId, user.id))
-      .where(scoped(member.organizationId, organizationId, eq(member.activo, true), exists(colegas))).orderBy(user.name);
+      .where(scoped(member.organizationId, organizationId, eq(member.activo, true), isNull(member.retiradoAt), exists(colegas))).orderBy(user.name);
     return { members: await Promise.all(filas.map(async (fila) => ({
       ...fila, presencia: (await obtenerPresencia({ organizationId, memberId: fila.id })).estado,
     }))) };
@@ -42,7 +42,8 @@ export async function listarEquipo(actor: SessionContext) {
     createdAt: member.createdAt,
   }).from(member)
     .innerJoin(user, eq(member.userId, user.id))
-    .where(scoped(member.organizationId, organizationId))
+    // 069: el retirado definitivo ya no figura en el directorio; el inactivo sí (reactivable).
+    .where(scoped(member.organizationId, organizationId, isNull(member.retiradoAt)))
     .orderBy(user.name, member.id)
     .then((filas) => filas.map((fila) => ({ ...fila, createdAt: fila.createdAt.toISOString() })));
 

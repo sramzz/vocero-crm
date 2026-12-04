@@ -1,38 +1,39 @@
 import { eq } from "drizzle-orm";
-import { z } from "zod";
-import { apiError, parseBody, withAuth } from "@/lib/api";
+import { apiError, withAuth } from "@/lib/api";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
+import { validarCambioKb } from "@/server/kb/editar";
 
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ id: string }> };
-
-const patchSchema = z.object({
-  question: z.string().trim().min(1).max(500).optional(),
-  answer: z.string().trim().min(1).max(4000).optional(),
-  content: z.string().trim().min(1).max(8000).optional(),
-});
 
 export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   if (session.politica["agente.conocimiento.editar"] !== "organizacion") {
     return apiError(403, "forbidden", "Solo quien administra puede editar el conocimiento del agente");
   }
   const { id } = await ctx.params;
-  const body = await parseBody(req, patchSchema);
-  if (!body.ok) return body.response;
+  let raw: unknown;
+  try {
+    raw = await req.json();
+  } catch {
+    return apiError(422, "invalid_body", "El body debe ser JSON válido");
+  }
 
   const db = getDb();
+  const donde = scoped(schema.kbEntry.organizationId, session.organizationId, eq(schema.kbEntry.id, id));
+  const [actual] = await db.select({ kind: schema.kbEntry.kind }).from(schema.kbEntry).where(donde);
+  if (!actual) return apiError(404, "not_found", "Entrada no encontrada");
+
+  // Solo propiedades válidas para el tipo GUARDADO; el tipo y el id nunca cambian.
+  const validado = validarCambioKb(actual.kind, raw);
+  if (!validado.ok) return apiError(422, "invalid_body", validado.detalle);
+  const { kind: _kind, ...campos } = validado.cambio;
+
   const updated = await db
     .update(schema.kbEntry)
-    .set({ ...body.data, updatedAt: new Date() })
-    .where(
-      scoped(
-        schema.kbEntry.organizationId,
-        session.organizationId,
-        eq(schema.kbEntry.id, id)
-      )
-    )
+    .set({ ...campos, updatedAt: new Date() })
+    .where(donde)
     .returning();
   if (!updated[0]) return apiError(404, "not_found", "Entrada no encontrada");
   return Response.json({ entry: updated[0] });

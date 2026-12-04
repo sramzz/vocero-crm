@@ -20,7 +20,7 @@ QA usa dos organizaciones desechables, un propietario, un supervisor y un operad
 
 | Hecha | ID y dependencia | Cambio acotado | Prueba de aceptación |
 |---|---|---|---|
-| [ ] | C01 · inicio | Añadir los campos de reserva aprobados y la modalidad histórica con migración Drizzle aditiva. | Sembrar una cita Google antigua, una Zoom y un bloqueo. Tras migrar y arrancar de nuevo deben existir los mismos tres IDs. La cita Google conserva su modalidad con Meet, Zoom conserva su enlace y el bloqueo continúa sin evento externo. |
+| [x] | C01 · inicio | Añadir los campos de reserva aprobados y la modalidad histórica con migración Drizzle aditiva. | Sembrar una cita Google antigua, una Zoom y un bloqueo. Tras migrar y arrancar de nuevo deben existir los mismos tres IDs. La cita Google conserva su modalidad con Meet, Zoom conserva su enlace y el bloqueo continúa sin evento externo. |
 | [ ] | C09 · C01 | Guardar el valor de Meet por organización en los ajustes de Agenda y validar en el servidor que solo lo cambie el propietario. | El propietario cambia «Con Meet» a «Sin Meet» y vuelve a leerlo. El supervisor y el operador reciben 403 si intentan cambiar ese campo. La segunda organización mantiene su valor. |
 | [ ] | C10 · C09 | Añadir el control de valor predeterminado en Ajustes → Agenda cuando el conector es Google. | Alternar las dos opciones, guardar y recargar. Cambiar otro ajuste conserva la preferencia y las reservas anteriores. |
 | [ ] | C02a · C09 | Resolver y guardar la modalidad en el servicio de alta manual. | Con distinto horario para cada prueba, verificar (predeterminado, petición → guardado): sí, omitido → sí; no, omitido → no; sí, false → no; no, true → sí. |
@@ -45,7 +45,7 @@ QA usa dos organizaciones desechables, un propietario, un supervisor y un operad
 
 | Hecha | ID y dependencia | Cambio acotado | Prueba de aceptación |
 |---|---|---|---|
-| [ ] | S01a · inicio | Añadir la marca de retiro de sede en una migración aditiva. | Aplicar a Centro y Norte existentes. Ambas siguen activas y conservan sus IDs y la sede predeterminada. |
+| [x] | S01a · inicio | Añadir la marca de retiro de sede en una migración aditiva. | Aplicar a Centro y Norte existentes. Ambas siguen activas y conservan sus IDs y la sede predeterminada. |
 | [ ] | S01b · S01a | Filtrar las lecturas operativas manteniendo la lectura histórica. | Con Norte retirada en el fixture, el selector operativo ofrece solo Centro. Un supervisor autorizado conserva el nombre Norte en su informe previo; una organización distinta sigue sin acceso. |
 | [ ] | S02a · S01a | Calcular los bloqueos de configuración de la sede: número dedicado, reglas territoriales y adscripciones activas. | Crear una sola dependencia por ensayo y quitarla. Su contador pasa de 0 a 1 y vuelve a 0. Una adscripción únicamente histórica no bloquea. |
 | [ ] | S02b · S01a | Contar contactos actuales, trabajo y citas pendientes vinculados a la sede. | Preparar un importado sin hilo, un hilo con trabajo pendiente y una cita futura. Verificar cada categoría contra los IDs sembrados. Un tramo cerrado cuyo contacto ya cambió de sede no suma un contacto actual al origen. |
@@ -63,7 +63,7 @@ QA usa dos organizaciones desechables, un propietario, un supervisor y un operad
 
 | Hecha | ID y dependencia | Cambio acotado | Prueba de aceptación |
 |---|---|---|---|
-| [ ] | M01 · inicio | Introducir fecha de retiro en membresía y filtrar el directorio. | Antes de aplicar una baja definitiva, los miembros inactivos heredados siguen visibles y reactivables. |
+| [x] | M01 · inicio | Introducir fecha de retiro en membresía y filtrar el directorio. | Antes de aplicar una baja definitiva, los miembros inactivos heredados siguen visibles y reactivables. |
 | [ ] | M02 · M01 | Implementar DELETE solo para propietario y miembro inactivo de la organización. | Activo da 409, supervisor 403 y objeto ajeno 404 bajo propietario. Segunda petición sobre el ya retirado devuelve éxito. |
 | [ ] | M03a · M02 | Aplicar el retiro a reactivación y edición, incluida la carrera con DELETE. | Ejecutar reactivación y retiro del mismo inactivo en paralelo. Si gana reactivación, DELETE responde 409. Si gana retiro, reactivar falla y el miembro sigue retirado. |
 | [ ] | M03b · M02 | Excluir una membresía retirada de la resolución de acceso y del reparto. | En una sesión que pertenecía al retirado, la API no concede acceso a la organización. Desde el propietario, comprobar que no figura como candidato. El propietario sigue viendo el nombre del retirado en la nota histórica y la cuenta de control puede recibir trabajo. |
@@ -73,10 +73,10 @@ QA usa dos organizaciones desechables, un propietario, un supervisor y un operad
 
 | Hecha | ID y dependencia | Cambio acotado | Prueba de aceptación |
 |---|---|---|---|
-| [ ] | B01 · inicio | Comprobar el PATCH actual y validar campos según tipo de entrada. | Cambiar respuesta de P/R conserva pregunta, ID y tipo. Contenido vacío o de otro tipo da 422; sin permiso da 403. |
-| [ ] | B02 · B01 | Incorporar Editar/Guardar/Cancelar a preguntas y respuestas. | Pulsar «Editar» junto a la papelera, cambiar solo la pregunta y recargar. Verificar la nueva pregunta, la respuesta original y el mismo ID. La edición hace un PATCH sin borrar ni recrear la entrada. Cancelar otra edición conserva el original y no realiza petición de escritura. |
-| [ ] | B03 · B02 | Reutilizar el editor para bloques de texto y mostrar error recuperable. | Editar «Horario de prueba», interrumpir el PATCH en el navegador y pulsar Guardar. El error deja el texto en el editor; al recuperar la conexión, Guardar actualiza la misma fila una vez. |
-| [ ] | B04 · B03 | Añadir al guion la lectura posterior por el cerebro y una cuenta sin permiso. | Cambiar «¿Abren?» por «¿A qué hora abren?». El campo kb contiene la pregunta nueva una vez y «A las 9» antes del bloque. Tras recargar, el contador de caracteres aumenta. Como operador, «Editar» está oculto y el PATCH devuelve 403. |
+| [x] | B01 · inicio | Comprobar el PATCH actual y validar campos según tipo de entrada. | Cambiar respuesta de P/R conserva pregunta, ID y tipo. Contenido vacío o de otro tipo da 422; sin permiso da 403. |
+| [x] | B02 · B01 | Incorporar Editar/Guardar/Cancelar a preguntas y respuestas. | Pulsar «Editar» junto a la papelera, cambiar solo la pregunta y recargar. Verificar la nueva pregunta, la respuesta original y el mismo ID. La edición hace un PATCH sin borrar ni recrear la entrada. Cancelar otra edición conserva el original y no realiza petición de escritura. |
+| [x] | B03 · B02 | Reutilizar el editor para bloques de texto y mostrar error recuperable. | Editar «Horario de prueba», interrumpir el PATCH en el navegador y pulsar Guardar. El error deja el texto en el editor; al recuperar la conexión, Guardar actualiza la misma fila una vez. |
+| [x] | B04 · B03 | Añadir al guion la lectura posterior por el cerebro y una cuenta sin permiso. | Cambiar «¿Abren?» por «¿A qué hora abren?». El campo kb contiene la pregunta nueva una vez y «A las 9» antes del bloque. Tras recargar, el contador de caracteres aumenta. Como operador, «Editar» está oculto y el PATCH devuelve 403. |
 
 ## Cierre
 
