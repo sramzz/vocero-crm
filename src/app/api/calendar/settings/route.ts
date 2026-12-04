@@ -49,6 +49,7 @@ const putSchema = z.object({
     })
     .optional(),
   meetingLink: z.string().nullish(),
+  googleMeetPorDefecto: z.boolean().optional(),
 });
 
 /**
@@ -64,6 +65,16 @@ export const PUT = withAuth(async (session, req: Request) => {
   }
   const body = await parseBody(req, putSchema);
   if (!body.ok) return body.response;
+
+  // 069: «Con Meet / Sin Meet» por defecto lo cambia solo el propietario
+  // activo. Reenviar el valor vigente (la pantalla manda el formulario entero)
+  // no es un cambio.
+  if (body.data.googleMeetPorDefecto !== undefined && session.role !== "owner") {
+    const vigente = await getSettings(session.organizationId);
+    if (body.data.googleMeetPorDefecto !== vigente.googleMeetPorDefecto) {
+      return apiError(403, "forbidden", "Solo el propietario cambia si las citas llevan Google Meet por defecto");
+    }
+  }
 
   try {
     const settings = await upsertSettings(session.organizationId, {

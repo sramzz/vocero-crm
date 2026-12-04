@@ -68,6 +68,19 @@ re-lee el evento; y si aun así no llegó, la cita se entrega con el evento
 creado y el enlace pendiente — reintentarlo **re-lee ese mismo evento**, nunca
 crea uno duplicado en tu calendario.
 
+**Con Meet o sin Meet (069).** El propietario elige en Ajustes → Agenda si las
+citas nuevas llevan Meet por defecto (`googleMeetPorDefecto`, «Con Meet» al
+actualizar), y cada cita puede decidirlo: quien agenda desde el hilo, o el
+cerebro con `includeGoogleMeet` (omitirlo aplica el valor del negocio; `false`
+lo desactiva). **Sin Meet** el evento se crea con título, descripción,
+ubicación y hora, sin solicitar conferencia: no hay enlace que esperar ni que
+enviar al cliente. **Nunca se agregan invitados ni se mandan invitaciones por
+correo.** La identidad del evento (`external_event_id`) se asigna y se guarda
+antes de llamar a Google; si el evento se creó pero la respuesta se perdió, el
+reintento recibe 409 y recupera ese mismo evento. Si Calendar falla, la cita
+queda guardada con «falta sincronizar Calendar» (`calendarSyncPending`), un
+estado distinto del enlace pendiente, y se reintenta desde Citas.
+
 ## Qué pasa cuando el proveedor falla
 
 Nada que te cueste una cita. El orden es deliberado: **primero se escribe la

@@ -1,12 +1,20 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { addDaysISO } from "@/lib/time/slots";
 import { dayHeading, groupSlotsByDay, type DaySlot } from "@/lib/time/calendar";
 import { cn } from "@/lib/utils";
 
+/** 069 — lo que el diálogo de agendar necesita saber del negocio. */
+export const opcionesAgenda = z.object({
+  connector: z.string(),
+  googleMeetPorDefecto: z.boolean(),
+});
+export type OpcionesAgenda = z.infer<typeof opcionesAgenda>;
+
 const disponibilidad = z.object({
+  opciones: opcionesAgenda.optional(),
   slots: z.array(z.object({ startUtc: z.string(), dayIso: z.string(), time: z.string() })),
 });
 
@@ -20,6 +28,7 @@ export function SelectorHorario({
   onCancel,
   onDayChange,
   onPick,
+  onOpciones,
 }: {
   titulo: string;
   sinHuecos: string;
@@ -29,10 +38,14 @@ export function SelectorHorario({
   onCancel?: () => void;
   onDayChange?: () => void;
   onPick: (slot: DaySlot) => void;
+  /** Con la misma lectura de huecos llegan el conector y el Meet por defecto. */
+  onOpciones?: (opciones: OpcionesAgenda) => void;
 }) {
   const [slots, setSlots] = useState<DaySlot[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [day, setDay] = useState<string | null>(null);
+  const onOpcionesRef = useRef(onOpciones);
+  onOpcionesRef.current = onOpciones;
 
   useEffect(() => {
     // Cerrar el panel (o cambiar de cita) cancela la consulta en vuelo.
@@ -41,8 +54,10 @@ export function SelectorHorario({
       try {
         const respuesta = await fetch("/api/calendar/availability", { signal: abort.signal });
         if (!respuesta.ok) throw new Error("Agenda no disponible");
-        const { slots } = disponibilidad.parse(await respuesta.json());
-        if (!abort.signal.aborted) setSlots(slots);
+        const { slots, opciones } = disponibilidad.parse(await respuesta.json());
+        if (abort.signal.aborted) return;
+        if (opciones) onOpcionesRef.current?.(opciones);
+        setSlots(slots);
       } catch {
         if (abort.signal.aborted) return;
         setFailed(true);

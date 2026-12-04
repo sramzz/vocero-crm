@@ -4,12 +4,20 @@ import Link from "next/link";
 import { CalendarPlus } from "lucide-react";
 import { useRef, useState } from "react";
 import { z } from "zod";
-import { SelectorHorario } from "@/components/bookings/selector-horario";
+import { SelectorHorario, type OpcionesAgenda } from "@/components/bookings/selector-horario";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import type { DaySlot } from "@/lib/time/calendar";
 import type { ConversationDto } from "@/lib/types";
 
-const confirmacion = z.object({ label: z.string(), linkPending: z.boolean() });
+const confirmacion = z.object({
+  label: z.string(),
+  linkPending: z.boolean(),
+  calendarSyncPending: z.boolean().optional(),
+});
 const fallo = z.object({ error: z.object({ message: z.string() }) });
 
 export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
@@ -20,9 +28,32 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
   const [revision, setRevision] = useState(0);
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 069: lo que se copia al evento de Calendar. El borrador vive aquí y no en el
+  // selector: si el horario se ocupa y se elige otro, los textos siguen.
+  const [opciones, setOpciones] = useState<OpcionesAgenda | null>(null);
+  const [meet, setMeet] = useState(true);
+  const meetInicial = useRef(false);
+  const [titulo, setTitulo] = useState("");
+  const [ubicacion, setUbicacion] = useState("");
+  const [descripcion, setDescripcion] = useState("");
   const [cita, setCita] = useState<(z.infer<typeof confirmacion> & { dia: string }) | null>(null);
 
+  function recibirOpciones(recibidas: OpcionesAgenda) {
+    setOpciones(recibidas);
+    // Cada cita empieza con el valor del propietario; una relectura tras un
+    // conflicto de horario no pisa lo que la persona ya decidió.
+    if (!meetInicial.current) {
+      meetInicial.current = true;
+      setMeet(recibidas.googleMeetPorDefecto);
+    }
+  }
+
   function abrir() {
+    meetInicial.current = false;
+    setOpciones(null);
+    setTitulo("");
+    setUbicacion("");
+    setDescripcion("");
     setSeleccion(null);
     setCita(null);
     setError(null);
@@ -40,7 +71,13 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ kind: "session", contactId: hilo.contact.id,
-          conversationId: hilo.id, startUtc: seleccion.startUtc }),
+          conversationId: hilo.id, startUtc: seleccion.startUtc,
+          ...(opciones?.connector === "google" && {
+            includeGoogleMeet: meet,
+            ...(titulo.trim() && { title: titulo.trim() }),
+            ...(ubicacion.trim() && { location: ubicacion.trim() }),
+            ...(descripcion.trim() && { notes: descripcion.trim() }),
+          }) }),
       });
       const datos: unknown = await respuesta.json().catch(() => null);
       if (!respuesta.ok) {
@@ -78,11 +115,49 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
         </header>
         {abierto && !cita && (
           <SelectorHorario key={revision} titulo="Elige un horario" sinHuecos="No hay horarios disponibles."
-            elegido={seleccion?.startUtc ?? ""} busy={ocupado} onDayChange={() => setSeleccion(null)} onPick={setSeleccion} />
+            elegido={seleccion?.startUtc ?? ""} busy={ocupado} onDayChange={() => setSeleccion(null)} onPick={setSeleccion}
+            onOpciones={recibirOpciones} />
+        )}
+        {abierto && !cita && opciones?.connector === "google" && (
+          <section className="space-y-3 border-b p-4" aria-label="Detalles del evento en Google Calendar">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium">Añadir Google Meet</p>
+                <p className="text-xs text-text-3">
+                  {meet ? "La cita llevará un enlace de videollamada."
+                    : "Sin videollamada: el evento se crea sin enlace."}
+                </p>
+              </div>
+              <Switch label="Añadir Google Meet" checked={meet} onCheckedChange={setMeet} disabled={ocupado} />
+            </div>
+            <p className="text-xs text-text-3">
+              Lo que escribas se copia al evento de Google Calendar. No se invita a nadie por correo.
+            </p>
+            <div className="space-y-1.5">
+              <Label htmlFor="agendar-titulo">Título del evento</Label>
+              <Input id="agendar-titulo" maxLength={200} value={titulo} disabled={ocupado}
+                onChange={(e) => setTitulo(e.target.value)}
+                placeholder={`Cita — ${hilo.contact.name}`} />
+              <p className="text-xs text-text-3">Aparece como el título en Calendar. Vacío usa «Cita — nombre».</p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="agendar-ubicacion">Ubicación del evento</Label>
+              <Input id="agendar-ubicacion" maxLength={200} value={ubicacion} disabled={ocupado}
+                onChange={(e) => setUbicacion(e.target.value)} placeholder="Opcional" />
+              <p className="text-xs text-text-3">Aparece en el campo «Ubicación» de Calendar.</p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="agendar-descripcion">Descripción del evento</Label>
+              <Textarea id="agendar-descripcion" rows={3} value={descripcion} disabled={ocupado}
+                onChange={(e) => setDescripcion(e.target.value)} placeholder="Opcional" />
+              <p className="text-xs text-text-3">Aparece en la descripción del evento en Calendar y en las notas de la cita.</p>
+            </div>
+          </section>
         )}
         {cita && (
           <div role="status" className="space-y-2 p-4 text-sm">
             <p className="font-medium">Cita agendada · {cita.label}</p>
+            {cita.calendarSyncPending && <p>Calendar aún no recibió el evento. Puedes reintentarlo desde Citas.</p>}
             {cita.linkPending && <p>El enlace aún está pendiente. Puedes reintentarlo desde Citas.</p>}
             <Link className="font-medium text-brand-ink underline" href={`/bookings?vista=semana&fecha=${cita.dia}`}>
               Ver en Citas

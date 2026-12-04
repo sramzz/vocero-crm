@@ -6,6 +6,7 @@ import {
   createSessionBooking,
   rescheduleForConversation,
 } from "@/server/agenda/service";
+import { camposCitaShape } from "@/server/agenda/modalidad";
 import { bookingErrorResponse, bookingPayload } from "@/server/agenda/http";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +27,9 @@ export const dynamic = "force-dynamic";
 const createSchema = z.object({
   conversationId: z.string().min(1),
   startUtc: z.string().min(1),
+  /** Descripción visible del evento de Calendar. */
   notes: z.string().nullish(),
+  ...camposCitaShape,
 });
 
 const rescheduleSchema = z.object({
@@ -47,6 +50,9 @@ export async function POST(req: Request) {
       conversationId: body.data.conversationId,
       startUtc: body.data.startUtc,
       notes: body.data.notes ?? null,
+      includeGoogleMeet: body.data.includeGoogleMeet,
+      title: body.data.title,
+      location: body.data.location,
       source: "ai",
       // La regla innegociable: el agente solo reserva lo que ya ofreció.
       requireOffer: true,

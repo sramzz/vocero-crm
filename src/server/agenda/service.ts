@@ -25,6 +25,11 @@ import { ConnectorError } from "@/server/agenda/connectors/types";
 import { moveLeadToStage } from "@/server/leads/stage-history";
 import { publish } from "@/server/events/bus";
 import type { TransaccionEquipo } from "@/server/equipo/bloqueo";
+import {
+  eventoIdDeCita,
+  pideVideollamada,
+  resolverModalidad,
+} from "@/server/agenda/modalidad";
 
 /**
  * 015 — Ciclo de vida de la cita y las dos reglas INNEGOCIABLES:
@@ -89,7 +94,17 @@ export async function createSessionBooking(input: {
   conversationId?: string | null;
   /** Camino manual del operador. */
   contactId?: string | null;
+  /** Descripción visible del evento. */
   notes?: string | null;
+  /**
+   * 069 — `true`/`false` explícitos ganan; omitido ⇒ el valor de la
+   * organización. Solo con el conector Google (si no, 422).
+   */
+  includeGoogleMeet?: boolean | null;
+  /** 069 — resumen del evento; vacío ⇒ «Cita — nombre». */
+  title?: string | null;
+  /** 069 — ubicación del evento. */
+  location?: string | null;
   /**
    * true ⇒ exige que el instante figure entre los ofrecidos a la conversación
    * (agente/bot). El operador elige de la disponibilidad que está viendo, así
@@ -103,6 +118,20 @@ export async function createSessionBooking(input: {
 
   if (Number.isNaN(Date.parse(input.startUtc))) {
     throw new BookingError("invalid", "Instante inválido");
+  }
+
+  // 069: la modalidad se resuelve AQUÍ, una sola vez, antes de tocar nada: una
+  // opción inválida no consume el horario ni crea cita.
+  const modalidad = resolverModalidad({
+    connector: settings.connector,
+    explicita: input.includeGoogleMeet,
+    predeterminadaOrg: settings.googleMeetPorDefecto,
+  });
+  if (!modalidad) {
+    throw new BookingError(
+      "invalid",
+      "La opción de Google Meet solo aplica cuando el conector de la agenda es Google"
+    );
   }
 
   // Contexto de la conversación: contacto y si es del Laboratorio.
@@ -182,10 +211,15 @@ export async function createSessionBooking(input: {
 
   let booking: BookingRow;
   try {
+    const id = newId("booking");
+    // Una cita de Google real nace con el evento por crear y con su identidad
+    // idempotente ya asignada: si el proceso muere o la respuesta se pierde, el
+    // reintento sabe qué evento buscar. Las de prueba jamás llegan al proveedor.
+    const sincronizaGoogle = settings.connector === "google" && !isTest;
     const inserted = await db
       .insert(schema.booking)
       .values({
-        id: newId("booking"),
+        id,
         organizationId: input.organizationId,
         kind: "session",
         source: input.source === "ai" ? "ai" : "manual",
@@ -199,6 +233,11 @@ export async function createSessionBooking(input: {
         connector: settings.connector,
         isTest,
         notes: input.notes ?? null,
+        incluyeGoogleMeet: modalidad.incluyeGoogleMeet,
+        titulo: input.title?.trim() || null,
+        ubicacion: input.location?.trim() || null,
+        calendarSyncPending: sincronizaGoogle,
+        externalEventId: sincronizaGoogle ? eventoIdDeCita(id) : null,
       })
       .returning();
     booking = inserted[0]!;
@@ -328,13 +367,17 @@ export async function rescheduleBooking(input: {
   // Mover la reunión en el proveedor conserva el enlace: es la MISMA reunión,
   // en otra hora. Un fallo aquí no deshace nada — el enlace anterior sigue
   // sirviendo en la práctica.
-  await withConnector(next, settings, async (conn, externalRef) => {
-    await conn.updateMeeting(externalRef, {
-      startUtc: slot.startUtc,
-      durationMinutes: next.durationMinutes,
-      timezone: settings.timezone,
+  // Con el evento aún por confirmar no hay nada que mover: el reintento de la
+  // sincronización ya lo crea (o lo recupera) en la hora nueva.
+  if (next.externalRef) {
+    await withConnector(next, settings, async (conn, externalRef) => {
+      await conn.updateMeeting(externalRef, {
+        startUtc: slot.startUtc,
+        durationMinutes: next.durationMinutes,
+        timezone: settings.timezone,
+      });
     });
-  });
+  }
 
   publish(input.organizationId, {
     type: "booking.updated",
@@ -470,8 +513,10 @@ export async function markBookingStatus(input: {
 }
 
 /**
- * Reintenta la entrega de una cita que quedó sin enlace porque el proveedor
- * falló. Habla con el conector con el que NACIÓ la cita, no con el activo.
+ * Reintenta la entrega de una cita que quedó sin enlace (o sin evento en
+ * Calendar) porque el proveedor falló. Habla con el conector con el que NACIÓ
+ * la cita, no con el activo, y reutiliza el evento que ya existe: nunca crea un
+ * segundo.
  *
  * Sin esto, un hipo del proveedor sería una pérdida silenciosa que nadie
  * repara — que es exactamente lo que pasa hoy en el fork.
@@ -480,14 +525,32 @@ export async function retryMeetingLink(input: {
   organizationId: string;
   bookingId: string;
 }): Promise<BookingResult> {
+  return reintentarEntrega(input, (b) => b.linkPending || b.calendarSyncPending,
+    "Esta cita no tiene un enlace pendiente");
+}
+
+/** 069 — Reintenta crear el EVENTO de Calendar que falló (con o sin Meet). */
+export async function retryCalendarSync(input: {
+  organizationId: string;
+  bookingId: string;
+}): Promise<BookingResult> {
+  return reintentarEntrega(input, (b) => b.calendarSyncPending,
+    "Esta cita no tiene la sincronización con Calendar pendiente");
+}
+
+async function reintentarEntrega(
+  input: { organizationId: string; bookingId: string },
+  elegible: (b: BookingRow) => boolean,
+  mensaje: string
+): Promise<BookingResult> {
   const settings = await getSettings(input.organizationId);
   const delivered = await getDb().transaction(async (tx) => {
     const [booking] = await tx.select().from(schema.booking)
       .where(scoped(schema.booking.organizationId, input.organizationId, eq(schema.booking.id, input.bookingId)))
       .for("update");
     if (!booking) throw new BookingError("not_found", "Cita no encontrada");
-    if (!booking.linkPending || booking.status === "cancelada") {
-      throw new BookingError("invalid", "Esta cita no tiene un enlace pendiente");
+    if (!elegible(booking) || booking.status === "cancelada") {
+      throw new BookingError("invalid", mensaje);
     }
     const contactName = booking.contactId ? await getContactName(input.organizationId, booking.contactId) : "";
     return deliverMeeting(booking, settings, contactName, tx);
@@ -520,6 +583,9 @@ async function deliverMeeting(
 ): Promise<BookingRow> {
   if (booking.isTest) return booking;
   const connectorId = (booking.connector ?? settings.connector) as ConnectorId;
+  const esGoogle = connectorId === "google";
+  // 069: «enlace pendiente» solo existe para una cita que pidió videollamada.
+  const pideVideo = pideVideollamada(booking, settings.connector);
 
   try {
     const conn = await bindConnector(
@@ -531,24 +597,34 @@ async function deliverMeeting(
     // Si la cita YA tiene reunión, esto es un reintento: se vuelve a leer, no
     // se crea otra. Sin esta rama, reintentar el enlace de un evento de Google
     // dejaría al dueño con dos citas en su calendario.
-    const meeting =
-      booking.externalRef && conn.refreshMeeting
-        ? await conn.refreshMeeting(booking.externalRef)
-        : await conn.createMeeting({
-            topic: contactName ? `Cita — ${contactName}` : "Cita",
-            startUtc: booking.scheduledAt.toISOString(),
-            durationMinutes: booking.durationMinutes,
-            timezone: settings.timezone,
-            notes: booking.notes ?? undefined,
-          });
+    let meeting: { externalId: string | null; joinUrl: string | null };
+    if (booking.externalRef && !(pideVideo && conn.refreshMeeting)) {
+      // Evento ya sincronizado y nada que leer (sin Meet, o conector sin lectura).
+      meeting = { externalId: booking.externalRef, joinUrl: booking.meetingLink };
+    } else if (booking.externalRef && conn.refreshMeeting) {
+      meeting = await conn.refreshMeeting(booking.externalRef);
+    } else {
+      meeting = await conn.createMeeting({
+        topic: booking.titulo?.trim() ||
+          (contactName ? `Cita — ${contactName}` : "Cita"),
+        startUtc: booking.scheduledAt.toISOString(),
+        durationMinutes: booking.durationMinutes,
+        timezone: settings.timezone,
+        notes: booking.notes ?? undefined,
+        location: booking.ubicacion ?? undefined,
+        eventId: esGoogle ? booking.externalEventId ?? undefined : undefined,
+        includeConference: esGoogle ? pideVideo : undefined,
+      });
+    }
 
     return await persistDelivery(booking, {
       externalRef: meeting.externalId ?? booking.externalRef,
       meetingLink: meeting.joinUrl,
       // Un conector que promete enlace por cita y no lo trajo todavía deja la
       // cita "sin enlace" — reintentable. `enlace-fijo` sin sala configurada,
-      // en cambio, no tiene nada pendiente: simplemente no hay enlace.
-      linkPending: CONNECTOR_META[connectorId].perBookingLink && !meeting.joinUrl,
+      // y una cita de Google sin Meet, en cambio, no tienen nada pendiente.
+      linkPending: pideVideo && CONNECTOR_META[connectorId].perBookingLink && !meeting.joinUrl,
+      calendarSyncPending: false,
     }, db);
   } catch (err) {
     console.warn(
@@ -559,13 +635,16 @@ async function deliverMeeting(
         () => {}
       );
     }
-    // La cita ya existe y se queda: el enlace es lo único que falta. Se
-    // conserva la referencia externa si ya la había, para que el reintento
-    // sepa que no debe crear otra reunión.
+    // La cita ya existe y se queda. Se conserva la referencia externa si ya la
+    // había, para que el reintento sepa que no debe crear otra reunión. El
+    // estado de Calendar (falta el evento) y el del enlace (falta el Meet) son
+    // independientes: una cita sin Meet puede faltar de sincronizar sin tener
+    // jamás un enlace pendiente.
     return await persistDelivery(booking, {
       externalRef: booking.externalRef,
-      meetingLink: null,
-      linkPending: true,
+      meetingLink: booking.meetingLink,
+      linkPending: pideVideo,
+      calendarSyncPending: esGoogle && !booking.externalRef,
     }, db);
   }
 }
@@ -576,6 +655,7 @@ async function persistDelivery(
     externalRef: string | null;
     meetingLink: string | null;
     linkPending: boolean;
+    calendarSyncPending: boolean;
   },
   db: TransaccionEquipo | ReturnType<typeof getDb>
 ): Promise<BookingRow> {
@@ -604,15 +684,21 @@ async function withConnector(
     externalRef: string
   ) => Promise<void>
 ): Promise<void> {
-  if (booking.isTest || !booking.externalRef) return;
+  if (booking.isTest) return;
   const connectorId = (booking.connector ?? settings.connector) as ConnectorId;
+  // Una cita de Google con el evento por confirmar (respuesta perdida) puede
+  // tenerlo ya creado bajo su identidad idempotente: cancelar debe borrarlo.
+  const externalRef =
+    booking.externalRef ??
+    (connectorId === "google" && booking.calendarSyncPending ? booking.externalEventId : null);
+  if (!externalRef) return;
   try {
     const conn = await bindConnector(
       booking.organizationId,
       connectorId,
       settings
     );
-    await run(conn, booking.externalRef);
+    await run(conn, externalRef);
   } catch (err) {
     console.warn(`[agenda] efecto en ${connectorId} falló: ${err}`);
     if (err instanceof ConnectorError && err.isAuthError) {

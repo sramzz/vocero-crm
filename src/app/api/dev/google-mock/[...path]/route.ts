@@ -23,9 +23,27 @@ type Ctx = { params: Promise<{ path: string[] }> };
 
 const TOKEN = "google-token-de-mentira";
 const configuracionSchema = z.object({
-  lecturasPendientes: z.number().int().min(0).max(100),
+  lecturasPendientes: z.number().int().min(0).max(100).optional(),
   rechazarCredenciales: z.boolean().default(false),
+  /** 069 — las próximas N altas responden 500 SIN crear el evento. */
+  fallarAntesDeCrear: z.number().int().min(0).max(100).optional(),
+  /** 069 — las próximas N altas CREAN el evento y luego responden 500. */
+  perderRespuesta: z.number().int().min(0).max(100).optional(),
 });
+
+/** El alfabeto que exige Google al id de un evento nuevo: base32hex, 5–1024. */
+const ID_GOOGLE = /^[a-v0-9]{5,1024}$/;
+
+type CuerpoEvento = {
+  id?: string;
+  summary?: string;
+  description?: string;
+  location?: string;
+  start?: { dateTime?: string };
+  end?: { dateTime?: string };
+  conferenceData?: { createRequest?: { requestId?: string } };
+  attendees?: unknown;
+};
 
 export async function POST(req: Request, ctx: Ctx) {
   const denied = mockGuard();
@@ -52,8 +70,16 @@ export async function POST(req: Request, ctx: Ctx) {
     const config = await parseBody(req, configuracionSchema);
     if (!config.ok) return config.response;
     const estado = googleMockState();
-    estado.conferenceDelayReads = config.data.lecturasPendientes;
+    if (config.data.lecturasPendientes !== undefined) {
+      estado.conferenceDelayReads = config.data.lecturasPendientes;
+    }
     estado.rechazarCredenciales = config.data.rechazarCredenciales;
+    if (config.data.fallarAntesDeCrear !== undefined) {
+      estado.fallarAntesDeCrear = config.data.fallarAntesDeCrear;
+    }
+    if (config.data.perderRespuesta !== undefined) {
+      estado.perderRespuesta = config.data.perderRespuesta;
+    }
     return Response.json({ ok: true });
   }
 
@@ -62,28 +88,67 @@ export async function POST(req: Request, ctx: Ctx) {
     const unauthorized = requireToken(req);
     if (unauthorized) return unauthorized;
 
-    const body = (await req.json().catch(() => ({}))) as {
-      summary?: string;
-      start?: { dateTime?: string };
-      end?: { dateTime?: string };
-    };
+    const body = (await req.json().catch(() => ({}))) as CuerpoEvento;
+    const url = new URL(req.url);
     const state = googleMockState();
-    const id = `evt_${state.nextId++}`;
+    state.inserts += 1;
+
+    if (state.fallarAntesDeCrear > 0) {
+      state.fallarAntesDeCrear -= 1;
+      return Response.json({ error: { code: 500, message: "Backend Error" } }, { status: 500 });
+    }
+
+    const clientSuppliedId = typeof body.id === "string";
+    if (clientSuppliedId && !ID_GOOGLE.test(body.id!)) {
+      return Response.json(
+        { error: { code: 400, message: "Invalid resource id value." } },
+        { status: 400 }
+      );
+    }
+    const id = clientSuppliedId ? body.id! : `evt_${state.nextId++}`;
+    if (state.events.has(id)) {
+      state.conflicts += 1;
+      return Response.json(
+        { error: { code: 409, message: "The requested identifier already exists." } },
+        { status: 409 }
+      );
+    }
+    // Como Google: la conferencia solo se crea si viaja la petición Y
+    // `conferenceDataVersion=1`; sin lo segundo se ignora en silencio.
+    const conferenceRequested =
+      Boolean(body.conferenceData?.createRequest) &&
+      url.searchParams.get("conferenceDataVersion") === "1";
     state.events.set(id, {
       id,
       summary: body.summary ?? "",
+      description: body.description ?? null,
+      location: body.location ?? null,
       start: body.start?.dateTime ?? "",
       end: body.end?.dateTime ?? "",
+      conferenceRequested,
+      conferenceRequestId: body.conferenceData?.createRequest?.requestId ?? null,
+      attendeesPresent: body.attendees !== undefined || url.searchParams.has("sendUpdates"),
+      sendUpdates: url.searchParams.get("sendUpdates"),
+      clientSuppliedId,
+      conferenceInPatch: false,
       reads: 0,
       meetLink: null,
       updates: 0,
     });
+
+    if (state.perderRespuesta > 0) {
+      // «Evento creado, respuesta perdida»: el evento quedó, el cliente no lo sabe.
+      state.perderRespuesta -= 1;
+      return Response.json({ error: { code: 500, message: "Backend Error" } }, { status: 500 });
+    }
     // Sin enlace todavía: la conferencia se está creando. Es el
     // comportamiento real de Google y por eso el conector re-lee.
     return Response.json({
       id,
       summary: body.summary,
-      conferenceData: { createRequest: { status: { statusCode: "pending" } } },
+      ...(conferenceRequested
+        ? { conferenceData: { createRequest: { status: { statusCode: "pending" } } } }
+        : {}),
     });
   }
 
@@ -114,19 +179,25 @@ export async function GET(req: Request, ctx: Ctx) {
 
   const state = googleMockState();
   event.reads += 1;
-  if (!event.meetLink && event.reads > state.conferenceDelayReads) {
+  if (event.conferenceRequested && !event.meetLink && event.reads > state.conferenceDelayReads) {
     event.meetLink = `https://meet.google.mock/${event.id}`;
   }
 
   return Response.json({
     id: event.id,
     summary: event.summary,
-    conferenceData: event.meetLink
+    description: event.description ?? undefined,
+    location: event.location ?? undefined,
+    ...(event.conferenceRequested
       ? {
-          createRequest: { status: { statusCode: "success" } },
-          entryPoints: [{ entryPointType: "video", uri: event.meetLink }],
+          conferenceData: event.meetLink
+            ? {
+                createRequest: { status: { statusCode: "success" } },
+                entryPoints: [{ entryPointType: "video", uri: event.meetLink }],
+              }
+            : { createRequest: { status: { statusCode: "pending" } } },
         }
-      : { createRequest: { status: { statusCode: "pending" } } },
+      : {}),
   });
 }
 
@@ -140,12 +211,13 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const event = eventFrom(path);
   if (!event) return new Response(null, { status: 404 });
 
-  const body = (await req.json().catch(() => ({}))) as {
-    start?: { dateTime?: string };
-    end?: { dateTime?: string };
-  };
+  const body = (await req.json().catch(() => ({}))) as CuerpoEvento;
   if (body.start?.dateTime) event.start = body.start.dateTime;
   if (body.end?.dateTime) event.end = body.end.dateTime;
+  if (body.summary !== undefined) event.summary = body.summary;
+  if (body.description !== undefined) event.description = body.description;
+  if (body.location !== undefined) event.location = body.location;
+  if (body.conferenceData) event.conferenceInPatch = true;
   event.updates += 1;
   // El evento se movió: su enlace de Meet es el mismo.
   return Response.json({ id: event.id });

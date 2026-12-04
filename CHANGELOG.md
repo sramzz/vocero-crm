@@ -9,6 +9,15 @@ imagen `ghcr.io/kevinrivm/vocero-crm:X.Y.Z`.
 
 ### Nuevo
 
+- **Citas de Google con o sin Meet** (spec 069). El propietario elige en
+  Ajustes → Agenda si las citas nuevas llevan Meet por defecto; quien agenda
+  desde el hilo (y el cerebro, con `includeGoogleMeet`) puede decidirlo cita
+  por cita, y completar título, ubicación y descripción del evento. Sin Meet el
+  evento se crea sin conferencia ni enlace pendiente; nunca hay invitados. Si
+  Calendar falla, Citas muestra «falta sincronizar Calendar» y el reintento
+  reutiliza el mismo evento (sin duplicados). Contrato aditivo en
+  `docs/openapi.json`. Las instalaciones Google existentes siguen en «Con Meet».
+
 - **«Conectar con Meta» (Embedded Signup v4)** en Ajustes → WhatsApp (spec
   066). Con `META_APP_ID`, `META_EMBEDDED_CONFIG_ID` y `META_APP_SECRET` en la
   instancia, quien administra la cuenta autoriza su WhatsApp en la ventana

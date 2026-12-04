@@ -43,6 +43,11 @@ export type CalendarSettings = {
   connector: ConnectorId;
   /** Sala fija del conector `enlace-fijo`; null ⇒ citas sin link. */
   meetingLink: string | null;
+  /**
+   * 069 — con el conector Google, si las citas nuevas llevan Meet cuando quien
+   * agenda no lo decide. Solo el propietario lo cambia (se exige en la ruta).
+   */
+  googleMeetPorDefecto: boolean;
 };
 
 /** Lo que ve una instancia recién encendida: útil sin configurar nada. */
@@ -55,6 +60,7 @@ export const DEFAULT_CALENDAR_SETTINGS: CalendarSettings = {
   timezone: DEFAULT_TIMEZONE,
   connector: DEFAULT_CONNECTOR,
   meetingLink: null,
+  googleMeetPorDefecto: true,
 };
 
 export const LIMITS = {
@@ -89,6 +95,7 @@ export async function getSettings(
     // puede dejar la agenda inservible: se degrada al soberano.
     connector: isConnectorId(row.connector) ? row.connector : DEFAULT_CONNECTOR,
     meetingLink: row.meetingLink,
+    googleMeetPorDefecto: row.googleMeetPorDefecto,
   };
 }
 
@@ -158,6 +165,8 @@ export async function upsertSettings(
     meetingLink: normalizeLink(
       input.meetingLink !== undefined ? input.meetingLink : current.meetingLink
     ),
+    googleMeetPorDefecto:
+      input.googleMeetPorDefecto ?? current.googleMeetPorDefecto,
   };
 
   const db = getDb();
@@ -170,6 +179,7 @@ export async function upsertSettings(
     timezone: next.timezone,
     connector: next.connector,
     meetingLink: next.meetingLink,
+    googleMeetPorDefecto: next.googleMeetPorDefecto,
   };
   await db
     .insert(schema.calendarSettings)

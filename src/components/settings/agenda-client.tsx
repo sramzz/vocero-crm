@@ -37,6 +37,7 @@ type Settings = {
   timezone: string;
   connector: ConnectorId;
   meetingLink: string | null;
+  googleMeetPorDefecto: boolean;
 };
 
 const DAYS: { key: DayKey; label: string }[] = [
@@ -51,7 +52,7 @@ const DAYS: { key: DayKey; label: string }[] = [
 
 const DEFAULT_INTERVAL: Interval = { start: "09:00", end: "18:00" };
 
-export function AgendaClient() {
+export function AgendaClient({ esPropietario }: { esPropietario: boolean }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [slots, setSlots] = useState<{ label: string }[] | null>(null);
   const [saving, setSaving] = useState(false);
@@ -144,6 +145,7 @@ export function AgendaClient() {
         meetingLink: settings.meetingLink?.trim()
           ? settings.meetingLink.trim()
           : null,
+        googleMeetPorDefecto: settings.googleMeetPorDefecto,
       }),
     }).catch(() => null);
     setSaving(false);
@@ -361,6 +363,44 @@ export function AgendaClient() {
               onChange={(e) => patch({ meetingLink: e.target.value })}
               placeholder="https://…  (opcional)"
             />
+          </CardContent>
+        </Card>
+      )}
+
+      {settings.connector === "google" && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Videollamada de las citas nuevas</CardTitle>
+            <CardDescription>
+              Qué pasa cuando quien agenda (tu equipo o el agente) no decide si
+              la cita lleva Google Meet. Puede cambiarse cita por cita; las
+              citas anteriores conservan la suya.
+              {!esPropietario && " Solo el propietario puede cambiarlo."}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2" role="radiogroup" aria-label="Google Meet por defecto">
+            {([[true, "Con Meet", "Cada cita nueva crea su enlace de Google Meet."],
+              [false, "Sin Meet", "El evento se crea en tu calendario sin videollamada (citas presenciales)."]] as const)
+              .map(([valor, titulo, ayuda]) => {
+                const active = settings.googleMeetPorDefecto === valor;
+                return (
+                  <button
+                    key={titulo}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    disabled={!esPropietario}
+                    onClick={() => patch({ googleMeetPorDefecto: valor })}
+                    className={cn(
+                      "block w-full rounded-sm border px-3 py-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                      active ? "border-brand bg-brand-tint" : "border-border hover:bg-accent"
+                    )}
+                  >
+                    <span className={cn("block text-sm font-semibold", active && "text-brand-text")}>{titulo}</span>
+                    <span className="mt-0.5 block text-xs text-text-2">{ayuda}</span>
+                  </button>
+                );
+              })}
           </CardContent>
         </Card>
       )}

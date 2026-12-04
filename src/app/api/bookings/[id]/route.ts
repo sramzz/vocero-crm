@@ -5,6 +5,7 @@ import {
   cancelBooking,
   markBookingStatus,
   rescheduleBooking,
+  retryCalendarSync,
   retryMeetingLink,
 } from "@/server/agenda/service";
 import { bookingErrorResponse } from "@/server/agenda/http";
@@ -26,6 +27,7 @@ const patchSchema = z.discriminatedUnion("action", [
     status: z.enum(["realizada", "no_show"]),
   }),
   z.object({ action: z.literal("retry_link") }),
+  z.object({ action: z.literal("retry_sync") }),
   z.object({ action: z.literal("send_link") }),
 ]);
 
@@ -89,6 +91,18 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
           ok: true,
           meetingLink: result.meetingLink,
           linkPending: result.linkPending,
+        });
+      }
+      case "retry_sync": {
+        const result = await retryCalendarSync({
+          organizationId: session.organizationId,
+          bookingId: id,
+        });
+        return Response.json({
+          ok: true,
+          meetingLink: result.meetingLink,
+          linkPending: result.linkPending,
+          calendarSyncPending: result.booking.calendarSyncPending,
         });
       }
       case "send_link": {

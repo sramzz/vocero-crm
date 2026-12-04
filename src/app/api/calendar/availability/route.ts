@@ -34,6 +34,13 @@ export const GET = withAuth(async (session, req: Request) => {
   });
 
   return Response.json({
+    // 069: lo que el diálogo de agendar necesita saber del negocio. Es la misma
+    // lectura que ya usa cualquier sesión que puede reservar; no abre los
+    // ajustes administrativos (horario, credenciales…).
+    opciones: {
+      connector: settings.connector,
+      googleMeetPorDefecto: settings.googleMeetPorDefecto,
+    },
     slots: slots.map((s) => ({
       ...s,
       dayIso: dayIsoInTz(new Date(s.startUtc), settings.timezone),

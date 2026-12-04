@@ -56,9 +56,14 @@ export function canRetrySync(b: Booking): boolean {
   return b.linkPending && b.status !== "cancelada";
 }
 
+/** 069 — el evento de Calendar falta por crear: se reintenta desde el panel. */
+export function needsCalendarSync(b: Booking): boolean {
+  return b.calendarSyncPending && b.status !== "cancelada";
+}
+
 /** Aviso pequeño en la rejilla: la cita quedó sin enlace de la reunión. */
 export function hasDeliveryIssue(b: Booking): boolean {
-  if (canRetrySync(b)) return true;
+  if (canRetrySync(b) || needsCalendarSync(b)) return true;
   if (!b.linkNeedsDelivery || b.status !== "agendada") return false;
   const envio = b.linkDelivery;
   return !(envio?.status === "delivered" || envio?.status === "read" ||

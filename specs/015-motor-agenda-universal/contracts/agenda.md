@@ -37,8 +37,13 @@ producción ("10:30, de mañana" respondida a una oferta de HOY).
     "weeklyHours": { "mon": [{ "start": "09:00", "end": "18:00" }] },
     "slotMinutes": 30, "bufferMinutes": 0, "minNoticeHours": 2,
     "maxDaysAhead": 7, "timezone": "America/Mexico_City",
-    "connector": "enlace-fijo", "meetingLink": null } }
+    "connector": "enlace-fijo", "meetingLink": null,
+    "googleMeetPorDefecto": true } }
 ```
+
+`googleMeetPorDefecto` (069): con el conector Google, si las citas nuevas llevan
+Meet cuando quien agenda no lo decide. Es por organización y `true` por
+compatibilidad (Google siempre pidió Meet).
 
 Instancia sin configurar ⇒ defaults con `200` (no 404). Jamás incluye
 credenciales de conectores (esas viven en sus propios endpoints, solo `last4`).
@@ -49,10 +54,17 @@ Body: cualquier subconjunto. Enteros fuera de rango se recortan; intervalos
 inválidos se descartan; `timezone` desconocida ⇒ `422 invalid_body`;
 `connector` fuera del catálogo ⇒ `422 invalid_body`. `meetingLink`:
 `string | null` (cadena vacía se guarda como `null`).
+`googleMeetPorDefecto` (069): boolean; **solo el propietario activo lo cambia**
+— cualquier otro rol que intente un valor distinto del vigente recibe
+`403 forbidden` (reenviar el vigente no es un cambio). Un valor no booleano ⇒
+`422`.
 
 ### `GET /api/calendar/availability?from=YYYY-MM-DD&to=YYYY-MM-DD`
 
-`200` → `{ "slots": [{ "startUtc", "endUtc", "label", "dayIso", "dayLabel", "time" }] }`
+`200` → `{ "opciones": { "connector", "googleMeetPorDefecto" },
+"slots": [{ "startUtc", "endUtc", "label", "dayIso", "dayLabel", "time" }] }`.
+`opciones` (069) es lo que el diálogo de agendar necesita del negocio: la
+lee cualquier sesión que pueda reservar, sin abrir los ajustes administrativos.
 — vacío ⇒ `{"slots":[]}` con `200`. **No** registra oferta (vista del
 operador).
 
@@ -60,7 +72,15 @@ operador).
 
 `200` → `{ "bookings": [{ id, kind, status, source, scheduledAtUtc,
 durationMinutes, date, time, weekday, contact: {id,name}|null, conversationId,
-connector, meetingLink, linkPending, isTest, notes }] }`
+connector, meetingLink, linkPending, isTest, notes,
+incluyeGoogleMeet, titulo, ubicacion, calendarSyncPending }] }`
+
+069: `incluyeGoogleMeet` es la modalidad efectiva guardada al crear (`true` con
+Meet, `false` sin videollamada, `null` si el conector no es Google);
+`titulo`/`ubicacion` son lo que se copió al evento y `notes` es su descripción;
+`calendarSyncPending` indica que el EVENTO de Calendar falta por crear —
+independiente de `linkPending` (falta el enlace de Meet). Una cita sin Meet
+jamás tiene `linkPending`.
 
 ### `POST /api/bookings`
 
@@ -68,14 +88,29 @@ Dos formas, discriminadas por `kind`:
 
 ```jsonc
 { "kind": "session", "contactId": "ct_…", "conversationId": "cv_…", // opcional
-  "startUtc": "2026-09-01T15:00:00.000Z", "notes": "…" }            // notes opcional
+  "startUtc": "2026-09-01T15:00:00.000Z", "notes": "…",             // notes opcional
+  "includeGoogleMeet": true, "title": "…", "location": "…" }        // 069, opcionales
 
 { "kind": "block", "startUtc": "…", "durationMinutes": 60, "notes": "…" }
 ```
 
 - **`201`** → `{ "booking": { "id": "bk_…" }, "meetingLink": "…"|null,
-  "linkPending": false|true, "label": "…" }`
+  "linkPending": false|true, "calendarSyncPending": false|true,
+  "includeGoogleMeet": true|false|null, "label": "…" }`
 - `409 slot_taken` · `422 invalid_body`
+
+**069 — campos de la cita (aditivos y opcionales)**: `notes` sigue siendo la
+**descripción** visible del evento; `title` y `location` (≤ 200 caracteres,
+vacío ⇒ se omite) son el resumen y la ubicación; `includeGoogleMeet` (boolean)
+elige la modalidad con el conector Google. Se resuelve en el servicio, en un
+solo sitio: la opción explícita (incluido `false`) gana; omitida (o `null`),
+rige `googleMeetPorDefecto` de la organización. Se guarda la modalidad
+efectiva, el título y la ubicación en la cita; reprogramar, cancelar o
+reintentar la conservan. Sin título el evento se llama «Cita — nombre». El
+evento se crea **sin invitados y sin enviar invitaciones**.
+`title`/`location` de más de 200 caracteres, o `includeGoogleMeet` que no es
+booleano ⇒ `422` y el horario sigue libre. Una opción de Meet explícita (aunque
+sea `false`) con un conector distinto de Google ⇒ `422`.
 
 El operador no pasa por `offered_slot` (elige de la disponibilidad que ve); la
 re-validación y el candado atómico anti doble-booking sí aplican.
@@ -87,10 +122,16 @@ re-validación y el candado atómico anti doble-booking sí aplican.
 { "action": "cancel" }
 { "action": "status", "status": "realizada" | "no_show" }
 { "action": "retry_link" }        // re-invoca createMeeting del conector de ORIGEN
+{ "action": "retry_sync" }        // 069: reintenta crear el EVENTO de Calendar (con o sin Meet)
 ```
 
 - `200` → `{ "ok": true }` (+ `label` en reschedule; + `meetingLink` en
-  `retry_link` exitoso)
+  `retry_link` exitoso; `meetingLink`, `linkPending` y `calendarSyncPending`
+  en `retry_sync`). Ambos reintentos reutilizan la identidad del evento
+  guardada en la cita (`external_event_id`, derivada del id de la cita y
+  persistida ANTES de llamar a Google): si el evento ya se había creado y la
+  respuesta se perdió, Google contesta 409 y se recupera ese mismo evento — el
+  calendario nunca recibe un duplicado.
 - `404 not_found` · `409 slot_taken` (reschedule a hueco tomado) · `422
   invalid` (reprogramar una cancelada; `retry_link` sin link pendiente)
 - Cancelar una ya cancelada ⇒ `200` sin cambios (idempotente).
@@ -180,12 +221,18 @@ esto ignora `date`) no debe afirmar nada de ese día.
 ### `POST /api/bot/bookings`
 
 ```json
-{ "conversationId": "cv_…", "startUtc": "2026-09-01T15:00:00.000Z", "notes": "…" }
+{ "conversationId": "cv_…", "startUtc": "2026-09-01T15:00:00.000Z", "notes": "…",
+  "includeGoogleMeet": false, "title": "…", "location": "…" }
 ```
+
+Los cuatro últimos son opcionales (069, ver `POST /api/bookings`).
+**Omite `includeGoogleMeet` si el cliente no expresó preferencia**: el CRM
+aplica el valor del negocio. Envía `false` solo si pidió sin videollamada. La
+oferta previa sigue siendo obligatoria (`409 slot_not_offered`, sin cita).
 
 | Caso | Código | Cuerpo | Qué hacer |
 |---|---|---|---|
-| Creada | **`201`** | `{ "bookingId", "meetingLink": …\|null, "linkPending": bool, "label" }` | Confirmar con ESA etiqueta. Comparte el link solo si no es `null`; con `linkPending: true` di que el enlace llega por este medio — no prometas lo que no tienes |
+| Creada | **`201`** | `{ "bookingId", "meetingLink": …\|null, "linkPending": bool, "calendarSyncPending": bool, "includeGoogleMeet": bool\|null, "label" }` | Confirmar con ESA etiqueta. Comparte el link solo si no es `null`; con `linkPending: true` di que el enlace llega por este medio — no prometas lo que no tienes |
 | No se ofreció | `409` | `{ "error": {"code":"slot_not_offered", …}, "slots": [lo que sí se ofreció] }` | No inventes horarios: re-ofrece los de la lista |
 | Se ocupó | `409` | `{ "error": {"code":"slot_taken", …}, "slots": [alternativas frescas YA registradas como nueva oferta] }` | Discúlpate y ofrece esas; **no** hubo cita |
 | Sin conversación | `404` | `{ "error": {"code":"not_found"} }` | — |

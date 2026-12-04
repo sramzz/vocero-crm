@@ -5,6 +5,7 @@ import { agendaDisabledResponse, agendaEnabled } from "@/server/agenda/flag";
 import { listBookings, listBookingsInRange } from "@/server/agenda/queries";
 import { getSettings } from "@/server/agenda/settings";
 import { createBlock, createSessionBooking } from "@/server/agenda/service";
+import { camposCitaShape } from "@/server/agenda/modalidad";
 import { bookingErrorResponse, bookingPayload } from "@/server/agenda/http";
 import {
   puedeOperarContactoCita,
@@ -56,7 +57,9 @@ const postSchema = z.discriminatedUnion("kind", [
     contactId: z.string().min(1),
     conversationId: z.string().min(1).nullish(),
     startUtc: z.string().min(1),
+    /** Descripción visible del evento de Calendar. */
     notes: z.string().nullish(),
+    ...camposCitaShape,
   }),
   z.object({
     kind: z.literal("block"),
@@ -112,6 +115,9 @@ export const POST = withAuth(async (session, req: Request) => {
       conversationId,
       startUtc: body.data.startUtc,
       notes: body.data.notes ?? null,
+      includeGoogleMeet: body.data.includeGoogleMeet,
+      title: body.data.title,
+      location: body.data.location,
       source: "manual",
       requireOffer: false,
     });

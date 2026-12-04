@@ -21,6 +21,10 @@ export type BookingPayload = {
   bookingId: string;
   meetingLink: string | null;
   linkPending: boolean;
+  /** 069 — el evento de Calendar quedó por crear: reintentar desde Citas. */
+  calendarSyncPending: boolean;
+  /** 069 — modalidad efectiva guardada (Google); null si no aplica. */
+  includeGoogleMeet: boolean | null;
   label: string;
 };
 
@@ -34,6 +38,8 @@ export function bookingPayload(result: BookingResult): BookingPayload {
      * tienes.
      */
     linkPending: result.linkPending,
+    calendarSyncPending: result.booking.calendarSyncPending,
+    includeGoogleMeet: result.booking.incluyeGoogleMeet,
     label: result.label,
   };
 }

@@ -10,5 +10,5 @@ export default async function AgendaSettingsPage() {
   if (session?.politica["negocio.configurar"] !== "organizacion") notFound();
   // Sin la bandera esta pantalla no existe en esta instancia.
   if (!agendaEnabled()) notFound();
-  return <AgendaClient />;
+  return <AgendaClient esPropietario={session.role === "owner"} />;
 }

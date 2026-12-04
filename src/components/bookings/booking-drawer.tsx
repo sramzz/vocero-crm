@@ -12,7 +12,7 @@ import { SelectorHorario } from "./selector-horario";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { bookingTitle, bookingTone, canRetrySync, statusLabel, type Booking } from "./booking-look";
+import { bookingTitle, bookingTone, canRetrySync, needsCalendarSync, statusLabel, type Booking } from "./booking-look";
 
 const estadoDelEnlace = {
   pending: "Enviado al canal. Esperando acuse.",
@@ -163,6 +163,7 @@ export function BookingDrawer({
               )}
               {b.isTest && <Badge variant="secondary">Prueba del Laboratorio</Badge>}
               {canRetrySync(b) && <Badge variant="warning">Enlace pendiente</Badge>}
+              {needsCalendarSync(b) && <Badge variant="warning">Falta sincronizar Calendar</Badge>}
             </div>
 
             {active && endMs < nowMs && isSession && (
@@ -173,7 +174,8 @@ export function BookingDrawer({
           </section>
 
           {/* Con quién y dónde (la nota de un bloqueo ya es su título) */}
-          {((b.contact && b.conversationId) || b.meetingLink || (b.notes && isSession)) && (
+          {((b.contact && b.conversationId) || b.meetingLink || (b.notes && isSession) ||
+            (isSession && (b.titulo || b.ubicacion || b.incluyeGoogleMeet === false))) && (
             <section className="space-y-2 border-b p-4">
               {b.contact && b.conversationId && (
                 <Link
@@ -182,6 +184,21 @@ export function BookingDrawer({
                 >
                   <MessageSquareText className="h-4 w-4" /> Abrir conversación
                 </Link>
+              )}
+              {isSession && b.titulo && (
+                <div data-detalle="titulo">
+                  <p className="kicker mb-1">Título del evento</p>
+                  <p className="text-sm text-text-2">{b.titulo}</p>
+                </div>
+              )}
+              {isSession && b.ubicacion && (
+                <div data-detalle="ubicacion">
+                  <p className="kicker mb-1">Ubicación</p>
+                  <p className="text-sm text-text-2">{b.ubicacion}</p>
+                </div>
+              )}
+              {isSession && b.connector === "google" && b.incluyeGoogleMeet === false && (
+                <p data-detalle="sin-videollamada" className="text-sm text-text-2">Sin videollamada</p>
               )}
               {b.meetingLink && (
                 <a
@@ -200,7 +217,7 @@ export function BookingDrawer({
               )}
               {b.notes && isSession && (
                 <div>
-                  <p className="kicker mb-1">Notas</p>
+                  <p className="kicker mb-1">{b.connector === "google" ? "Descripción del evento" : "Notas"}</p>
                   <p className="whitespace-pre-wrap text-sm text-text-2">{b.notes}</p>
                 </div>
               )}
@@ -210,7 +227,28 @@ export function BookingDrawer({
           {/* El proveedor falló al crear la reunión. La cita existe; lo único
               que falta es el enlace, y se reintenta desde aquí — sin esto, un
               hipo del proveedor sería una pérdida silenciosa. */}
-          {canRetrySync(b) && (
+          {needsCalendarSync(b) && (
+            <section className="border-b p-4" aria-label="Sincronización con Calendar">
+              <div className="space-y-2 rounded-sm bg-subtle p-3">
+                <p className="text-sm text-text-2">
+                  La cita está guardada, pero falta sincronizar Calendar: el evento todavía no se creó.
+                </p>
+                {b.reconnectGoogle && (
+                  <p className="text-sm text-warning-text">Pide al responsable que reconecte Google en Ajustes → Agenda.</p>
+                )}
+                {b.canManageLink ? (
+                  <Button size="sm" variant="secondary" disabled={busy}
+                    onClick={() => void run({ action: "retry_sync" })}>
+                    Reintentar sincronización
+                  </Button>
+                ) : (
+                  <p className="text-sm text-text-2">La persona responsable puede reintentarlo desde esta cita.</p>
+                )}
+              </div>
+            </section>
+          )}
+
+          {canRetrySync(b) && !needsCalendarSync(b) && (
             <section className="border-b p-4">
               <div className="space-y-2 rounded-sm bg-subtle p-3">
                 <p className="text-sm text-text-2">

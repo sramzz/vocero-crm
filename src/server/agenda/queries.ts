@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import type { SessionContext } from "@/lib/auth/session";
@@ -30,6 +30,13 @@ export type BookingListItem = {
   /** El proveedor falló al crear la reunión: se puede reintentar. */
   linkPending: boolean;
   linkNeedsDelivery?: boolean;
+  /** 069 — modalidad efectiva (Google): true con Meet, false sin videollamada, null no aplica. */
+  incluyeGoogleMeet: boolean | null;
+  /** 069 — título, ubicación del evento; la descripción es `notes`. */
+  titulo: string | null;
+  ubicacion: string | null;
+  /** 069 — falta crear el EVENTO en Calendar (independiente del enlace). */
+  calendarSyncPending: boolean;
   linkDelivery?: {
     messageId: string | null;
     author: string | null;
@@ -90,7 +97,7 @@ function baseQuery(actor: SessionContext) {
       },
       channel: conversation.channel,
       estadoGoogle: googleCredentials.status,
-      puedeGestionar: sql<boolean>`case when ${booking.linkPending} or ${booking.linkNeedsDelivery}
+      puedeGestionar: sql<boolean>`case when ${booking.linkPending} or ${booking.linkNeedsDelivery} or ${booking.calendarSyncPending}
         then coalesce(${contactoOperable(actor, booking.contactId)}, false) else false end`,
     })
     .from(booking)
@@ -100,7 +107,8 @@ function baseQuery(actor: SessionContext) {
       eq(booking.conversationId, message.conversationId)))
     .leftJoin(user, eq(message.authorUserId, user.id))
     .leftJoin(googleCredentials, and(eq(booking.organizationId, googleCredentials.organizationId),
-      eq(booking.connector, "google"), eq(booking.linkPending, true)));
+      eq(booking.connector, "google"),
+      or(eq(booking.linkPending, true), eq(booking.calendarSyncPending, true))));
 }
 
 /** Las últimas 200 citas: el listado de siempre, para quien no pide rango. */
@@ -208,9 +216,14 @@ function toListItem(r: Row, timezone: string): BookingListItem {
     meetingLink: r.booking.meetingLink,
     linkPending: r.booking.linkPending,
     linkNeedsDelivery: r.booking.linkNeedsDelivery,
+    incluyeGoogleMeet: r.booking.incluyeGoogleMeet,
+    titulo: r.booking.titulo,
+    ubicacion: r.booking.ubicacion,
+    calendarSyncPending: r.booking.calendarSyncPending,
     linkDelivery: r.envio?.status ? { messageId: r.envio.id, author: r.envio.author, status: r.envio.status,
       hasReceipts: r.channel ? capabilitiesFor(r.channel).deliveryReceipts : true } : null,
-    reconnectGoogle: r.booking.connector === "google" && r.booking.linkPending && r.estadoGoogle !== "connected",
+    reconnectGoogle: r.booking.connector === "google" &&
+      (r.booking.linkPending || r.booking.calendarSyncPending) && r.estadoGoogle !== "connected",
     canManageLink: Boolean(r.puedeGestionar),
     isTest: r.booking.isTest,
     notes: r.booking.notes,

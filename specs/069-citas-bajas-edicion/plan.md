@@ -48,6 +48,19 @@ Una sola migración aditiva con todo lo que necesitan los cuatro frentes. Todos 
 
 Decisión conservadora: no se crea un enum de estado de sincronización; `calendar_sync_pending` + `external_ref IS NOT NULL` bastan (sincronizada ⇔ `calendar_sync_pending=false` y, con conector Google, `external_ref` presente).
 
+## Decisiones de implementación del frente C (conservadoras)
+
+- **Sin migración nueva**: todo el frente C usa las columnas de la 0045.
+- **`includeGoogleMeet: null` = omitido**: igual que `notes`, el contrato acepta `null` como «sin preferencia» (rige el valor de la organización). Cualquier otro valor que no sea booleano es 422.
+- **Opción Meet explícita con un conector no Google ⇒ 422 aunque sea `false`**: la opción no existe fuera de Google, así que un cerebro conectado a Zoom o enlace fijo debe omitirla.
+- **Permiso del valor por defecto**: el PUT de ajustes sigue exigiendo `negocio.configurar`; además, quien no es propietario (p. ej. un administrador heredado) solo recibe 403 si el valor enviado DIFIERE del vigente, porque la pantalla reenvía el formulario completo. El control se muestra deshabilitado para quien no es propietario.
+- **El diálogo lee el conector y el valor por defecto de `GET /api/calendar/availability`** (campo `opciones`), la lectura que ya hace cualquier sesión que puede reservar; `GET /api/calendar/settings` sigue cerrado para el operador.
+- **Estados**: una cita de Google real nace con `calendar_sync_pending=true` y `external_event_id` ya asignado (así un proceso que muere a mitad de la entrega también es reintentable); la entrega lo apaga al confirmar el evento. Zoom y enlace fijo no usan este estado (su fallo sigue siendo `link_pending`).
+- **Reintentos**: `PATCH /api/bookings/{id}` gana la acción `retry_sync` (evento de Calendar, con o sin Meet). `retry_link` sigue existiendo y también repara el evento si faltaba. Con el evento ya confirmado y sin Meet no hay nada que reintentar (422).
+- **Recuperación**: ante un 409 al insertar con id propio, el conector lee el evento existente y le aplica los datos actuales (puede haberse reprogramado mientras tanto). Cancelar una cita con el evento aún por confirmar borra por su identidad idempotente para no dejar un evento huérfano.
+- **Citas de Laboratorio**: se crean sin identidad de evento ni sincronización pendiente; el guardarraíl de sandbox no se tocó.
+- **Pendiente (C08a/C08b)**: dependen del repositorio de Nea y del cerebro desplegado. El contrato del CRM ya admite omitir `includeGoogleMeet` y enviar `false`.
+
 ## Revisión constitucional y verificación
 
 Antes del diseño se identificaron migraciones y una ampliación de la API pública de reservas. Tras el diseño, cada operación de dominio conserva `organization_id`, consultas `scoped()`, validación Zod y migraciones aditivas generadas desde Drizzle. Google continúa como conector opcional y la edición de contenido no requiere secretos. Validar acceso con dos organizaciones, UI con permisos reales, sandbox y CI con banderas apagadas/encendidas. Cada bloque entrega una prueba del camino feliz y del rechazo o fallo indicado en las tareas. El despliegue corresponde a la fase posterior de implementación conforme al [flujo del fork](../../docs/flujo-del-fork.md).

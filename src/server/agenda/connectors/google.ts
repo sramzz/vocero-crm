@@ -166,41 +166,85 @@ function eventsPath(creds: GoogleCreds, suffix = ""): string {
   return `/calendars/${encodeURIComponent(creds.calendarId)}/events${suffix}`;
 }
 
+/** Campos del evento que comparten el alta y la recuperación tras un 409. */
+export function googleEventFields(req: MeetingRequest) {
+  const endUtc = new Date(
+    Date.parse(req.startUtc) + req.durationMinutes * 60_000
+  ).toISOString();
+  return {
+    summary: req.topic,
+    description: req.notes ?? undefined,
+    location: req.location ?? undefined,
+    start: { dateTime: req.startUtc, timeZone: "UTC" },
+    end: { dateTime: endUtc, timeZone: "UTC" },
+  };
+}
+
+/**
+ * La petición exacta de `events.insert`. Sin invitados y sin `sendUpdates`
+ * (nunca se manda una invitación por correo). La conferencia SOLO se solicita
+ * cuando la cita pidió Meet: sin Meet no viaja `conferenceData` ni
+ * `conferenceDataVersion`.
+ */
+export function googleInsertRequest(req: MeetingRequest): {
+  query: string;
+  body: Record<string, unknown>;
+} {
+  const body: Record<string, unknown> = {
+    ...googleEventFields(req),
+    ...(req.eventId ? { id: req.eventId } : {}),
+  };
+  if (req.includeConference === false) return { query: "", body };
+  body.conferenceData = {
+    createRequest: {
+      // Google exige un id de petición propio; el id del evento (o, sin él, el
+      // instante) lo hace único por cita sin necesitar aleatoriedad.
+      requestId: `vocero-${req.eventId ?? Date.parse(req.startUtc)}`,
+      conferenceSolutionKey: { type: "hangoutsMeet" },
+    },
+  };
+  return { query: "?conferenceDataVersion=1", body };
+}
+
 export const googleConnector: AgendaConnector<GoogleCreds> = {
   id: "google",
   requiresCredentials: true,
 
   async createMeeting(creds, req: MeetingRequest): Promise<MeetingResult> {
-    const endUtc = new Date(
-      Date.parse(req.startUtc) + req.durationMinutes * 60_000
-    ).toISOString();
+    const wantsMeet = req.includeConference !== false;
+    const insert = googleInsertRequest(req);
 
-    const created = (await googleFetch(
-      creds,
-      `${eventsPath(creds)}?conferenceDataVersion=1`,
-      {
+    let created: GoogleEvent | null;
+    try {
+      created = (await googleFetch(creds, `${eventsPath(creds)}${insert.query}`, {
         method: "POST",
-        body: JSON.stringify({
-          summary: req.topic,
-          description: req.notes ?? undefined,
-          start: { dateTime: req.startUtc, timeZone: "UTC" },
-          end: { dateTime: endUtc, timeZone: "UTC" },
-          conferenceData: {
-            createRequest: {
-              // Google exige un id de petición propio; el instante lo hace
-              // único por cita sin necesitar aleatoriedad.
-              requestId: `vocero-${Date.parse(req.startUtc)}`,
-              conferenceSolutionKey: { type: "hangoutsMeet" },
-            },
-          },
-        }),
+        body: JSON.stringify(insert.body),
+      })) as GoogleEvent | null;
+    } catch (err) {
+      // 409 con id propio: el evento YA existe — un intento anterior lo creó y
+      // su respuesta se perdió. Se recupera ese mismo evento y se le aplican
+      // los datos de ahora (puede haberse movido de hora entretanto).
+      if (!(err instanceof ConnectorError) || err.status !== 409 || !req.eventId) {
+        throw err;
       }
-    )) as GoogleEvent | null;
+      const existing = (await googleFetch(
+        creds,
+        eventsPath(creds, `/${encodeURIComponent(req.eventId)}`)
+      )) as GoogleEvent | null;
+      if (!existing) throw err;
+      await googleFetch(creds, eventsPath(creds, `/${encodeURIComponent(req.eventId)}`), {
+        method: "PATCH",
+        body: JSON.stringify(googleEventFields(req)),
+      });
+      created = existing;
+    }
 
-    const eventId = created?.id ?? null;
+    const eventId = created?.id ?? req.eventId ?? null;
     if (!eventId) {
       throw new ConnectorError("google", "Google no devolvió el evento creado");
     }
+    // Sin Meet: el evento es toda la entrega; no hay enlace que esperar.
+    if (!wantsMeet) return { externalId: eventId, joinUrl: null };
 
     let link = meetLinkOf(created);
     // La conferencia se genera en segundo plano: la respuesta del insert suele

@@ -28,7 +28,22 @@ export type MeetingRequest = {
   durationMinutes: number;
   /** Zona IANA del negocio: el proveedor la usa para mostrarla a los suyos. */
   timezone: string;
+  /** Descripción visible del evento (la `notes` de la cita). */
   notes?: string;
+  /** 069 — ubicación del evento; los conectores sin calendario la ignoran. */
+  location?: string;
+  /**
+   * 069 — identidad idempotente del evento, asignada y persistida por el motor
+   * ANTES de llamar al proveedor. Si el proveedor ya tiene un evento con ese
+   * id (la respuesta de un intento anterior se perdió), se recupera en vez de
+   * duplicarlo. Solo la usa Google.
+   */
+  eventId?: string;
+  /**
+   * 069 — ¿pide videollamada? `false` ⇒ el conector no solicita conferencia.
+   * Omitido equivale a `true`: es lo que siempre hicieron los conectores.
+   */
+  includeConference?: boolean;
 };
 
 export type MeetingResult = {
