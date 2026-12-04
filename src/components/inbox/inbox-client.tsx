@@ -6,6 +6,7 @@ import { CalendarCheck2, ChevronLeft, PanelRight } from "lucide-react";
 import { cn, formatPhone } from "@/lib/utils";
 import { ContactAvatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import type { NotaDto } from "@/lib/notas";
 import type { EventoHiloDto } from "@/lib/eventos-hilo";
 import type {
@@ -540,80 +541,90 @@ export function InboxClient({
       >
         {selected ? (
           <>
-            <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b bg-background px-2 py-2.5 md:px-4 lg:tarjeta lg:border-b-0 lg:px-5 lg:py-3">
-              {/* Volver a la lista: en móvil el hilo ocupa toda la pantalla. */}
-              <button
-                onClick={() => setSelectedId(null)}
-                aria-label="Volver a las conversaciones"
-                className="shrink-0 rounded-md p-1.5 text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
-              >
-                <ChevronLeft className="h-5 w-5" strokeWidth={1.8} />
-              </button>
-              <div className="flex min-w-0 flex-1 basis-40 items-center gap-3 p-1">
-                <ContactAvatar
-                  name={selected.contact.name}
-                  seed={selected.contact.id}
-                  size="md"
-                />
-                <div className="min-w-0">
-                  <p className="flex min-w-0 items-center gap-1.5 text-[15px] font-bold leading-tight tracking-tight lg:text-[18px] lg:font-semibold">
-                    {multiChannel && <ChannelBadge channel={selected.channel} />}
-                    <span className="truncate">{selected.contact.name}</span>
-                  </p>
-                  {selected.tramo && (
-                    <p aria-label="Sede de la conversación" className="mt-0.5 truncate text-xs text-text-2">
-                      {selected.tramo.phoneNumberId ? "Recepción"
-                        : sedes.find((sede) => sede.id === selected.tramo?.sedeId)?.nombre}
-                    </p>
-                  )}
-                  <p
-                    className={cn(
-                      "mt-0.5 font-mono text-[10.5px] tracking-[0.04em]",
-                      selected.windowOpen
-                        ? "font-medium text-success-text"
-                        : selected.humanWindow?.open
-                          ? "font-medium text-info-text"
-                          : "text-text-3"
-                    )}
-                  >
-                    {selected.windowOpen
-                      ? "ventana abierta"
-                      : selected.humanWindow?.open
-                        ? // 024: pasadas 24 h en Instagram o Messenger solo
-                          // contesta una persona. No se llama «atención
-                          // humana»: eso ya es el traspaso, con la IA en pausa.
-                          "ventana humana"
-                        : selected.contact.phone
-                        ? formatPhone(selected.contact.phone)
-                        : // Instagram no tiene teléfono: decir "Sin teléfono"
-                          // sería contestar una pregunta que nadie hizo.
-                          CHANNEL_LABEL[selected.channel]}
-                  </p>
-                  {agendaActiva && selected.tieneCitaAgendada && (
-                    <Badge variant="secondary" className="mt-1 gap-1">
-                      <CalendarCheck2 className="h-3.5 w-3.5" aria-hidden />
-                      Cita agendada
-                    </Badge>
-                  )}
+            <header className="shrink-0 border-b bg-background px-3 py-3 md:px-4 lg:tarjeta lg:border-b-0 lg:px-5">
+              <div className="flex items-center gap-2">
+                {/* Volver a la lista: en móvil el hilo ocupa toda la pantalla. */}
+                <button
+                  onClick={() => setSelectedId(null)}
+                  aria-label="Volver a las conversaciones"
+                  className="flex h-9 w-8 shrink-0 items-center justify-center rounded-lg text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
+                >
+                  <ChevronLeft className="h-5 w-5" strokeWidth={1.8} />
+                </button>
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <ContactAvatar
+                    name={selected.contact.name}
+                    seed={selected.contact.id}
+                    size="md"
+                  />
+                  <div className="min-w-0">
+                    <h1 className="flex min-w-0 items-center gap-1.5 text-lg font-bold leading-tight tracking-tight md:text-xl">
+                      {multiChannel && <ChannelBadge channel={selected.channel} />}
+                      <span title={selected.contact.name} className="truncate">{selected.contact.name}</span>
+                    </h1>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                      {selected.tramo && (
+                        <span aria-label="Sede de la conversación" className="min-w-0 truncate font-medium text-text-2">
+                          {selected.tramo.phoneNumberId ? "Recepción"
+                            : sedes.find((sede) => sede.id === selected.tramo?.sedeId)?.nombre}
+                        </span>
+                      )}
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1.5 whitespace-nowrap",
+                          selected.windowOpen
+                            ? "font-medium text-success-text"
+                            : selected.humanWindow?.open
+                              ? "font-medium text-info-text"
+                              : "text-text-3"
+                        )}
+                      >
+                        {(selected.windowOpen || selected.humanWindow?.open) && (
+                          <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+                        )}
+                        {selected.windowOpen
+                          ? "ventana abierta"
+                          : selected.humanWindow?.open
+                            ? // 024: pasadas 24 h en Instagram o Messenger solo
+                              // contesta una persona. No se llama «atención
+                              // humana»: eso ya es el traspaso, con la IA en pausa.
+                              "ventana humana"
+                            : selected.contact.phone
+                            ? formatPhone(selected.contact.phone)
+                            : // Instagram no tiene teléfono: decir "Sin teléfono"
+                              // sería contestar una pregunta que nadie hizo.
+                              CHANNEL_LABEL[selected.channel]}
+                      </span>
+                      {agendaActiva && selected.tieneCitaAgendada && (
+                        <Badge variant="success" className="gap-1 whitespace-nowrap px-1.5 py-0">
+                          <CalendarCheck2 className="h-3.5 w-3.5" aria-hidden />
+                          Cita agendada
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
                 </div>
+                {selected.tramo && (selected.tramo.phoneNumberId ? puedeEnrutar : puedeTrasladar) && (
+                  <MoverSede
+                    key={selected.tramo.id}
+                    conversacion={selected}
+                    alMover={() => actualizarAmbito(selected.id)}
+                  />
+                )}
+                {!panelOpen && (
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    onClick={() => togglePanel(true)}
+                    aria-label="Mostrar detalles"
+                    className="shrink-0 text-text-2"
+                  >
+                    <PanelRight className="h-4 w-4" strokeWidth={1.7} />
+                  </Button>
+                )}
               </div>
               {trabajoEnEncabezado && controlesDeAtencion}
-              {selected.tramo && (selected.tramo.phoneNumberId ? puedeEnrutar : puedeTrasladar) && (
-                <MoverSede
-                  key={selected.tramo.id}
-                  conversacion={selected}
-                  alMover={() => actualizarAmbito(selected.id)}
-                />
-              )}
-              {!panelOpen && (
-                <button
-                  onClick={() => togglePanel(true)}
-                  aria-label="Mostrar detalles"
-                  className="shrink-0 rounded-full border border-border-strong p-1.5 text-text-3 transition-colors hover:border-text-3 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <PanelRight className="h-4 w-4" strokeWidth={1.7} />
-                </button>
-              )}
             </header>
             {selected.tramo && <EsperasHilo key={selected.tramo.id} id={selected.id} revision={detailRev} />}
             <Composer

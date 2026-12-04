@@ -78,7 +78,7 @@ Las pruebas unitarias de 068 cubren el catálogo de capacidades, los permisos de
 1. Preparar dos hilos abiertos de la misma sede, uno que atiende el agente sin fila de trabajo y otro en cola humana. «Sin asignar» cuenta y muestra los dos. «En atención con IA» identifica el primero y «Cola humana» filtra el segundo. Otra sede queda fuera de ambos modos.
 2. Preparar un hilo pendiente de Recepción. «Sin asignar» lo incluye cuando el número es visible y no se eligió una sede específica. Con otra cuenta sin acceso al número, comprobar que el hilo queda fuera del listado y de su URL directa.
 3. Abrir el hilo propio. Comprobar «A tu cargo», «Agendar cita», «Esperando al cliente», «Finalizar atención» y «Ceder» en el encabezado. Repetir el acceso con un viewport de 390 px de ancho.
-4. Agendar desde ese hilo y esperar el distintivo «Cita agendada» del encabezado. Cancelar la cita desde otra sesión o desde la API autenticada. El distintivo desaparece en la misma pestaña.
+4. Agendar desde ese hilo. «Cita agendada» aparece en el encabezado y la fila muestra solo el icono, con «Cita agendada» como nombre accesible. Cancelar la cita desde otra sesión o desde la API autenticada. Ambos indicadores desaparecen en la misma pestaña.
 
 Ejecutar el arnés integrado con una base migrada vacía, una segunda base vacía para migración, el mock de WhatsApp y una llave de bot ficticia. Para probar la recuperación por correo, configurar en la app y el arnés `CORREO_RECUPERACION=on`, la URL de un puerto local libre en `127.0.0.1` y el mismo token ficticio. El arnés abre el buzón en ese puerto. Repetir con el correo apagado para comprobar la ayuda del login.
 

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CalendarPlus } from "lucide-react";
 import { useRef, useState } from "react";
 import { z } from "zod";
 import { SelectorHorario } from "@/components/bookings/selector-horario";
@@ -63,7 +64,11 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
 
   return (
     <>
-      <Button size="sm" variant="outline" onClick={abrir}>Agendar cita</Button>
+      <Button type="button" size="sm" onClick={abrir}
+        className="h-9 gap-1.5 duration-150 motion-safe:active:scale-[0.98] motion-reduce:transform-none motion-reduce:transition-none">
+        <CalendarPlus className="h-4 w-4" strokeWidth={1.8} aria-hidden />
+        Agendar cita
+      </Button>
       <dialog ref={dialogo} aria-label="Agendar cita" onClose={() => setAbierto(false)}
         onCancel={(evento) => { if (guardando.current) evento.preventDefault(); }}
         className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-lg border bg-card text-foreground shadow-xl backdrop:bg-overlay">

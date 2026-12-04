@@ -796,12 +796,15 @@ try {
       await bandejaInes.getByRole("button", { name: new RegExp(asignado.contact.name) }).click();
       const encabezado = bandejaInes.locator("header").filter({ has: bandejaInes.getByLabel("Sede de la conversación", { exact: true }) });
       const distintivo = encabezado.getByText("Cita agendada", { exact: true });
+      const filaAsignada = bandejaInes.getByRole("button", { name: new RegExp(asignado.contact.name) });
+      const iconoCita = filaAsignada.getByRole("img", { name: "Cita agendada" });
       const agendar = encabezado.getByRole("button", { name: "Agendar cita", exact: true });
       for (const control of ["Agendar cita", "Esperando al cliente", "Finalizar atención", "Ceder"]) {
         await encabezado.getByRole("button", { name: control, exact: true }).waitFor();
       }
       await encabezado.getByText("A tu cargo", { exact: true }).waitFor();
       assert.equal(await distintivo.count(), 0);
+      assert.equal(await iconoCita.count(), 0);
       const escritorio = bandejaInes.viewportSize();
       await bandejaInes.setViewportSize({ width: 390, height: 844 });
       await agendar.waitFor();
@@ -840,8 +843,11 @@ try {
       assert.equal(citas[0].meetingLink, "https://meet.ejemplo.test/operador");
       await agenda.getByRole("button", { name: "Cerrar", exact: true }).click();
       await distintivo.waitFor();
+      await iconoCita.waitFor();
+      assert.equal(await filaAsignada.getByText("Cita agendada", { exact: true }).count(), 0);
       await api(ines, `/api/bookings/${citas[0].id}`, 200, { method: "PATCH", data: { action: "cancel" } });
       await distintivo.waitFor({ state: "hidden" });
+      await iconoCita.waitFor({ state: "hidden" });
       console.log("✓ Controles de atención en el encabezado y distintivo de cita al agendar y cancelar sin recargar");
     }
     const respuesta = await ines.request.post(`/api/conversations/${asignado.id}/messages`, {

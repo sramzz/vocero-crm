@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ArrowRightLeft, CircleCheck, Clock3, Play, UserRoundCheck } from "lucide-react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import type { ConversationDto, MessageDto } from "@/lib/types";
@@ -11,6 +12,8 @@ const equipoSchema = z.object({
   candidatos: z.array(z.object({ id: z.string(), nombre: z.string() })),
   omitidos: z.object({ sinTurno: z.number(), sinCupo: z.number() }),
 });
+
+const CONTROL_ATENCION = "h-9 gap-1.5 duration-150 max-md:whitespace-normal max-md:px-2 motion-safe:active:scale-[0.98] motion-reduce:transform-none motion-reduce:transition-none";
 
 export function TrabajoHilo({ hilo, mensajes, agendaActiva, enEncabezado, puedeAsignar, puedeRecepcion, actualizar }: {
   hilo: ConversationDto;
@@ -107,38 +110,58 @@ export function TrabajoHilo({ hilo, mensajes, agendaActiva, enEncabezado, puedeA
 
   return (
     <section aria-label="Atención" className={cn("flex min-w-0 max-w-full flex-wrap items-center gap-2 text-sm",
-      enEncabezado ? "order-last w-full border-t px-1 pt-2 lg:w-auto lg:max-w-[65%] lg:border-0 lg:pt-0"
+      enEncabezado ? "mt-2.5 border-t pt-2.5"
         : "shrink-0 border-t bg-card px-3 py-2")}>
-      <div className="mr-auto">
-        <span className="font-medium">{etiqueta}</span>
+      <div className={cn("mr-auto", enEncabezado && "flex basis-full items-center gap-1.5 text-xs font-semibold text-text-2 lg:basis-auto")}>
+        {enEncabezado && <UserRoundCheck className="h-4 w-4 shrink-0" strokeWidth={1.8} aria-hidden />}
+        <span className={enEncabezado ? undefined : "font-medium"}>{etiqueta}</span>
         {!propio && hilo.trabajo?.responsable && (
           <p className="text-xs text-muted-foreground">Responsable: {hilo.trabajo.responsable}</p>
         )}
       </div>
-      {agendaActiva && propio && hilo.tramo && <AgendarHilo hilo={hilo} />}
-      {!propio && (puedeAsignar || (recepcion && puedeRecepcion)) && (
-        <Button size="sm" variant="outline" disabled={ocupado} onClick={() => cambiar("asumir")}>
-          Tomar conversación
-        </Button>
-      )}
-      {propio && (
-        <Button size="sm" variant="outline" disabled={ocupado}
-          onClick={() => cambiar(estado === "espera" ? "atencion" : "espera")}>
-          {estado === "espera" ? "Volver a atender" : "Esperando al cliente"}
-        </Button>
-      )}
-      {propio && (
-        <Button size="sm" variant="ghost" disabled={ocupado} onClick={() => cambiar("finalizar")}>
-          Finalizar atención
-        </Button>
-      )}
-      {hilo.puedeMarcarCompraNueva && !compraNueva && (
-        <Button size="sm" variant="outline" disabled={ocupado} onClick={() => setCompraNueva(true)}>
-          Marcar compra nueva
-        </Button>
-      )}
+      <div className={cn("flex min-w-0 flex-wrap items-center gap-2",
+        enEncabezado && "max-md:grid max-md:w-full max-md:grid-cols-2")}>
+        {agendaActiva && propio && hilo.tramo && <AgendarHilo hilo={hilo} />}
+        {!propio && (puedeAsignar || (recepcion && puedeRecepcion)) && (
+          <Button type="button" size="sm" className={CONTROL_ATENCION} disabled={ocupado} onClick={() => cambiar("asumir")}>
+            Tomar conversación
+          </Button>
+        )}
+        {propio && (
+          <Button type="button" size="sm" variant="outline" className={CONTROL_ATENCION} disabled={ocupado}
+            onClick={() => cambiar(estado === "espera" ? "atencion" : "espera")}>
+            {estado === "espera" ? <Play className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
+              : <Clock3 className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />}
+            {estado === "espera" ? "Volver a atender" : "Esperando al cliente"}
+          </Button>
+        )}
+        {hilo.puedeMarcarCompraNueva && !compraNueva && (
+          <Button size="sm" variant="outline" disabled={ocupado} onClick={() => setCompraNueva(true)}>
+            Marcar compra nueva
+          </Button>
+        )}
+        {(puedeAsignar || (propio && !recepcion)) && !selectorAbierto && (
+          <Button type="button" size="sm" variant="outline" className={CONTROL_ATENCION} disabled={ocupado} onClick={() => {
+            setError(null);
+            setEquipo(null);
+            setDestino("");
+            setFalloEquipo(false);
+            setSelectorAbierto(true);
+          }}>
+            <ArrowRightLeft className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
+            {puedeAsignar ? "Asignar" : "Ceder"}
+          </Button>
+        )}
+        {propio && (
+          <Button type="button" size="sm" variant="outline" className={cn(CONTROL_ATENCION, "border-border text-text-2")}
+            disabled={ocupado} onClick={() => cambiar("finalizar")}>
+            <CircleCheck className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
+            Finalizar atención
+          </Button>
+        )}
+      </div>
       {compraNueva && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex basis-full flex-wrap items-center gap-2">
           <label className="flex items-center gap-1">
             <input type="checkbox" checked={preferirAnterior} onChange={(e) => setPreferirAnterior(e.target.checked)} />
             Preferir representante anterior
@@ -147,19 +170,8 @@ export function TrabajoHilo({ hilo, mensajes, agendaActiva, enEncabezado, puedeA
           <Button size="sm" variant="ghost" onClick={() => setCompraNueva(false)}>Cancelar</Button>
         </div>
       )}
-      {(puedeAsignar || (propio && !recepcion)) && !selectorAbierto && (
-        <Button size="sm" variant="ghost" disabled={ocupado} onClick={() => {
-          setError(null);
-          setEquipo(null);
-          setDestino("");
-          setFalloEquipo(false);
-          setSelectorAbierto(true);
-        }}>
-          {puedeAsignar ? "Asignar" : "Ceder"}
-        </Button>
-      )}
       {selectorAbierto && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex basis-full flex-wrap gap-2">
           <select aria-label="Persona responsable" value={candidatoVigente ? destino : ""}
             disabled={!candidatos.length || falloEquipo} onChange={(e) => setDestino(e.target.value)}
             className="rounded-md border bg-background px-2 py-1">

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Clock3, Inbox, Megaphone, SlidersHorizontal, Search, Sparkles, UserRound, X } from "lucide-react";
+import { CalendarCheck2, Clock3, Inbox, Megaphone, SlidersHorizontal, Search, Sparkles, UserRound, X } from "lucide-react";
 import type { ConversationDto } from "@/lib/types";
 import { etiquetaDeOrigen, titularDeOrigen } from "@/lib/anuncios";
 import { CHANNEL_LABEL, type Channel } from "@/lib/channels";
@@ -614,6 +614,12 @@ export function ConversationList({
                               }}
                             />
                             {c.stageName}
+                          </span>
+                        )}
+                        {c.tieneCitaAgendada && (
+                          <span role="img" aria-label="Cita agendada" title="Cita agendada"
+                            className="inline-flex h-[22px] w-[26px] shrink-0 items-center justify-center rounded-full border border-success-soft bg-success-tint text-success-text">
+                            <CalendarCheck2 className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
                           </span>
                         )}
                         {porVencer(c) && (
