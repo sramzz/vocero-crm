@@ -428,7 +428,7 @@ async function destinoDeEntrada(organizationId: string, phoneNumberId?: string):
   const config = await getWhatsappRoutingConfig({ organizationId, phoneNumberId });
   if (!config) return undefined;
   return config.mode === "dedicated"
-    ? { sedeId: config.sedeId, phoneNumberId: null }
+    ? { sedeId: config.sedeId, phoneNumberId: null, recepcion: phoneNumberId }
     : { sedeId: null, phoneNumberId };
 }
 

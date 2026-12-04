@@ -16,7 +16,7 @@ export async function actorActual(actor: SessionContext): Promise<SessionContext
     .leftJoin(session, actor.sesionId ? and(eq(session.id, actor.sesionId), eq(session.userId, member.userId))
       : eq(session.id, ""))
     .where(scoped(member.organizationId, actor.organizationId,
-      eq(member.id, actor.memberId), eq(member.userId, actor.userId), eq(member.activo, true),
+      eq(member.id, actor.memberId), eq(member.userId, actor.userId), eq(member.activo, true), isNull(member.retiradoAt),
       actor.sesionId ? and(gt(session.expiresAt, new Date()),
         or(isNull(member.accesoRevocadoAt), gt(session.createdAt, member.accesoRevocadoAt))) : undefined));
   const politica = politicaDelRol(fila?.role);

@@ -192,6 +192,11 @@ export function TeamClient({ miembros, sedes, numero, puedeCrear, puedeEditar }:
   const [confirmando, setConfirmando] = useState<string | null>(null);
   const [guardandoEstado, setGuardandoEstado] = useState(false);
   const [falloEstado, setFalloEstado] = useState<string | null>(null);
+  // 069 M04: eliminar del equipo (solo inactivos), con confirmación por nombre.
+  const [eliminando, setEliminando] = useState<string | null>(null);
+  const [nombreEscrito, setNombreEscrito] = useState("");
+  const [guardandoBaja, setGuardandoBaja] = useState(false);
+  const [falloBaja, setFalloBaja] = useState<string | null>(null);
   const nombresDeSede = new Map(sedes.map((sede) => [sede.id, sede.nombre]));
 
   async function cambiarEstado(miembro: MiembroEquipo) {
@@ -210,71 +215,140 @@ export function TeamClient({ miembros, sedes, numero, puedeCrear, puedeEditar }:
     }
   }
 
+  async function eliminarDelEquipo(miembro: MiembroEquipo) {
+    setGuardandoBaja(true);
+    setFalloBaja(null);
+    try {
+      const fallo = await guardarEquipo(`/api/settings/team/${encodeURIComponent(miembro.id)}`,
+        "DELETE", {}, "No se pudo eliminar a la persona del equipo.");
+      if (fallo) {
+        setFalloBaja(fallo);
+        return;
+      }
+      setEliminando(null);
+      setNombreEscrito("");
+      router.refresh();
+    } finally {
+      setGuardandoBaja(false);
+    }
+  }
+
+  const activos = miembros.filter((miembro) => miembro.activo !== false);
+  const inactivos = miembros.filter((miembro) => miembro.activo === false);
+
+  function tarjeta(miembro: MiembroEquipo) {
+    const { id, role, name, email, sedeIds } = miembro;
+    const inactivo = miembro.activo === false;
+    const puedeRecibir = politicaDelRol(role)?.["recepcion.leer"] === "numeros";
+    const rolConocido = rolesDeEquipo.find((rol) => rol === role);
+    const etiqueta = rolConocido ? etiquetasDeRol[rolConocido]
+      : role === "admin" ? etiquetasDeRol.admin : "Rol desconocido";
+    const nombres = sedeIds?.map((sedeId) => nombresDeSede.get(sedeId)).filter(Boolean).join(", ");
+    return (
+      <article key={id} aria-label={name} className="space-y-3 rounded-lg border bg-card px-4 py-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <ContactAvatar name={name} seed={id} size="sm" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium">{name}</p>
+            {email && <p className="truncate text-xs text-muted-foreground">{email}</p>}
+            {miembro.presencia && (
+              <p className="text-xs text-muted-foreground">
+                {miembro.presencia === "online" ? "En línea"
+                  : miembro.presencia === "por_confirmar" ? "Por confirmar" : "Fuera de línea"}
+              </p>
+            )}
+            {nombres && <p className="text-xs text-muted-foreground">{nombres}</p>}
+          </div>
+          <Badge variant={role === "owner" ? "default" : "secondary"}>{etiqueta}</Badge>
+          {inactivo && <Badge variant="outline">Desactivado</Badge>}
+          {puedeEditar && editando !== id && (
+            <Button type="button" size="sm" variant="ghost" onClick={() => setEditando(id)}>Editar rol y sedes</Button>
+          )}
+          {puedeEditar && confirmando !== id && eliminando !== id && (
+            <Button type="button" size="sm" variant="outline" disabled={guardandoEstado} onClick={() => {
+              setFalloEstado(null);
+              setEliminando(null);
+              setConfirmando(id);
+            }}>
+              {inactivo ? "Reactivar" : "Desactivar"}
+            </Button>
+          )}
+          {puedeEditar && inactivo && confirmando !== id && eliminando !== id && (
+            <Button type="button" size="sm" variant="outline" className="text-destructive"
+              disabled={guardandoEstado || guardandoBaja} onClick={() => {
+                setFalloBaja(null);
+                setNombreEscrito("");
+                setConfirmando(null);
+                setEliminando(id);
+              }}>
+              Eliminar del equipo
+            </Button>
+          )}
+        </div>
+        {puedeEditar && editando === id && (
+          <EditarAmbito miembro={miembro} sedes={sedes} cerrar={() => setEditando(null)} />
+        )}
+        {numero && puedeRecibir && <PermisoRecepcion miembro={miembro} numero={numero} />}
+        {puedeEditar && confirmando === id && (
+          <div className="space-y-2 border-t pt-3">
+            <p className="text-sm">
+              {inactivo ? `${name} podrá iniciar sesión con su rol y sedes actuales.`
+                : `Se cerrarán las sesiones de ${name} y su atención pendiente volverá a la cola.`}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" size="sm" disabled={guardandoEstado} onClick={() => void cambiarEstado(miembro)}>
+                {inactivo ? "Confirmar reactivación" : "Confirmar baja"}
+              </Button>
+              <Button type="button" size="sm" variant="ghost" disabled={guardandoEstado}
+                onClick={() => setConfirmando(null)}>Cancelar</Button>
+            </div>
+            {falloEstado && <p role="alert" className="text-sm text-destructive">{falloEstado}</p>}
+          </div>
+        )}
+        {puedeEditar && inactivo && eliminando === id && (
+          <form className="space-y-2 border-t pt-3" aria-label={`Eliminar a ${name} del equipo`}
+            onSubmit={(evento) => {
+              evento.preventDefault();
+              if (nombreEscrito.trim() === name) void eliminarDelEquipo(miembro);
+            }}>
+            <p className="text-sm">
+              Eliminar a {name} del equipo termina la posibilidad de reactivarla. Sus mensajes, notas,
+              cierres y créditos siguen firmados con su nombre. No se borran sus datos personales.
+            </p>
+            <Label htmlFor={`eliminar-${id}`}>Escribe «{name}» para confirmar</Label>
+            <Input id={`eliminar-${id}`} autoComplete="off" disabled={guardandoBaja}
+              value={nombreEscrito} onChange={(e) => setNombreEscrito(e.target.value)} />
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" size="sm" variant="destructive"
+                disabled={guardandoBaja || nombreEscrito.trim() !== name}>
+                {guardandoBaja ? "Eliminando…" : "Confirmar eliminación"}
+              </Button>
+              <Button type="button" size="sm" variant="ghost" disabled={guardandoBaja}
+                onClick={() => setEliminando(null)}>Cancelar</Button>
+            </div>
+            {falloBaja && <p role="alert" className="text-sm text-destructive">{falloBaja}</p>}
+          </form>
+        )}
+      </article>
+    );
+  }
+
   return (
     <div className="max-w-2xl space-y-6">
       {puedeCrear && <FormularioAlta sedes={sedes} />}
       <section className="space-y-2" aria-labelledby="miembros-equipo">
         <h3 id="miembros-equipo" className="text-sm font-semibold">Miembros</h3>
-        {miembros.map((miembro) => {
-          const { id, role, name, email, sedeIds } = miembro;
-          const puedeRecibir = politicaDelRol(role)?.["recepcion.leer"] === "numeros";
-          const rolConocido = rolesDeEquipo.find((rol) => rol === role);
-          const etiqueta = rolConocido ? etiquetasDeRol[rolConocido]
-            : role === "admin" ? etiquetasDeRol.admin : "Rol desconocido";
-          const nombres = sedeIds?.map((sedeId) => nombresDeSede.get(sedeId)).filter(Boolean).join(", ");
-          return (
-            <article key={id} aria-label={name} className="space-y-3 rounded-lg border bg-card px-4 py-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <ContactAvatar name={name} seed={id} size="sm" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{name}</p>
-                  {email && <p className="truncate text-xs text-muted-foreground">{email}</p>}
-                  {miembro.presencia && (
-                    <p className="text-xs text-muted-foreground">
-                      {miembro.presencia === "online" ? "En línea"
-                        : miembro.presencia === "por_confirmar" ? "Por confirmar" : "Fuera de línea"}
-                    </p>
-                  )}
-                  {nombres && <p className="text-xs text-muted-foreground">{nombres}</p>}
-                </div>
-                <Badge variant={role === "owner" ? "default" : "secondary"}>{etiqueta}</Badge>
-                {miembro.activo === false && <Badge variant="outline">Desactivado</Badge>}
-                {puedeEditar && editando !== id && (
-                  <Button type="button" size="sm" variant="ghost" onClick={() => setEditando(id)}>Editar rol y sedes</Button>
-                )}
-                {puedeEditar && confirmando !== id && (
-                  <Button type="button" size="sm" variant="outline" disabled={guardandoEstado} onClick={() => {
-                    setFalloEstado(null);
-                    setConfirmando(id);
-                  }}>
-                    {miembro.activo === false ? "Reactivar" : "Desactivar"}
-                  </Button>
-                )}
-              </div>
-              {puedeEditar && editando === id && (
-                <EditarAmbito miembro={miembro} sedes={sedes} cerrar={() => setEditando(null)} />
-              )}
-              {numero && puedeRecibir && <PermisoRecepcion miembro={miembro} numero={numero} />}
-              {puedeEditar && confirmando === id && (
-                <div className="space-y-2 border-t pt-3">
-                  <p className="text-sm">
-                    {miembro.activo === false ? `${name} podrá iniciar sesión con su rol y sedes actuales.`
-                      : `Se cerrarán las sesiones de ${name} y su atención pendiente volverá a la cola.`}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <Button type="button" size="sm" disabled={guardandoEstado} onClick={() => void cambiarEstado(miembro)}>
-                      {miembro.activo === false ? "Confirmar reactivación" : "Confirmar baja"}
-                    </Button>
-                    <Button type="button" size="sm" variant="ghost" disabled={guardandoEstado}
-                      onClick={() => setConfirmando(null)}>Cancelar</Button>
-                  </div>
-                  {falloEstado && <p role="alert" className="text-sm text-destructive">{falloEstado}</p>}
-                </div>
-              )}
-            </article>
-          );
-        })}
+        {activos.map(tarjeta)}
       </section>
+      {inactivos.length > 0 && (
+        <section className="space-y-2" aria-labelledby="miembros-inactivos">
+          <h3 id="miembros-inactivos" className="text-sm font-semibold">Inactivos</h3>
+          <p className="text-xs text-muted-foreground">
+            Reactivar devuelve el acceso. Eliminar del equipo es definitivo para la cuenta en este negocio.
+          </p>
+          {inactivos.map(tarjeta)}
+        </section>
+      )}
     </div>
   );
 }

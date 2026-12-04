@@ -122,7 +122,7 @@ export async function repartirHiloBloqueado(tx: TransaccionEquipo, conversacion:
   const sedeId = tramo.sedeId;
   const { sede, trabajoConversacion, tramoConversacion } = schema;
   const [regla] = await tx.select({ cupo: sede.cupo, modo: sede.modoReparto }).from(sede)
-    .where(scoped(sede.organizationId, organizationId, eq(sede.id, sedeId)));
+    .where(scoped(sede.organizationId, organizationId, eq(sede.id, sedeId), isNull(sede.retiradaAt)));
   if (!regla) return trabajo;
   const episodio = await episodioAbierto(tx, { organizationId, contactId, sedeId, ahora });
   const nueva = Boolean(episodio && !episodio.creditoMemberId);

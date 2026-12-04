@@ -1,7 +1,9 @@
 export type Capacidad =
   | "equipo.crear"
   | "equipo.editar"
+  | "equipo.retirar"
   | "sedes.crear"
+  | "sedes.retirar"
   | "sedes.leer"
   | "tramo.leer"
   | "tramo.trasladar"
@@ -49,7 +51,9 @@ const catalogo = new Map<string, Politica>([
     "operacion.configurar": "organizacion",
     "equipo.crear": "organizacion",
     "equipo.editar": "organizacion",
+    "equipo.retirar": "organizacion",
     "sedes.crear": "organizacion",
+    "sedes.retirar": "organizacion",
     "sedes.leer": "organizacion",
     "tramo.leer": "organizacion",
     "tramo.trasladar": "organizacion",

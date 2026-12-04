@@ -1,4 +1,4 @@
-import { count, eq, inArray } from "drizzle-orm";
+import { and, count, eq, inArray, isNull } from "drizzle-orm";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -26,12 +26,24 @@ export async function cambiarEstadoMiembro(actor: SessionContext, memberId: stri
 
       if (!await autorizarCambioEquipo(tx, actor, "equipo.editar")) return { estado: "sin_permiso" } as const;
       const objetivo = scoped(member.organizationId, organizationId, eq(member.id, memberId));
-      const [miembro] = await tx.select({ userId: member.userId, role: member.role, activo: member.activo })
-        .from(member).where(objetivo).for("update");
+      const [miembro] = await tx.select({
+        userId: member.userId, role: member.role, activo: member.activo, retiradoAt: member.retiradoAt,
+      }).from(member).where(objetivo).for("update");
       if (!miembro) return { estado: "miembro_inexistente" } as const;
+      // 069 M03a: la baja definitiva no se revierte ni se repite desde esta ruta.
+      if (miembro.retiradoAt) return { estado: "miembro_retirado" } as const;
       if (miembro.activo === activo) return { estado: "ok" } as const;
 
       if (activo) {
+        // 069: quien opera una sede necesita al menos una sede ACTIVA a la que volver.
+        if (["member", "supervisor"].includes(miembro.role)) {
+          const { miembroSede, sede } = schema;
+          const [vigentes] = await tx.select({ total: count() }).from(miembroSede)
+            .innerJoin(sede, and(eq(sede.organizationId, miembroSede.organizationId), eq(sede.id, miembroSede.sedeId)))
+            .where(scoped(miembroSede.organizationId, organizationId, eq(miembroSede.memberId, memberId),
+              isNull(sede.retiradaAt)));
+          if (!vigentes?.total) return { estado: "sin_sede_activa" } as const;
+        }
         await tx.update(member).set({ activo: true }).where(objetivo);
         return { estado: "ok", hilos: [] } as const;
       }

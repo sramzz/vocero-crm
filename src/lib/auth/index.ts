@@ -60,7 +60,8 @@ function createAuth(transaccionEquipo?: TransaccionEquipo) {
       sendResetPassword: recuperacion ? async ({ user, token }) => {
         after(async () => {
           try {
-            if (!(await resolveMembership(user.id))?.activo) return;
+            const membresia = await resolveMembership(user.id);
+            if (!membresia?.activo || membresia.retiradoAt) return;
             const enlace = new URL("/reset-password", env.APP_BASE_URL);
             enlace.hash = token;
             await enviarCorreoDeRecuperacion(user.email, enlace);

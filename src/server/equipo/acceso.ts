@@ -1,4 +1,4 @@
-import { eq, exists } from "drizzle-orm";
+import { eq, exists, isNull } from "drizzle-orm";
 import { filtroDeAmbito, politicaDelRol, type Capacidad } from "@/lib/auth/capacidades";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
@@ -14,11 +14,17 @@ export async function autorizarCambioEquipo(
   const [membresia] = await tx.select({ role: schema.member.role })
     .from(schema.member)
     .where(scoped(schema.member.organizationId, actor.organizationId,
-      eq(schema.member.id, actor.memberId), eq(schema.member.activo, true)));
+      eq(schema.member.id, actor.memberId), eq(schema.member.activo, true),
+      isNull(schema.member.retiradoAt)));
   return politicaDelRol(membresia?.role)?.[capacidad] === "organizacion";
 }
 
-export async function listarSedes(actor: SessionContext) {
+/**
+ * Sedes que el actor puede leer. Por defecto solo las ACTIVAS (selectores,
+ * reparto, altas); la lectura histórica (informes) pide `incluirRetiradas` y
+ * conserva el mismo ámbito de lectura: no se concede acceso adicional.
+ */
+export async function listarSedes(actor: SessionContext, opciones: { incluirRetiradas?: boolean } = {}) {
   const filtro = filtroDeAmbito(actor.politica, "sedes.leer", "sedes");
   if (filtro === "ninguno") return [];
 
@@ -31,6 +37,7 @@ export async function listarSedes(actor: SessionContext) {
   return db.select({ id: sede.id, nombre: sede.nombre, predeterminada: sede.predeterminada })
     .from(sede)
     .where(scoped(sede.organizationId, actor.organizationId,
+      opciones.incluirRetiradas ? undefined : isNull(sede.retiradaAt),
       filtro === "vinculos" ? exists(vinculada) : undefined))
     .orderBy(sede.nombre, sede.id);
 }

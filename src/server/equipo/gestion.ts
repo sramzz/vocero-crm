@@ -1,5 +1,5 @@
 import { APIError } from "better-auth/api";
-import { count, eq, exists, inArray, isNull } from "drizzle-orm";
+import { and, count, eq, exists, inArray, isNull } from "drizzle-orm";
 import type { z } from "zod";
 import { crearUsuarioEquipo } from "@/lib/auth";
 import { politicaDelRol } from "@/lib/auth/capacidades";
@@ -8,7 +8,7 @@ import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { autorizarCambioEquipo, listarNumerosRecepcion, listarSedes } from "@/server/equipo/acceso";
-import type { TransaccionEquipo } from "@/server/equipo/bloqueo";
+import { exigirSedesActivas, type TransaccionEquipo } from "@/server/equipo/bloqueo";
 import type { ambitoEquipoSchema, crearCuentaSchema, editarRecepcionSchema } from "@/server/equipo/validacion";
 import { publish } from "@/server/events/bus";
 import { obtenerPresencia } from "@/server/equipo/presencia";
@@ -53,8 +53,12 @@ export async function listarEquipo(actor: SessionContext) {
 
   const [members, sedes, recepcion, numeros] = await Promise.all([
     miembros,
+    // Vínculos con sedes retiradas son historia: no se ofrecen ni se reenvían al editar.
     db.select({ memberId: miembroSede.memberId, sedeId: miembroSede.sedeId })
-      .from(miembroSede).where(scoped(miembroSede.organizationId, organizationId)),
+      .from(miembroSede)
+      .innerJoin(schema.sede, and(eq(schema.sede.organizationId, miembroSede.organizationId),
+        eq(schema.sede.id, miembroSede.sedeId)))
+      .where(scoped(miembroSede.organizationId, organizationId, isNull(schema.sede.retiradaAt))),
     db.select({ memberId: miembroRecepcion.memberId })
       .from(miembroRecepcion).where(scoped(miembroRecepcion.organizationId, organizationId)),
     listarNumerosRecepcion(actor),
@@ -87,12 +91,9 @@ export async function crearSede(actor: SessionContext, nombre: string) {
   });
 }
 
-async function sedesDeOrganizacion(tx: TransaccionEquipo, organizationId: string, sedeIds: string[]) {
-  if (!sedeIds.length) return true;
-  const { sede } = schema;
-  const sedes = await tx.select({ id: sede.id }).from(sede)
-    .where(scoped(sede.organizationId, organizationId, inArray(sede.id, sedeIds)));
-  return sedes.length === sedeIds.length;
+/** 069 S05a: toda sede que se vincula existe en la organización y sigue ACTIVA (candado compartido de su fila). */
+function sedesDeOrganizacion(tx: TransaccionEquipo, organizationId: string, sedeIds: string[]) {
+  return exigirSedesActivas(tx, organizationId, sedeIds);
 }
 
 async function vincularSedes(
@@ -116,7 +117,7 @@ export async function crearCuenta(actor: SessionContext, datos: DatosCuenta) {
       const { sede } = schema;
       const sedeIds = "sedeIds" in datos ? datos.sedeIds
         : (await tx.select({ id: sede.id }).from(sede)
-          .where(scoped(sede.organizationId, organizationId, eq(sede.predeterminada, true))))
+          .where(scoped(sede.organizationId, organizationId, eq(sede.predeterminada, true), isNull(sede.retiradaAt))))
           .map((fila) => fila.id);
       if (("name" in datos && sedeIds.length !== 1) ||
           !(await sedesDeOrganizacion(tx, organizationId, sedeIds))) return "sede_inexistente";
@@ -154,8 +155,10 @@ export async function editarAmbito(actor: SessionContext, memberId: string, dato
     const { organizationId } = actor;
     const { member, miembroSede, miembroRecepcion } = schema;
     const objetivo = scoped(member.organizationId, organizationId, eq(member.id, memberId));
-    const [actual] = await tx.select({ role: member.role, activo: member.activo }).from(member).where(objetivo);
+    const [actual] = await tx.select({ role: member.role, activo: member.activo, retiradoAt: member.retiradoAt })
+      .from(member).where(objetivo);
     if (!actual) return "miembro_inexistente";
+    if (actual.retiradoAt) return "miembro_retirado";
     if (actual.activo && actual.role === "owner" && datos.role !== "owner") {
       const [propietarios] = await tx.select({ total: count() }).from(member)
         .where(scoped(member.organizationId, organizationId, eq(member.role, "owner"), eq(member.activo, true)));
@@ -185,9 +188,10 @@ export async function editarRecepcion(actor: SessionContext, datos: DatosRecepci
     const { organizationId } = actor;
     const { member, miembroRecepcion, metaCredentials } = schema;
     const { memberId, phoneNumberId, permitir } = datos;
-    const [miembro] = await tx.select({ role: member.role }).from(member)
+    const [miembro] = await tx.select({ role: member.role, retiradoAt: member.retiradoAt }).from(member)
       .where(scoped(member.organizationId, organizationId, eq(member.id, memberId)));
     if (!miembro) return "miembro_inexistente";
+    if (miembro.retiradoAt) return "miembro_retirado";
     const [numero] = await tx.select({ id: metaCredentials.id }).from(metaCredentials)
       .where(scoped(metaCredentials.organizationId, organizationId,
         eq(metaCredentials.phoneNumberId, phoneNumberId))).for("key share");

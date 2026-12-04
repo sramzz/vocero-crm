@@ -19,6 +19,7 @@
     "test:e2e": "node --env-file=.env scripts/e2e-selftest.mjs",
     "test:e2e:calendario": "node --env-file=.env scripts/e2e-calendario.mjs",
     "test:e2e:citas-meet": "node --env-file=.env scripts/e2e-citas-meet.mjs",
+    "test:e2e:bajas": "node --env-file=.env scripts/e2e-bajas.mjs",
     "test:e2e:kb-editar": "node --env-file=.env scripts/e2e-kb-editar.mjs",
     "test:e2e:resultados": "node --env-file=.env scripts/e2e-resultados.mjs",
     "test:e2e:lista": "node --env-file=.env scripts/e2e-lista-compartida.mjs",
