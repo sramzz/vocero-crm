@@ -4,11 +4,20 @@ El repositorio que usa Coolify es [sramzz/vocero-crm](https://github.com/sramzz/
 
 | Entorno | Rama | Recurso |
 | --- | --- | --- |
-| Desarrollo local | Rama de trabajo desde `main` | [localhost:3000](http://localhost:3000) |
+| Desarrollo local | `codex/coolify-deploy` para Oral 10 durante el prelanzamiento. Rama de trabajo desde `main` para el flujo habitual. | [localhost:3000](http://localhost:3000) |
 | Staging | `main` | Coolify → RankingRebels → staging → Vocero CRM - Staging · [vocero-staging.sramzz.com](https://vocero-staging.sramzz.com) |
 | Producción | `codex/coolify-deploy` | Coolify → RankingRebels → production · [Oral10](https://vocero-crm.rankingrebels.com) (recurso **Vocero CRM**) y [Tejas Trading](https://crm-tejastrading.rankingrebels.com) |
 
-## Desarrollo local
+## Oral 10 antes del lanzamiento
+
+Mientras Oral 10 esté en pruebas internas y sin clientes, trabaja desde `codex/coolify-deploy` y usa su instancia de producción en Coolify para el E2E con WhatsApp, Nea y Google Calendar/Meet. Staging es opcional para estos cambios. Al abrir a clientes, vuelve al flujo habitual de promoción desde staging.
+
+1. Cambia a `codex/coolify-deploy` y actualízala con `git pull --ff-only vocero codex/coolify-deploy`. Desarrolla y prueba en local con datos de prueba. Antes de subir, ejecuta `pnpm typecheck && pnpm lint && pnpm test && pnpm build` y el guion E2E relevante con mocks.
+2. Verifica los respaldos de Oral 10 según la [guía de copias y restauración](copias-de-seguridad.md). Comprueba en Coolify que Tejas Trading despliega manualmente, porque lee la misma rama. Sube el commit verificado con `git push vocero codex/coolify-deploy`.
+3. Despliega el recurso **Vocero CRM** en **RankingRebels → production**. Comprueba el SHA en `/api/health` y prueba el recorrido afectado con cuentas y contactos de prueba. Anota el SHA y el resultado del recorrido. La promoción a Tejas Trading se decide por separado.
+4. Cuando se valide el cambio en Oral 10, incorpora el commit a `main` por avance rápido si las ramas lo permiten o mediante un PR si divergen. Así el siguiente ciclo parte de una base común.
+
+## Desarrollo local en el flujo habitual
 
 ```bash
 git switch main
