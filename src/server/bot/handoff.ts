@@ -45,7 +45,7 @@ export async function registrarHandoff(
   if (handoffAt) return { nuevo: false, trabajo: await leerTrabajo(organizationId, conversationId, tx) };
   const ahora = new Date();
   if (eventosAviso && !isTest && conversacion.aiEnabled) {
-    eventosAviso.push(...await avisarFueraDeHorario(tx, organizationId, conversationId, ahora));
+    eventosAviso.push(...await avisarFueraDeHorario(tx, conversacion, ahora));
   }
   await tx.update(schema.conversation)
     .set({ aiEnabled: false, handoffAt: ahora, handoffReason: motivo, updatedAt: ahora })

@@ -67,8 +67,8 @@ Las pruebas unitarias de 068 cubren el catálogo de capacidades, los permisos de
 
 ### Aviso al traspasar fuera de horario
 
-1. Con la sede cerrada, pedir a Nea que pase el chat al equipo. WhatsApp recibe un solo aviso adicional con el día y la hora local de la próxima apertura. Las fechas de cierre se saltan. El hilo queda en «Cola humana» aunque haya un operador en línea.
-2. Repetir el mismo traspaso. La transición queda registrada una sola vez y el aviso no se duplica. Con la ventana del canal vencida, comprobar que el hilo pasa a la cola aunque el aviso no pueda salir.
+1. Con la sede cerrada, pedir a Nea que pase el chat al equipo. WhatsApp recibe una despedida contextual con el día y la hora local de la próxima apertura. Las fechas de cierre se saltan. El hilo queda en «Cola humana» aunque haya un operador en línea.
+2. Simular un cerebro que omite el horario y repetir la petición de traspaso. El CRM envía un solo aviso de respaldo. Con la ventana del canal vencida, el hilo pasa a la cola aunque el aviso no pueda salir.
 3. Pedir el traspaso con la sede abierta. No aparece aviso de cierre. La asignación sigue la política habitual de la sede.
 
 ### Cola, contexto del traspaso y cita manual

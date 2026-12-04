@@ -781,11 +781,26 @@ try {
     const horaLocal = new Intl.DateTimeFormat("es-CO", {
       timeZone: zona, hour: "numeric", minute: "2-digit", hour12: true,
     }).format(reapertura);
-    const avisos = async (hilo) => (await api(propietario, "/api/dev/wa-mock/outbox", 200)).outbox
-      .filter((m) => m.to === hilo.contact.phone && m.body.text?.body.startsWith("El equipo está fuera de horario."));
-    assert.deepEqual((await avisos(primero)).map((m) => m.body.text.body), [
-      `El equipo está fuera de horario. Podrá retomar tu conversación el ${fechaLocal} a partir de las ${horaLocal}`,
+    const desde = `el ${fechaLocal} a partir de las ${horaLocal}`;
+    const salientes = async (hilo) => (await api(propietario, "/api/dev/wa-mock/outbox", 200)).outbox
+      .filter((m) => m.to === hilo.contact.phone).map((m) => m.body.text?.body);
+    assert.deepEqual(await salientes(primero), [
+      `Gracias por tu paciencia. Le dejo tu mensaje al equipo. Podrán retomar la conversación ${desde}`,
     ]);
+    await hablar({ from: "573000680007", name: "Despedida de Nea", waMessageId: "wamid.068.sur.nea", text: "Necesito hablar con alguien" });
+    const conDespedida = await esperarHasta(async () => (await listarHilos(ines)).find((hilo) => hilo.contact.name === "Despedida de Nea"),
+      "El hilo con despedida de Nea debe llegar a Sur");
+    await sql`UPDATE conversation SET ai_enabled = true, handoff_at = NULL, handoff_reason = NULL
+      WHERE id = ${conDespedida.id} AND organization_id = ${membresia.organization_id}`;
+    const contextoDespedida = await bot(`/api/bot/context?conversationId=${conDespedida.id}`, 200);
+    assert.equal(contextoDespedida.routing.staffOpen, false);
+    assert.equal(contextoDespedida.routing.nextOpening, reapertura.toISOString());
+    assert.equal(contextoDespedida.routing.nextOpeningLabel, desde);
+    const despedida = `Con gusto le dejo tu consulta al equipo. Podrán retomar tu conversación ${desde}`;
+    await bot("/api/bot/messages", 200, { conversationId: conDespedida.id, text: despedida });
+    await bot("/api/bot/handoff", 200, { conversationId: conDespedida.id, reason: "cliente" });
+    assert.deepEqual(await salientes(conDespedida), [despedida]);
+    await api(propietario, `/api/conversations/${conDespedida.id}`, 200, { method: "DELETE" });
     await hablar({ from: "573000680006", name: "Ventana cerrada Sur", waMessageId: "wamid.068.sur.ventana", text: "Quiero hablar con el equipo" });
     const sinVentana = await esperarHasta(async () => (await listarHilos(ines)).find((hilo) => hilo.contact.name === "Ventana cerrada Sur"),
       "El hilo para probar la ventana debe llegar a Sur");
@@ -794,14 +809,14 @@ try {
     const falloAviso = { action: "handoff", conversationId: sinVentana.id, operationId: randomUUID(), reason: "cliente" };
     assert.equal((await bot("/api/bot/routing", 200, falloAviso)).state, "queued");
     assert.equal((await bot(`/api/bot/context?conversationId=${sinVentana.id}`, 200)).conversation.aiEnabled, false);
-    assert.equal((await avisos(sinVentana)).length, 0);
+    assert.equal((await salientes(sinVentana)).length, 0);
     await api(propietario, `/api/conversations/${sinVentana.id}`, 200, { method: "DELETE" });
     await api(propietario, "/api/settings/operacion", 200, { method: "PUT", data: politicaSur(true) });
     const handoffs = pendientes.map(({ id }) => ({ action: "handoff", conversationId: id, operationId: randomUUID() }));
     const resultados = await Promise.all(handoffs.map((data) => bot("/api/bot/routing", 200, data)));
     assert.deepEqual(await bot("/api/bot/routing", 200, handoffs[0]), resultados[0]);
-    assert.equal((await avisos(segundo)).length, 0);
-    console.log("✓ Aviso de apertura local tras dos fechas cerradas, un solo envío, omisión en horario y cola con ventana cerrada");
+    assert.equal((await salientes(segundo)).length, 0);
+    console.log("✓ Apertura local tras dos cierres, despedida de Nea sin duplicado, aviso de respaldo y cola con ventana cerrada");
     const atendiendo = await esperarHasta(async () => {
       const lista = (await listarHilos(ines)).filter((hilo) => hilo.contact.name.startsWith("Cola Sur"));
       return lista.some((hilo) => hilo.trabajo.propio) ? lista : null;

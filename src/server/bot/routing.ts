@@ -5,13 +5,14 @@ import { herramientasEfectivas } from "@/lib/agent-roles";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { registrarHandoff, toHandoffReason } from "@/server/bot/handoff";
+import { horarioDeAtencionHumana } from "@/server/bot/horario-handoff";
 import { getWhatsappRoutingConfig, resolverDestinoWhatsapp } from "@/server/equipo/ruteo-whatsapp";
 import { publish, type SseEvent } from "@/server/events/bus";
 import { abrirTramoEnSede, avisarTraslado } from "@/server/inbox/ruteo";
 import { conConversacionBloqueada, tramoVigente, type Tramo } from "@/server/inbox/tramos";
 import { repartirHiloBloqueado } from "@/server/trabajo/reparto";
 import { ponerEnCola } from "@/server/trabajo/estado";
-import { estaEnHorario, horarioDeSede, horarioDeRecepcion, proximaApertura } from "@/server/equipo/horarios";
+import { horarioDeSede, horarioDeRecepcion } from "@/server/equipo/horarios";
 
 const id = z.string().trim().min(1).max(200);
 const operacion = { conversationId: id, operationId: id };
@@ -34,7 +35,7 @@ export async function contextoDeRuteo(organizationId: string, tramo: Tramo | nul
     return {
       state: "routed", tramoId: tramo.id, sedeId: tramo.sedeId,
       mode: config?.mode ?? "dedicated",
-      nextOpening: estaEnHorario(ahora, horario) ? null : proximaApertura(ahora, horario)?.toISOString() ?? null,
+      ...horarioDeAtencionHumana(ahora, horario),
     };
   }
   if (!tramo.phoneNumberId) return null;
@@ -47,7 +48,7 @@ export async function contextoDeRuteo(organizationId: string, tramo: Tramo | nul
     mode: "shared",
     tramoId: tramo.id,
     question: config?.mode === "shared" ? config.pregunta : null,
-    nextOpening: estaEnHorario(ahora, horario) ? null : proximaApertura(ahora, horario)?.toISOString() ?? null,
+    ...horarioDeAtencionHumana(ahora, horario),
     options: config?.mode === "shared"
       ? config.respuestas.map(({ respuesta, sedeId, sede }) => ({ response: respuesta, sedeId, sede }))
       : [],

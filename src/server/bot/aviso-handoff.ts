@@ -1,4 +1,8 @@
-import { estaEnHorario, horarioDeRecepcion, horarioDeSede, proximaApertura } from "@/server/equipo/horarios";
+import { desc, eq, gte, ne } from "drizzle-orm";
+import { schema } from "@/lib/db";
+import { scoped } from "@/lib/db/tenant";
+import { horarioDeAtencionHumana } from "@/server/bot/horario-handoff";
+import { horarioDeRecepcion, horarioDeSede } from "@/server/equipo/horarios";
 import type { TransaccionEquipo } from "@/server/equipo/bloqueo";
 import type { SseEvent } from "@/server/events/bus";
 import { conEscrituraActiva } from "@/server/inbox/escritura-hilo";
@@ -6,8 +10,9 @@ import { sendText, SendError } from "@/server/inbox/send";
 import { tramoVigente } from "@/server/inbox/tramos";
 
 export async function avisarFueraDeHorario(
-  tx: TransaccionEquipo, organizationId: string, conversationId: string, ahora: Date,
+  tx: TransaccionEquipo, conversacion: typeof schema.conversation.$inferSelect, ahora: Date,
 ): Promise<SseEvent[]> {
+  const { organizationId, id: conversationId, lastInboundAt } = conversacion;
   const eventos: SseEvent[] = [];
   try {
     await tx.transaction(async (puntoDeRetorno) => {
@@ -15,19 +20,19 @@ export async function avisarFueraDeHorario(
       const horario = tramo?.sedeId ? await horarioDeSede(organizationId, tramo.sedeId, puntoDeRetorno)
         : tramo?.phoneNumberId ? await horarioDeRecepcion(organizationId, tramo.phoneNumberId, puntoDeRetorno)
           : null;
-      if (!horario || estaEnHorario(ahora, horario)) return;
+      if (!horario || !lastInboundAt) return;
+      const { nextOpeningLabel } = horarioDeAtencionHumana(ahora, horario);
+      if (!nextOpeningLabel) return;
 
-      const apertura = proximaApertura(ahora, horario);
-      let text = "El equipo está fuera de horario. Podrá retomar tu conversación cuando vuelva a abrir.";
-      if (apertura) {
-        const fecha = new Intl.DateTimeFormat("es-CO", {
-          timeZone: horario.timezone, weekday: "long", day: "numeric", month: "long",
-        }).format(apertura);
-        const hora = new Intl.DateTimeFormat("es-CO", {
-          timeZone: horario.timezone, hour: "numeric", minute: "2-digit", hour12: true,
-        }).format(apertura);
-        text = `El equipo está fuera de horario. Podrá retomar tu conversación el ${fecha} a partir de las ${hora}`;
-      }
+      const { message } = schema;
+      const [despedida] = await puntoDeRetorno.select({ text: message.text }).from(message)
+        .where(scoped(message.organizationId, organizationId, eq(message.conversationId, conversationId),
+          eq(message.direction, "out"), eq(message.aiGenerated, true), ne(message.status, "failed"),
+          gte(message.createdAt, lastInboundAt))).orderBy(desc(message.createdAt)).limit(1);
+      if (despedida?.text?.includes(nextOpeningLabel)) return;
+
+      const text = `Gracias por tu paciencia. Le dejo tu mensaje al equipo. Podrán retomar la conversación ${nextOpeningLabel}`
+        + (nextOpeningLabel.endsWith(".") ? "" : ".");
       await conEscrituraActiva({ tx: puntoDeRetorno, tramo, actor: null, eventos }, () =>
         sendText({ organizationId, conversationId, text, aiGenerated: true }));
     });

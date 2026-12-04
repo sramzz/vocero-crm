@@ -56,7 +56,7 @@ services:
     # El Dockerfile aplica las migraciones al arrancar y prueba /api/health.
 
   nea:
-    image: ghcr.io/kevinrivm/nea-agent:2.0.2
+    build: ./integraciones/nea
     restart: unless-stopped
     environment:
       CRM_BASE_URL: http://app:3000
