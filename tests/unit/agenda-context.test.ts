@@ -36,6 +36,7 @@ function cita(extra: Partial<FilaCita> = {}): FilaCita {
     meetingLink: "https://meet.google.com/aza-iftw-wxp",
     linkPending: false,
     updatedAt: new Date("2026-09-10T12:00:00.000Z"),
+    sedeNombre: null,
     ...extra,
   };
 }
@@ -62,7 +63,15 @@ describe("la forma de una cita en el contexto", () => {
       label: "hoy lunes, 14 de septiembre, 10:30",
       meetingLink: "https://meet.google.com/aza-iftw-wxp",
       linkPending: false,
+      sede: null,
     });
+  });
+
+  it("070 — dice la sede de la cita, venga o ya haya empezado", () => {
+    const enNorte = cita({ sedeNombre: "Norte" });
+    const antes = new Date("2026-09-14T15:00:00.000Z");
+    expect(citasEnContexto([enNorte], TZ, antes).next?.sede).toBe("Norte");
+    expect(citasEnContexto([enNorte], TZ, LUNES_1704).unresolved?.sede).toBe("Norte");
   });
 
   it("con el enlace pendiente lo dice, en vez de prometer uno", () => {
@@ -198,10 +207,17 @@ vi.mock("@/server/agenda/settings", async (importOriginal) => {
   };
 });
 
+// Qué salió para cada cita lo lee `recordatorios/estado` (probado allá y en el E2E).
+const { recordatoriosEnviados } = vi.hoisted(() => ({ recordatoriosEnviados: vi.fn() }));
+
+vi.mock("@/server/recordatorios/estado", () => ({
+  recordatoriosEnviadosParaBot: recordatoriosEnviados,
+}));
+
 /** Una base cuyo `select … from … where` devuelve `rows` (o revienta). */
 function baseCon(rows: FilaCita[] | Error) {
   const chain: Record<string, unknown> = {};
-  for (const m of ["from", "where", "orderBy", "limit"]) chain[m] = () => chain;
+  for (const m of ["from", "leftJoin", "where", "orderBy", "limit"]) chain[m] = () => chain;
   (chain as { then: unknown }).then = (
     resolve: (v: unknown) => void,
     reject: (e: unknown) => void
@@ -212,6 +228,44 @@ function baseCon(rows: FilaCita[] | Error) {
 describe("citasParaContexto", () => {
   beforeEach(() => {
     getDb.mockReset();
+    recordatoriosEnviados.mockReset().mockResolvedValue([]);
+  });
+
+  it("070 — cada vigente trae su sede y los recordatorios que le salieron; la cerrada no cambia", async () => {
+    vi.stubEnv("AGENDA", "on");
+    const unDiaAntes = [{ antes: "1 día", enviadoAt: "2026-09-15T15:00:04.000Z" }];
+    recordatoriosEnviados.mockImplementation(async (_organizacion: string, id: string) =>
+      id === "bk_proxima" ? unDiaAntes : []
+    );
+    getDb.mockReturnValue(
+      baseCon([
+        cita({ id: "bk_proxima", sedeNombre: "Norte", scheduledAt: new Date("2026-09-16T15:00:00.000Z") }),
+        cita({ id: "bk_sin_cerrar" }),
+        cita({ id: "bk_cerrada", status: "cancelada", sedeNombre: "Norte", updatedAt: LUNES_1704 }),
+      ])
+    );
+    const r = await citasParaContexto("org_1", "ct_1", LUNES_1704);
+    expect(r?.next).toMatchObject({ id: "bk_proxima", sede: "Norte", recordatoriosEnviados: unDiaAntes });
+    expect(r?.unresolved).toMatchObject({ id: "bk_sin_cerrar", sede: null, recordatoriosEnviados: [] });
+    expect(r?.lastClosed?.id).toBe("bk_cerrada");
+    expect(r?.lastClosed).not.toHaveProperty("sede");
+    expect(r?.lastClosed).not.toHaveProperty("recordatoriosEnviados");
+    expect(recordatoriosEnviados.mock.calls).toEqual([
+      ["org_1", "bk_proxima"],
+      ["org_1", "bk_sin_cerrar"],
+    ]);
+    vi.unstubAllEnvs();
+  });
+
+  it("070 — si no se sabe qué recordatorios salieron, no hay bloque: una lista vacía diría que ninguno", async () => {
+    vi.stubEnv("AGENDA", "on");
+    getDb.mockReturnValue(baseCon([cita({ scheduledAt: new Date("2026-09-16T15:00:00.000Z") })]));
+    recordatoriosEnviados.mockRejectedValue(new Error("conexión perdida"));
+    const consola = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(citasParaContexto("org_1", "ct_1", LUNES_1704)).resolves.toBeNull();
+    expect(consola).toHaveBeenCalled();
+    consola.mockRestore();
+    vi.unstubAllEnvs();
   });
 
   it("con la agenda APAGADA no hay bloque, y ni se toca la base", async () => {

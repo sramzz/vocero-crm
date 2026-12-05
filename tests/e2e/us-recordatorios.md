@@ -359,12 +359,23 @@ Laboratorio), las dos advertencias y el aviso en el hilo, en claro, oscuro y a
 Con la llave `BOT_API_KEY` contra `/api/bot/*` (organización A) y los
 recordatorios encendidos. El hilo de Ana está en **Centro**.
 
-1. El cerebro pide horarios (`GET /api/bot/availability`) y reserva con
+1. `GET /api/bot/profile` trae `agenda.recordatorios = { activos: true,
+   antes: ["1 semana", "1 día", "1 hora"] }`.
+2. El cerebro pide horarios (`GET /api/bot/availability`) y reserva con
    `recordatoriosAceptados: "no"` ⇒ 422 y no agenda.
-2. Reserva con `recordatoriosAceptados: false` ⇒ 201; al barrer a un día de la
+3. Reserva con `recordatoriosAceptados: false` ⇒ 201; al barrer a un día de la
    cita no sale nada y queda `omitido/cita_sin_recordatorios`.
-3. Reserva sin el campo ⇒ 201 y a un día de la cita le sale
-   `recordatorio_cita` a Ana.
-4. En una conversación del **Laboratorio**, aunque mande
-   `recordatoriosAceptados: true`, la cita queda de prueba: el barrido no manda
-   nada ni registra nada.
+4. Reserva sin el campo ⇒ 201. `GET /api/bot/context` trae en `booking.next`
+   `sede: "Centro"` y `recordatoriosEnviados: []`.
+5. Al barrer a un día de la cita le sale `recordatorio_cita` a Ana, y el
+   contexto lo lista: `{ antes: "1 día", enviadoAt }`.
+6. El cerebro mueve la cita (`PATCH /api/bot/bookings`) ⇒ el contexto ya no
+   lista el recordatorio del horario anterior. Una cita sin sede sigue saliendo,
+   con `sede: null`.
+7. Apagados y con la lista `[120, 2880]`, el perfil dice `{ activos: false,
+   antes: ["2 días", "2 horas"] }`.
+8. En una conversación del **Laboratorio**, con los recordatorios encendidos y
+   aunque mande `recordatoriosAceptados: true`, la cita queda de prueba: el
+   barrido no manda nada ni registra nada.
+9. Al salir, el arnés cancela sus citas, deja los ajustes sin fila (apagados) y
+   borra el hilo del Laboratorio.

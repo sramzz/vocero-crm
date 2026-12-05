@@ -2595,6 +2595,11 @@ async function agendarComoCerebro(creadas, hueco, extra = {}, conversacion = con
 
 const marcaDeCita = async (id) => (await sql`SELECT source, sin_recordatorios, is_test FROM booking WHERE id = ${id ?? ""}`)[0];
 const respondio = (r) => `status=${r.status} ${JSON.stringify(r.json)}`;
+/** El perfil dice exactamente esto de los recordatorios. */
+const anuncia = (perfil, recordatorios) =>
+  perfil.status === 200 && JSON.stringify(perfil.json?.agenda) === JSON.stringify({ recordatorios });
+/** La próxima cita de Ana, como la lee el cerebro. */
+const proximaDeAna = async () => (await cerebro(`/api/bot/context?conversationId=${conversationId}`)).json?.booking?.next ?? null;
 
 async function seccionBot() {
   console.log("== 070: el cerebro agenda y anota el rechazo de recordatorios ==");
@@ -2605,6 +2610,9 @@ async function seccionBot() {
     await borrarAjustesDeA();
     await ponerHiloDeAnaEnCentro();
     ok("recordatorios encendidos con recordatorio_cita", (await encenderRecordatorios()).status === 200);
+    const perfil = await cerebro("/api/bot/profile");
+    ok("el perfil dice que salen recordatorios, y con cuánta antelación",
+      anuncia(perfil, { activos: true, antes: ["1 semana", "1 día", "1 hora"] }), respondio(perfil));
 
     console.log("-- El paciente los rechaza");
     const rechazado = await huecoOfrecido();
@@ -2630,13 +2638,41 @@ async function seccionBot() {
     const normal = await marcaDeCita(conEllos.json?.bookingId);
     ok("omitido ⇒ 201 y la cita queda con recordatorios",
       conEllos.status === 201 && normal?.sin_recordatorios === false, `${respondio(conEllos)} ${JSON.stringify(normal)}`);
+    const recien = await proximaDeAna();
+    ok("el contexto trae la cita con su sede y ningún recordatorio enviado",
+      recien?.id === conEllos.json?.bookingId && recien.sede === "Centro" &&
+        JSON.stringify(recien.recordatoriosEnviados) === "[]", JSON.stringify(recien));
     const sale = await barrerYMirar(unDiaAntes(porDefecto));
     ok("a la hora de su recordatorio le sale a Ana",
       resumio(sale, { enviados: 1 }) && sale.nuevas.length === 1 && sale.nuevas[0].to === ANA.telefono &&
         sale.nuevas[0].body.template.name === PLANTILLA_RECORDATORIO.name, visto(sale));
+    const avisada = await proximaDeAna();
+    ok("tras el barrido el contexto dice cuál le salió y cuándo",
+      avisada?.recordatoriosEnviados?.length === 1 && avisada.recordatoriosEnviados[0].antes === "1 día" &&
+        !Number.isNaN(Date.parse(avisada.recordatoriosEnviados[0].enviadoAt)), JSON.stringify(avisada));
+    const otroHueco = await huecoOfrecido();
+    const movida = await cerebro("/api/bot/bookings", {
+      method: "PATCH", body: { conversationId, startUtc: otroHueco.startUtc },
+    });
+    const despues = await proximaDeAna();
+    ok("movida la cita, ya no lista el recordatorio del horario anterior",
+      movida.status === 200 && despues?.id === conEllos.json?.bookingId && despues.startUtc === otroHueco.startUtc &&
+        JSON.stringify(despues.recordatoriosEnviados) === "[]", `${respondio(movida)} ${JSON.stringify(despues)}`);
+    await sql`UPDATE booking SET sede_id = NULL WHERE id = ${conEllos.json?.bookingId ?? ""}`;
+    const sinSede = await proximaDeAna();
+    ok("una cita sin sede sigue en el contexto, con `sede: null`",
+      sinSede?.id === conEllos.json?.bookingId && sinSede.sede === null, JSON.stringify(sinSede));
     await cancelarCita(conEllos.json?.bookingId);
 
+    console.log("-- Con los recordatorios apagados");
+    const apagados = await guardarAjustes({ activos: false, minutos: [120, 2880] });
+    const sinPromesa = await cerebro("/api/bot/profile");
+    ok("el perfil dice que no salen, y trae igual la lista configurada",
+      apagados.status === 200 && anuncia(sinPromesa, { activos: false, antes: ["2 días", "2 horas"] }),
+      `guardar=${apagados.status} ${respondio(sinPromesa)}`);
+
     console.log("-- Una cita del Laboratorio agendada por el cerebro");
+    ok("vuelven a encenderse", (await encenderRecordatorios()).status === 200);
     lab = await hiloDeLaboratorio("cerebro");
     const deLab = await huecoOfrecido(lab.hilo);
     const enPrueba = await agendarComoCerebro(creadas, deLab, { recordatoriosAceptados: true }, lab.hilo);

@@ -4,6 +4,7 @@ import { scoped } from "@/lib/db/tenant";
 import { dayLabelInTz, timeInTz } from "@/lib/time/slots";
 import { agendaEnabled } from "@/server/agenda/flag";
 import { getSettings } from "@/server/agenda/settings";
+import { recordatoriosEnviadosParaBot } from "@/server/recordatorios/estado";
 
 /**
  * 015 — Las citas del contacto, para el contexto de un cerebro externo
@@ -19,8 +20,8 @@ import { getSettings } from "@/server/agenda/settings";
  * faltaba era que la raíz lo mandara.
  *
  * La FORMA es la de la edición cloud, para que un mismo cerebro sirva contra
- * las dos (más `status` en las vigentes, que es aditivo). Tres citas, porque
- * piden respuestas distintas:
+ * las dos (más `status`, `sede` y `recordatoriosEnviados` en las vigentes, que
+ * son aditivos). Tres citas, porque piden respuestas distintas:
  * - `next`: la próxima «agendada». Es la que `PATCH /api/bot/bookings` mueve.
  * - `unresolved`: la última que YA empezó (hasta 7 días atrás) y nadie cerró.
  *   El cliente que escribe «no pude entrar» habla de ésta; darla por vigente
@@ -44,7 +45,8 @@ export const DIAS_CERRADA = 7;
 
 const DIA_MS = 86_400_000;
 
-export type CitaEnContexto = {
+/** Una vigente tal como sale de las filas; sus recordatorios se leen aparte. */
+type CitaVigente = {
   id: string;
   /** Siempre `agendada`: las cerradas van en `lastClosed`. */
   status: "agendada";
@@ -55,6 +57,16 @@ export type CitaEnContexto = {
   meetingLink: string | null;
   /** true ⇒ la cita existe pero el proveedor aún no entregó el enlace. */
   linkPending: boolean;
+  /** 070 — nombre de la sede de la cita; `null` si no tiene. */
+  sede: string | null;
+};
+
+export type CitaEnContexto = CitaVigente & {
+  /**
+   * 070 — los recordatorios que ya salieron para el horario que la cita tiene
+   * ahora: a ellos puede estar respondiendo el paciente.
+   */
+  recordatoriosEnviados: { antes: string; enviadoAt: string }[];
 };
 
 export type EstadoCerrada = "cancelada" | "no_show" | "realizada";
@@ -78,13 +90,15 @@ export type CitaCerrada = {
   // Sin enlace a propósito: el de una cita cerrada ya no sirve.
 };
 
-export type CitasEnContexto = {
+type Citas<Vigente> = {
   /** Zona del negocio, en la que están las etiquetas. */
   timezone: string;
-  next: CitaEnContexto | null;
-  unresolved: CitaEnContexto | null;
+  next: Vigente | null;
+  unresolved: Vigente | null;
   lastClosed: CitaCerrada | null;
 };
+
+export type CitasEnContexto = Citas<CitaEnContexto>;
 
 /** La cita tal cual sale de la base, antes de elegir y dar forma. */
 export type FilaCita = {
@@ -97,6 +111,7 @@ export type FilaCita = {
   meetingLink: string | null;
   linkPending: boolean;
   updatedAt: Date;
+  sedeNombre: string | null;
 };
 
 function forma(fila: FilaCita, timezone: string, now: Date) {
@@ -111,12 +126,13 @@ function forma(fila: FilaCita, timezone: string, now: Date) {
   };
 }
 
-function vigente(fila: FilaCita, timezone: string, now: Date): CitaEnContexto {
+function vigente(fila: FilaCita, timezone: string, now: Date): CitaVigente {
   return {
     ...forma(fila, timezone, now),
     status: "agendada",
     meetingLink: fila.meetingLink,
     linkPending: fila.linkPending,
+    sede: fila.sedeNombre,
   };
 }
 
@@ -140,7 +156,7 @@ export function citasEnContexto(
   filas: FilaCita[],
   timezone: string,
   now: Date
-): CitasEnContexto {
+): Citas<CitaVigente> {
   const reales = filas.filter((f) => !f.isTest && f.kind === "session");
   const agendadas = reales.filter((f) => f.status === "agendada");
   const t = now.getTime();
@@ -222,8 +238,14 @@ async function leerCitas(
         meetingLink: schema.booking.meetingLink,
         linkPending: schema.booking.linkPending,
         updatedAt: schema.booking.updatedAt,
+        sedeNombre: schema.sede.nombre,
       })
       .from(schema.booking)
+      // Retirada o no: la cita sigue siendo donde se agendó.
+      .leftJoin(
+        schema.sede,
+        scoped(schema.sede.organizationId, organizationId, eq(schema.sede.id, schema.booking.sedeId))
+      )
       .where(
         scoped(
           schema.booking.organizationId,
@@ -241,5 +263,18 @@ async function leerCitas(
       ),
   ]);
 
-  return citasEnContexto(filas, settings.timezone, now);
+  const citas = citasEnContexto(filas, settings.timezone, now);
+  const [next, unresolved] = await Promise.all([
+    conRecordatorios(organizationId, citas.next),
+    conRecordatorios(organizationId, citas.unresolved),
+  ]);
+  return { ...citas, next, unresolved };
+}
+
+async function conRecordatorios(
+  organizationId: string,
+  cita: CitaVigente | null
+): Promise<CitaEnContexto | null> {
+  if (!cita) return null;
+  return { ...cita, recordatoriosEnviados: await recordatoriosEnviadosParaBot(organizationId, cita.id) };
 }

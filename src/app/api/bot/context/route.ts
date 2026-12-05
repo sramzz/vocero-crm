@@ -34,6 +34,10 @@ export const dynamic = "force-dynamic";
  * llave y misma forma que en Vocero Cloud. El `ctwa_clid` no sale: solo si
  * existe.
  *
+ * 070 — `booking.next` y `booking.unresolved` dicen además la `sede` de la cita
+ * y los `recordatoriosEnviados`: el cerebro no recibe el historial del CRM, así
+ * que sin esto no sabría a qué contesta quien responde a un recordatorio.
+ *
  * 038 — `lead.nextStages`: a qué etapas puede mover el cerebro al lead con
  * `POST /api/bot/stage` (las abiertas después de la actual, en orden). Va
  * aquí y no en el perfil porque depende de la etapa de este momento.

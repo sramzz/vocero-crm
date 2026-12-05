@@ -26,6 +26,14 @@ vi.mock("@/server/bot/auth", async (importOriginal) => {
   return { ...actual, resolveInstanceOrg: async () => "org_1" };
 });
 
+// La lectura de los ajustes se prueba en `recordatorios-ajustes`: aquí, qué sale en el perfil.
+const { leerAjustes } = vi.hoisted(() => ({ leerAjustes: vi.fn() }));
+
+vi.mock("@/server/recordatorios/ajustes", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/server/recordatorios/ajustes")>();
+  return { ...actual, leerAjustesRecordatorios: leerAjustes };
+});
+
 /** Perfil del agente + knowledge base vía la API de servicio `/api/bot/*`. */
 
 type AgentProfile = typeof schema.agentProfile.$inferSelect;
@@ -172,5 +180,56 @@ describe("GET /api/bot/profile (ruta, DB fake)", () => {
     expect(body.profile.name).toBe("Sofi");
     expect(body.kb).toBe("P: ¿Cuánto?\nR: $800.");
     expect(body.resources).toEqual([]);
+  });
+});
+
+describe("070 — GET /api/bot/profile → agenda.recordatorios", () => {
+  const KEY = "clave-de-servicio-larga-0123456789abcdef";
+
+  beforeEach(() => {
+    vi.stubEnv("BOT_API_KEY", KEY);
+    vi.stubEnv("AGENDA", "on");
+    resetRateLimit();
+    dbState.queue = [[profileRow()], []];
+    leerAjustes.mockReset().mockResolvedValue({ activos: true, minutos: [10080, 1440, 60] });
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  async function perfil() {
+    const res = await GET(
+      new Request("http://localhost/api/bot/profile", { headers: { "x-api-key": KEY } })
+    );
+    expect(res.status).toBe(200);
+    return (await res.json()) as ReturnType<typeof serializeBotProfile>;
+  }
+
+  it("con la agenda encendida dice si salen recordatorios y con cuánta antelación", async () => {
+    expect((await perfil()).agenda).toEqual({
+      recordatorios: { activos: true, antes: ["1 semana", "1 día", "1 hora"] },
+    });
+    expect(leerAjustes).toHaveBeenCalledWith("org_1");
+  });
+
+  it("apagados lo dice, y la lista configurada viaja igual, en su orden", async () => {
+    leerAjustes.mockResolvedValue({ activos: false, minutos: [2880, 90] });
+    expect((await perfil()).agenda).toEqual({
+      recordatorios: { activos: false, antes: ["2 días", "90 minutos"] },
+    });
+  });
+
+  it("con la agenda apagada no hay llave agenda, ni se leen los ajustes", async () => {
+    vi.stubEnv("AGENDA", "");
+    expect(await perfil()).not.toHaveProperty("agenda");
+    expect(leerAjustes).not.toHaveBeenCalled();
+  });
+
+  it("si los ajustes no se pueden leer, el perfil sale igual, sin agenda", async () => {
+    leerAjustes.mockRejectedValue(new Error("conexión perdida"));
+    const consola = vi.spyOn(console, "error").mockImplementation(() => {});
+    const body = await perfil();
+    expect(body.profile.name).toBe("Sofi");
+    expect(body).not.toHaveProperty("agenda");
+    expect(consola).toHaveBeenCalled();
+    consola.mockRestore();
   });
 });

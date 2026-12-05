@@ -1,6 +1,9 @@
 import type { schema } from "@/lib/db";
 import { renderKb } from "@/server/ai/prompts";
 import { herramientasEfectivas, rolDe } from "@/lib/agent-roles";
+import { textoAntelacion } from "@/lib/recordatorios";
+import { agendaEnabled } from "@/server/agenda/flag";
+import { leerAjustesRecordatorios } from "@/server/recordatorios/ajustes";
 
 type AgentProfile = typeof schema.agentProfile.$inferSelect;
 type KbEntry = typeof schema.kbEntry.$inferSelect;
@@ -21,10 +24,44 @@ type KbEntry = typeof schema.kbEntry.$inferSelect;
  * (`/api/bot/llm`, que le pone la llave de Ajustes → IA) y `model`, el que
  * eligió el negocio. `null` sin proveedor de IA configurado o con la llave
  * pausada: el cerebro no tiene con qué pensar por el CRM.
+ *
+ * 070 — `agenda`: si al paciente le llegarán recordatorios de su cita y con
+ * cuánta antelación, para que el cerebro se lo pueda decir. Aditiva: FALTA con
+ * la agenda apagada.
  */
 export type BotLlm = { path: string; model: string } | null;
 
-export function serializeBotProfile(profile: AgentProfile, kb: KbEntry[], llm: BotLlm = null) {
+export type BotAgenda = {
+  recordatorios: {
+    /** Interruptor «Enviar recordatorios». */
+    activos: boolean;
+    /** Las antelaciones configuradas («1 semana», «1 día»), estén o no encendidos. */
+    antes: string[];
+  };
+};
+
+/**
+ * El bloque `agenda` del perfil, o `null` cuando no debe ir: con la agenda
+ * apagada (ni se toca la base) o si los ajustes no se pueden leer — el perfil
+ * es lo que deja al cerebro contestar y la agenda es opcional.
+ */
+export async function agendaParaPerfil(organizationId: string): Promise<BotAgenda | null> {
+  if (!agendaEnabled()) return null;
+  try {
+    const { activos, minutos } = await leerAjustesRecordatorios(organizationId);
+    return { recordatorios: { activos, antes: minutos.map(textoAntelacion) } };
+  } catch (err) {
+    console.error("[agenda] no pude leer los recordatorios para el perfil:", err);
+    return null;
+  }
+}
+
+export function serializeBotProfile(
+  profile: AgentProfile,
+  kb: KbEntry[],
+  llm: BotLlm = null,
+  agenda: BotAgenda | null = null
+) {
   return {
     profile: {
       name: profile.name,
@@ -38,5 +75,6 @@ export function serializeBotProfile(profile: AgentProfile, kb: KbEntry[], llm: B
     kb: renderKb(kb),
     resources: [] as { label: string; url: string }[],
     llm,
+    ...(agenda ? { agenda } : {}),
   };
 }
