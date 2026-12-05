@@ -30,6 +30,7 @@ import {
   pideVideollamada,
   resolverModalidad,
 } from "@/server/agenda/modalidad";
+import { resolverSedeDeCita } from "@/server/agenda/sede";
 
 /**
  * 015 — Ciclo de vida de la cita y las dos reglas INNEGOCIABLES:
@@ -105,6 +106,10 @@ export async function createSessionBooking(input: {
   title?: string | null;
   /** 069 — ubicación del evento. */
   location?: string | null;
+  /** 070 — sede elegida; omitida ⇒ la del hilo, la del contacto o la predeterminada. */
+  sedeId?: string | null;
+  /** 070 — el paciente rechazó los recordatorios de esta cita. */
+  sinRecordatorios?: boolean;
   /**
    * true ⇒ exige que el instante figure entre los ofrecidos a la conversación
    * (agente/bot). El operador elige de la disponibilidad que está viendo, así
@@ -163,6 +168,14 @@ export async function createSessionBooking(input: {
     throw new BookingError("invalid", "La cita necesita un contacto");
   }
   contactName = await getContactName(input.organizationId, contactId);
+
+  // 070: antes de tocar la agenda — una sede inválida no consume el horario.
+  const sedeId = await resolverSedeDeCita({
+    organizationId: input.organizationId,
+    explicita: input.sedeId,
+    conversationId: input.conversationId,
+    contactId,
+  });
 
   // REGLA 1: solo se reserva lo que se ofreció.
   if (input.requireOffer) {
@@ -227,7 +240,10 @@ export async function createSessionBooking(input: {
         conversationId: input.conversationId ?? null,
         leadId: leadRows[0]?.id ?? null,
         scheduledAt: new Date(slot.startUtc),
+        horarioFijadoAt: new Date(),
         durationMinutes: settings.slotMinutes,
+        sedeId,
+        sinRecordatorios: input.sinRecordatorios ?? false,
         // Copia histórica: si el negocio cambia de conector, esta cita conserva
         // el que le tocó y sigue hablando con él al moverse o cancelarse.
         connector: settings.connector,
@@ -331,7 +347,7 @@ export async function rescheduleBooking(input: {
   bookingId: string;
   startUtc: string;
   now?: Date;
-}): Promise<BookingResult> {
+}): Promise<BookingResult & { anteriorUtc: string }> {
   const db = getDb();
   const booking = await getOwnBooking(input.organizationId, input.bookingId);
   if (booking.status === "cancelada") {
@@ -353,7 +369,7 @@ export async function rescheduleBooking(input: {
   try {
     const updated = await db
       .update(schema.booking)
-      .set({ scheduledAt: new Date(slot.startUtc), updatedAt: new Date() })
+      .set({ scheduledAt: new Date(slot.startUtc), horarioFijadoAt: new Date(), updatedAt: new Date() })
       .where(eq(schema.booking.id, booking.id))
       .returning();
     next = updated[0]!;
@@ -388,6 +404,7 @@ export async function rescheduleBooking(input: {
     meetingLink: next.meetingLink,
     linkPending: next.linkPending,
     label: labelInTz(slot.startUtc, settings.timezone),
+    anteriorUtc: booking.scheduledAt.toISOString(),
   };
 }
 

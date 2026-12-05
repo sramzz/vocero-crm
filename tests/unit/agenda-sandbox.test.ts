@@ -67,6 +67,8 @@ vi.mock("@/server/leads/stage-history", () => ({
   moveLeadToStage: async () => ({ ok: true }),
 }));
 vi.mock("@/server/events/bus", () => ({ publish: () => {} }));
+// 070: la sede se resuelve con sus propias lecturas; aquí no se prueba.
+vi.mock("@/server/agenda/sede", () => ({ resolverSedeDeCita: async () => null, sedesActivas: async () => [] }));
 
 const selectRows: unknown[][] = [];
 let lastInsert: Record<string, unknown> | null = null;

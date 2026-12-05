@@ -72,6 +72,8 @@ vi.mock("@/server/agenda/connectors", () => ({
 
 vi.mock("@/server/leads/stage-history", () => ({ moveLeadToStage }));
 vi.mock("@/server/events/bus", () => ({ publish: () => {} }));
+// 070: la sede se resuelve con sus propias lecturas; aquí no se prueba.
+vi.mock("@/server/agenda/sede", () => ({ resolverSedeDeCita: async () => null, sedesActivas: async () => [] }));
 
 /** Cola de resultados para cada `select(...).limit(n)` en orden de llamada. */
 const selectRows: unknown[][] = [];
