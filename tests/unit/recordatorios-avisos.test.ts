@@ -18,6 +18,8 @@ const base = vi.hoisted(() => ({
   tablas: {} as Record<string, Record<string, unknown>[]>,
   /** Las consultas que revientan, por `accion:tabla`. */
   fallos: {} as Record<string, Error>,
+  /** Cada unión pedida: desde qué tabla y con qué parámetros. */
+  uniones: [] as { desde: string; params: unknown[] }[],
   db: null as unknown,
 }));
 
@@ -59,7 +61,10 @@ vi.mock("@/lib/db", async () => {
     };
     const c: Record<string, unknown> = {
       from: (t: Tabla) => anotar({ tabla: getTableName(t) }),
-      leftJoin: () => c,
+      leftJoin: (_t: unknown, on: SQL) => {
+        base.uniones.push({ desde: op.tabla, params: new PgDialect().sqlToQuery(on).params });
+        return c;
+      },
       limit: () => c,
       for: () => c,
       returning: () => c,
@@ -158,6 +163,7 @@ beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   base.envios = [];
   base.fallos = {};
+  base.uniones = [];
   base.tablas = {
     contact: [{ name: "Ana Pérez", phone: "573001112233", waUserId: null, sinRecordatorios: false }],
     organization: [{ name: "Clínica Sonrisa" }],
@@ -277,6 +283,21 @@ describe("070 A01 avisarCambioDeCita", () => {
     expect(segundo).toEqual({ estado: "ya_reclamado", envioId: primero.envioId, motivo: "ya_avisado" });
     expect(meta.sendTemplate).toHaveBeenCalledOnce();
     expect(base.envios).toHaveLength(1);
+  });
+
+  it("si Meta rechazó después el que constaba enviado, repetirlo no dice que se le avisó", async () => {
+    const primero = await avisarCambioDeCita(CANCELAR);
+    // Lo que la unión con el mensaje del hilo traería de su fila.
+    base.envios[0]!.estadoDelMensaje = "failed";
+
+    await expect(avisarCambioDeCita(CANCELAR)).resolves.toEqual({
+      estado: "ya_reclamado",
+      envioId: primero.envioId,
+      motivo: "aviso_ya_intentado",
+    });
+    expect(meta.sendTemplate).toHaveBeenCalledOnce();
+    // El mensaje se mira dentro de la organización.
+    expect(base.uniones.filter((u) => u.desde === "envio_cita")).toEqual([{ desde: "envio_cita", params: ["org_1"] }]);
   });
 
   it("dos a la vez tampoco mandan dos, y el que pierde no afirma que ya llegó", async () => {

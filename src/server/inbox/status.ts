@@ -23,24 +23,34 @@ export function isUpgrade(current: string, next: string): boolean {
   return n > c;
 }
 
-/** 070: los estados que prueban que Meta aceptó el mensaje; `failed` no. */
+/** 070: los estados que prueban que Meta aceptó el mensaje. */
 const ACEPTADO_POR_META = new Set(["sent", "delivered", "read"]);
+
+/** 070: lo que un estado dice de un envío sin confirmar; `null` si no dice nada. */
+function desenlaceDelEnvio(status: string) {
+  if (ACEPTADO_POR_META.has(status)) return { estado: "enviado" as const, motivo: null };
+  return status === "failed" ? { estado: "fallido" as const, motivo: "meta_error" } : null;
+}
 
 /**
  * 070 (ADR-003) — El id del registro de un recordatorio o aviso (`env_…`) vuelve
  * en `biz_opaque_callback_data`. Si el envío quedó sin confirmar (`incierto`, o
- * todavía `enviando`), uno de esos estados lo confirma; ninguna otra fila se toca.
- * `updatedAt` no se mueve: en una fila enviada es la hora del envío (`estado.ts`).
+ * todavía `enviando`), un estado de aceptado lo confirma y `failed` lo cierra
+ * como fallido; ninguna otra fila se toca: un `enviado` que Meta rechaza después
+ * se lee por su mensaje del hilo (`comoQuedo`).
+ * `updatedAt` no se mueve: es la hora de lo último anotado, que en una fila que
+ * el barrido cerró por plazo es la del cierre y no la del envío.
  */
 async function conciliarEnvio(organizationId: string, status: WebhookStatus, messageId: string | undefined) {
   const envioId = status.biz_opaque_callback_data;
-  if (!envioId?.startsWith("env_") || !ACEPTADO_POR_META.has(status.status)) return;
+  if (typeof envioId !== "string" || !envioId.startsWith("env_")) return;
+  const desenlace = desenlaceDelEnvio(status.status);
+  if (!desenlace) return;
   const { envioCita } = schema;
   await getDb()
     .update(envioCita)
     .set({
-      estado: "enviado",
-      motivo: null,
+      ...desenlace,
       ...(messageId ? { messageId: sql`coalesce(${envioCita.messageId}, ${messageId})` } : {}),
     })
     .where(

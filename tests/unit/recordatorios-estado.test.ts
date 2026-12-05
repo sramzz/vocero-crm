@@ -483,6 +483,37 @@ describe("070 R07 enviosDeCita", () => {
     expect(ajustes.plantilla).not.toHaveBeenCalled();
   });
 
+  it("lo que Meta rechazó después de aceptarlo se ve fallido y sin hora de envío", async () => {
+    base.filas = {
+      booking: [citaGuardada()],
+      envio_cita: [
+        { ...registro(), estadoDelMensaje: "failed" },
+        { ...registro({ tipo: "cancelacion", minutosAntes: 0, actorNombre: "Rita Operadora" }), estadoDelMensaje: "failed" },
+      ],
+    };
+
+    const { envios } = await enviosDeCita("org_a", "bk_1", AHORA);
+
+    expect(enBreve(envios)).toEqual([
+      "1 semana:pendiente", "1 día:fallido/meta_error", "1 hora:pendiente", "cancelacion:fallido/meta_error",
+    ]);
+    expect(envios.map((f) => f.enviadoAt)).toEqual([null, null, null, null]);
+    expect(envios[3]?.actorNombre).toBe("Rita Operadora");
+    // El mensaje se mira dentro de la organización.
+    expect(uniones("envio_cita")).toContainEqual(["org_a"]);
+  });
+
+  it.each([null, "pending", "sent", "delivered", "read"])(
+    "con el mensaje del hilo en %s (o sin mensaje) sigue enviado",
+    async (estadoDelMensaje) => {
+      base.filas = { booking: [citaGuardada()], envio_cita: [{ ...registro(), estadoDelMensaje }] };
+
+      const { envios } = await enviosDeCita("org_a", "bk_1", AHORA);
+
+      expect(envios[1]).toMatchObject({ estado: "enviado", motivo: null, enviadoAt: "2026-12-19T15:03:00.000Z" });
+    }
+  );
+
   it("una cita que no es de la organización no tiene filas", async () => {
     base.filas = { booking: [], envio_cita: [registro()] };
 
@@ -509,7 +540,17 @@ describe("070 R07 recordatoriosEnviadosParaBot", () => {
     expect(texto(consulta?.where)).toContain('"envio_cita"."horario" = "booking"."scheduled_at"');
     expect(consulta?.uniones.map(texto)).toEqual([
       '("booking"."organization_id" = $1 and "booking"."id" = "envio_cita"."booking_id")',
+      '("message"."organization_id" = $1 and "message"."id" = "envio_cita"."message_id")',
     ]);
-    expect(uniones("envio_cita")).toEqual([["org_a"]]);
+    expect(uniones("envio_cita")).toEqual([["org_a"], ["org_a"]]);
+  });
+
+  it("no cuenta como enviado el que Meta rechazó después", async () => {
+    const fila = (minutosAntes: number, estadoDelMensaje: string | null) => ({
+      minutosAntes, estadoDelMensaje, updatedAt: en("2026-12-19T15:03:00.000Z"),
+    });
+    base.filas = { envio_cita: [fila(10080, "failed"), fila(1440, "delivered"), fila(60, null)] };
+
+    expect((await recordatoriosEnviadosParaBot("org_a", "bk_1")).map((f) => f.antes)).toEqual(["1 día", "1 hora"]);
   });
 });

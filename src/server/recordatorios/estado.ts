@@ -9,6 +9,7 @@ import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { normalizarMinutos, textoAntelacion } from "@/lib/recordatorios";
 import { leerAjustesRecordatorios, plantillaLista, type AjustesRecordatorios } from "./ajustes";
+import { comoQuedo } from "./fallos";
 import { impedimentoDeCita, type CitaParaPlan } from "./planificar";
 import type { EstadoEnvio, TipoEnvio } from "./tipos";
 
@@ -184,7 +185,7 @@ export async function enviosDeCita(
   bookingId: string,
   ahora: Date = new Date()
 ): Promise<EnviosDeCita> {
-  const { booking, contact, envioCita, user } = schema;
+  const { booking, contact, envioCita, message, user } = schema;
   const consultaDeCita = getDb()
     .select({
       kind: booking.kind,
@@ -213,16 +214,19 @@ export async function enviosDeCita(
         motivo: envioCita.motivo,
         updatedAt: envioCita.updatedAt,
         actorNombre: user.name,
+        estadoDelMensaje: message.status,
       })
       .from(envioCita)
       .leftJoin(user, eq(user.id, envioCita.actorUserId))
+      .leftJoin(message, scoped(message.organizationId, organizationId, eq(message.id, envioCita.messageId)))
       .where(scoped(envioCita.organizationId, organizationId, eq(envioCita.bookingId, bookingId))),
   ]);
   const recordatoriosActivos = ajustes.activos;
   if (!cita) return { recordatoriosActivos, envios: [] };
   // Solo una cita real y aún agendada tiene alguno por delante.
   const losEspera = cita.kind === "session" && cita.status === "agendada" && !cita.isTest;
-  const filas = filasDeEstado(losEspera ? ajustes.minutos : [], cita, envios, ajustes.vigentesDesde, ahora, {
+  const leidos = envios.map((e) => comoQuedo(e, e.estadoDelMensaje));
+  const filas = filasDeEstado(losEspera ? ajustes.minutos : [], cita, leidos, ajustes.vigentesDesde, ahora, {
     activos: ajustes.activos,
     plantillaPendiente:
       losEspera && ajustes.activos ? await plantillaPendienteDe(organizationId, ajustes) : null,
@@ -232,17 +236,19 @@ export async function enviosDeCita(
 
 /**
  * A cuáles recordatorios puede estar respondiendo el paciente: los que de verdad
- * salieron para el horario que la cita tiene ahora.
+ * salieron para el horario que la cita tiene ahora. Uno que Meta rechazó
+ * después no le llegó (`comoQuedo`).
  */
 export async function recordatoriosEnviadosParaBot(
   organizationId: string,
   bookingId: string
 ): Promise<{ antes: string; enviadoAt: string }[]> {
-  const { booking, envioCita } = schema;
+  const { booking, envioCita, message } = schema;
   const filas = await getDb()
-    .select({ minutosAntes: envioCita.minutosAntes, updatedAt: envioCita.updatedAt })
+    .select({ minutosAntes: envioCita.minutosAntes, updatedAt: envioCita.updatedAt, estadoDelMensaje: message.status })
     .from(envioCita)
     .innerJoin(booking, scoped(booking.organizationId, organizationId, eq(booking.id, envioCita.bookingId)))
+    .leftJoin(message, scoped(message.organizationId, organizationId, eq(message.id, envioCita.messageId)))
     .where(
       scoped(
         envioCita.organizationId,
@@ -254,5 +260,7 @@ export async function recordatoriosEnviadosParaBot(
       )
     )
     .orderBy(asc(envioCita.updatedAt));
-  return filas.map((f) => ({ antes: textoAntelacion(f.minutosAntes), enviadoAt: f.updatedAt.toISOString() }));
+  return filas
+    .filter((f) => f.estadoDelMensaje !== "failed")
+    .map((f) => ({ antes: textoAntelacion(f.minutosAntes), enviadoAt: f.updatedAt.toISOString() }));
 }

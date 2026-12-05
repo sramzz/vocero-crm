@@ -20,7 +20,7 @@ import { dbDelHilo, escribirEnHilo, EscrituraHiloError } from "@/server/inbox/es
 import { SendError } from "@/server/inbox/send";
 import { sendTemplate, TemplateError } from "@/server/whatsapp/templates";
 import { nombreDelNegocio, type AjustesRecordatorios } from "./ajustes";
-import { clasificarFalloEnvio } from "./fallos";
+import { clasificarFalloEnvio, comoQuedo } from "./fallos";
 import type { ClaveEnvio, MotivoOmision, ResultadoEnvio } from "./tipos";
 import { valoresDePlantilla } from "./variables";
 
@@ -97,14 +97,15 @@ export async function reclamarEnvio(
   return retomada?.id ?? null;
 }
 
-/** La fila que ya tiene esa clave, para contar qué pasó con ella. */
+/** La fila que ya tiene esa clave, para contar qué pasó con ella (`comoQuedo`). */
 export async function envioDeLaClave(organizationId: string, clave: ClaveEnvio) {
-  const { envioCita } = schema;
+  const { envioCita, message } = schema;
   const [fila] = await getDb()
-    .select({ id: envioCita.id, estado: envioCita.estado })
+    .select({ id: envioCita.id, estado: envioCita.estado, motivo: envioCita.motivo, estadoDelMensaje: message.status })
     .from(envioCita)
+    .leftJoin(message, scoped(message.organizationId, organizationId, eq(message.id, envioCita.messageId)))
     .where(filaDeLaClave(organizationId, clave));
-  return fila ?? null;
+  return fila ? { id: fila.id, estado: comoQuedo(fila, fila.estadoDelMensaje).estado } : null;
 }
 
 /**

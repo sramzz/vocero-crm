@@ -1,12 +1,13 @@
 /**
- * 070 — Qué hacer cuando un recordatorio o aviso no se pudo enviar (plan §6).
- * Pura: solo mira el error.
+ * 070 — Qué hacer cuando un recordatorio o aviso no se pudo enviar (plan §6) y
+ * cómo se lee uno que Meta rechazó después. Puras.
  *
  * Una vez como máximo: se reintenta únicamente lo que seguro no llegó a Meta.
  */
 import { EscrituraHiloError } from "@/server/inbox/escritura-hilo";
 import { SendError } from "@/server/inbox/send";
 import { TemplateError } from "@/server/whatsapp/templates";
+import type { EstadoEnvio } from "./tipos";
 
 export function clasificarFalloEnvio(err: unknown): "reintentar" | "fallido" | "incierto" {
   // Nuestro propio candado del hilo lo frenó antes de salir.
@@ -29,4 +30,17 @@ export function clasificarFalloEnvio(err: unknown): "reintentar" | "fallido" | "
 
   // Red, 5xx o algo que no conocemos: pudo haber salido.
   return "incierto";
+}
+
+/**
+ * ADR-003: Meta puede rechazar un mensaje después de haberlo aceptado. La fila
+ * no se reescribe ni se reintenta: se lee fallida. `estadoDelMensaje` es el de
+ * su mensaje en el hilo, o `null` si no tiene.
+ */
+export function comoQuedo<E extends { estado: EstadoEnvio; motivo: string | null }>(
+  envio: E,
+  estadoDelMensaje: string | null
+): E {
+  if (envio.estado !== "enviado" || estadoDelMensaje !== "failed") return envio;
+  return { ...envio, estado: "fallido", motivo: "meta_error" };
 }

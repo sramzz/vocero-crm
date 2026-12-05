@@ -212,7 +212,74 @@ describe("070 R09 conciliar envíos con el estado de Meta", () => {
     expect(filas()[0]).toEqual(antes);
   });
 
-  it.each(["failed", "pending", "deleted"])("un estado `%s` no prueba que Meta lo aceptara: no cambia nada", async (status) => {
+  it.each(["incierto", "enviando"])("un `failed` de su id cierra una fila `%s` como fallida", async (estado) => {
+    base.tablas.envio_cita = [envio({ estado })];
+
+    await applyStatusUpdate("org_1", estadoDeMeta({ status: "failed" }));
+
+    expect(filas()[0]).toMatchObject({ estado: "fallido", motivo: "meta_error", messageId: null });
+    expect(filas()[0]!.updatedAt).toBe(HORA_DEL_INTENTO);
+  });
+
+  it("si el hilo tiene el mensaje del `failed`, la fila queda apuntándolo y el mensaje falla", async () => {
+    base.tablas.message = [mensaje()];
+
+    await applyStatusUpdate("org_1", estadoDeMeta({ status: "failed" }));
+
+    expect(filas()[0]).toMatchObject({ estado: "fallido", messageId: "msg_1" });
+    expect(base.tablas.message![0]).toMatchObject({ status: "failed" });
+  });
+
+  it.each(["enviado", "fallido", "omitido", "reintentar"])("un `failed` no toca una fila `%s`", async (estado) => {
+    const antes = envio({ estado });
+    base.tablas.envio_cita = [{ ...antes }];
+
+    await applyStatusUpdate("org_1", estadoDeMeta({ status: "failed" }));
+
+    expect(filas()[0]).toEqual(antes);
+  });
+
+  it("un `failed` con un id de otra organización no toca nada", async () => {
+    const ajena = envio({ organizationId: "org_2" });
+    base.tablas.envio_cita = [{ ...ajena }];
+
+    await applyStatusUpdate("org_1", estadoDeMeta({ status: "failed" }));
+
+    expect(filas()[0]).toEqual(ajena);
+  });
+
+  it("si el `failed` llega antes de que el envío anote su fallo, queda el rechazo", async () => {
+    base.tablas.envio_cita = [envio({ estado: "enviando", motivo: null })];
+    base.tablas.booking = [{ id: "bk_1", organizationId: "org_1", conversationId: "cv_1", canal: "whatsapp" }];
+    base.tablas.organization = [{ id: "org_1", name: "Clínica Sonrisa" }];
+    hilo.escribir.mockImplementation(async () => {
+      await applyStatusUpdate("org_1", estadoDeMeta({ status: "failed" }));
+      throw new SendError("meta_unavailable", "se perdió la respuesta");
+    });
+
+    const resultado = await enviarEnvio({
+      organizationId: "org_1",
+      envioId: "env_1",
+      clave: { bookingId: "bk_1", tipo: "recordatorio", minutosAntes: 1440, horario: new Date("2026-12-11T15:00:00Z") },
+      plantillaId: "tpl_1",
+      variables: [],
+      anteriorAt: null,
+      ajustes: {} as never,
+    });
+
+    expect(resultado).toMatchObject({ estado: "fallido", envioId: "env_1", motivo: "meta_error" });
+  });
+
+  it("un `biz_opaque_callback_data` que no es texto no tumba el estado: el mensaje avanza igual", async () => {
+    base.tablas.message = [mensaje()];
+
+    await applyStatusUpdate("org_1", estadoDeMeta({ biz_opaque_callback_data: 7 as unknown as string }));
+
+    expect(filas()[0]).toEqual(envio());
+    expect(base.tablas.message![0]).toMatchObject({ status: "delivered" });
+  });
+
+  it.each(["pending", "deleted"])("un estado `%s` no dice qué pasó con el envío: no cambia nada", async (status) => {
     await applyStatusUpdate("org_1", estadoDeMeta({ status }));
 
     expect(filas()[0]).toEqual(envio());
