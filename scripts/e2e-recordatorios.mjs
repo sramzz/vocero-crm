@@ -1576,10 +1576,10 @@ async function abrirCita(pagina, hueco, titulo = TITULO_DE_ANA, nombreDelPanel =
  * Abre en Citas la cita de Ana de ese hueco y devuelve su panel y, de
  * «Recordatorios», sus líneas de lista y todo lo que dice bajo el rótulo.
  */
-async function verRecordatorios(pagina, hueco) {
+async function verRecordatorios(pagina, hueco, titulo = TITULO_DE_ANA) {
   const [respuesta, panel] = await Promise.all([
     pagina.waitForResponse((r) => esDeUnaCita(r.request(), "GET"), { timeout: 150000 }),
-    abrirCita(pagina, hueco),
+    abrirCita(pagina, hueco, titulo),
   ]);
   const { envios, recordatoriosActivos } = (await respuesta.json()).booking;
   const seccion = panel.getByRole("region", { name: "Recordatorios" });
@@ -2867,6 +2867,130 @@ async function seccionBot() {
   }
 }
 
+/**
+ * Q03: el recorrido completo por la UI, de configurar a dar de baja, encadenado
+ * sobre la misma paciente. Cada paso a fondo ya tiene su sección; esta además
+ * barre a 1 semana, para lo que la cita queda a más de 8 días. Imprime los ids
+ * sintéticos como evidencia.
+ */
+async function seccionRecorrido() {
+  console.log("== 070: recorrido completo por la UI ==");
+  const creadas = [];
+  const pagina = await ctx.newPage();
+  const evidencia = (que, datos) => console.log(`  · ${que}: ${JSON.stringify(datos)}`);
+  try {
+    await borrarEnviosAMano();
+    await borrarAjustesDeA();
+    ok("de cero: sin las plantillas sugeridas y con WhatsApp conectado", await sinPlantillasSugeridas());
+    await ponerHiloDeAnaEnCentro();
+    await guardarBajaDeAna(false);
+    evidencia("paciente", { contacto: contactId, conversacion: conversationId, sedes });
+
+    console.log("-- Configurar desde cero");
+    const v = await abrirRecordatorios(pagina);
+    ok("empieza apagado", (await v.interruptor.getAttribute("aria-checked")) === "false");
+    for (const [nombre] of SUGERIDAS) {
+      await v.bloque(nombre).getByRole("button", { name: "Crear plantilla sugerida" }).click();
+      await v.bloque(nombre).getByText("Pendiente de Meta", { exact: true }).waitFor({ timeout: 30000 });
+    }
+    for (const [, plantilla] of SUGERIDAS) ok(`Meta aprueba ${plantilla.name}`, await aprobarPlantilla(plantilla.name));
+    await v.bloque("Recordatorio").getByRole("button", { name: "Actualizar estado" }).click();
+    ok("con las plantillas aprobadas ya se deja encender", await until(async () => !(await v.interruptor.isDisabled())));
+    await v.interruptor.click();
+    const encendido = await guardarEnPantalla(pagina, v);
+    const ajustes = encendido.recibido?.ajustes;
+    ok("encendidos desde la pantalla: 1 semana, 1 día, 1 hora y las tres plantillas",
+      encendido.status === 200 && ajustes.activos === true && JSON.stringify(ajustes.minutos) === "[10080,1440,60]" &&
+        Boolean(ajustes.plantillaRecordatorioId && ajustes.plantillaCancelacionId && ajustes.plantillaReprogramacionId),
+      guardadoVisto(encendido));
+
+    console.log("-- Agendar a Ana en Norte desde el hilo");
+    const lejanos = (await huecos()).filter((s) => {
+      const dias = (Date.parse(s.startUtc) - Date.now()) / (24 * HORA);
+      return dias > 8 && dias < 13;
+    });
+    const hueco = lejanos[0];
+    const nuevo = lejanos.find((s) => s.dayIso > hueco?.dayIso && s.time !== hueco?.time);
+    if (!nuevo) throw new Error("no hay dos días libres entre 8 y 13 días para el recorrido");
+    const dialogo = await abrirDialogoAgendar(pagina, contactId);
+    await dialogo.getByLabel("Sede", { exact: true }).selectOption({ label: "Norte" });
+    const agendada = await confirmarEnDialogo(pagina, dialogo, hueco);
+    if (agendada.id) creadas.push(agendada.id);
+    ok("la cita queda en Norte", agendada.status === 201 && agendada.enviado?.sedeId === sedes.norte,
+      `status=${agendada.status} ${JSON.stringify(agendada.enviado)}`);
+    const cita = agendada.id;
+    evidencia("cita", { id: cita, horario: hueco.startUtc, sede: "Norte" });
+
+    console.log("-- Los tres recordatorios");
+    for (const [antes, minutos] of [["1 semana", 10080], ["1 día", 1440], ["1 hora", 60]]) {
+      const barrido = await barrerYMirar(Date.parse(hueco.startUtc) - minutos * 60_000);
+      const [envio] = barrido.nuevas;
+      const valores = parametros(envio);
+      ok(`a ${antes} sale un solo recordatorio_cita a Ana, con la hora y la fecha de la cita`,
+        resumio(barrido, { enviados: 1 }) && barrido.nuevas.length === 1 && envio.to === ANA.telefono &&
+          envio.body.template.name === PLANTILLA_RECORDATORIO.name && valores[0] === ANA.nombre &&
+          valores[2] === horaDicha(hueco.time) && valores[3] === fechaDicha(hueco.dayIso),
+        visto(barrido));
+      const fila = (await filasDeEnvio(cita)).find((f) => f.minutos_antes === minutos);
+      evidencia(`recordatorio de ${antes}`,
+        { envio: fila?.id, estado: fila?.estado, mensaje: fila?.message_id, wamid: envio?.waMessageId });
+    }
+
+    console.log("-- El detalle");
+    const tituloNorte = `Cita — ${ANA.nombre} · Norte`;
+    const tres = await enviosDe(cita);
+    const vista = await verRecordatorios(pagina, hueco, tituloNorte);
+    const enviados = ["1 semana", "1 día", "1 hora"]
+      .map((antes, i) => `${antes} antes · Enviado ${momentoDicho(tres?.[i]?.enviadoAt ?? Date.now())}`);
+    ok("el detalle muestra los tres como enviados, en la sede Norte",
+      JSON.stringify(vista.lineas) === JSON.stringify(enviados) &&
+        (await vista.panel.getByText("Sede: Norte", { exact: true }).count()) === 1,
+      `${JSON.stringify(vista.lineas)} esperaba ${JSON.stringify(enviados)}`);
+    await capturar(pagina, "q03-tres-enviados");
+
+    console.log("-- Mover con aviso");
+    const mover = await pedirMover(pagina, vista.panel, nuevo);
+    ok("la casilla de aviso viene marcada", mover.puede && mover.marcada, JSON.stringify([mover.puede, mover.marcada]));
+    const movida = await confirmarCambio(pagina, mover.dialogo, "Mover cita");
+    ok("la cita queda en el horario nuevo y sale cita_reprogramada",
+      movida.status === 200 && (await detalle(cita))?.scheduledAtUtc === nuevo.startUtc &&
+        esAvisoDe(movida.nuevas, PLANTILLA_REPROGRAMACION, nuevo), cambio(movida));
+    const trasMover = await enviosDe(cita);
+    ok("los tres vuelven a quedar pendientes para el horario nuevo, con el aviso anotado",
+      son(trasMover, "1 semana:pendiente", "1 día:pendiente", "1 hora:pendiente", "reprogramacion:enviado"),
+      enBreve(trasMover));
+    evidencia("aviso de reprogramación", { mensaje: movida.json?.aviso?.messageId, horario: nuevo.startUtc });
+
+    console.log("-- Cancelar con aviso");
+    const cancelar = await pedirCancelar(pagina, vista.panel);
+    const cancelada = await confirmarCambio(pagina, cancelar.dialogo, "Cancelar cita");
+    ok("la cita queda cancelada y sale cita_cancelada",
+      cancelada.status === 200 && (await detalle(cita))?.status === "cancelada" &&
+        esAvisoDe(cancelada.nuevas, PLANTILLA_CANCELACION, nuevo), cambio(cancelada));
+    const yaCancelada = await barrerYMirar(Date.parse(nuevo.startUtc) - 24 * HORA);
+    ok("cancelada, a un día del horario nuevo ya no sale nada",
+      resumio(yaCancelada) && yaCancelada.nuevas.length === 0, visto(yaCancelada));
+    await capturar(pagina, "q03-movida-y-cancelada");
+    evidencia("aviso de cancelación", { mensaje: cancelada.json?.aviso?.messageId });
+
+    console.log("-- «No enviar recordatorios»");
+    const marcar = await tocarBaja(pagina, await abrirBaja(pagina, contactId));
+    ok("se marca en el panel del contacto", marcar.status === 200 && (await bajaDeAna()) === true, `status=${marcar.status}`);
+    const sinEllos = await agendarCita(creadas, hueco);
+    const aLaSemana = await barrerYMirar(Date.parse(hueco.startUtc) - 7 * 24 * HORA);
+    const [omitido] = await filasDeEnvio(sinEllos);
+    ok("su cita siguiente no recibe el de 1 semana: queda omitido/contacto_sin_recordatorios",
+      resumio(aLaSemana, { omitidos: 1 }) && aLaSemana.nuevas.length === 0 && omitido?.estado === "omitido" &&
+        omitido.motivo === "contacto_sin_recordatorios", `${visto(aLaSemana)} ${JSON.stringify(omitido)}`);
+    evidencia("omitido por la baja", { cita: sinEllos, envio: omitido?.id });
+  } finally {
+    await pagina.close();
+    await guardarBajaDeAna(false);
+    await borrarAjustesDeA();
+    await limpiarSeccion(creadas, null);
+  }
+}
+
 async function main() {
   if (!(await seccionPreparacion())) return;
   // Cada tarea de la 070 agrega aquí su `await seccionX();`, en orden.
@@ -2884,6 +3008,7 @@ async function main() {
   await seccionAvisosUI();
   await seccionBot();
   await seccionCarreraCancelar();
+  await seccionRecorrido();
 }
 
 try {

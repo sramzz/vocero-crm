@@ -418,6 +418,30 @@ cancelación sale 0, 6, 12… 54 ms después, para cruzarse en puntos distintos)
    de que el barrido leyera la cita) y tampoco mensaje.
 3. Ninguna queda `enviando`. El arnés imprime cuántas cayeron en cada desenlace.
 
+## Recorrido completo por la UI (`seccionRecorrido`)
+
+El camino entero de una vez, con la misma paciente. De cero: sin las tres
+plantillas sugeridas y con los ajustes sin fila. El arnés imprime los ids
+sintéticos (contacto, cita, registros `env_`, mensajes y `wamid` del mock).
+
+1. En Ajustes → Agenda → Recordatorios: crear las tres plantillas sugeridas,
+   aprobarlas (mock), «Actualizar estado», encender y guardar ⇒ activos con 1
+   semana, 1 día y 1 hora y las tres plantillas elegidas.
+2. Desde el hilo de Ana, **Agendar** eligiendo la sede **Norte**, a entre 8 y 13
+   días (para que el de 1 semana todavía le toque).
+3. Barrer a 1 semana, 1 día y 1 hora de la cita ⇒ cada vez sale un solo
+   `recordatorio_cita` con el nombre, la hora y la fecha.
+4. En Citas, el detalle dice «Sede: Norte» y los tres como «… antes · Enviado …».
+5. **Reprogramar** con «Avisar por WhatsApp» (marcado) ⇒ sale
+   `cita_reprogramada`; los tres vuelven a «pendiente» para el horario nuevo.
+6. **Cancelar cita** con aviso ⇒ sale `cita_cancelada`; al barrer a un día del
+   horario nuevo no sale nada.
+7. En la ficha de Ana, marcar «No enviar recordatorios» y agendarle otra cita ⇒
+   al barrer a 1 semana no sale nada y queda
+   `omitido/contacto_sin_recordatorios`.
+8. Al salir, el arnés desmarca la baja, deja los ajustes sin fila y cancela sus
+   citas.
+
 ## Con la agenda apagada (`pnpm test:e2e:recordatorios:sin-agenda`)
 
 Guion aparte (`scripts/e2e-recordatorios-sin-agenda.mjs`): la app tiene que
