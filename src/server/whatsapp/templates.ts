@@ -417,6 +417,10 @@ export async function sendTemplate(input: {
   conversationId: string;
   templateId: string;
   variables?: string[];
+  /** 070: `automatico` en los recordatorios y avisos que manda el sistema. */
+  origin?: "template" | "automatico";
+  /** Texto propio que Meta devuelve en los estados del mensaje. */
+  bizOpaqueCallbackData?: string;
 }): Promise<{ messageId: string }> {
   const db = dbDelHilo();
 
@@ -502,6 +506,9 @@ export async function sendTemplate(input: {
     messaging_product: "whatsapp",
     ...destinatario,
     type: "template",
+    ...(input.bizOpaqueCallbackData
+      ? { biz_opaque_callback_data: input.bizOpaqueCallbackData }
+      : {}),
     template: {
       name: template.name,
       language: { code: template.language },
@@ -531,7 +538,7 @@ export async function sendTemplate(input: {
       type: "template",
       text: renderBody(template.body, values),
       status: "pending",
-      origin: "template",
+      origin: input.origin ?? "template",
     })
     .returning();
   const message = inserted[0]!;

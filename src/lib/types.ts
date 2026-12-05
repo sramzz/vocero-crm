@@ -94,8 +94,11 @@ export type MessageDto = {
   /** Motivo del fallo en lenguaje llano cuando status = "failed". */
   error: string | null;
   aiGenerated: boolean;
-  /** 008 — Origen del saliente (en entrantes viene 'operator' y se ignora). */
-  origin: "ai" | "operator" | "manual" | "template";
+  /**
+   * 008 — Origen del saliente (en entrantes viene 'operator' y se ignora).
+   * 070 — `automatico`: recordatorio o aviso de cita, sin autor.
+   */
+  origin: "ai" | "operator" | "manual" | "template" | "automatico";
   media: MessageMediaDto | null;
   /** 039 — Tiene id en la plataforma: se le puede responder citando. */
   quotable: boolean;

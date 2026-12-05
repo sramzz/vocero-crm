@@ -17,6 +17,8 @@ export async function resultadosDeEquipo(actor: SessionContext, periodo: Resolve
   const personal = actor.role === "member";
   const periodoMensaje = scoped(message.organizationId, organizationId,
     eq(conversation.isTest, false), eq(message.direction, "out"), eq(message.aiGenerated, false),
+    // 070: un recordatorio o aviso lo manda el sistema; nadie atendió con él.
+    ne(message.origin, "automatico"),
     ne(message.status, "failed"), gte(message.createdAt, periodo.start), lt(message.createdAt, periodo.end),
     personal ? undefined : tramoVisible(actor, message.tramoId), sedeId ? eq(tramoConversacion.sedeId, sedeId) : undefined);
   const atendidos = db.select({ cantidad: countDistinct(conversation.contactId) }).from(message)

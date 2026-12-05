@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Check,
   ArrowRightLeft,
+  CalendarClock,
   CheckCheck,
   Clock3,
   Copy,
@@ -592,6 +593,14 @@ export function MessageThread({
                       title="Enviado a mano desde la app de WhatsApp Business"
                     >
                       <Smartphone className="h-3 w-3" strokeWidth={1.7} /> Celular
+                    </span>
+                  )}
+                  {m.origin === "automatico" && (
+                    <span
+                      className="inline-flex items-center gap-0.5 text-[10px] font-medium text-text-3"
+                      title="Recordatorio o aviso de cita enviado por el sistema"
+                    >
+                      <CalendarClock className="h-3 w-3" strokeWidth={1.7} /> Automático
                     </span>
                   )}
                   <span className="font-mono text-[10px] tracking-[0.04em] text-text-3">
