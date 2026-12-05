@@ -1491,7 +1491,12 @@ const enBreve = (filas) =>
   JSON.stringify((filas ?? []).map((f) => `${f.antes || f.tipo}:${f.estado}${f.motivo ? `/${f.motivo}` : ""}`));
 const son = (filas, ...esperadas) => enBreve(filas) === JSON.stringify(esperadas);
 
-/** Abre en Citas la cita de Ana de ese hueco y devuelve su panel y las líneas de «Recordatorios». */
+const APAGADOS_DICHO = "Los recordatorios están apagados";
+
+/**
+ * Abre en Citas la cita de Ana de ese hueco y devuelve su panel y, de
+ * «Recordatorios», sus líneas de lista y todo lo que dice bajo el rótulo.
+ */
 async function verRecordatorios(pagina, hueco) {
   await abrirCitas(pagina, "dia", hueco.dayIso);
   const titulo = `Cita — ${ANA.nombre} · Centro`;
@@ -1507,13 +1512,15 @@ async function verRecordatorios(pagina, hueco) {
       return panel.isVisible();
     }, 60000),
   ]);
-  const filas = (await respuesta.json()).booking.envios;
+  const { envios, recordatoriosActivos } = (await respuesta.json()).booking;
   const seccion = panel.getByRole("region", { name: "Recordatorios" });
-  if (filas.length) await seccion.waitFor({ timeout: 30000 });
-  const lineas = filas.length
-    ? (await seccion.getByRole("listitem").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim())
-    : [];
-  return { panel, seccion, lineas };
+  const hay = envios.length > 0 || recordatoriosActivos === false;
+  if (hay) await seccion.waitFor({ timeout: 30000 });
+  const limpio = (t) => t.replace(/\s+/g, " ").trim();
+  const lineas = envios.length ? (await seccion.getByRole("listitem").allInnerTexts()).map(limpio) : [];
+  // La primera línea es el rótulo de la sección.
+  const dicho = hay ? (await seccion.innerText()).split("\n").map(limpio).filter(Boolean).slice(1) : [];
+  return { panel, seccion, lineas, dicho };
 }
 
 /** Una fila de `envio_cita` escrita a mano sobre una cita, con el horario actual si no se dice otro. */
@@ -1612,6 +1619,8 @@ async function seccionRecordatoriosEnCita() {
       enBreve(enPausa));
     vista = await verRecordatorios(pagina, nuevo);
     ok("el detalle lo explica", vista.lineas[1] === `1 día antes · En pausa: ${sinAprobar}`, JSON.stringify(vista.lineas));
+    await vista.seccion.scrollIntoViewIfNeeded();
+    await capturar(pagina, "r07-detalle-en-pausa");
     ok("Meta la vuelve a aprobar", await aprobarPlantilla(PLANTILLA_RECORDATORIO.name));
 
     const [propietario] = await sql`SELECT id, name FROM "user" WHERE email = 'e2e@vocero.test'`;
@@ -1650,29 +1659,52 @@ async function seccionRecordatoriosEnCita() {
     ok("el detalle dice «No salió: WhatsApp estaba desconectado»",
       vista.lineas[2] === "1 hora antes · No salió: WhatsApp estaba desconectado", JSON.stringify(vista.lineas));
 
-    console.log("-- Cita cancelada y recordatorios apagados");
+    console.log("-- Recordatorios apagados: una sola línea y, debajo, el historial");
+    ok("se apagan", (await guardarAjustes({ activos: false })).status === 200);
+    const historial = ["1 hora:reintentar/sin_reintento", "reprogramacion:enviado", "cancelacion:fallido/not_connected"];
+    const apagada = await detalle(cita);
+    ok("apagados no se deduce ninguna fila: solo queda lo registrado",
+      apagada?.recordatoriosActivos === false && son(apagada.envios, ...historial),
+      `${apagada?.recordatoriosActivos} ${enBreve(apagada?.envios)}`);
+    vista = await verRecordatorios(pagina, nuevo);
+    const conHistorial = [APAGADOS_DICHO, "1 hora antes · No salió: WhatsApp estaba desconectado", conTodo[3], conTodo[4]];
+    ok("el detalle lo dice una vez y debajo el historial, sin «En pausa»",
+      JSON.stringify(vista.dicho) === JSON.stringify(conHistorial),
+      `${JSON.stringify(vista.dicho)} esperaba ${JSON.stringify(conHistorial)}`);
+    await vista.seccion.scrollIntoViewIfNeeded();
+    await capturar(pagina, "r07-detalle-apagados-historial");
+
+    console.log("-- Encendidos de nuevo");
+    ok("se encienden", (await guardarAjustes({ activos: true })).status === 200);
+    const encendida = await detalle(cita);
+    ok("vuelven las líneas por antelación",
+      encendida?.recordatoriosActivos === true &&
+        son(encendida.envios, "1 semana:ya_pasado/al_agendar", "1 día:pendiente", ...historial),
+      `${encendida?.recordatoriosActivos} ${enBreve(encendida?.envios)}`);
+    vista = await verRecordatorios(pagina, nuevo);
+    ok("y el detalle ya no dice que están apagados",
+      vista.lineas[1] === "1 día antes · Pendiente" && !vista.dicho.includes(APAGADOS_DICHO), JSON.stringify(vista.dicho));
+
+    console.log("-- Cita cancelada");
     await cancelarCita(cita);
     const cancelada = await enviosDe(cita);
-    ok("cancelada, ya no le queda nada pendiente: solo lo registrado",
-      son(cancelada, "1 hora:reintentar/sin_reintento", "reprogramacion:enviado", "cancelacion:fallido/not_connected"),
-      enBreve(cancelada));
+    ok("cancelada, ya no le queda nada pendiente: solo lo registrado", son(cancelada, ...historial), enBreve(cancelada));
+
+    console.log("-- Apagados, una cita por venir y sin historial");
     const [libre] = await huecosEnVentana();
     const sinNada = await agendarCita(creadas, libre);
     ok("se apagan", (await guardarAjustes({ activos: false })).status === 200);
     const apagadas = await enviosDe(sinNada);
-    ok("apagados, lo que viene queda en pausa",
-      son(apagadas, "1 semana:ya_pasado/al_agendar", "1 día:en_pausa/recordatorios_apagados"), enBreve(apagadas));
+    ok("no trae ninguna fila", son(apagadas), enBreve(apagadas));
     vista = await verRecordatorios(pagina, libre);
-    const pausadas = [
-      "1 semana antes · No se envió: ya había pasado al agendar",
-      "1 día antes · En pausa: los recordatorios están apagados",
-    ];
-    ok("el detalle dice «En pausa: los recordatorios están apagados»",
-      JSON.stringify(vista.lineas) === JSON.stringify(pausadas), JSON.stringify(vista.lineas));
+    ok("el detalle muestra la sola línea «Los recordatorios están apagados»",
+      JSON.stringify(vista.dicho) === JSON.stringify([APAGADOS_DICHO]) &&
+        (await vista.panel.getByText("En pausa").count()) === 0,
+      JSON.stringify(vista.dicho));
     await vista.seccion.scrollIntoViewIfNeeded();
-    await capturar(pagina, "r07-detalle-en-pausa");
+    await capturar(pagina, "r07-detalle-apagados");
     await cancelarCita(sinNada);
-    ok("cancelada y sin registros, no le queda ninguna fila", son(await enviosDe(sinNada)), enBreve(await enviosDe(sinNada)));
+    ok("cancelada y sin registros, sigue sin ninguna fila", son(await enviosDe(sinNada)), enBreve(await enviosDe(sinNada)));
   } finally {
     await pagina.close();
     await borrarEnviosAMano();

@@ -63,7 +63,7 @@ vi.mock("@/server/agenda/sede", () => ({
 vi.mock("@/server/recordatorios/estado", () => ({
   enviosDeCita: async (organizationId: string, bookingId: string) => {
     state.lecturasDeEnvios.push([organizationId, bookingId]);
-    return [{ tipo: "recordatorio", antes: "1 día", estado: "pendiente" }];
+    return { recordatoriosActivos: false, envios: [{ tipo: "recordatorio", antes: "1 día", estado: "enviado" }] };
   },
 }));
 
@@ -320,7 +320,7 @@ describe("070 — los recordatorios de una cita", () => {
   it("van en su detalle, leídos de la organización de la sesión", async () => {
     state.rows = [row("bk_1", "2026-09-24T21:00:00.000Z")];
     const { body } = await getDetail();
-    expect(body.booking).toMatchObject({ envios: [{ antes: "1 día", estado: "pendiente" }] });
+    expect(body.booking).toMatchObject({ recordatoriosActivos: false, envios: [{ antes: "1 día", estado: "enviado" }] });
     expect(state.lecturasDeEnvios).toEqual([["org_a", "bk_1"]]);
   });
 

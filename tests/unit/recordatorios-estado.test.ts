@@ -330,25 +330,10 @@ describe("070 R07 filasDeEstado: lo que el barrido haría con lo que está por s
     ]);
   });
 
-  it.each([
-    ["se apagaron", VIGENTES],
-    ["nunca se encendieron", null],
-  ])("si los recordatorios %s ⇒ en_pausa lo que viene; lo vencido mientras tanto ya no sale", (_caso, vigentesDesde) => {
-    const filas = filasDeEstado(MINUTOS, CITA, [], vigentesDesde, en("2026-12-14T09:00:00.000Z"), APAGADOS);
-
-    expect(enBreve(filas)).toEqual([
-      "1 semana:ya_pasado/recordatorios_apagados",
-      "1 día:en_pausa/recordatorios_apagados",
-      "1 hora:en_pausa/recordatorios_apagados",
-    ]);
-    expect(filas[1]).toMatchObject({ enviadoAt: null, actorNombre: null });
-  });
-
-  it.each([
-    ["apagados", APAGADOS],
-    ["sin plantilla", PLANTILLA_PENDIENTE],
-  ])("la baja pesa más que la pausa (%s): reanudar no lo mandaría", (_caso, barrido) => {
-    const filas = filasDeEstado(MINUTOS, { ...CITA, contactoSinRecordatorios: true }, [], VIGENTES, AHORA, barrido);
+  it("la baja pesa más que la plantilla sin aprobar: arreglarla no lo mandaría", () => {
+    const filas = filasDeEstado(
+      MINUTOS, { ...CITA, contactoSinRecordatorios: true }, [], VIGENTES, AHORA, PLANTILLA_PENDIENTE
+    );
 
     expect(enBreve(filas)).toEqual(
       ["1 semana", "1 día", "1 hora"].map((antes) => `${antes}:no_se_enviara/contacto_sin_recordatorios`)
@@ -364,6 +349,36 @@ describe("070 R07 filasDeEstado: lo que el barrido haría con lo que está por s
     const filas = filasDeEstado(MINUTOS, { ...CITA, ...cambios }, [enEspera], VIGENTES, en("2026-12-20T14:30:00.000Z"), barrido);
 
     expect(enBreve(filas)[2]).toBe(`1 hora:${esperado}`);
+  });
+});
+
+describe("070 R07 filasDeEstado: con los recordatorios apagados no se deduce nada", () => {
+  it.each([
+    ["se apagaron, con parte de la lista ya vencida", {}, VIGENTES, en("2026-12-14T09:00:00.000Z")],
+    ["nunca se encendieron", {}, null, AHORA],
+    ["la cita ya pasó", {}, VIGENTES, en("2026-12-21T09:00:00.000Z")],
+    ["hay una baja que anticipar", { contactoSinRecordatorios: true }, VIGENTES, AHORA],
+    ["no habría alcanzado a salir", { horarioFijadoAt: en("2026-12-14T09:00:00.000Z") }, VIGENTES, en("2026-12-14T10:00:00.000Z")],
+  ])("ninguna línea por antelación: %s", (_caso, cambios, vigentesDesde, ahora) => {
+    expect(filasDeEstado(MINUTOS, { ...CITA, ...cambios }, [], vigentesDesde, ahora, APAGADOS)).toEqual([]);
+  });
+
+  it("queda el historial: lo registrado del horario actual y los avisos", () => {
+    const filas = filasDeEstado(
+      MINUTOS,
+      CITA,
+      [
+        registro({ minutosAntes: 1440, estado: "omitido", motivo: "superado" }),
+        registro({ minutosAntes: 10080, updatedAt: en("2026-12-13T15:02:00.000Z") }),
+        registro({ minutosAntes: 30, horario: en("2026-12-18T15:00:00.000Z") }),
+        registro({ tipo: "cancelacion", minutosAntes: 0, actorNombre: "Rita Operadora" }),
+      ],
+      VIGENTES,
+      AHORA,
+      APAGADOS
+    );
+
+    expect(enBreve(filas)).toEqual(["1 semana:enviado", "1 día:omitido/superado", "cancelacion:enviado"]);
   });
 });
 
@@ -409,9 +424,10 @@ describe("070 R07 enviosDeCita", () => {
   it("lee la cita y sus registros de su organización, con los ajustes vigentes", async () => {
     base.filas = { booking: [citaGuardada()], envio_cita: [registro()] };
 
-    const filas = await enviosDeCita("org_a", "bk_1", AHORA);
+    const { envios, recordatoriosActivos } = await enviosDeCita("org_a", "bk_1", AHORA);
 
-    expect(enBreve(filas)).toEqual(["1 semana:pendiente", "1 día:enviado", "1 hora:pendiente"]);
+    expect(enBreve(envios)).toEqual(["1 semana:pendiente", "1 día:enviado", "1 hora:pendiente"]);
+    expect(recordatoriosActivos).toBe(true);
     expect(ajustes.leer).toHaveBeenCalledWith("org_a");
     expect(ajustes.plantilla).toHaveBeenCalledWith("org_a", "tpl_1", ["nombre"], "recordatorio");
     expect(params("booking")).toEqual([["org_a", "bk_1"]]);
@@ -427,29 +443,28 @@ describe("070 R07 enviosDeCita", () => {
   ])("si %s lo anticipa sin esperar al barrido", async (_caso, cambios, motivo) => {
     base.filas = { booking: [citaGuardada(cambios)], envio_cita: [] };
 
-    const filas = await enviosDeCita("org_a", "bk_1", AHORA);
+    const { envios } = await enviosDeCita("org_a", "bk_1", AHORA);
 
-    expect(enBreve(filas)).toEqual(["1 semana", "1 día", "1 hora"].map((antes) => `${antes}:no_se_enviara/${motivo}`));
+    expect(enBreve(envios)).toEqual(["1 semana", "1 día", "1 hora"].map((antes) => `${antes}:no_se_enviara/${motivo}`));
   });
 
   it("si la plantilla no está lista, lo que viene queda en pausa con el motivo de plantillaLista", async () => {
     base.filas = { booking: [citaGuardada()], envio_cita: [] };
     ajustes.plantilla.mockResolvedValue({ ok: false, motivo: SIN_APROBAR });
 
-    const filas = await enviosDeCita("org_a", "bk_1", AHORA);
+    const { envios } = await enviosDeCita("org_a", "bk_1", AHORA);
 
-    expect(enBreve(filas)).toEqual(["1 semana", "1 día", "1 hora"].map((antes) => `${antes}:en_pausa/${SIN_APROBAR}`));
+    expect(enBreve(envios)).toEqual(["1 semana", "1 día", "1 hora"].map((antes) => `${antes}:en_pausa/${SIN_APROBAR}`));
   });
 
-  it("con los recordatorios apagados quedan en pausa, sin mirar la plantilla", async () => {
+  it("con los recordatorios apagados lo dice y solo trae lo registrado, sin mirar la plantilla", async () => {
     base.filas = { booking: [citaGuardada()], envio_cita: [] };
     ajustes.leer.mockResolvedValue({ ...AJUSTES, activos: false });
 
-    const filas = await enviosDeCita("org_a", "bk_1", AHORA);
+    expect(await enviosDeCita("org_a", "bk_1", AHORA)).toEqual({ recordatoriosActivos: false, envios: [] });
 
-    expect(enBreve(filas)).toEqual(
-      ["1 semana", "1 día", "1 hora"].map((antes) => `${antes}:en_pausa/recordatorios_apagados`)
-    );
+    base.filas.envio_cita = [registro()];
+    expect(enBreve((await enviosDeCita("org_a", "bk_1", AHORA)).envios)).toEqual(["1 día:enviado"]);
     expect(ajustes.plantilla).not.toHaveBeenCalled();
   });
 
@@ -461,17 +476,17 @@ describe("070 R07 enviosDeCita", () => {
   ])("si %s no hay nada por delante: solo lo registrado", async (_caso, cita) => {
     base.filas = { booking: [citaGuardada(cita)], envio_cita: [] };
 
-    expect(await enviosDeCita("org_a", "bk_1", AHORA)).toEqual([]);
+    expect((await enviosDeCita("org_a", "bk_1", AHORA)).envios).toEqual([]);
 
     base.filas.envio_cita = [registro()];
-    expect(enBreve(await enviosDeCita("org_a", "bk_1", AHORA))).toEqual(["1 día:enviado"]);
+    expect(enBreve((await enviosDeCita("org_a", "bk_1", AHORA)).envios)).toEqual(["1 día:enviado"]);
     expect(ajustes.plantilla).not.toHaveBeenCalled();
   });
 
   it("una cita que no es de la organización no tiene filas", async () => {
     base.filas = { booking: [], envio_cita: [registro()] };
 
-    expect(await enviosDeCita("org_a", "bk_ajena", AHORA)).toEqual([]);
+    expect((await enviosDeCita("org_a", "bk_ajena", AHORA)).envios).toEqual([]);
   });
 });
 

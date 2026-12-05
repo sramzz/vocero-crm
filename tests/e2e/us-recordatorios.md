@@ -202,8 +202,9 @@ Con los recordatorios encendidos y el hilo de Ana a cargo del propietario.
 ## Recordatorios en el detalle de la cita (`seccionRecordatoriosEnCita`)
 
 Con los recordatorios encendidos. `GET /api/bookings/{id}` trae `booking.envios`
-(la lista de citas, no) y el detalle en Citas lo muestra en **«Recordatorios»**,
-una línea por fila y con las horas en la zona del negocio.
+y `booking.recordatoriosActivos` (la lista de citas, no), y el detalle en Citas
+lo muestra en **«Recordatorios»**, una línea por fila y con las horas en la zona
+del negocio.
 
 1. Cita de Ana a menos de una semana: «1 semana antes · No se envió: ya había
    pasado al agendar», 1 día y 1 hora pendientes. Tras el barrido de un día
@@ -223,8 +224,12 @@ una línea por fila y con las horas en la zona del negocio.
    cancelación · No se envió: WhatsApp estaba desconectado · por Operador E2E».
 6. Se quita el de 1 hora de la lista ⇒ «No salió: WhatsApp estaba
    desconectado».
-7. Cancelada, no queda nada pendiente: solo lo registrado. Con los
-   recordatorios apagados, una cita nueva dice «1 día antes · En pausa: los
-   recordatorios están apagados»; cancelada y sin registros, no tiene filas.
-8. Al salir, el arnés borra las filas escritas a mano, borra los ajustes de A y
+7. Con los recordatorios apagados no se deduce ninguna fila: `envios` trae solo
+   lo registrado y `recordatoriosActivos: false`; el detalle dice una vez «Los
+   recordatorios están apagados» y debajo el historial. Al encenderlos vuelven
+   las líneas por antelación y el aviso se va.
+8. Cancelada, no queda nada pendiente: solo lo registrado. Con los
+   recordatorios apagados, una cita nueva y sin historial muestra únicamente
+   «Los recordatorios están apagados», sin «En pausa».
+9. Al salir, el arnés borra las filas escritas a mano, borra los ajustes de A y
    cancela las citas.

@@ -38,8 +38,8 @@ export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
   const booking = await getBookingById(session.organizationId, id, session);
   if (!booking) return apiError(404, "not_found", "Cita no encontrada");
   // 070: los recordatorios y avisos solo van en el detalle; el calendario no los pinta.
-  const envios = await enviosDeCita(session.organizationId, id);
-  return Response.json({ booking: { ...booking, envios } });
+  const { recordatoriosActivos, envios } = await enviosDeCita(session.organizationId, id);
+  return Response.json({ booking: { ...booking, recordatoriosActivos, envios } });
 });
 
 /**

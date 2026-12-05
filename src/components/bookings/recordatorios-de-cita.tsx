@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { dayHeading, hora12, wallClock } from "@/lib/time/calendar";
 import { cn } from "@/lib/utils";
-import type { FilaEstadoEnvio } from "@/server/recordatorios/estado";
+import type { EnviosDeCita, FilaEstadoEnvio } from "@/server/recordatorios/estado";
 import type { Booking } from "./booking-look";
 
 /** 070 — Cómo se le explica al personal cada motivo de un recordatorio o aviso. */
@@ -17,7 +17,6 @@ const MOTIVO_DE_ENVIO: Record<string, string> = {
   sin_whatsapp: "el paciente no está en WhatsApp",
   sin_identidad: "el contacto no tiene WhatsApp utilizable",
   // Nunca llegó a intentarse.
-  recordatorios_apagados: "los recordatorios están apagados",
   al_agendar: "ya había pasado al agendar",
   antes_de_activar: "ya había pasado al activar los recordatorios",
   cita_empezada: "la cita ya empezó",
@@ -53,8 +52,8 @@ function estadoDeEnvio(fila: FilaEstadoEnvio, timezone: string): string {
     case "no_se_enviara":
       return `No se enviará: ${motivo}`;
     case "en_pausa":
-      // Si lo que falta es la plantilla, el motivo ya viene escrito del servidor.
-      return `En pausa: ${MOTIVO_DE_ENVIO[fila.motivo ?? ""] ?? fila.motivo}`;
+      // Lo que le falta a la plantilla ya viene escrito del servidor.
+      return `En pausa: ${fila.motivo}`;
     case "enviando":
       return "Enviando…";
     case "incierto":
@@ -71,36 +70,45 @@ function estadoDeEnvio(fila: FilaEstadoEnvio, timezone: string): string {
   }
 }
 
-/** 070 — Los recordatorios y avisos de la cita, una línea cada uno. Solo los trae su detalle. */
+/**
+ * 070 — Los recordatorios y avisos de la cita, una línea cada uno. Solo los trae
+ * su detalle. Con los recordatorios apagados lo dice una vez, y debajo queda lo
+ * que de verdad pasó.
+ */
 export function RecordatoriosDeCita({ booking: b, timezone }: { booking: Booking; timezone: string }) {
-  /** `filas: null` = no se pudieron leer. */
-  const [leido, setLeido] = useState<{ id: string; filas: FilaEstadoEnvio[] | null } | null>(null);
+  /** `detalle: null` = no se pudo leer. */
+  const [leido, setLeido] = useState<{ id: string; detalle: EnviosDeCita | null } | null>(null);
 
   // `b` es otro objeto cada vez que el calendario se relee: ahí se ponen al día.
   useEffect(() => {
     let vigente = true;
     void fetch(`/api/bookings/${b.id}`)
-      .then(async (res) =>
-        res.ok ? ((await res.json()) as { booking: { envios: FilaEstadoEnvio[] } }).booking.envios : null
-      )
+      .then(async (res) => (res.ok ? ((await res.json()) as { booking: EnviosDeCita }).booking : null))
       .catch(() => null)
-      .then((filas) => {
+      .then((detalle) => {
         if (!vigente) return;
         // Un tropiezo al releer no borra lo que ya se veía de esta cita.
-        setLeido((antes) => (!filas && antes?.id === b.id ? antes : { id: b.id, filas }));
+        setLeido((antes) => (!detalle && antes?.id === b.id ? antes : { id: b.id, detalle }));
       });
     return () => {
       vigente = false;
     };
   }, [b]);
 
-  if (leido?.id !== b.id || leido.filas?.length === 0) return null;
+  if (leido?.id !== b.id) return null;
+  const { detalle } = leido;
+  // Encendidos y sin nada que contar, la sección sobra.
+  if (detalle?.recordatoriosActivos && detalle.envios.length === 0) return null;
   return (
     <section className="border-b p-4" aria-label="Recordatorios">
       <p className="kicker mb-2">Recordatorios</p>
-      {leido.filas ? (
-        <ul className="space-y-1.5">
-          {leido.filas.map((fila) => (
+      {!detalle && <p className="text-sm text-text-3">No pudimos cargar los recordatorios.</p>}
+      {detalle && !detalle.recordatoriosActivos && (
+        <p className="text-sm text-text-2">Los recordatorios están apagados</p>
+      )}
+      {detalle && detalle.envios.length > 0 && (
+        <ul className={cn("space-y-1.5", !detalle.recordatoriosActivos && "mt-1.5")}>
+          {detalle.envios.map((fila) => (
             <li
               key={`${fila.tipo} ${fila.minutosAntes} ${fila.horario}`}
               className={cn(
@@ -118,8 +126,6 @@ export function RecordatoriosDeCita({ booking: b, timezone }: { booking: Booking
             </li>
           ))}
         </ul>
-      ) : (
-        <p className="text-sm text-text-3">No pudimos cargar los recordatorios.</p>
       )}
     </section>
   );
