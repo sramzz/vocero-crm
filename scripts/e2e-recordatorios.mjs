@@ -2614,6 +2614,16 @@ async function seccionBot() {
     ok("el perfil dice que salen recordatorios, y con cuánta antelación",
       anuncia(perfil, { activos: true, antes: ["1 semana", "1 día", "1 hora"] }), respondio(perfil));
 
+    console.log("-- Encendidos, pero con la plantilla sin aprobar");
+    try {
+      ok("Meta rechaza recordatorio_cita", await rechazarPlantilla(PLANTILLA_RECORDATORIO.name));
+      const enPausa = await cerebro("/api/bot/profile");
+      ok("el perfil no promete recordatorios que no van a salir",
+        anuncia(enPausa, { activos: false, antes: ["1 semana", "1 día", "1 hora"] }), respondio(enPausa));
+    } finally {
+      ok("Meta vuelve a aprobar recordatorio_cita", await aprobarPlantilla(PLANTILLA_RECORDATORIO.name));
+    }
+
     console.log("-- El paciente los rechaza");
     const rechazado = await huecoOfrecido();
     const noBooleano = await agendarComoCerebro(creadas, rechazado, { recordatoriosAceptados: "no" });
@@ -2642,6 +2652,17 @@ async function seccionBot() {
     ok("el contexto trae la cita con su sede y ningún recordatorio enviado",
       recien?.id === conEllos.json?.bookingId && recien.sede === "Centro" &&
         JSON.stringify(recien.recordatoriosEnviados) === "[]", JSON.stringify(recien));
+    const deAlta = await cerebro(`/api/bot/context?conversationId=${conversationId}`);
+    ok("el contexto dice que el equipo no dio de baja a Ana",
+      deAlta.json?.contact?.sinRecordatorios === false, respondio(deAlta));
+    try {
+      const baja = await guardarBajaDeAna(true);
+      const deBaja = await cerebro(`/api/bot/context?conversationId=${conversationId}`);
+      ok("dada de baja en su ficha, el contexto se lo dice al cerebro",
+        baja.status === 200 && deBaja.json?.contact?.sinRecordatorios === true, respondio(deBaja));
+    } finally {
+      await guardarBajaDeAna(false);
+    }
     const sale = await barrerYMirar(unDiaAntes(porDefecto));
     ok("a la hora de su recordatorio le sale a Ana",
       resumio(sale, { enviados: 1 }) && sale.nuevas.length === 1 && sale.nuevas[0].to === ANA.telefono &&

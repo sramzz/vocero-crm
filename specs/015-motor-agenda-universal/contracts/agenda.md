@@ -291,15 +291,20 @@ pueden leer— la llave **falta**.
 }
 ```
 
-- `activos`: el interruptor «Enviar recordatorios» del negocio.
+- `activos`: si salen de verdad — el interruptor «Enviar recordatorios» del
+  negocio encendido **y** la plantilla de recordatorio aprobada por Meta (sin
+  ella el envío queda en pausa).
 - `antes`: las antelaciones configuradas, en palabras y de la más lejana a la
   más cercana a la cita. Viajan también con `activos: false`, y entonces no
   prometen nada.
 
 > **Para quien escribe un cerebro**: dile al paciente que le llegarán
 > recordatorios por WhatsApp **solo** si `agenda.recordatorios.activos` es
-> `true`. Si al oírlo dice que no los quiere, reserva con
-> `recordatoriosAceptados: false`. Dos límites al prometer: solo salen por
+> `true` y el contexto no trae `contact.sinRecordatorios: true` (el equipo lo
+> dio de baja). Si al oírlo dice que no los quiere, reserva con
+> `recordatoriosAceptados: false`; si lo pide **después** de agendar, pasa la
+> conversación al equipo (handoff): esta superficie no cambia esa marca en una
+> cita ya creada. Dos límites al prometer: solo salen por
 > WhatsApp (en una conversación de otro canal no los ofrezcas), y una
 > antelación cuya hora ya pasó al agendar no se manda (a una cita para mañana
 > en la tarde no le llega la de «1 semana»).
@@ -354,6 +359,9 @@ cita».
   sirve. `cancelledBy` solo en las canceladas, y aquí siempre es `equipo`:
   cancelar no existe por esta superficie, así que solo se cancela desde el
   panel. (La edición cloud, donde el cerebro sí cancela, también usa `agente`.)
+- **070** — con `booking` llega también `contact.sinRecordatorios`: `true` si
+  el equipo marcó «No enviar recordatorios» para esta persona (no le llega
+  ninguno, de ninguna cita).
 - **070** — `next` y `unresolved` dicen además `sede`, el nombre de la sede de
   la cita (`null` si no tiene), y `recordatoriosEnviados`, los recordatorios que
   salieron para **el horario que la cita tiene ahora** (`antes` y `enviadoAt`),

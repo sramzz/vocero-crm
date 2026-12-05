@@ -27,11 +27,11 @@ vi.mock("@/server/bot/auth", async (importOriginal) => {
 });
 
 // La lectura de los ajustes se prueba en `recordatorios-ajustes`: aquí, qué sale en el perfil.
-const { leerAjustes } = vi.hoisted(() => ({ leerAjustes: vi.fn() }));
+const { leerAjustes, lista } = vi.hoisted(() => ({ leerAjustes: vi.fn(), lista: vi.fn() }));
 
 vi.mock("@/server/recordatorios/ajustes", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/server/recordatorios/ajustes")>();
-  return { ...actual, leerAjustesRecordatorios: leerAjustes };
+  return { ...actual, leerAjustesRecordatorios: leerAjustes, plantillaLista: lista };
 });
 
 /** Perfil del agente + knowledge base vía la API de servicio `/api/bot/*`. */
@@ -191,7 +191,13 @@ describe("070 — GET /api/bot/profile → agenda.recordatorios", () => {
     vi.stubEnv("AGENDA", "on");
     resetRateLimit();
     dbState.queue = [[profileRow()], []];
-    leerAjustes.mockReset().mockResolvedValue({ activos: true, minutos: [10080, 1440, 60] });
+    leerAjustes.mockReset().mockResolvedValue({
+      activos: true,
+      minutos: [10080, 1440, 60],
+      plantillaRecordatorioId: "tpl_rec",
+      variablesRecordatorio: ["nombre", "fecha"],
+    });
+    lista.mockReset().mockResolvedValue({ ok: true, template: {} });
   });
   afterEach(() => vi.unstubAllEnvs());
 
@@ -208,6 +214,14 @@ describe("070 — GET /api/bot/profile → agenda.recordatorios", () => {
       recordatorios: { activos: true, antes: ["1 semana", "1 día", "1 hora"] },
     });
     expect(leerAjustes).toHaveBeenCalledWith("org_1");
+    expect(lista).toHaveBeenCalledWith("org_1", "tpl_rec", ["nombre", "fecha"], "recordatorio");
+  });
+
+  it("encendidos pero con la plantilla sin aprobar no salen: el perfil no los promete", async () => {
+    lista.mockResolvedValue({ ok: false, motivo: "Meta aún revisa la plantilla" });
+    expect((await perfil()).agenda).toEqual({
+      recordatorios: { activos: false, antes: ["1 semana", "1 día", "1 hora"] },
+    });
   });
 
   it("apagados lo dice, y la lista configurada viaja igual, en su orden", async () => {
@@ -215,6 +229,7 @@ describe("070 — GET /api/bot/profile → agenda.recordatorios", () => {
     expect((await perfil()).agenda).toEqual({
       recordatorios: { activos: false, antes: ["2 días", "90 minutos"] },
     });
+    expect(lista).not.toHaveBeenCalled();
   });
 
   it("con la agenda apagada no hay llave agenda, ni se leen los ajustes", async () => {

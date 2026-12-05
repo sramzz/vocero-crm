@@ -3,7 +3,7 @@ import { renderKb } from "@/server/ai/prompts";
 import { herramientasEfectivas, rolDe } from "@/lib/agent-roles";
 import { textoAntelacion } from "@/lib/recordatorios";
 import { agendaEnabled } from "@/server/agenda/flag";
-import { leerAjustesRecordatorios } from "@/server/recordatorios/ajustes";
+import { leerAjustesRecordatorios, plantillaLista } from "@/server/recordatorios/ajustes";
 
 type AgentProfile = typeof schema.agentProfile.$inferSelect;
 type KbEntry = typeof schema.kbEntry.$inferSelect;
@@ -33,7 +33,11 @@ export type BotLlm = { path: string; model: string } | null;
 
 export type BotAgenda = {
   recordatorios: {
-    /** Interruptor «Enviar recordatorios». */
+    /**
+     * Si salen de verdad: el interruptor «Enviar recordatorios» encendido Y la
+     * plantilla de recordatorio lista (aprobada). Sin ella el barrido queda en
+     * pausa, así que el cerebro no debe prometer ninguno.
+     */
     activos: boolean;
     /** Las antelaciones configuradas («1 semana», «1 día»), estén o no encendidos. */
     antes: string[];
@@ -48,8 +52,19 @@ export type BotAgenda = {
 export async function agendaParaPerfil(organizationId: string): Promise<BotAgenda | null> {
   if (!agendaEnabled()) return null;
   try {
-    const { activos, minutos } = await leerAjustesRecordatorios(organizationId);
-    return { recordatorios: { activos, antes: minutos.map(textoAntelacion) } };
+    const ajustes = await leerAjustesRecordatorios(organizationId);
+    // La misma condición con la que el barrido decide si manda algo.
+    const salen =
+      ajustes.activos &&
+      (
+        await plantillaLista(
+          organizationId,
+          ajustes.plantillaRecordatorioId,
+          ajustes.variablesRecordatorio,
+          "recordatorio"
+        )
+      ).ok;
+    return { recordatorios: { activos: salen, antes: ajustes.minutos.map(textoAntelacion) } };
   } catch (err) {
     console.error("[agenda] no pude leer los recordatorios para el perfil:", err);
     return null;

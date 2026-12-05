@@ -36,7 +36,8 @@ export const dynamic = "force-dynamic";
  *
  * 070 — `booking.next` y `booking.unresolved` dicen además la `sede` de la cita
  * y los `recordatoriosEnviados`: el cerebro no recibe el historial del CRM, así
- * que sin esto no sabría a qué contesta quien responde a un recordatorio.
+ * que sin esto no sabría a qué contesta quien responde a un recordatorio. Junto
+ * a `booking`, `contact.sinRecordatorios` dice si el equipo lo dio de baja.
  *
  * 038 — `lead.nextStages`: a qué etapas puede mover el cerebro al lead con
  * `POST /api/bot/stage` (las abiertas después de la actual, en orden). Va
@@ -142,6 +143,12 @@ export async function GET(req: Request) {
       channel: contact.channel,
       phone: contact.phone,
       ficha: serializeFicha(tramo ? { ...contact, ficha: tramo.ficha } : contact),
+      /**
+       * 070 — El equipo marcó «No enviar recordatorios» para esta persona: no
+       * le llega ninguno, de ninguna cita. Va junto a `booking` (con la agenda
+       * encendida); el cerebro no debe prometérselos.
+       */
+      ...(booking ? { sinRecordatorios: contact.sinRecordatorios } : {}),
     },
     conversation: {
       id: conversation.id,
