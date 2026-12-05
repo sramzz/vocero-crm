@@ -26,6 +26,7 @@ import {
 } from "@/lib/time/calendar";
 import { addDaysISO, dayIsoInTz } from "@/lib/time/slots";
 import type { WeeklyHours } from "@/server/agenda/settings";
+import type { ResultadoEnvio } from "@/server/recordatorios/tipos";
 import { cn } from "@/lib/utils";
 import { AgendaList } from "./agenda-list";
 import { BlockDialog } from "./block-dialog";
@@ -306,14 +307,15 @@ export function BookingsClient({
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     }).catch(() => null);
+    const data = (await res?.json().catch(() => null)) as {
+      aviso?: ResultadoEnvio;
+      error?: { message?: string };
+    } | null;
     if (!res?.ok) {
-      const data = (await res?.json().catch(() => null)) as {
-        error?: { message?: string };
-      } | null;
       return { ok: false, message: data?.error?.message ?? "No se pudo completar la acción" };
     }
     await reload();
-    return { ok: true };
+    return { ok: true, aviso: data?.aviso };
   }
 
   if (!view || !range || !today) {

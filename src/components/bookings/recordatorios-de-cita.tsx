@@ -44,6 +44,10 @@ const NOMBRE_DEL_AVISO = {
   reprogramacion: "Aviso de reprogramación",
 };
 
+export function motivoDeEnvio(motivo: string | null | undefined): string {
+  return MOTIVO_DE_ENVIO[motivo ?? ""] ?? "hubo un error al enviarlo";
+}
+
 /** «4 dic, 3:00 p. m.», en la hora del negocio. */
 function momentoCorto(iso: string, timezone: string): string {
   const { day, minutes } = wallClock(iso, timezone);
@@ -52,7 +56,7 @@ function momentoCorto(iso: string, timezone: string): string {
 }
 
 function estadoDeEnvio(fila: FilaEstadoEnvio, timezone: string): string {
-  const motivo = MOTIVO_DE_ENVIO[fila.motivo ?? ""] ?? "hubo un error al enviarlo";
+  const motivo = motivoDeEnvio(fila.motivo);
   switch (fila.estado) {
     case "enviado":
       return `Enviado ${fila.enviadoAt ? momentoCorto(fila.enviadoAt, timezone) : ""}`.trim();

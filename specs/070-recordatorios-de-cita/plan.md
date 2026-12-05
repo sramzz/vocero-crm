@@ -139,7 +139,8 @@ export function motivoPlantillaNoLista(plantilla: { name: string; status: string
 // src/server/recordatorios/tipos.ts
 export type { TipoEnvio };                                       // la de `src/lib/recordatorios.ts`
 export type EstadoEnvio = "enviando" | "enviado" | "omitido" | "fallido" | "reintentar" | "incierto";
-export type MotivoOmision = "superado" | "cita_cambio" | "cita_sin_recordatorios" | "contacto_sin_recordatorios" | "sin_conversacion" | "sin_whatsapp" | "sin_identidad";
+export type MotivoOmision = "superado" | "cita_cambio" | "cita_sin_recordatorios" | "contacto_sin_recordatorios" | "sin_conversacion" | "sin_whatsapp" | "sin_identidad" | "plantilla_no_lista";
+export type MotivoDeAviso = "cita_de_prueba" | "ya_avisado" | "aviso_ya_intentado" | "error_desconocido"; // lo que contesta `avisos.ts` además de lo que anota el envío
 export type ClaveEnvio = { bookingId: string; tipo: TipoEnvio; minutosAntes: number; horario: Date };
 export type ResultadoEnvio = { estado: EstadoEnvio | "ya_reclamado"; envioId: string | null; messageId?: string; motivo?: string };
 
@@ -175,6 +176,8 @@ export async function plantillaLista(organizationId: string, plantillaId: string
 // src/server/recordatorios/envio.ts
 export async function reclamarEnvio(organizationId: string, clave: ClaveEnvio, accion: "enviar" | "reintentar", actorUserId?: string | null): Promise<string | null>;
 export async function registrarOmision(organizationId: string, clave: ClaveEnvio, motivo: MotivoOmision): Promise<void>;
+export async function envioDeLaClave(organizationId: string, clave: ClaveEnvio): Promise<{ id: string; estado: EstadoEnvio } | null>;
+export async function omitir(organizationId: string, envioId: string, motivo: MotivoOmision): Promise<ResultadoEnvio>; // cierra sin enviar una fila reclamada
 export async function enviarEnvio(input: { organizationId: string; envioId: string; clave: ClaveEnvio; plantillaId: string; variables: VariableCita[]; anteriorAt: Date | null; ajustes: AjustesRecordatorios }): Promise<ResultadoEnvio>; // T2 + T3
 export async function enviarRecordatorio(input: { organizationId: string; bookingId: string; minutosAntes: number; horario: Date; accion: "enviar" | "reintentar"; ajustes: AjustesRecordatorios }): Promise<ResultadoEnvio>; // T1 + enviarEnvio
 
@@ -226,6 +229,8 @@ Reglas de los núcleos:
 - `nuevoVigentesDesde`: apagado ⇒ conserva el anterior; pasa de apagado a encendido ⇒ `ahora`; encendido y cambia `normalizarMinutos(minutos)` ⇒ `ahora`; si no, conserva.
 - `enviarEnvio`, dentro del candado y después de `verificarCitaParaEnvio`: solo en un recordatorio, `booking.sin_recordatorios` ⇒ `omitido / cita_sin_recordatorios` y si no `contact.sin_recordatorios` ⇒ `omitido / contacto_sin_recordatorios` (los avisos no miran estas bajas); en todo envío, contacto sin teléfono ni BSUID ⇒ `omitido / sin_identidad`, sin llamar a Meta.
 - `disponibilidad`, en este orden: `isTest` ⇒ «Cita del Laboratorio: no se avisa por WhatsApp»; plantilla no lista ⇒ su `motivo`; sin conversación ⇒ «La cita no tiene conversación»; canal ≠ `whatsapp` ⇒ «El paciente no está en WhatsApp»; si no, disponible.
+- `avisarCambioDeCita` nunca lanza (el cambio de la cita ya está hecho). Cita del Laboratorio ⇒ `omitido / cita_de_prueba`, sin fila. Plantilla no lista al ir a mandar ⇒ fila `omitido / plantilla_no_lista`. Clave ya reclamada (doble clic, o la cita volvió a un horario del que ya hubo aviso, p. ej. A→B→A→B) ⇒ `ya_reclamado` sin segundo mensaje, con `ya_avisado` si aquel consta enviado y `aviso_ya_intentado` si no; no se reintenta. Un tropiezo ajeno al envío ⇒ `fallido` (sin fila reclamada) o `incierto`, con `error_desconocido`.
+- El detalle de la cita confirma antes de cancelar o mover (un bloqueo no: no tiene a quién avisar). La casilla se consulta al abrir el diálogo; si no se puede leer, queda deshabilitada y la acción sigue disponible. Si se pidió avisar y no salió un mensaje, el panel lo dice sin bloquear (`textoSinAviso`); `ya_reclamado` no se cuenta como fallo.
 - Motivos de `plantillaLista`: sin plantilla ⇒ «Elige la plantilla en Ajustes → Agenda → Recordatorios»; no aprobada ⇒ «La plantilla «{name}» aún no está aprobada por Meta»; variables ⇒ «Faltan variables por asignar en la plantilla «{name}»».
 
 Cambios a firmas existentes:

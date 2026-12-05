@@ -315,3 +315,41 @@ y asignadas y los **recordatorios apagados** (avisar no depende de ellos).
    («Cita del Laboratorio: no se avisa por WhatsApp») y, aunque se pida, no
    sale nada ni queda registro.
 10. `notificar` que no es booleano ⇒ 422.
+
+## Confirmar y notificar en Citas (`seccionAvisosUI`)
+
+La prueba de aceptación de la pantalla, como **operadora** responsable del hilo
+de Ana, con las plantillas de aviso aprobadas.
+
+1. «Cancelar cita» pregunta «¿Cancelar la cita de Ana Pérez el {fecha} a las
+   {hora}?», en la hora del negocio, con «Notificar al paciente por WhatsApp»
+   **marcada**. «Volver» y Escape cierran solo el diálogo: la cita sigue
+   agendada y no se envía nada.
+2. Confirmar con la casilla ⇒ mientras corre, ni «Cancelando…», ni «Volver», ni
+   la casilla se dejan tocar, y sale **un** solo `PATCH`; la cita queda
+   cancelada, sale `cita_cancelada`, el detalle anota «Aviso de cancelación ·
+   Enviado … · por Ursula Operadora» y el hilo lo muestra como **«Automático»**.
+3. Confirmar sin la casilla ⇒ se cancela y no sale nada.
+4. «Reprogramar» y elegir una hora abre «¿Mover la cita de Ana Pérez al {fecha
+   nueva} a las {hora nueva}?». «Volver» no mueve nada y deja el selector
+   abierto. «Mover cita» con la casilla ⇒ el aviso trae la hora nueva.
+5. Volver a la hora original (avisa) y otra vez a la que ya tuvo aviso ⇒ la
+   mueve, no repite el mensaje y el panel dice «La cita quedó movida. No le
+   enviamos otro aviso: ya se le había avisado de este horario. Si hace falta,
+   escríbele desde la conversación.»
+6. Meta rechaza la plantilla con el diálogo abierto ⇒ la cita se cancela igual
+   y el panel avisa, sin bloquear, «La cita quedó cancelada, pero no pudimos
+   avisarle: la plantilla del aviso no está lista (revísala en Ajustes →
+   Agenda)».
+7. Con la plantilla de cancelación sin aprobar ⇒ casilla deshabilitada y sin
+   marcar, con «La plantilla «cita_cancelada» aún no está aprobada por Meta».
+8. Si el detalle no se puede leer al abrir el diálogo, la casilla queda
+   deshabilitada («No pudimos comprobar si se le puede avisar por WhatsApp») y
+   «Cancelar cita» sigue disponible.
+9. Como propietario, una cita del **Laboratorio** ⇒ casilla deshabilitada con
+   «Cita del Laboratorio: no se avisa por WhatsApp».
+10. «Quitar bloqueo» sigue siendo inmediato: sin diálogo ni aviso.
+
+Con `CAPTURAS_DIR` guarda el diálogo (cancelar, mover, sin plantilla,
+Laboratorio), las dos advertencias y el aviso en el hilo, en claro, oscuro y a
+390 px.

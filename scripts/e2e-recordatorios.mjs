@@ -1551,24 +1551,34 @@ const son = (filas, ...esperadas) => enBreve(filas) === JSON.stringify(esperadas
 
 const APAGADOS_DICHO = "Los recordatorios están apagados";
 
+const TITULO_DE_ANA = `Cita — ${ANA.nombre} · Centro`;
+/** La petición de ese método a una cita concreta (`/api/bookings/bk_…`). */
+const esDeUnaCita = (peticion, metodo) =>
+  peticion.method() === metodo && /^\/api\/bookings\/bk_[^/]+$/.test(new URL(peticion.url()).pathname);
+
+/** Abre en Citas la cita de ese hueco (de Ana, si no se dice otro título) y devuelve su panel. */
+async function abrirCita(pagina, hueco, titulo = TITULO_DE_ANA, nombreDelPanel = titulo) {
+  await abrirCitas(pagina, "dia", hueco.dayIso);
+  const evento = pagina.locator(`button[aria-label^="${titulo}, ${hueco.time} a "]`);
+  if (!(await seVe(evento, 90000))) throw new Error(`no se ve en Citas la cita de las ${hueco.time}`);
+  const panel = pagina.getByRole("dialog", { name: nombreDelPanel });
+  const abierto = await until(async () => {
+    if (await panel.isVisible()) return true;
+    await evento.first().click({ timeout: 2000 });
+    return panel.isVisible();
+  }, 60000);
+  if (!abierto) throw new Error(`no se abrió la cita de las ${hueco.time}`);
+  return panel;
+}
+
 /**
  * Abre en Citas la cita de Ana de ese hueco y devuelve su panel y, de
  * «Recordatorios», sus líneas de lista y todo lo que dice bajo el rótulo.
  */
 async function verRecordatorios(pagina, hueco) {
-  await abrirCitas(pagina, "dia", hueco.dayIso);
-  const titulo = `Cita — ${ANA.nombre} · Centro`;
-  const evento = pagina.locator(`button[aria-label^="${titulo}, ${hueco.time} a "]`);
-  if (!(await seVe(evento, 90000))) throw new Error(`no se ve en Citas la cita de las ${hueco.time}`);
-  const panel = pagina.getByRole("dialog", { name: titulo });
-  const [respuesta] = await Promise.all([
-    pagina.waitForResponse((r) => r.request().method() === "GET" && /^\/api\/bookings\/bk_[^/]+$/.test(new URL(r.url()).pathname),
-      { timeout: 60000 }),
-    until(async () => {
-      if (await panel.isVisible()) return true;
-      await evento.first().click({ timeout: 2000 });
-      return panel.isVisible();
-    }, 60000),
+  const [respuesta, panel] = await Promise.all([
+    pagina.waitForResponse((r) => esDeUnaCita(r.request(), "GET"), { timeout: 150000 }),
+    abrirCita(pagina, hueco),
   ]);
   const { envios, recordatoriosActivos } = (await respuesta.json()).booking;
   const seccion = panel.getByRole("region", { name: "Recordatorios" });
@@ -2286,6 +2296,273 @@ async function seccionAvisos() {
   }
 }
 
+/** «lunes, 7 de diciembre», como lo pregunta el diálogo. */
+const fechaDelDialogo = (dayIso) => fechaDicha(dayIso).replace(" ", ", ");
+const dialogoDeCambio = (pagina) => pagina.getByRole("dialog", { name: /^¿(Cancelar|Mover) la cita de / });
+const casilla = (dialogo) => dialogo.getByRole("checkbox", { name: "Notificar al paciente por WhatsApp" });
+
+/** Espera a que el diálogo sepa si se puede avisar y devuelve cómo quedó la casilla. */
+async function leerCasilla(dialogo, boton) {
+  await until(async () => dialogo.getByRole("button", { name: boton, exact: true }).isEnabled(), 60000);
+  return { puede: await casilla(dialogo).isEnabled(), marcada: await casilla(dialogo).isChecked() };
+}
+/** «Cancelar cita» en el panel: abre el diálogo y lo devuelve ya consultado. */
+async function pedirCancelar(pagina, panel) {
+  await panel.getByRole("button", { name: "Cancelar cita", exact: true }).click();
+  const dialogo = dialogoDeCambio(pagina);
+  await dialogo.waitFor({ timeout: 30000 });
+  return { dialogo, ...(await leerCasilla(dialogo, "Cancelar cita")) };
+}
+/** Elige el hueco en «Mover a» (abriéndolo si hace falta) y devuelve el diálogo ya consultado. */
+async function pedirMover(pagina, panel, hueco) {
+  const selector = panel.getByRole("region", { name: "Mover a" });
+  if (!(await selector.isVisible())) await panel.getByRole("button", { name: "Reprogramar" }).click();
+  await selector.locator(`[data-day="${hueco.dayIso}"]`).click({ timeout: 60000 });
+  await selector.locator(`[data-start="${hueco.startUtc}"]`).click();
+  const dialogo = dialogoDeCambio(pagina);
+  await dialogo.waitFor({ timeout: 30000 });
+  return { selector, dialogo, ...(await leerCasilla(dialogo, "Mover cita")) };
+}
+/** Confirma el diálogo y devuelve lo que se envió, lo que respondió el servidor y lo que salió por WhatsApp. */
+async function confirmarCambio(pagina, dialogo, boton) {
+  return yMirarAvisos(async () => {
+    const [r] = await Promise.all([
+      pagina.waitForResponse((x) => esDeUnaCita(x.request(), "PATCH"), { timeout: 60000 }),
+      dialogo.getByRole("button", { name: boton, exact: true }).click(),
+    ]);
+    const json = await r.json().catch(() => null);
+    await dialogo.waitFor({ state: "hidden", timeout: 30000 });
+    return { status: r.status(), enviado: r.request().postDataJSON(), json };
+  });
+}
+const cambio = (r) => `status=${r.status} envió=${JSON.stringify(r.enviado)} recibió=${JSON.stringify(r.json)} salió=${JSON.stringify(r.nuevas.map((m) => m.body))}`;
+/** La advertencia no bloqueante del panel sobre un aviso que no salió. */
+const advertencia = (panel) => panel.locator('[data-detalle="sin-aviso"]');
+/** Lo que dice; vacío si no hay ninguna. */
+const loQueNoSalio = async (panel) => (await advertencia(panel).allInnerTexts()).join(" | ").replace(/\s+/g, " ").trim();
+
+/** La prueba de aceptación de A03: quien opera es la persona responsable del hilo. */
+async function seccionAvisosUI() {
+  console.log("== 070: confirmar y notificar en Citas (UI) ==");
+  const creadas = [];
+  let operador = null;
+  let lab = null;
+  let bloqueo = null;
+  const delPropietario = await ctx.newPage();
+  try {
+    await borrarEnviosAMano();
+    await borrarAjustesDeA();
+    await ponerHiloDeAnaEnCentro();
+    ok("plantillas de aviso aprobadas y asignadas", (await configurarAvisos()).status === 200);
+    const libres = await huecos();
+    const [h1, h2, h3, h4, h5, h6] = libres;
+    if (!h6) throw new Error("no hay seis huecos libres para la sección de avisos");
+    const [c1, c2, c3, c4, c5] = [
+      await agendarCita(creadas, h1), await agendarCita(creadas, h2), await agendarCita(creadas, h3),
+      await agendarCita(creadas, h4), await agendarCita(creadas, h5),
+    ];
+    operador = await crearOperador({ nombre: "Ursula", red: 75, sedeIds: [sedes.centro] });
+    await api("/api/presencia", { method: "PUT", body: { sessionId: randomUUID(), accion: "conectar" } }, operador.sesion.request);
+    const asignado = await cambiarTrabajoDeAna({ accion: "asignar", memberId: operador.memberId });
+    ok("la operadora queda con el hilo de Ana a su cargo",
+      operador.alta === 201 && operador.entra === 200 && asignado.status === 200,
+      `alta=${operador.alta} entra=${operador.entra} asignar=${asignado.status} ${JSON.stringify(asignado.json)}`);
+
+    const pagina = await operador.sesion.newPage();
+    const cambios = [];
+    pagina.on("request", (p) => esDeUnaCita(p, "PATCH") && cambios.push(p.postDataJSON()));
+
+    console.log("-- Cancelar: «Volver» no cambia nada");
+    let panel = await abrirCita(pagina, h1);
+    const antes = (await plantillasDelOutbox()).length;
+    let d = await pedirCancelar(pagina, panel);
+    const pregunta = `¿Cancelar la cita de ${ANA.nombre} el ${fechaDelDialogo(h1.dayIso)} a las ${horaDicha(h1.time)}?`;
+    ok("el diálogo pregunta por esa cita, en la hora del negocio",
+      (await pagina.getByRole("dialog", { name: pregunta, exact: true }).count()) === 1, await d.dialogo.innerText());
+    ok("la casilla viene marcada y se puede quitar", d.puede && d.marcada, JSON.stringify([d.puede, d.marcada]));
+    await capturar(pagina, "a03-dialogo-cancelar");
+    await d.dialogo.getByRole("button", { name: "Volver", exact: true }).click();
+    await d.dialogo.waitFor({ state: "hidden" });
+    d = await pedirCancelar(pagina, panel);
+    await pagina.keyboard.press("Escape");
+    await d.dialogo.waitFor({ state: "hidden" });
+    ok("ni «Volver» ni Escape cierran el panel, cambian la cita o mandan algo",
+      (await panel.isVisible()) && cambios.length === 0 && (await detalle(c1))?.status === "agendada" &&
+        (await plantillasDelOutbox()).length === antes, JSON.stringify(cambios));
+
+    console.log("-- Cancelar con la casilla, sin doble envío");
+    d = await pedirCancelar(pagina, panel);
+    let soltar;
+    const permiso = new Promise((r) => (soltar = r));
+    const esUnaCita = (url) => /^\/api\/bookings\/bk_[^/]+$/.test(url.pathname);
+    await pagina.route(esUnaCita, async (route) => {
+      if (route.request().method() === "PATCH") await permiso;
+      await route.continue();
+    });
+    const confirmando = confirmarCambio(pagina, d.dialogo, "Cancelar cita");
+    const enCurso = d.dialogo.getByRole("button", { name: "Cancelando…" });
+    const deshabilitados = (await seVe(enCurso)) && (await enCurso.isDisabled()) &&
+      (await d.dialogo.getByRole("button", { name: "Volver", exact: true }).isDisabled()) && (await casilla(d.dialogo).isDisabled());
+    await enCurso.click({ force: true });
+    await pagina.keyboard.press("Escape");
+    ok("mientras corre, el diálogo sigue y no deja repetir ni volver",
+      deshabilitados && (await d.dialogo.isVisible()), `deshabilitados=${deshabilitados}`);
+    soltar();
+    const conCasilla = await confirmando;
+    await pagina.unroute(esUnaCita);
+    ok("sale un solo PATCH, con notificar",
+      cambios.length === 1 && conCasilla.enviado?.action === "cancel" && conCasilla.enviado.notificar === true, JSON.stringify(cambios));
+    ok("la cita queda cancelada y sale cita_cancelada con su nombre, hora y fecha",
+      conCasilla.status === 200 && (await detalle(c1))?.status === "cancelada" && esAvisoDe(conCasilla.nuevas, PLANTILLA_CANCELACION, h1),
+      cambio(conCasilla));
+    ok("como salió, no hay nada que advertir", (await loQueNoSalio(panel)) === "", await loQueNoSalio(panel));
+    const linea = panel.getByRole("region", { name: "Recordatorios" }).getByRole("listitem")
+      .filter({ hasText: /^Aviso de cancelación · Enviado .* · por Ursula Operadora$/ });
+    ok("el detalle anota el aviso y quién lo disparó", await seVe(linea), await panel.innerText());
+
+    const hilo = (await api(`/api/conversations/${conversationId}/messages`, {}, operador.sesion.request)).json?.messages ?? [];
+    const enElHilo = hilo.find((m) => m.id === conCasilla.json?.aviso?.messageId);
+    await pagina.goto(`${BASE}/inbox?contact=${contactId}`, { waitUntil: "domcontentloaded", timeout: 90000 });
+    const etiqueta = pagina.getByTitle("Recordatorio o aviso de cita enviado por el sistema").last();
+    ok("en el hilo se ve el aviso como «Automático»",
+      (await seVe(etiqueta, 90000)) && (await etiqueta.innerText()).trim() === "Automático" &&
+        Boolean(enElHilo?.text.includes("quedó cancelada")) && (await pagina.getByText(enElHilo.text).count()) > 0,
+      JSON.stringify(enElHilo));
+    if (CAPTURAS) {
+      await pagina.getByRole("button", { name: "Ocultar panel" }).click().catch(() => {});
+      await etiqueta.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await capturar(pagina, "a03-hilo-automatico");
+    }
+
+    console.log("-- Cancelar sin la casilla");
+    panel = await abrirCita(pagina, h2);
+    d = await pedirCancelar(pagina, panel);
+    await casilla(d.dialogo).uncheck();
+    const sinCasilla = await confirmarCambio(pagina, d.dialogo, "Cancelar cita");
+    ok("se cancela y no sale nada",
+      sinCasilla.status === 200 && sinCasilla.enviado?.notificar === false && sinCasilla.nuevas.length === 0 &&
+        (await detalle(c2))?.status === "cancelada" && (await loQueNoSalio(panel)) === "", cambio(sinCasilla));
+
+    console.log("-- Mover");
+    panel = await abrirCita(pagina, h3);
+    const antesDeMover = cambios.length;
+    let m = await pedirMover(pagina, panel, h6);
+    const preguntaMover = `¿Mover la cita de ${ANA.nombre} al ${fechaDelDialogo(h6.dayIso)} a las ${horaDicha(h6.time)}?`;
+    ok("al elegir la hora pregunta por la fecha y la hora nuevas, con la casilla marcada",
+      (await pagina.getByRole("dialog", { name: preguntaMover, exact: true }).count()) === 1 && m.puede && m.marcada,
+      await m.dialogo.innerText());
+    await capturar(pagina, "a03-dialogo-mover");
+    await m.dialogo.getByRole("button", { name: "Volver", exact: true }).click();
+    await m.dialogo.waitFor({ state: "hidden" });
+    ok("«Volver» no mueve nada y deja el selector abierto",
+      cambios.length === antesDeMover && (await m.selector.isVisible()) && (await detalle(c3))?.scheduledAtUtc === h3.startUtc);
+    m = await pedirMover(pagina, panel, h6);
+    const movida = await confirmarCambio(pagina, m.dialogo, "Mover cita");
+    ok("con la casilla, la mueve y el aviso trae la hora nueva",
+      movida.status === 200 && movida.enviado?.notificar === true && movida.enviado.startUtc === h6.startUtc &&
+        (await detalle(c3))?.scheduledAtUtc === h6.startUtc && esAvisoDe(movida.nuevas, PLANTILLA_REPROGRAMACION, h6),
+      cambio(movida));
+    ok("y el selector se cierra sin advertencias",
+      (await m.selector.count()) === 0 && (await loQueNoSalio(panel)) === "", await loQueNoSalio(panel));
+
+    console.log("-- Volver a una hora ya avisada");
+    // De vuelta a la hora original (de la que no hubo aviso) y otra vez a la que sí lo tuvo.
+    m = await pedirMover(pagina, panel, h3);
+    const deVuelta = await confirmarCambio(pagina, m.dialogo, "Mover cita");
+    ok("la vuelta a la hora original sí se avisa", esAvisoDe(deVuelta.nuevas, PLANTILLA_REPROGRAMACION, h3), cambio(deVuelta));
+    m = await pedirMover(pagina, panel, h6);
+    const repetida = await confirmarCambio(pagina, m.dialogo, "Mover cita");
+    const YA_AVISADO = "La cita quedó movida. No le enviamos otro aviso: ya se le había avisado de este horario. Si hace falta, escríbele desde la conversación.";
+    ok("la mueve sin repetir el aviso y lo cuenta tal cual",
+      repetida.status === 200 && repetida.nuevas.length === 0 && (await detalle(c3))?.scheduledAtUtc === h6.startUtc &&
+        (await seVe(advertencia(panel))) && (await loQueNoSalio(panel)) === YA_AVISADO,
+      `${cambio(repetida)} dice=«${await loQueNoSalio(panel)}»`);
+    await capturar(pagina, "a03-ya-avisado");
+
+    console.log("-- La plantilla deja de estar aprobada con el diálogo abierto");
+    panel = await abrirCita(pagina, h4);
+    d = await pedirCancelar(pagina, panel);
+    ok("Meta rechaza la de cancelación", await rechazarPlantilla(PLANTILLA_CANCELACION.name));
+    const aMedias = await confirmarCambio(pagina, d.dialogo, "Cancelar cita");
+    const NO_PUDIMOS = "La cita quedó cancelada, pero no pudimos avisarle: la plantilla del aviso no está lista (revísala en Ajustes → Agenda)";
+    ok("la cita se cancela igual y el panel avisa, sin bloquear, que no salió",
+      aMedias.status === 200 && aMedias.nuevas.length === 0 && (await detalle(c4))?.status === "cancelada" &&
+        (await seVe(advertencia(panel))) && (await loQueNoSalio(panel)) === NO_PUDIMOS,
+      `${cambio(aMedias)} dice=«${await loQueNoSalio(panel)}»`);
+    await capturar(pagina, "a03-aviso-no-salio");
+
+    console.log("-- Con la plantilla de cancelación sin aprobar");
+    panel = await abrirCita(pagina, h5);
+    ok("en otra cita no queda la advertencia anterior", (await loQueNoSalio(panel)) === "", await loQueNoSalio(panel));
+    d = await pedirCancelar(pagina, panel);
+    const SIN_APROBAR = "La plantilla «cita_cancelada» aún no está aprobada por Meta";
+    ok("la casilla sale deshabilitada y sin marcar, con el motivo",
+      !d.puede && !d.marcada && (await d.dialogo.getByText(SIN_APROBAR, { exact: true }).count()) === 1, await d.dialogo.innerText());
+    await capturar(pagina, "a03-dialogo-sin-plantilla");
+    const sinPlantilla = await confirmarCambio(pagina, d.dialogo, "Cancelar cita");
+    ok("se cancela sin pedir aviso y sin advertencias",
+      sinPlantilla.status === 200 && sinPlantilla.enviado?.notificar === false && sinPlantilla.nuevas.length === 0 &&
+        (await detalle(c5))?.status === "cancelada" && (await loQueNoSalio(panel)) === "", cambio(sinPlantilla));
+    ok("la de cancelación vuelve a quedar aprobada", await aprobarPlantilla(PLANTILLA_CANCELACION.name));
+
+    console.log("-- Si no se puede comprobar, cancelar sigue siendo posible");
+    panel = await abrirCita(pagina, h6);
+    await pagina.route(esUnaCita, (route) =>
+      route.request().method() === "GET" ? route.fulfill({ status: 500, body: "{}" }) : route.continue());
+    d = await pedirCancelar(pagina, panel);
+    ok("la casilla queda deshabilitada y lo dice, y «Cancelar cita» sigue disponible",
+      !d.puede && !d.marcada &&
+        (await d.dialogo.getByText("No pudimos comprobar si se le puede avisar por WhatsApp", { exact: true }).count()) === 1 &&
+        (await d.dialogo.getByRole("button", { name: "Cancelar cita", exact: true }).isEnabled()),
+      await d.dialogo.innerText());
+    await d.dialogo.getByRole("button", { name: "Volver", exact: true }).click();
+    await pagina.unroute(esUnaCita);
+    await pagina.close();
+
+    console.log("-- Una cita del Laboratorio (la ve el propietario)");
+    const [deLab] = await huecos();
+    lab = await citaDeLaboratorio("ui", deLab);
+    const tituloLab = "Cita — [Prueba] Laboratorio 070";
+    await abrirCitas(delPropietario, "dia", deLab.dayIso);
+    const pruebas = delPropietario.getByRole("switch", { name: "Mostrar pruebas del Laboratorio" });
+    await pruebas.waitFor({ timeout: 60000 });
+    if ((await pruebas.getAttribute("aria-checked")) !== "true") await pruebas.click();
+    const deLaboratorio = await abrirCita(delPropietario, deLab, tituloLab);
+    d = await pedirCancelar(delPropietario, deLaboratorio);
+    ok("la casilla sale deshabilitada con «Cita del Laboratorio: no se avisa por WhatsApp»",
+      !d.puede && !d.marcada && (await d.dialogo.getByText(DEL_LABORATORIO, { exact: true }).count()) === 1, await d.dialogo.innerText());
+    await capturar(delPropietario, "a03-dialogo-laboratorio");
+    await d.dialogo.getByRole("button", { name: "Volver", exact: true }).click();
+    await pruebas.click();
+
+    console.log("-- Un bloqueo no tiene a quién avisar");
+    const [paraBloquear] = await huecos();
+    const creado = await api("/api/bookings",
+      { method: "POST", body: { kind: "block", startUtc: paraBloquear.startUtc, durationMinutes: 30, notes: `Bloqueo 070 ${CORRIDA}` } });
+    bloqueo = creado.json?.booking?.id ?? null;
+    const elBloqueo = await abrirCita(delPropietario, paraBloquear, `Bloqueo 070 ${CORRIDA}`, `Bloqueo: Bloqueo 070 ${CORRIDA}`);
+    const [quitado] = await Promise.all([
+      delPropietario.waitForResponse((r) => esDeUnaCita(r.request(), "PATCH"), { timeout: 60000 }),
+      elBloqueo.getByRole("button", { name: "Quitar bloqueo" }).click(),
+    ]);
+    ok("«Quitar bloqueo» lo quita de una, sin diálogo ni aviso",
+      quitado.status() === 200 && !("notificar" in quitado.request().postDataJSON()) && (await dialogoDeCambio(delPropietario).count()) === 0,
+      JSON.stringify(quitado.request().postDataJSON()));
+  } finally {
+    await delPropietario.close();
+    await lab?.borrar();
+    if (bloqueo) await sql`DELETE FROM booking WHERE id = ${bloqueo}`;
+    if (operador) {
+      await tomarHiloDeAna();
+      await operador.sesion.close();
+      const estados = await retirarOperador(operador.memberId);
+      ok("la operadora sale del equipo", estados.every((s) => s === 200), estados.join(" "));
+    }
+    await borrarAjustesDeA();
+    await limpiarSeccion(creadas, null);
+  }
+}
+
 async function main() {
   if (!(await seccionPreparacion())) return;
   // Cada tarea de la 070 agrega aquí su `await seccionX();`, en orden.
@@ -2299,6 +2576,7 @@ async function main() {
   await seccionRecordatoriosEnCita();
   await seccionPantallaRecordatorios();
   await seccionAvisos();
+  await seccionAvisosUI();
 }
 
 try {

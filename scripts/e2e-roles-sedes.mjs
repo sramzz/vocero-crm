@@ -582,6 +582,9 @@ try {
     await pagina.goto(`/bookings?vista=dia&fecha=${fecha}`);
     await pagina.getByRole("button", { name: /María Tramos/ }).click();
     await pagina.getByRole("button", { name: "Cancelar cita", exact: true }).click();
+    // 070: el botón del panel solo abre la confirmación.
+    await pagina.getByRole("dialog", { name: /^¿Cancelar la cita de María Tramos / })
+      .getByRole("button", { name: "Cancelar cita", exact: true }).click();
     await pagina.getByRole("dialog", { name: "Cita — María Tramos" })
       .getByText("Cancelada", { exact: true }).waitFor();
     assert.equal((await api(ines, `/api/bookings/${cita}`, 200)).booking.status, "cancelada");

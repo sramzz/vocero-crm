@@ -46,8 +46,9 @@ bandera `AGENDA` decide qué mitad corre.
    cita». Abrirlo NO pide disponibilidad.
 5. **Fallo 2** (antes, 12 huecos): «Reprogramar» pide la disponibilidad una
    sola vez y ofrece los huecos de toda la ventana por día (≥ 5 días, > 12
-   huecos). Elegir uno mueve la cita, el panel dice la hora nueva y el
-   calendario muestra ese día. Escape cierra el panel.
+   huecos). Elegir uno pide confirmar (070); con «Mover cita» la cita se mueve,
+   el panel dice la hora nueva y el calendario muestra ese día. Escape cierra
+   el panel.
 6. **Fallo 1** (antes, la hora del navegador): tocar el hueco vacío de las
    15:10 abre «Bloquear horario» con ese día y las 15:00; al confirmar, el
    bloqueo queda a las 15:00 de Ciudad de México (21:00 UTC), no a las 15:00

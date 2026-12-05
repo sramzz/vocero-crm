@@ -420,6 +420,10 @@ async function main() {
   const startNuevo = await hueco.getAttribute("data-start");
   const horaNueva = (await hueco.textContent())?.trim();
   await hueco.click();
+  // 070: elegir el hueco no mueve nada todavía; hay que confirmarlo.
+  const confirmarMover = page.getByRole("dialog", { name: /^¿Mover la cita de Lead calendario al / });
+  ok("elegir el hueco pide confirmar antes de mover", await until(async () => confirmarMover.isVisible(), 5000));
+  await confirmarMover.getByRole("button", { name: "Mover cita", exact: true }).click();
   const movida = await until(async () => {
     const r = await api(`/api/bookings?from=${diaNuevo}&to=${diaNuevo}`);
     return (r.json?.bookings ?? []).some((b) => b.id === citas[0].id && b.scheduledAtUtc === startNuevo);
