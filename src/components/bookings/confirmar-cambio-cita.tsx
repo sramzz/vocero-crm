@@ -26,19 +26,31 @@ const SIN_COMPROBAR: DisponibilidadAviso = {
 };
 
 /**
- * Lo que hay que contarle al personal cuando pidió avisar y no salió un
- * mensaje; `null` si salió. El cambio de la cita ya está hecho en todos los casos.
+ * Si la casilla de aviso empieza marcada. Cancelar una cita cuya hora ya pasó
+ * suele ser ordenar la agenda: ahí avisar se decide a propósito.
+ */
+export function avisoMarcadoDeEntrada(cambio: CambioDeCita, citaUtc: string, ahora: Date = new Date()): boolean {
+  return cambio.tipo !== "cancelacion" || Date.parse(citaUtc) >= ahora.getTime();
+}
+
+/**
+ * Lo que hay que contarle al personal cuando pidió avisar y no consta que
+ * saliera un mensaje; `null` si salió. El cambio de la cita ya está hecho en
+ * todos los casos.
  */
 export function textoSinAviso(tipo: CambioDeCita["tipo"], aviso: ResultadoEnvio): string | null {
   if (aviso.estado === "enviado") return null;
   const { hecho } = TEXTOS[tipo];
-  // Sin respuesta de Meta pudo haber salido: no se afirma otra cosa.
-  const motivo = motivoDeEnvio(aviso.estado === "incierto" ? "meta_unavailable" : aviso.motivo);
+  // Sin respuesta de Meta pudo haber salido: no se afirma que no.
+  if (aviso.estado === "incierto") return `${hecho}. No sabemos si le llegó el aviso: revisa la conversación.`;
+  const motivo = motivoDeEnvio(aviso.motivo);
+  if (aviso.estado !== "ya_reclamado") return `${hecho}, pero no pudimos avisarle: ${motivo}`;
   // Un doble clic, o la cita volvió a un horario del que ya hubo aviso: no es un fallo de ahora.
-  if (aviso.estado === "ya_reclamado") {
-    return `${hecho}. No le enviamos otro aviso: ${motivo}. Si hace falta, escríbele desde la conversación.`;
-  }
-  return `${hecho}, pero no pudimos avisarle: ${motivo}`;
+  const repetido = `${hecho}. No le enviamos otro aviso: ${motivo}. Si hace falta, escríbele desde la conversación.`;
+  // Al volver a un horario ya avisado, entre medias pudo salir un aviso con otra hora.
+  return tipo === "reprogramacion" && aviso.motivo === "ya_avisado"
+    ? `${repetido} Puede que su último mensaje diga otra hora: confírmasela desde la conversación.`
+    : repetido;
 }
 
 export function ConfirmarCambioCita({
@@ -58,7 +70,7 @@ export function ConfirmarCambioCita({
 }) {
   /** `null` mientras se consulta. */
   const [aviso, setAviso] = useState<DisponibilidadAviso | null>(null);
-  const [notificar, setNotificar] = useState(true);
+  const [notificar, setNotificar] = useState(() => avisoMarcadoDeEntrada(cambio, b.scheduledAtUtc));
 
   // Se pregunta al abrir: la plantilla pudo dejar de servir desde que se cargó el calendario.
   useEffect(() => {
