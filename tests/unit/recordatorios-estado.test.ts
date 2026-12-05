@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const base = vi.hoisted(() => ({
   /** Lo que devuelve la consulta de cada tabla. */
   filas: {} as Record<string, unknown[]>,
-  consultas: [] as { tabla: string; where?: unknown }[],
+  consultas: [] as { tabla: string; where?: unknown; uniones: unknown[] }[],
 }));
 
 vi.mock("@/lib/db", async () => {
@@ -19,13 +19,20 @@ vi.mock("@/lib/db", async () => {
   const schema = await import("@/lib/db/schema");
   type Tabla = Parameters<typeof getTableName>[0];
   const consulta = () => {
-    const op: { tabla: string; where?: unknown } = { tabla: "" };
+    const op: { tabla: string; where?: unknown; uniones: unknown[] } = { tabla: "", uniones: [] };
     const c = {
       from: (t: Tabla) => {
         op.tabla = getTableName(t);
         return c;
       },
-      leftJoin: () => c,
+      leftJoin: (_t: unknown, on: unknown) => {
+        op.uniones.push(on);
+        return c;
+      },
+      innerJoin: (_t: unknown, on: unknown) => {
+        op.uniones.push(on);
+        return c;
+      },
       orderBy: () => c,
       where: (w: unknown) => {
         op.where = w;
@@ -41,10 +48,14 @@ vi.mock("@/lib/db", async () => {
   return { schema, getDb: () => ({ select: () => consulta() }) };
 });
 
-const ajustes = vi.hoisted(() => ({ leer: vi.fn() }));
-vi.mock("@/server/recordatorios/ajustes", () => ({ leerAjustesRecordatorios: ajustes.leer }));
+const ajustes = vi.hoisted(() => ({ leer: vi.fn(), plantilla: vi.fn() }));
+vi.mock("@/server/recordatorios/ajustes", () => ({
+  leerAjustesRecordatorios: ajustes.leer,
+  plantillaLista: ajustes.plantilla,
+}));
 
 import { enviosDeCita, filasDeEstado, recordatoriosEnviadosParaBot } from "@/server/recordatorios/estado";
+import { planificarRecordatorios } from "@/server/recordatorios/planificar";
 
 const en = (iso: string) => new Date(iso);
 /** La cita es el 20 a las 15:00 UTC: el de 1 semana toca el 13, el de 1 día el 19, el de 1 hora el 20 a las 14:00. */
@@ -53,7 +64,20 @@ const FIJADO = en("2026-12-01T12:00:00.000Z");
 const VIGENTES = en("2026-12-01T00:00:00.000Z");
 const AHORA = en("2026-12-10T12:00:00.000Z");
 const MINUTOS = [10080, 1440, 60];
-const CITA = { scheduledAt: HORARIO, horarioFijadoAt: FIJADO };
+/** Una cita a la que nada le impide recibirlos. */
+const CITA: Parameters<typeof filasDeEstado>[1] = {
+  scheduledAt: HORARIO,
+  horarioFijadoAt: FIJADO,
+  sinRecordatorios: false,
+  contactoSinRecordatorios: false,
+  canal: "whatsapp",
+  conversationId: "cv_1",
+};
+/** Recordatorios encendidos y con plantilla que sirve: el barrido hace su trabajo. */
+const LISTO = { activos: true, plantillaPendiente: null };
+const APAGADOS = { activos: false, plantillaPendiente: null };
+const SIN_APROBAR = "La plantilla «recordatorio_cita» aún no está aprobada por Meta";
+const PLANTILLA_PENDIENTE = { activos: true, plantillaPendiente: SIN_APROBAR };
 const UNA_SEMANA_ANTES = en("2026-12-13T15:00:00.000Z");
 
 type Envio = Parameters<typeof filasDeEstado>[2][number];
@@ -74,7 +98,7 @@ const enBreve = (filas: ReturnType<typeof filasDeEstado>) =>
 
 describe("070 R07 filasDeEstado: los recordatorios de la lista vigente", () => {
   it("sin registro y aún por salir ⇒ pendiente, del más lejano al más cercano a la cita", () => {
-    const filas = filasDeEstado([60, 10080, 1440], CITA, [], VIGENTES, AHORA);
+    const filas = filasDeEstado([60, 10080, 1440], CITA, [], VIGENTES, AHORA, LISTO);
 
     expect(enBreve(filas)).toEqual(["1 semana:pendiente", "1 día:pendiente", "1 hora:pendiente"]);
     expect(filas[0]).toEqual({
@@ -98,7 +122,8 @@ describe("070 R07 filasDeEstado: los recordatorios de la lista vigente", () => {
         registro({ minutosAntes: 1440, estado: "omitido", motivo: "contacto_sin_recordatorios" }),
       ],
       VIGENTES,
-      AHORA
+      AHORA,
+      LISTO
     );
 
     expect(enBreve(filas)).toEqual([
@@ -114,7 +139,7 @@ describe("070 R07 filasDeEstado: los recordatorios de la lista vigente", () => {
     ["incierto", "sin_confirmacion"],
     ["enviando", null],
   ] as const)("un registro %s se muestra tal cual y sin hora de envío", (estado, motivo) => {
-    const [, fila] = filasDeEstado(MINUTOS, CITA, [registro({ estado, motivo })], VIGENTES, AHORA);
+    const [, fila] = filasDeEstado(MINUTOS, CITA, [registro({ estado, motivo })], VIGENTES, AHORA, LISTO);
 
     expect(fila).toMatchObject({ estado, motivo, enviadoAt: null });
   });
@@ -123,7 +148,7 @@ describe("070 R07 filasDeEstado: los recordatorios de la lista vigente", () => {
     ["ya había pasado", en("2026-12-14T09:00:00.000Z")],
     ["coincide con ese momento (estricto)", UNA_SEMANA_ANTES],
   ])("si al fijar el horario su hora de envío %s ⇒ ya_pasado", (_caso, horarioFijadoAt) => {
-    const filas = filasDeEstado(MINUTOS, { scheduledAt: HORARIO, horarioFijadoAt }, [], VIGENTES, horarioFijadoAt);
+    const filas = filasDeEstado(MINUTOS, { ...CITA, horarioFijadoAt }, [], VIGENTES, horarioFijadoAt, LISTO);
 
     expect(enBreve(filas)).toEqual(["1 semana:ya_pasado/al_agendar", "1 día:pendiente", "1 hora:pendiente"]);
   });
@@ -132,26 +157,26 @@ describe("070 R07 filasDeEstado: los recordatorios de la lista vigente", () => {
     ["ya había pasado", en("2026-12-15T00:00:00.000Z")],
     ["coincide con ese momento (estricto)", UNA_SEMANA_ANTES],
   ])("si al empezar a regir la lista su hora de envío %s ⇒ ya_pasado", (_caso, vigentesDesde) => {
-    const filas = filasDeEstado(MINUTOS, CITA, [], vigentesDesde, vigentesDesde);
+    const filas = filasDeEstado(MINUTOS, CITA, [], vigentesDesde, vigentesDesde, LISTO);
 
     expect(enBreve(filas)).toEqual(["1 semana:ya_pasado/antes_de_activar", "1 día:pendiente", "1 hora:pendiente"]);
   });
 
   it("si pasó por las dos cosas, manda que ya había pasado al agendar", () => {
     const tarde = en("2026-12-15T00:00:00.000Z");
-    const [fila] = filasDeEstado(MINUTOS, { scheduledAt: HORARIO, horarioFijadoAt: tarde }, [], tarde, tarde);
+    const [fila] = filasDeEstado(MINUTOS, { ...CITA, horarioFijadoAt: tarde }, [], tarde, tarde, LISTO);
 
     expect(fila).toMatchObject({ estado: "ya_pasado", motivo: "al_agendar" });
   });
 
   it("vencido y sin registro sigue pendiente mientras la cita no empiece: lo toma el siguiente barrido", () => {
-    const filas = filasDeEstado(MINUTOS, CITA, [], VIGENTES, en("2026-12-20T14:30:00.000Z"));
+    const filas = filasDeEstado(MINUTOS, CITA, [], VIGENTES, en("2026-12-20T14:30:00.000Z"), LISTO);
 
     expect(enBreve(filas)).toEqual(["1 semana:pendiente", "1 día:pendiente", "1 hora:pendiente"]);
   });
 
   it("con la cita ya empezada, lo que no quedó registrado ya no sale", () => {
-    const filas = filasDeEstado(MINUTOS, CITA, [registro()], VIGENTES, HORARIO);
+    const filas = filasDeEstado(MINUTOS, CITA, [registro()], VIGENTES, HORARIO, LISTO);
 
     expect(enBreve(filas)).toEqual([
       "1 semana:ya_pasado/cita_empezada",
@@ -169,21 +194,22 @@ describe("070 R07 filasDeEstado: los recordatorios de la lista vigente", () => {
         registro({ minutosAntes: 30, horario: en("2026-12-18T15:00:00.000Z") }),
       ],
       VIGENTES,
-      AHORA
+      AHORA,
+      LISTO
     );
 
     expect(enBreve(filas)).toEqual(["1 semana:pendiente", "1 día:pendiente", "1 hora:pendiente"]);
   });
 
   it("lo registrado de una antelación que salió de la lista se sigue viendo, en su lugar", () => {
-    const filas = filasDeEstado([60], CITA, [registro()], VIGENTES, AHORA);
+    const filas = filasDeEstado([60], CITA, [registro()], VIGENTES, AHORA, LISTO);
 
     expect(enBreve(filas)).toEqual(["1 día:enviado", "1 hora:pendiente"]);
   });
 
-  it("sin lista vigente (nunca se encendieron) solo queda lo registrado", () => {
-    expect(filasDeEstado(MINUTOS, CITA, [], null, AHORA)).toEqual([]);
-    expect(enBreve(filasDeEstado(MINUTOS, CITA, [registro()], null, AHORA))).toEqual(["1 día:enviado"]);
+  it("sin lista (la cita no espera ninguno) solo queda lo registrado", () => {
+    expect(filasDeEstado([], CITA, [], VIGENTES, AHORA, LISTO)).toEqual([]);
+    expect(enBreve(filasDeEstado([], CITA, [registro()], null, AHORA, APAGADOS))).toEqual(["1 día:enviado"]);
   });
 });
 
@@ -192,18 +218,20 @@ describe("070 R07 filasDeEstado: un `reintentar` (WhatsApp desconectado)", () =>
   const elDeUnaHora = (filas: ReturnType<typeof filasDeEstado>) => filas.find((f) => f.minutosAntes === 60);
 
   it("con su antelación en la lista y la cita sin empezar, se va a reintentar", () => {
-    const filas = filasDeEstado(MINUTOS, CITA, [enEspera], VIGENTES, en("2026-12-20T14:30:00.000Z"));
+    const filas = filasDeEstado(MINUTOS, CITA, [enEspera], VIGENTES, en("2026-12-20T14:30:00.000Z"), LISTO);
 
     expect(elDeUnaHora(filas)).toMatchObject({ estado: "reintentar", motivo: "not_connected" });
   });
 
   it.each([
-    ["la cita ya empezó", MINUTOS, VIGENTES, HORARIO],
-    ["su antelación salió de la lista", [10080, 1440], VIGENTES, AHORA],
-    ["los ajustes volvieron a regir después de su hora", MINUTOS, en("2026-12-20T14:10:00.000Z"), en("2026-12-20T14:30:00.000Z")],
-    ["ya no hay lista vigente", MINUTOS, null, AHORA],
-  ])("si %s, ya no se reintenta", (_caso, minutos, vigentesDesde, ahora) => {
-    const filas = filasDeEstado(minutos, CITA, [enEspera], vigentesDesde, ahora);
+    ["la cita ya empezó", MINUTOS, VIGENTES, HORARIO, LISTO],
+    ["su antelación salió de la lista", [10080, 1440], VIGENTES, AHORA, LISTO],
+    ["los ajustes volvieron a regir después de su hora", MINUTOS, en("2026-12-20T14:10:00.000Z"), en("2026-12-20T14:30:00.000Z"), LISTO],
+    ["ya no hay lista vigente", MINUTOS, null, AHORA, LISTO],
+    // Al volver a encenderlos la lista rige desde ese momento: este envío queda atrás.
+    ["los recordatorios se apagaron", MINUTOS, VIGENTES, en("2026-12-20T14:30:00.000Z"), APAGADOS],
+  ])("si %s, ya no se reintenta", (_caso, minutos, vigentesDesde, ahora, barrido) => {
+    const filas = filasDeEstado(minutos, CITA, [enEspera], vigentesDesde, ahora, barrido);
 
     expect(elDeUnaHora(filas)).toMatchObject({ estado: "reintentar", motivo: "sin_reintento", enviadoAt: null });
   });
@@ -226,7 +254,8 @@ describe("070 R07 filasDeEstado: los avisos", () => {
         registro(),
       ],
       VIGENTES,
-      AHORA
+      AHORA,
+      LISTO
     );
 
     expect(enBreve(filas)).toEqual([
@@ -250,10 +279,101 @@ describe("070 R07 filasDeEstado: los avisos", () => {
   });
 });
 
+describe("070 R07 filasDeEstado: lo que el barrido haría con lo que está por salir", () => {
+  const IMPEDIMENTOS = [
+    ["la cita se agendó sin recordatorios", { sinRecordatorios: true }, "cita_sin_recordatorios"],
+    ["el contacto no los quiere", { contactoSinRecordatorios: true }, "contacto_sin_recordatorios"],
+    ["la cita no tiene conversación", { conversationId: null }, "sin_conversacion"],
+    ["el contacto no está en WhatsApp", { canal: "instagram" }, "sin_whatsapp"],
+    ["la baja es de la cita y del contacto, manda la de la cita", { sinRecordatorios: true, contactoSinRecordatorios: true }, "cita_sin_recordatorios"],
+  ] as const;
+
+  it.each(IMPEDIMENTOS)("si %s ⇒ no_se_enviara, con el motivo que anotará el barrido", (_caso, cambios, motivo) => {
+    const cita = { ...CITA, ...cambios };
+
+    const filas = filasDeEstado(MINUTOS, cita, [], VIGENTES, AHORA, LISTO);
+
+    expect(enBreve(filas)).toEqual(["1 semana", "1 día", "1 hora"].map((antes) => `${antes}:no_se_enviara/${motivo}`));
+    for (const { minutosAntes } of filas) {
+      const decisiones = planificarRecordatorios({
+        ahora: new Date(HORARIO.getTime() - minutosAntes * 60_000),
+        minutos: MINUTOS,
+        vigentesDesde: VIGENTES,
+        citas: [{ id: "bk_1", ...cita }],
+        envios: [],
+      });
+      expect(decisiones.find((d) => d.minutosAntes === minutosAntes)).toMatchObject({ accion: "omitir", motivo });
+    }
+  });
+
+  it("no reescribe lo registrado ni lo que ya había pasado", () => {
+    const cita = { ...CITA, contactoSinRecordatorios: true, horarioFijadoAt: en("2026-12-14T09:00:00.000Z") };
+
+    const filas = filasDeEstado(MINUTOS, cita, [registro()], VIGENTES, en("2026-12-19T16:00:00.000Z"), LISTO);
+
+    expect(enBreve(filas)).toEqual([
+      "1 semana:ya_pasado/al_agendar",
+      "1 día:enviado",
+      "1 hora:no_se_enviara/contacto_sin_recordatorios",
+    ]);
+  });
+
+  it("sin plantilla que sirva ⇒ en_pausa con su motivo, también lo vencido: saldrá al arreglarla", () => {
+    const cita = { ...CITA, horarioFijadoAt: en("2026-12-14T09:00:00.000Z") };
+
+    const filas = filasDeEstado(MINUTOS, cita, [], VIGENTES, en("2026-12-19T16:00:00.000Z"), PLANTILLA_PENDIENTE);
+
+    expect(enBreve(filas)).toEqual([
+      "1 semana:ya_pasado/al_agendar",
+      `1 día:en_pausa/${SIN_APROBAR}`,
+      `1 hora:en_pausa/${SIN_APROBAR}`,
+    ]);
+  });
+
+  it.each([
+    ["se apagaron", VIGENTES],
+    ["nunca se encendieron", null],
+  ])("si los recordatorios %s ⇒ en_pausa lo que viene; lo vencido mientras tanto ya no sale", (_caso, vigentesDesde) => {
+    const filas = filasDeEstado(MINUTOS, CITA, [], vigentesDesde, en("2026-12-14T09:00:00.000Z"), APAGADOS);
+
+    expect(enBreve(filas)).toEqual([
+      "1 semana:ya_pasado/recordatorios_apagados",
+      "1 día:en_pausa/recordatorios_apagados",
+      "1 hora:en_pausa/recordatorios_apagados",
+    ]);
+    expect(filas[1]).toMatchObject({ enviadoAt: null, actorNombre: null });
+  });
+
+  it.each([
+    ["apagados", APAGADOS],
+    ["sin plantilla", PLANTILLA_PENDIENTE],
+  ])("la baja pesa más que la pausa (%s): reanudar no lo mandaría", (_caso, barrido) => {
+    const filas = filasDeEstado(MINUTOS, { ...CITA, contactoSinRecordatorios: true }, [], VIGENTES, AHORA, barrido);
+
+    expect(enBreve(filas)).toEqual(
+      ["1 semana", "1 día", "1 hora"].map((antes) => `${antes}:no_se_enviara/contacto_sin_recordatorios`)
+    );
+  });
+
+  it.each([
+    ["el contacto ya no los quiere", { contactoSinRecordatorios: true }, LISTO, "no_se_enviara/contacto_sin_recordatorios"],
+    ["la plantilla dejó de servir", {}, PLANTILLA_PENDIENTE, `en_pausa/${SIN_APROBAR}`],
+  ])("un reintento vivo tampoco se anuncia si %s", (_caso, cambios, barrido, esperado) => {
+    const enEspera = registro({ minutosAntes: 60, estado: "reintentar", motivo: "not_connected" });
+
+    const filas = filasDeEstado(MINUTOS, { ...CITA, ...cambios }, [enEspera], VIGENTES, en("2026-12-20T14:30:00.000Z"), barrido);
+
+    expect(enBreve(filas)[2]).toBe(`1 hora:${esperado}`);
+  });
+});
+
+const aConsulta = (condicion: unknown) => new PgDialect().sqlToQuery(condicion as SQL);
+const texto = (condicion: unknown) => aConsulta(condicion).sql;
 const params = (tabla: string) =>
-  base.consultas
-    .filter((c) => c.tabla === tabla)
-    .map((c) => new PgDialect().sqlToQuery(c.where as SQL).params);
+  base.consultas.filter((c) => c.tabla === tabla).map((c) => aConsulta(c.where).params);
+/** Los parámetros de cada unión de las consultas que parten de esa tabla. */
+const uniones = (tabla: string) =>
+  base.consultas.filter((c) => c.tabla === tabla).flatMap((c) => c.uniones.map((on) => aConsulta(on).params));
 
 const citaGuardada = (cambios: Record<string, unknown> = {}) => ({
   kind: "session",
@@ -261,14 +381,28 @@ const citaGuardada = (cambios: Record<string, unknown> = {}) => ({
   isTest: false,
   scheduledAt: HORARIO,
   horarioFijadoAt: FIJADO,
+  sinRecordatorios: false,
+  contactoSinRecordatorios: false,
+  canal: "whatsapp",
+  conversationId: "cv_1",
   ...cambios,
 });
+
+const AJUSTES = {
+  activos: true,
+  minutos: MINUTOS,
+  vigentesDesde: VIGENTES,
+  plantillaRecordatorioId: "tpl_1",
+  variablesRecordatorio: ["nombre"],
+};
 
 beforeEach(() => {
   base.filas = {};
   base.consultas = [];
   ajustes.leer.mockReset();
-  ajustes.leer.mockResolvedValue({ activos: true, minutos: MINUTOS, vigentesDesde: VIGENTES });
+  ajustes.leer.mockResolvedValue(AJUSTES);
+  ajustes.plantilla.mockReset();
+  ajustes.plantilla.mockResolvedValue({ ok: true, template: {} });
 });
 
 describe("070 R07 enviosDeCita", () => {
@@ -279,24 +413,59 @@ describe("070 R07 enviosDeCita", () => {
 
     expect(enBreve(filas)).toEqual(["1 semana:pendiente", "1 día:enviado", "1 hora:pendiente"]);
     expect(ajustes.leer).toHaveBeenCalledWith("org_a");
+    expect(ajustes.plantilla).toHaveBeenCalledWith("org_a", "tpl_1", ["nombre"], "recordatorio");
     expect(params("booking")).toEqual([["org_a", "bk_1"]]);
+    expect(uniones("booking")).toEqual([["org_a"]]);
     expect(params("envio_cita")).toEqual([["org_a", "bk_1"]]);
   });
 
   it.each([
-    ["los recordatorios están apagados", {}, { activos: false }],
-    ["la cita está cancelada", { status: "cancelada" }, {}],
-    ["la cita ya se realizó", { status: "realizada" }, {}],
-    ["es una cita del Laboratorio", { isTest: true }, {}],
-    ["es un bloqueo", { kind: "block" }, {}],
-  ])("si %s no hay nada por delante: solo lo registrado", async (_caso, cita, cambios) => {
+    ["la cita se agendó sin recordatorios", { sinRecordatorios: true }, "cita_sin_recordatorios"],
+    ["el contacto no los quiere", { contactoSinRecordatorios: true }, "contacto_sin_recordatorios"],
+    ["la cita no tiene conversación", { conversationId: null }, "sin_conversacion"],
+    ["el contacto no está en WhatsApp", { canal: "messenger" }, "sin_whatsapp"],
+  ])("si %s lo anticipa sin esperar al barrido", async (_caso, cambios, motivo) => {
+    base.filas = { booking: [citaGuardada(cambios)], envio_cita: [] };
+
+    const filas = await enviosDeCita("org_a", "bk_1", AHORA);
+
+    expect(enBreve(filas)).toEqual(["1 semana", "1 día", "1 hora"].map((antes) => `${antes}:no_se_enviara/${motivo}`));
+  });
+
+  it("si la plantilla no está lista, lo que viene queda en pausa con el motivo de plantillaLista", async () => {
+    base.filas = { booking: [citaGuardada()], envio_cita: [] };
+    ajustes.plantilla.mockResolvedValue({ ok: false, motivo: SIN_APROBAR });
+
+    const filas = await enviosDeCita("org_a", "bk_1", AHORA);
+
+    expect(enBreve(filas)).toEqual(["1 semana", "1 día", "1 hora"].map((antes) => `${antes}:en_pausa/${SIN_APROBAR}`));
+  });
+
+  it("con los recordatorios apagados quedan en pausa, sin mirar la plantilla", async () => {
+    base.filas = { booking: [citaGuardada()], envio_cita: [] };
+    ajustes.leer.mockResolvedValue({ ...AJUSTES, activos: false });
+
+    const filas = await enviosDeCita("org_a", "bk_1", AHORA);
+
+    expect(enBreve(filas)).toEqual(
+      ["1 semana", "1 día", "1 hora"].map((antes) => `${antes}:en_pausa/recordatorios_apagados`)
+    );
+    expect(ajustes.plantilla).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["la cita está cancelada", { status: "cancelada" }],
+    ["la cita ya se realizó", { status: "realizada" }],
+    ["es una cita del Laboratorio", { isTest: true }],
+    ["es un bloqueo", { kind: "block" }],
+  ])("si %s no hay nada por delante: solo lo registrado", async (_caso, cita) => {
     base.filas = { booking: [citaGuardada(cita)], envio_cita: [] };
-    ajustes.leer.mockResolvedValue({ activos: true, minutos: MINUTOS, vigentesDesde: VIGENTES, ...cambios });
 
     expect(await enviosDeCita("org_a", "bk_1", AHORA)).toEqual([]);
 
     base.filas.envio_cita = [registro()];
     expect(enBreve(await enviosDeCita("org_a", "bk_1", AHORA))).toEqual(["1 día:enviado"]);
+    expect(ajustes.plantilla).not.toHaveBeenCalled();
   });
 
   it("una cita que no es de la organización no tiene filas", async () => {
@@ -307,7 +476,7 @@ describe("070 R07 enviosDeCita", () => {
 });
 
 describe("070 R07 recordatoriosEnviadosParaBot", () => {
-  it("pide solo los recordatorios enviados de esa cita y dice cuál y cuándo", async () => {
+  it("pide solo los recordatorios enviados para el horario actual de esa cita y dice cuál y cuándo", async () => {
     base.filas = {
       envio_cita: [
         { minutosAntes: 10080, updatedAt: en("2026-12-13T15:02:00.000Z") },
@@ -320,5 +489,12 @@ describe("070 R07 recordatoriosEnviadosParaBot", () => {
       { antes: "1 día", enviadoAt: "2026-12-19T15:03:00.000Z" },
     ]);
     expect(params("envio_cita")).toEqual([["org_a", "bk_1", "recordatorio", "enviado"]]);
+    // Los de un horario anterior (cita movida) no cuentan: el paciente ya no responde a esos.
+    const [consulta] = base.consultas;
+    expect(texto(consulta?.where)).toContain('"envio_cita"."horario" = "booking"."scheduled_at"');
+    expect(consulta?.uniones.map(texto)).toEqual([
+      '("booking"."organization_id" = $1 and "booking"."id" = "envio_cita"."booking_id")',
+    ]);
+    expect(uniones("envio_cita")).toEqual([["org_a"]]);
   });
 });

@@ -138,6 +138,7 @@ export type Decision =
   | { bookingId: string; minutosAntes: number; horario: Date; accion: "enviar" | "reintentar" }
   | { bookingId: string; minutosAntes: number; horario: Date; accion: "omitir"; motivo: MotivoOmision };
 export function planificarRecordatorios(entrada: EntradaPlan): Decision[];
+export function impedimentoDeCita(cita: Pick<CitaParaPlan, "sinRecordatorios" | "contactoSinRecordatorios" | "conversationId" | "canal">): MotivoOmision | null; // regla 6 de §5; la usa también estado.ts
 
 // src/server/recordatorios/variables.ts — pura
 export type DatosCita = { contactName: string; scheduledAt: Date; anteriorAt: Date | null; sedeNombre: string | null; ubicacion: string | null; negocio: string; timezone: string };
@@ -173,10 +174,12 @@ export const RECORDATORIOS_INTERVALO_MS = 300_000;
 export function iniciarRecordatorios(): void;
 
 // src/server/recordatorios/estado.ts
-export type FilaEstadoEnvio = { tipo: TipoEnvio; minutosAntes: number; antes: string; horario: string; estado: EstadoEnvio | "pendiente" | "ya_pasado"; motivo: string | null; enviadoAt: string | null; actorNombre: string | null };
-export function filasDeEstado(minutos: number[], cita: { scheduledAt: Date; horarioFijadoAt: Date }, envios: { tipo: TipoEnvio; minutosAntes: number; horario: Date; estado: EstadoEnvio; motivo: string | null; updatedAt: Date; actorNombre: string | null }[], vigentesDesde: Date | null, ahora: Date): FilaEstadoEnvio[]; // pura
+export type FilaEstadoEnvio = { tipo: TipoEnvio; minutosAntes: number; antes: string; horario: string; estado: EstadoEnvio | "pendiente" | "ya_pasado" | "no_se_enviara" | "en_pausa"; motivo: string | null; enviadoAt: string | null; actorNombre: string | null };
+export type CitaParaEstado = Omit<CitaParaPlan, "id">;
+export type EstadoDelBarrido = { activos: boolean; plantillaPendiente: string | null }; // plantillaPendiente = motivo de plantillaLista
+export function filasDeEstado(minutos: number[], cita: CitaParaEstado, envios: { tipo: TipoEnvio; minutosAntes: number; horario: Date; estado: EstadoEnvio; motivo: string | null; updatedAt: Date; actorNombre: string | null }[], vigentesDesde: Date | null, ahora: Date, barrido: EstadoDelBarrido): FilaEstadoEnvio[]; // pura
 export async function enviosDeCita(organizationId: string, bookingId: string, ahora?: Date): Promise<FilaEstadoEnvio[]>;
-export async function recordatoriosEnviadosParaBot(organizationId: string, bookingId: string): Promise<{ antes: string; enviadoAt: string }[]>;
+export async function recordatoriosEnviadosParaBot(organizationId: string, bookingId: string): Promise<{ antes: string; enviadoAt: string }[]>; // solo `recordatorio` + `enviado` del horario actual de la cita
 
 // src/server/recordatorios/avisos.ts
 export type DisponibilidadAviso = { disponible: boolean; motivo: string | null };
@@ -201,6 +204,7 @@ export function disponibilidad(input: { plantilla: { ok: true } | { ok: false; m
 
 Reglas de los núcleos:
 
+- `filasDeEstado`: `minutos` es la lista que la cita espera (`enviosDeCita` pasa `[]` si no es `session`, `agendada` y real). El detalle anticipa lo que el barrido hará con lo que aún está por salir (sin fila, o en un `reintentar` que todavía se retomaría): `impedimentoDeCita` ⇒ `no_se_enviara` con ese motivo; si no, apagados ⇒ `en_pausa / recordatorios_apagados`, o plantilla no lista ⇒ `en_pausa` con el motivo de `plantillaLista`; si no, `pendiente` (o el `reintentar`). Apagados, lo que vence entretanto queda `ya_pasado / recordatorios_apagados` y un `reintentar` ya no se retoma (`sin_reintento`): al encender, la lista vuelve a regir desde ese momento.
 - `elegirSede`: `explicita` no vacía ⇒ ella si está en `activas`, si no `"invalida"`. Sin explícita ⇒ la primera de `sedeDelHilo`, `sedeDelContacto` que esté en `activas`; luego `predeterminada`; luego `null`.
 - `verificarCitaParaEnvio`: `cita_cambio` si `isTest`, si `scheduledAt` ≠ `clave.horario` (comparar `getTime()`), o si el estado no es el esperado: `agendada` para `recordatorio` y `reprogramacion`, `cancelada` para `cancelacion`.
 - `validarAjustes(a, plantillas, antes)`: `minutos` con `validarMinutos` ⇒ `minutos_invalidos`, siempre. Apagar (`antes.activos` y `!a.activos`) no revisa ninguna plantilla: apagar nunca falla por una. En los demás guardados, la plantilla de un tipo y su mapeo se revisan solo si el guardado cambia la elegida o el mapeo o, la de recordatorio, si enciende (`activos` de `false` a `true`). Al revisarla: la de recordatorio sin elegir y con `activos` ⇒ `plantilla_requerida`; la elegida debe existir y estar `approved` ⇒ `plantilla_no_aprobada`, y tener tantas variables como `countVariables(body)` ⇒ `variables_incompletas`; `fecha_anterior`/`hora_anterior` fuera de la plantilla de reprogramación ⇒ `variable_invalida`. Lo que el guardado no toca no se vuelve a validar (que Meta rechace después una plantilla elegida no frena otros cambios): el envío ya consulta `plantillaLista`.

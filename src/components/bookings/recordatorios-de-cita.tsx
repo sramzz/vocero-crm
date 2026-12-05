@@ -17,6 +17,7 @@ const MOTIVO_DE_ENVIO: Record<string, string> = {
   sin_whatsapp: "el paciente no está en WhatsApp",
   sin_identidad: "el contacto no tiene WhatsApp utilizable",
   // Nunca llegó a intentarse.
+  recordatorios_apagados: "los recordatorios están apagados",
   al_agendar: "ya había pasado al agendar",
   antes_de_activar: "ya había pasado al activar los recordatorios",
   cita_empezada: "la cita ya empezó",
@@ -49,6 +50,11 @@ function estadoDeEnvio(fila: FilaEstadoEnvio, timezone: string): string {
       return `Enviado ${fila.enviadoAt ? momentoCorto(fila.enviadoAt, timezone) : ""}`.trim();
     case "pendiente":
       return "Pendiente";
+    case "no_se_enviara":
+      return `No se enviará: ${motivo}`;
+    case "en_pausa":
+      // Si lo que falta es la plantilla, el motivo ya viene escrito del servidor.
+      return `En pausa: ${MOTIVO_DE_ENVIO[fila.motivo ?? ""] ?? fila.motivo}`;
     case "enviando":
       return "Enviando…";
     case "incierto":

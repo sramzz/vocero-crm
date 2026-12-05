@@ -56,8 +56,13 @@ function vencidas(cita: CitaParaPlan, entrada: EntradaPlan): number[] {
   });
 }
 
-/** Por qué esta cita no puede recibir recordatorios; el primero que aplica. */
-function impedimento(cita: CitaParaPlan): MotivoOmision | null {
+/**
+ * Por qué esta cita no puede recibir recordatorios; el primero que aplica. El
+ * detalle de la cita lo anticipa con esta misma función (`estado.ts`).
+ */
+export function impedimentoDeCita(
+  cita: Pick<CitaParaPlan, "sinRecordatorios" | "contactoSinRecordatorios" | "conversationId" | "canal">
+): MotivoOmision | null {
   if (cita.sinRecordatorios) return "cita_sin_recordatorios";
   if (cita.contactoSinRecordatorios) return "contacto_sin_recordatorios";
   if (cita.conversationId === null) return "sin_conversacion";
@@ -83,7 +88,7 @@ export function planificarRecordatorios(entrada: EntradaPlan): Decision[] {
       if (previo !== undefined && previo !== "reintentar") continue;
 
       const base = { bookingId: cita.id, minutosAntes, horario: cita.scheduledAt };
-      const motivo = minutosAntes === masCercano ? impedimento(cita) : "superado";
+      const motivo = minutosAntes === masCercano ? impedimentoDeCita(cita) : "superado";
       decisiones.push(
         motivo
           ? { ...base, accion: "omitir", motivo }
