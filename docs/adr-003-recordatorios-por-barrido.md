@@ -32,8 +32,10 @@ Las preguntas son dos: **dónde vive la verdad de «qué recordatorio toca»** y
    mismo horario; solo entonces llama a Meta. Cancelar y mover toman el mismo
    candado, así que se serializan con el envío.
 4. **Como máximo una vez.** Si Meta no responde tras aceptar la petición, el
-   envío queda «incierto» y no se reintenta. Antes de que Meta acepte, un error
-   transitorio sí se reintenta en el siguiente barrido. El id del registro
+   envío queda «incierto» y no se reintenta. Solo se reintenta en el siguiente
+   barrido un error que prueba que la petición nunca llegó a Meta (WhatsApp sin
+   conectar, credencial vencida); un error de red o un 5xx no lo prueba, así
+   que cuenta como «incierto». El id del registro
    viaja en `biz_opaque_callback_data`, que Meta devuelve en los webhooks de
    estado: si después llega un estado con ese id, el «incierto» pasa a
    «enviado» solo.
@@ -92,7 +94,11 @@ Riccomini, O'Reilly, 2026) no la pudimos confirmar, pero los temas siguen ahí.
 - Encender o cambiar la configuración no genera ráfagas: solo son elegibles los
   envíos posteriores al momento desde el que rige la configuración y al momento
   en que la cita recibió su horario actual.
-- Un envío «incierto» se muestra al personal; no se repite solo.
+- Un envío «incierto» se muestra al personal; no se repite solo. Durante una
+  caída de Meta se pierden los recordatorios de esa ventana (los siguientes de
+  la misma cita sí salen). Si algún día el cliente de Meta distingue «no se
+  pudo conectar» (la petición no salió) de «se perdió la respuesta», el primer
+  caso puede pasar a reintentarse sin romper la regla.
 
 ## Mejora recomendada a futuro: derivar como flujo, conservar el barrido como reconciliación
 

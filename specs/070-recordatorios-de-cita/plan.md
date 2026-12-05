@@ -238,7 +238,7 @@ Para cada cita (`session`, `agendada`, no `is_test`, `scheduledAt > ahora`) y ca
 
 | Variable | Valor | Si falta |
 |---|---|---|
-| `nombre` | `contact.name` limpio | Vacío o solo teléfono (`/^\+?[\d\s()-]+$/`) ⇒ `nombreRespaldo` |
+| `nombre` | `contact.name` limpio | Vacío, solo teléfono (`/^\+?[\d\s()-]+$/`) o el provisional `NOMBRE_SIN_PERFIL` («Contacto de WhatsApp») ⇒ `nombreRespaldo` |
 | `fecha` | `fechaParaPlantilla(scheduledAt, tz)` → «viernes 11 de diciembre» (`es-CO`, weekday/month `long`) | — |
 | `hora` | `horaParaPlantilla(scheduledAt, tz)` → «3:00 p. m.»: hora y minutos con `hourCycle: "h23"`, y «a. m.»/«p. m.» puestos por el código (no por `Intl`, que cambia entre versiones de Node) | — |
 | `sede` | nombre de `booking.sede_id` | nombre del negocio |

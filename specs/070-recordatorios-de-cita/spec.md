@@ -45,15 +45,18 @@ ya existen (Ajustes → Plantillas), pero se mandan a mano y el nombre se teclea
 - **Una vez como máximo** por (cita, minutos antes, horario de la cita). Si se
   pierde la respuesta de Meta tras enviar, el recordatorio queda «incierto» y
   no se reintenta: un duplicado le cuesta más al negocio que un recordatorio de
-  menos, porque los otros recordatorios siguen saliendo. Errores transitorios
-  ANTES de que Meta acepte (red, 5xx) se reintentan en los barridos siguientes
-  mientras siga vigente.
+  menos, porque los otros recordatorios siguen saliendo. Solo se reintentan,
+  en los barridos siguientes y mientras siga vigente, los errores que prueban
+  que la petición nunca llegó a Meta: WhatsApp sin conectar o credencial
+  vencida. Un error de red o un 5xx no lo prueban (la respuesta pudo perderse
+  después de enviar), así que quedan «inciertos» (decisión del 2026-12-05).
 - **Solo WhatsApp**: Instagram y Messenger no tienen plantillas; esas citas
   quedan omitidas con ese motivo. Sin conversación o sin identidad utilizable,
   también omitida con motivo.
 - **Nombre**: el `name` del contacto tal como está guardado (el personal lo
-  corrige en el contacto). Si está vacío o es solo un teléfono, se usa el
-  texto de respaldo configurado junto al mapeo.
+  corrige en el contacto). Si está vacío, es solo un teléfono o es el nombre
+  provisional «Contacto de WhatsApp» que recibe quien no trae perfil, se usa
+  el texto de respaldo configurado junto al mapeo.
 - **Sandbox**: una cita `is_test` jamás llega al barrido ni a un aviso; el
   sender lanza excepción si algo lo intenta (guardrail existente).
 - **Multi-tenant**: toda tabla nueva con `organization_id` y toda query por
