@@ -1,0 +1,274 @@
+/**
+ * 070 — Reclamar y enviar un recordatorio o un aviso, como máximo una vez
+ * (ADR-003, plan §1):
+ *
+ *   T1  la fila de `envio_cita` se reclama en `enviando` (la clave única deja
+ *       pasar a uno solo) y se confirma sola, ANTES de hablar con Meta;
+ *   T2  con el hilo y la cita bloqueados se vuelve a comprobar la cita, sale la
+ *       plantilla y se anota;
+ *   T3  si T2 falla, se anota el desenlace. Aquí nada se repite.
+ */
+import { eq, sql, type SQL } from "drizzle-orm";
+import { getDb, schema } from "@/lib/db";
+import { newId } from "@/lib/db/ids";
+import { scoped } from "@/lib/db/tenant";
+import type { VariableCita } from "@/lib/recordatorios";
+import { getSettings } from "@/server/agenda/settings";
+import { dbDelHilo, escribirEnHilo, EscrituraHiloError } from "@/server/inbox/escritura-hilo";
+import { SendError } from "@/server/inbox/send";
+import { sendTemplate, TemplateError } from "@/server/whatsapp/templates";
+import type { AjustesRecordatorios } from "./ajustes";
+import { clasificarFalloEnvio } from "./fallos";
+import type { ClaveEnvio, MotivoOmision, ResultadoEnvio } from "./tipos";
+import { valoresDePlantilla } from "./variables";
+
+type EnvioReclamado = {
+  organizationId: string;
+  envioId: string;
+  clave: ClaveEnvio;
+  plantillaId: string;
+  variables: VariableCita[];
+  /** El horario que tenía la cita antes de moverla; solo en la reprogramación. */
+  anteriorAt: Date | null;
+  ajustes: AjustesRecordatorios;
+};
+
+function filaNueva(organizationId: string, clave: ClaveEnvio) {
+  const { bookingId, tipo, minutosAntes, horario } = clave;
+  return { id: newId("envioCita"), organizationId, bookingId, tipo, minutosAntes, horario };
+}
+
+/** Las columnas del índice único `envio_cita_clave_uq`. */
+function columnasDeLaClave() {
+  const { organizationId, bookingId, tipo, minutosAntes, horario } = schema.envioCita;
+  return [organizationId, bookingId, tipo, minutosAntes, horario];
+}
+
+function filaPorId(organizationId: string, envioId: string, condicion?: SQL) {
+  const { envioCita } = schema;
+  return scoped(envioCita.organizationId, organizationId, eq(envioCita.id, envioId), condicion);
+}
+
+/**
+ * T1. Devuelve el id de la fila si quedó a cargo de quien llama, o `null` si
+ * otro ya la tiene. Es una sola sentencia fuera de la transacción del hilo:
+ * queda confirmada al volver.
+ */
+export async function reclamarEnvio(
+  organizationId: string,
+  clave: ClaveEnvio,
+  accion: "enviar" | "reintentar",
+  actorUserId?: string | null
+): Promise<string | null> {
+  const { envioCita } = schema;
+  if (accion === "enviar") {
+    const [nueva] = await getDb()
+      .insert(envioCita)
+      .values({
+        ...filaNueva(organizationId, clave),
+        estado: "enviando",
+        intentos: 1,
+        actorUserId: actorUserId ?? null,
+      })
+      .onConflictDoNothing({ target: columnasDeLaClave() })
+      .returning({ id: envioCita.id });
+    return nueva?.id ?? null;
+  }
+  const [retomada] = await getDb()
+    .update(envioCita)
+    .set({ estado: "enviando", motivo: null, intentos: sql`${envioCita.intentos} + 1`, updatedAt: new Date() })
+    .where(
+      scoped(
+        envioCita.organizationId,
+        organizationId,
+        eq(envioCita.bookingId, clave.bookingId),
+        eq(envioCita.tipo, clave.tipo),
+        eq(envioCita.minutosAntes, clave.minutosAntes),
+        eq(envioCita.horario, clave.horario),
+        eq(envioCita.estado, "reintentar")
+      )
+    )
+    .returning({ id: envioCita.id });
+  return retomada?.id ?? null;
+}
+
+/**
+ * Deja escrito por qué un envío no sale. Si la clave ya tiene fila, solo se
+ * pisa una que esperaba reintento: lo enviado o en curso no se toca.
+ */
+export async function registrarOmision(
+  organizationId: string,
+  clave: ClaveEnvio,
+  motivo: MotivoOmision
+): Promise<void> {
+  const { envioCita } = schema;
+  await getDb()
+    .insert(envioCita)
+    .values({ ...filaNueva(organizationId, clave), estado: "omitido", motivo })
+    .onConflictDoUpdate({
+      target: columnasDeLaClave(),
+      set: { estado: "omitido", motivo, updatedAt: new Date() },
+      setWhere: eq(envioCita.estado, "reintentar"),
+    });
+}
+
+/**
+ * ¿La cita sigue como cuando se decidió el envío? Pura. El aviso de
+ * cancelación sale de una cita cancelada; lo demás, de una agendada.
+ */
+export function verificarCitaParaEnvio(
+  cita: { status: string; isTest: boolean; scheduledAt: Date },
+  clave: ClaveEnvio
+): "cita_cambio" | null {
+  const estado = clave.tipo === "cancelacion" ? "cancelada" : "agendada";
+  const sigueIgual =
+    !cita.isTest && cita.status === estado && cita.scheduledAt.getTime() === clave.horario.getTime();
+  return sigueIgual ? null : "cita_cambio";
+}
+
+async function omitir(
+  organizationId: string,
+  envioId: string,
+  motivo: MotivoOmision
+): Promise<ResultadoEnvio> {
+  await dbDelHilo()
+    .update(schema.envioCita)
+    .set({ estado: "omitido", motivo, updatedAt: new Date() })
+    .where(filaPorId(organizationId, envioId));
+  return { estado: "omitido", envioId, motivo };
+}
+
+/** T2. */
+async function enviarBajoCandado(input: EnvioReclamado): Promise<ResultadoEnvio> {
+  const { organizationId, envioId, clave, ajustes } = input;
+  const { booking, contact, conversation, envioCita, organization, sede } = schema;
+  const laCita = scoped(booking.organizationId, organizationId, eq(booking.id, clave.bookingId));
+
+  // El candado del hilo va antes que el de la cita: primero hay que saber cuál es.
+  const [destino] = await getDb()
+    .select({ conversationId: booking.conversationId, canal: conversation.channel })
+    .from(booking)
+    .leftJoin(
+      conversation,
+      scoped(conversation.organizationId, organizationId, eq(conversation.id, booking.conversationId))
+    )
+    .where(laCita);
+  if (!destino) return omitir(organizationId, envioId, "cita_cambio");
+  const { conversationId, canal } = destino;
+  if (!conversationId) return omitir(organizationId, envioId, "sin_conversacion");
+  // Solo WhatsApp tiene plantillas, y `sendTemplate` no mira el canal.
+  if (canal !== "whatsapp") return omitir(organizationId, envioId, "sin_whatsapp");
+
+  const [[negocio], { timezone }] = await Promise.all([
+    getDb().select({ name: organization.name }).from(organization).where(scoped(organization.id, organizationId)),
+    getSettings(organizationId),
+  ]);
+
+  // Sin actor: es un envío del sistema. No exige ser responsable del hilo ni lo
+  // frena que la IA esté en pausa.
+  return escribirEnHilo({ organizationId, conversationId }, async () => {
+    const db = dbDelHilo();
+    // Cancelar y mover escriben esta fila: esperan a que el envío termine.
+    const [cita] = await db.select().from(booking).where(laCita).for("update");
+    if (!cita || cita.conversationId !== conversationId || verificarCitaParaEnvio(cita, clave)) {
+      return omitir(organizationId, envioId, "cita_cambio");
+    }
+
+    const [paciente] = cita.contactId
+      ? await db
+          .select({ name: contact.name })
+          .from(contact)
+          .where(scoped(contact.organizationId, organizationId, eq(contact.id, cita.contactId)))
+      : [];
+    const [lugar] = cita.sedeId
+      ? await db
+          .select({ nombre: sede.nombre })
+          .from(sede)
+          .where(scoped(sede.organizationId, organizationId, eq(sede.id, cita.sedeId)))
+      : [];
+    const valores = valoresDePlantilla(
+      input.variables,
+      {
+        contactName: paciente?.name ?? "",
+        scheduledAt: cita.scheduledAt,
+        anteriorAt: input.anteriorAt,
+        sedeNombre: lugar?.nombre ?? null,
+        ubicacion: cita.ubicacion,
+        negocio: negocio?.name ?? "",
+        timezone,
+      },
+      { nombreRespaldo: ajustes.nombreRespaldo, ubicacionPorDefecto: ajustes.ubicacionPorDefecto }
+    );
+
+    const { messageId } = await sendTemplate({
+      organizationId,
+      conversationId,
+      templateId: input.plantillaId,
+      variables: valores,
+      origin: "automatico",
+      bizOpaqueCallbackData: envioId,
+    });
+    await db
+      .update(envioCita)
+      .set({ estado: "enviado", messageId, updatedAt: new Date() })
+      .where(filaPorId(organizationId, envioId));
+    return { estado: "enviado", envioId, messageId };
+  });
+}
+
+/** Lo que queda en `motivo`: el código de nuestros errores de envío. */
+function codigoDeError(err: unknown): string {
+  if (err instanceof EscrituraHiloError) return err.codigo;
+  if (err instanceof SendError || err instanceof TemplateError) return err.code;
+  return "error_desconocido";
+}
+
+/**
+ * T2 y T3 sobre una fila que `reclamarEnvio` le entregó a quien llama. Un envío
+ * que falla no lanza: devuelve el desenlace que quedó anotado. Solo lanza si ni
+ * eso se puede escribir; la fila se queda entonces en `enviando`.
+ */
+export async function enviarEnvio(input: EnvioReclamado): Promise<ResultadoEnvio> {
+  const { organizationId, envioId, clave } = input;
+  try {
+    return await enviarBajoCandado(input);
+  } catch (err) {
+    const estado = clasificarFalloEnvio(err);
+    const motivo = codigoDeError(err);
+    const nombre = err instanceof Error ? err.name : typeof err;
+    console.warn(`[recordatorios] envío ${envioId} de la cita ${clave.bookingId}: ${estado} (${nombre}, ${motivo})`);
+    // T2 ya se deshizo; esto se confirma aparte y solo sobre una fila aún abierta.
+    await getDb()
+      .update(schema.envioCita)
+      .set({ estado, motivo, updatedAt: new Date() })
+      .where(filaPorId(organizationId, envioId, eq(schema.envioCita.estado, "enviando")));
+    return { estado, envioId, motivo };
+  }
+}
+
+export async function enviarRecordatorio(input: {
+  organizationId: string;
+  bookingId: string;
+  minutosAntes: number;
+  horario: Date;
+  accion: "enviar" | "reintentar";
+  ajustes: AjustesRecordatorios;
+}): Promise<ResultadoEnvio> {
+  const { organizationId, bookingId, minutosAntes, horario, accion, ajustes } = input;
+  const plantillaId = ajustes.plantillaRecordatorioId;
+  // Antes de reclamar: sin plantilla no hay qué mandar y la clave no se gasta.
+  if (!plantillaId) throw new Error("No hay plantilla de recordatorio elegida");
+
+  const clave: ClaveEnvio = { bookingId, tipo: "recordatorio", minutosAntes, horario };
+  const envioId = await reclamarEnvio(organizationId, clave, accion);
+  if (!envioId) return { estado: "ya_reclamado", envioId: null };
+  return enviarEnvio({
+    organizationId,
+    envioId,
+    clave,
+    plantillaId,
+    variables: ajustes.variablesRecordatorio,
+    anteriorAt: null,
+    ajustes,
+  });
+}
