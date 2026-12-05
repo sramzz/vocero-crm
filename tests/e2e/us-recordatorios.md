@@ -132,8 +132,8 @@ Corre antes de la organización B.
 
 ## Un envío automático no le contesta a nadie (`seccionAutomaticos`)
 
-Ninguna ruta manda todavía una plantilla como `automatico`, así que el guion
-escribe la fila como la deja `sendTemplate`.
+Para fijar las horas a mano, el guion escribe la fila como la deja
+`sendTemplate`.
 
 1. Un paciente nuevo escribe; por SQL se lleva a hace 23 h 30 min.
 2. Sale un mensaje `automatico` y mueve la última actividad del hilo.
@@ -141,3 +141,34 @@ escribe la fila como la deja `sendTemplate`.
    desde que escribió, y `GET /api/analytics/hygiene` lo lista en las ventanas
    por vencer.
 4. El propietario toma el hilo y responde ⇒ nadie espera y sale de la lista.
+
+## Barrido de recordatorios (`seccionRecordatorios`)
+
+El arnés corre cada barrido a la hora que quiere con
+`POST /api/dev/recordatorios/barrer {ahora}` (solo con mocks). El worker del
+servidor barre además con el reloj de verdad: para que no se cruce, toda cita
+queda entre 50 h y 6 días y medio, así que ninguno de sus recordatorios vence
+de verdad antes de un día y el de 1 semana ya había pasado al agendarla.
+
+Recordatorios encendidos (`[10080, 1440, 60]`) con `recordatorio_cita`:
+«Hola {{1}}, te recordamos tu cita en {{2}} a las {{3}} del {{4}}…».
+
+1. Cita de Ana, barrido un día antes ⇒ `enviados: 1`. En el outbox, una sola
+   plantilla `recordatorio_cita` a Ana con 4 parámetros, ninguno vacío, el
+   primero «Ana Pérez», y la hora y la fecha de la cita en la zona del negocio.
+   `biz_opaque_callback_data` es el id (`env_…`) de su fila, que queda
+   `enviado` con `message_id`. En el hilo el mensaje es `automatico` y en la
+   pantalla lleva la etiqueta **«Automático»**.
+2. El mismo barrido otra vez ⇒ `enviados: 0` y el outbox no cambia.
+3. Un paciente cuyo nombre es **+57 300 000 0000** ⇒ su recordatorio dice
+   «Hola paciente».
+4. Una cita cancelada antes de su hora de envío ⇒ no sale ni se anota nada.
+5. Una cita movida ⇒ a la hora del recordatorio viejo no sale nada; a la del
+   nuevo sale uno, con la hora y la fecha nuevas, y queda una sola fila.
+6. Una cita del **Laboratorio** (escrita a mano) ⇒ no sale, no cuenta en el
+   resumen y no deja fila.
+7. Recordatorios apagados ⇒ `organizaciones: 0` y no sale nada.
+8. Aun apagados, una fila `enviando` de hace 11 minutos queda
+   `incierto/sin_confirmacion`; una de hace 9 no se toca.
+9. Al salir, el arnés borra las filas escritas a mano y los datos del
+   Laboratorio, borra los ajustes de A y cancela sus citas.

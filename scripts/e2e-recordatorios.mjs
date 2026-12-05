@@ -790,18 +790,18 @@ async function seccionSedeOperador() {
 
 const PLANTILLA_RECORDATORIO = {
   name: "recordatorio_cita",
-  body: "Hola {{1}}, te recordamos tu cita en {{2}} el {{3}} a las {{4}}. Si necesitas cambiarla, respóndenos por aquí.",
-  variables: ["nombre", "negocio", "fecha", "hora"],
+  body: "Hola {{1}}, te recordamos tu cita en {{2}} a las {{3}} del {{4}}. Si necesitas cambiarla, respóndenos por aquí.",
+  variables: ["nombre", "negocio", "hora", "fecha"],
 };
 const PLANTILLA_CANCELACION = {
   name: "cita_cancelada",
-  body: "Hola {{1}}, tu cita del {{2}} a las {{3}} quedó cancelada. Si quieres agendar otra, escríbenos por aquí.",
-  variables: ["nombre", "fecha", "hora"],
+  body: "Hola {{1}}, tu cita de las {{2}} del {{3}} quedó cancelada. Si quieres agendar otra, escríbenos por aquí.",
+  variables: ["nombre", "hora", "fecha"],
 };
 const PLANTILLA_REPROGRAMACION = {
   name: "cita_reprogramada",
-  body: "Hola {{1}}, tu cita cambió: ahora es el {{2}} a las {{3}}. Si no te sirve, respóndenos por aquí.",
-  variables: ["nombre", "fecha", "hora"],
+  body: "Hola {{1}}, tu cita cambió: ahora es a las {{2}} del {{3}}. Si no te sirve, respóndenos por aquí.",
+  variables: ["nombre", "hora", "fecha"],
 };
 
 const leerAjustes = (quien) => api("/api/calendar/recordatorios", {}, quien);
@@ -955,10 +955,9 @@ async function seccionAjustes() {
 
 /**
  * Un recordatorio o aviso no le contesta a nadie: el paciente sigue esperando en
- * su hilo y su ventana sigue «por vencer» en Resultados. Ninguna ruta manda
- * todavía una plantilla como `automatico` (llega con el barrido), así que la
- * fila se escribe como la deja `sendTemplate`: saliente sin autor que además
- * mueve la última actividad del hilo.
+ * su hilo y su ventana sigue «por vencer» en Resultados. Para fijar las horas a
+ * mano, la fila se escribe como la deja `sendTemplate`: saliente sin autor que
+ * además mueve la última actividad del hilo.
  */
 async function seccionAutomaticos() {
   console.log("== 070: un envío automático no le contesta a nadie ==");
@@ -1017,6 +1016,249 @@ async function seccionAutomaticos() {
   ok("y sale de las ventanas por vencer", (await porVencer()) === null);
 }
 
+const HORA = 3_600_000;
+/**
+ * El worker del servidor también barre, con el reloj de verdad. Para que no se
+ * cruce con estas comprobaciones, toda cita queda entre 50 h y 6 días y medio:
+ * ninguno de sus recordatorios vence de verdad antes de un día, y el de 1 semana
+ * ya había pasado al agendarla. Lo que se prueba sale de la hora `ahora` que se
+ * le pasa al barrido.
+ */
+const huecosEnVentana = async () => (await huecos()).filter((s) => {
+  const faltan = (Date.parse(s.startUtc) - Date.now()) / HORA;
+  return faltan > 50 && faltan < 156;
+});
+const unDiaAntes = (hueco) => Date.parse(hueco.startUtc) - 24 * HORA;
+const barrer = (ahora) =>
+  api("/api/dev/recordatorios/barrer", { method: "POST", body: { ahora: new Date(ahora).toISOString() } });
+const plantillasDelOutbox = async () =>
+  ((await api("/api/dev/wa-mock/outbox")).json?.outbox ?? []).filter((m) => m.type === "template");
+/** Un barrido a esa hora y las plantillas que hizo salir. */
+async function barrerYMirar(ahora) {
+  const antes = (await plantillasDelOutbox()).length;
+  const r = await barrer(ahora);
+  return { status: r.status, resumen: r.json, nuevas: (await plantillasDelOutbox()).slice(antes) };
+}
+/** El resumen entero: una organización barrida y, salvo lo que se diga, todo en cero. */
+const resumio = (barrido, cambios = {}) => {
+  const esperado = { organizaciones: 1, enviados: 0, omitidos: 0, fallidos: 0, inciertos: 0, reintentar: 0, ...cambios };
+  return barrido.status === 200 && Object.keys(barrido.resumen ?? {}).length === 6 &&
+    Object.entries(esperado).every(([clave, valor]) => barrido.resumen[clave] === valor);
+};
+const visto = (barrido) => `status=${barrido.status} ${JSON.stringify(barrido.resumen)} ${JSON.stringify(barrido.nuevas.map((m) => m.body))}`;
+const parametros = (envio) => (envio?.body?.template?.components?.[0]?.parameters ?? []).map((p) => p.text);
+/** «14:30», como la ofrece la agenda ⇒ «2:30 p. m.», como la dice el recordatorio. */
+const horaDicha = (hhmm) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "a. m." : "p. m."}`;
+};
+const fechaDicha = (dayIso) => {
+  const partes = new Intl.DateTimeFormat("es-CO", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" })
+    .formatToParts(new Date(`${dayIso}T12:00:00Z`));
+  const parte = (tipo) => partes.find((p) => p.type === tipo)?.value;
+  return `${parte("weekday")} ${parte("day")} de ${parte("month")}`;
+};
+/** El `horario` sale como texto UTC: el cliente de pruebas leería un `timestamp` sin zona como hora local. */
+const filasDeEnvio = (bookingId) => sql`
+  SELECT id, tipo, minutos_antes, to_char(horario, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS horario, estado, motivo, message_id
+  FROM envio_cita WHERE booking_id = ${bookingId} ORDER BY created_at, id`;
+
+/** `recordatorio_cita` aprobada: suele quedar así de `seccionAjustes`, pero esta sección se sostiene sola. */
+async function plantillaRecordatorioAprobada() {
+  const actual = ((await api("/api/templates")).json?.templates ?? [])
+    .find((t) => t.name === PLANTILLA_RECORDATORIO.name && t.language === "es");
+  if (actual?.status === "approved" && actual.body === PLANTILLA_RECORDATORIO.body) return actual.id;
+  const id = await crearPlantilla(PLANTILLA_RECORDATORIO);
+  if (!(await aprobarPlantilla(PLANTILLA_RECORDATORIO.name))) throw new Error("no se aprobó recordatorio_cita");
+  return id;
+}
+
+/** Un contacto nuevo escribe y el propietario toma su hilo, para poder agendarle. */
+async function pacienteNuevo({ telefono, nombre }) {
+  const texto = `Hola, una cita por favor (${CORRIDA})`;
+  await api("/api/dev/wa-mock/inbound", {
+    method: "POST",
+    body: { phoneNumberId: PN, from: telefono, name: nombre, text: texto, waMessageId: `wamid.e2e.070.${telefono}.${CORRIDA}` },
+  });
+  let hilo = null;
+  const llego = await until(async () => {
+    hilo = ((await api("/api/conversations")).json?.conversations ?? []).find((c) => c.contact?.phone === telefono) ?? null;
+    if (!hilo) return false;
+    return ((await api(`/api/conversations/${hilo.id}/messages`)).json?.messages ?? []).some((m) => m.text === texto);
+  });
+  if (!llego) throw new Error(`no entró el mensaje de ${telefono}`);
+  const tomado = (await hiloDe(hilo.id))?.trabajo?.propio ? { status: 200 } : await cambiarTrabajo(hilo.id, { accion: "asumir" });
+  if (tomado.status !== 200) throw new Error(`no se tomó el hilo de ${telefono}: ${tomado.status}`);
+  return { contactId: hilo.contact.id, conversationId: hilo.id, nombre: hilo.contact.name };
+}
+
+async function seccionRecordatorios() {
+  console.log("== 070: barrido de recordatorios ==");
+  const creadas = [];
+  /** El paciente, el hilo y la cita del Laboratorio, escritos a mano. */
+  const lab = { contacto: `ct_lab_070_${CORRIDA}`, hilo: `cv_lab_070_${CORRIDA}`, cita: `bk_lab_070_${CORRIDA}` };
+  const agendar = async (hueco, quien = { contactId, conversationId }) => {
+    const r = await api("/api/bookings", {
+      method: "POST",
+      body: { kind: "session", contactId: quien.contactId, conversationId: quien.conversationId, startUtc: hueco.startUtc },
+    });
+    if (r.status !== 201) throw new Error(`no se agendó: ${r.status} ${JSON.stringify(r.json)}`);
+    creadas.push(r.json.booking.id);
+    return r.json.booking.id;
+  };
+  const cancelar = (id) => api(`/api/bookings/${id}`, { method: "PATCH", body: { action: "cancel" } });
+  // Las filas `enviando` escritas a mano: si quedaran, un barrido posterior las contaría al vencer su plazo.
+  const borrarEnviosAMano = () => sql`DELETE FROM envio_cita WHERE id LIKE 'env_e2e_070_%'`;
+  try {
+    await borrarEnviosAMano();
+    await borrarAjustesDeA();
+    const plantillaRecordatorioId = await plantillaRecordatorioAprobada();
+    await ponerHiloDeAnaEnCentro();
+    const encendido = await guardarAjustes({
+      activos: true, minutos: [10080, 1440, 60], nombreRespaldo: "paciente",
+      plantillaRecordatorioId, variablesRecordatorio: PLANTILLA_RECORDATORIO.variables,
+    });
+    ok("recordatorios encendidos con recordatorio_cita", encendido.status === 200,
+      `status=${encendido.status} ${JSON.stringify(encendido.json)}`);
+
+    console.log("-- A un día de la cita sale el recordatorio");
+    const [hueco] = await huecosEnVentana();
+    const citaDeAna = await agendar(hueco);
+    const primero = await barrerYMirar(unDiaAntes(hueco));
+    ok("el barrido manda uno", resumio(primero, { enviados: 1 }), visto(primero));
+    const [envio] = primero.nuevas;
+    ok("sale una sola plantilla recordatorio_cita, al teléfono de Ana",
+      primero.nuevas.length === 1 && envio.body.template.name === "recordatorio_cita" && envio.to === ANA.telefono, visto(primero));
+    const valores = parametros(envio);
+    ok("con 4 parámetros, ninguno vacío, y el primero «Ana Pérez»",
+      valores.length === 4 && valores.every((v) => v.trim()) && valores[0] === ANA.nombre, JSON.stringify(valores));
+    ok("la hora y la fecha son las de la cita en la zona del negocio",
+      valores[2] === horaDicha(hueco.time) && valores[3] === fechaDicha(hueco.dayIso),
+      `${JSON.stringify(valores)} esperaba ${horaDicha(hueco.time)} / ${fechaDicha(hueco.dayIso)}`);
+    const llave = envio?.body?.biz_opaque_callback_data;
+    const filas = await filasDeEnvio(citaDeAna);
+    ok("lleva biz_opaque_callback_data = el id del registro (env_…), que queda enviado",
+      llave?.startsWith("env_") && filas.length === 1 && filas[0].id === llave && filas[0].tipo === "recordatorio" &&
+        filas[0].minutos_antes === 1440 && filas[0].estado === "enviado" && Boolean(filas[0].message_id),
+      `${llave} ${JSON.stringify(filas)}`);
+    const enElHilo = ((await api(`/api/conversations/${conversationId}/messages`)).json?.messages ?? [])
+      .find((m) => m.id === filas[0]?.message_id);
+    ok("en el hilo de Ana queda como mensaje automático, sin pasar por IA",
+      enElHilo?.origin === "automatico" && enElHilo.direction === "out" && !enElHilo.aiGenerated &&
+        enElHilo.text.startsWith(`Hola ${ANA.nombre}, te recordamos tu cita en `),
+      JSON.stringify(enElHilo));
+    const pagina = await ctx.newPage();
+    try {
+      await pagina.goto(`${BASE}/inbox?contact=${contactId}`, { waitUntil: "domcontentloaded", timeout: 90000 });
+      const etiqueta = pagina.getByTitle("Recordatorio o aviso de cita enviado por el sistema").last();
+      ok("al abrir el hilo, el recordatorio se ve como «Automático»",
+        (await seVe(etiqueta, 90000)) && (await etiqueta.innerText()).trim() === "Automático" &&
+          (await pagina.getByText(enElHilo?.text ?? "sin mensaje").count()) > 0);
+      if (CAPTURAS) {
+        // Sin el panel de detalles, que a 390 px tapa el hilo, y con la burbuja entera a la vista.
+        await pagina.getByRole("button", { name: "Ocultar panel" }).click().catch(() => {});
+        await etiqueta.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await capturar(pagina, "r04-hilo-automatico");
+      }
+    } finally {
+      await pagina.close();
+    }
+
+    console.log("-- Barrer otra vez no repite");
+    const otraVez = await barrerYMirar(unDiaAntes(hueco));
+    ok("el mismo barrido ya no manda nada", resumio(otraVez) && otraVez.nuevas.length === 0, visto(otraVez));
+    await cancelar(citaDeAna);
+
+    console.log("-- Un nombre que es solo un teléfono");
+    const sinNombre = await pacienteNuevo({ telefono: "573000000000", nombre: "+57 300 000 0000" });
+    ok("el contacto quedó guardado con el teléfono por nombre", sinNombre.nombre === "+57 300 000 0000", sinNombre.nombre);
+    const [otroHueco] = await huecosEnVentana();
+    const suCita = await agendar(otroHueco, sinNombre);
+    const saludo = await barrerYMirar(unDiaAntes(otroHueco));
+    ok("su recordatorio lo saluda como «paciente»",
+      resumio(saludo, { enviados: 1 }) && saludo.nuevas.length === 1 && saludo.nuevas[0].to === "573000000000" &&
+        parametros(saludo.nuevas[0])[0] === "paciente",
+      visto(saludo));
+    await cancelar(suCita);
+
+    console.log("-- Una cita cancelada antes de su hora de envío");
+    const [libre] = await huecosEnVentana();
+    const cancelada = await agendar(libre);
+    ok("se cancela", (await cancelar(cancelada)).status === 200);
+    const trasCancelar = await barrerYMirar(unDiaAntes(libre));
+    ok("no sale nada ni se anota nada",
+      resumio(trasCancelar) && trasCancelar.nuevas.length === 0 && (await filasDeEnvio(cancelada)).length === 0, visto(trasCancelar));
+
+    console.log("-- Una cita movida");
+    const ofrecidos = await huecosEnVentana();
+    const viejo = ofrecidos[0];
+    const nuevo = ofrecidos.find((s) => s.dayIso > viejo.dayIso && s.time !== viejo.time);
+    ok("hay otro día, a otra hora, para moverla", Boolean(nuevo));
+    const movida = await agendar(viejo);
+    const mover = await api(`/api/bookings/${movida}`, { method: "PATCH", body: { action: "reschedule", startUtc: nuevo.startUtc } });
+    ok("se mueve", mover.status === 200, `status=${mover.status} ${JSON.stringify(mover.json)}`);
+    const aLaVieja = await barrerYMirar(unDiaAntes(viejo));
+    ok("a la hora del recordatorio viejo no sale nada", resumio(aLaVieja) && aLaVieja.nuevas.length === 0, visto(aLaVieja));
+    const aLaNueva = await barrerYMirar(unDiaAntes(nuevo));
+    const dichos = parametros(aLaNueva.nuevas[0]);
+    ok("a la del nuevo sale uno, con la hora y la fecha nuevas",
+      resumio(aLaNueva, { enviados: 1 }) && aLaNueva.nuevas.length === 1 &&
+        dichos[2] === horaDicha(nuevo.time) && dichos[3] === fechaDicha(nuevo.dayIso),
+      visto(aLaNueva));
+    const registro = await filasDeEnvio(movida);
+    ok("y queda un solo registro, contra el horario nuevo",
+      registro.length === 1 && registro[0].estado === "enviado" && registro[0].horario === nuevo.startUtc,
+      `${JSON.stringify(registro)} esperaba ${nuevo.startUtc}`);
+    await cancelar(movida);
+
+    console.log("-- Una cita del Laboratorio");
+    const [deLab] = await huecosEnVentana();
+    await sql`INSERT INTO contact (id, organization_id, wa_identity, phone, name)
+      SELECT ${lab.contacto}, organization_id, ${`52100${CORRIDA}`}, ${`52100${CORRIDA}`}, '[Prueba] Laboratorio 070'
+      FROM conversation WHERE id = ${conversationId}`;
+    await sql`INSERT INTO conversation (id, organization_id, contact_id, is_test)
+      SELECT ${lab.hilo}, organization_id, ${lab.contacto}, true FROM conversation WHERE id = ${conversationId}`;
+    await sql`INSERT INTO booking (id, organization_id, source, contact_id, conversation_id, scheduled_at, duration_minutes, is_test)
+      SELECT ${lab.cita}, organization_id, 'ai', ${lab.contacto}, ${lab.hilo}, ${deLab.startUtc}::timestamp, 30, true
+      FROM conversation WHERE id = ${conversationId}`;
+    const delLaboratorio = await barrerYMirar(unDiaAntes(deLab));
+    ok("nunca sale: ni cuenta en el resumen ni deja registro",
+      resumio(delLaboratorio) && delLaboratorio.nuevas.length === 0 && (await filasDeEnvio(lab.cita)).length === 0,
+      visto(delLaboratorio));
+
+    console.log("-- Recordatorios apagados");
+    const [ultimo] = await huecosEnVentana();
+    const apagados = await agendar(ultimo);
+    ok("se apagan", (await guardarAjustes({ activos: false })).status === 200);
+    const sinEncender = await barrerYMirar(unDiaAntes(ultimo));
+    ok("ninguna organización se barre y no sale nada",
+      resumio(sinEncender, { organizaciones: 0 }) && sinEncender.nuevas.length === 0 && (await filasDeEnvio(apagados)).length === 0,
+      visto(sinEncender));
+
+    console.log("-- Un envío que se quedó «enviando», aun con los recordatorios apagados");
+    const [colgado, enCurso] = [`env_e2e_070_viejo_${CORRIDA}`, `env_e2e_070_curso_${CORRIDA}`];
+    await sql`INSERT INTO envio_cita (id, organization_id, booking_id, tipo, minutos_antes, horario, estado, intentos, updated_at)
+      SELECT v.id, b.organization_id, b.id, v.tipo, 0, b.scheduled_at, 'enviando', 1, now() - v.edad::interval
+      FROM booking b, (VALUES (${colgado}, 'cancelacion', '11 minutes'), (${enCurso}, 'reprogramacion', '9 minutes')) AS v(id, tipo, edad)
+      WHERE b.id = ${apagados}`;
+    const lease = await barrerYMirar(Date.now());
+    const trasLease = await filasDeEnvio(apagados);
+    const fila = (id) => trasLease.find((f) => f.id === id);
+    ok("pasados 10 minutos queda incierto/sin_confirmacion, sin reenviarse",
+      lease.status === 200 && lease.nuevas.length === 0 && fila(colgado)?.estado === "incierto" &&
+        fila(colgado).motivo === "sin_confirmacion",
+      `${visto(lease)} ${JSON.stringify(trasLease)}`);
+    ok("y el que aún está dentro del plazo no se toca", fila(enCurso)?.estado === "enviando", JSON.stringify(trasLease));
+  } finally {
+    await borrarEnviosAMano();
+    await sql`DELETE FROM booking WHERE id = ${lab.cita}`;
+    await sql`DELETE FROM conversation WHERE id = ${lab.hilo}`;
+    await sql`DELETE FROM contact WHERE id = ${lab.contacto}`;
+    await borrarAjustesDeA();
+    await limpiarSeccion(creadas, null);
+  }
+}
+
 async function main() {
   if (!(await seccionPreparacion())) return;
   // Cada tarea de la 070 agrega aquí su `await seccionX();`, en orden.
@@ -1025,6 +1267,7 @@ async function main() {
   await seccionSedeOperador();
   await seccionAjustes();
   await seccionAutomaticos();
+  await seccionRecordatorios();
 }
 
 try {
