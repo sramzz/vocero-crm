@@ -97,17 +97,22 @@ export function RecordatoriosDeCita({ booking: b, timezone }: { booking: Booking
 
   if (leido?.id !== b.id) return null;
   const { detalle } = leido;
-  // Encendidos y sin nada que contar, la sección sobra.
-  if (detalle?.recordatoriosActivos && detalle.envios.length === 0) return null;
+  // Que están apagados solo le importa a una cita real que todavía puede recibirlos.
+  const avisaApagados =
+    detalle !== null &&
+    !detalle.recordatoriosActivos &&
+    b.status === "agendada" &&
+    !b.isTest &&
+    Date.parse(b.scheduledAtUtc) > Date.now();
+  // Sin nada que contar, la sección sobra.
+  if (detalle && !avisaApagados && detalle.envios.length === 0) return null;
   return (
     <section className="border-b p-4" aria-label="Recordatorios">
       <p className="kicker mb-2">Recordatorios</p>
       {!detalle && <p className="text-sm text-text-3">No pudimos cargar los recordatorios.</p>}
-      {detalle && !detalle.recordatoriosActivos && (
-        <p className="text-sm text-text-2">Los recordatorios están apagados</p>
-      )}
+      {avisaApagados && <p className="text-sm text-text-2">Los recordatorios están apagados</p>}
       {detalle && detalle.envios.length > 0 && (
-        <ul className={cn("space-y-1.5", !detalle.recordatoriosActivos && "mt-1.5")}>
+        <ul className={cn("space-y-1.5", avisaApagados && "mt-1.5")}>
           {detalle.envios.map((fila) => (
             <li
               key={`${fila.tipo} ${fila.minutosAntes} ${fila.horario}`}
