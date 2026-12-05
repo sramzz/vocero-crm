@@ -389,7 +389,8 @@ describe("070 R04 qué hace con cada decisión", () => {
   });
 
   it("cuenta cada desenlace; lo que otro ya reclamó no cuenta", async () => {
-    const desenlaces = ["enviado", "omitido", "fallido", "incierto", "reintentar", "ya_reclamado"];
+    // `reintentar` al final: tras él, esa organización ya no manda más en este barrido.
+    const desenlaces = ["enviado", "omitido", "fallido", "incierto", "ya_reclamado", "reintentar"];
     citasDe({ org_1: desenlaces.map((estado) => cita(`bk_${estado}`)) });
     envio.enviar.mockImplementation(async ({ bookingId }: { bookingId: string }) => ({
       estado: bookingId.slice(3),
@@ -447,6 +448,39 @@ describe("070 R04 qué hace con cada decisión", () => {
     // En el orden en que vienen: las 40 de A y las 10 primeras de B.
     expect(enviadas().at(-1)).toBe("bk_b_9");
     expect(envio.omitir).toHaveBeenCalledTimes(1);
+  });
+
+  it("una cita que empezó mientras el barrido esperaba a Meta ya no se manda ni se reclama", async () => {
+    const reloj = vi.spyOn(Date, "now").mockReturnValue(AHORA.getTime());
+    // Solo toca el de 1 hora: los otros dos vencieron antes de fijar el horario.
+    citasDe({ org_1: [cita("bk_1", { scheduledAt: en(20) }), cita("bk_2", { scheduledAt: en(40) })] });
+    envio.enviar.mockImplementation(async () => {
+      reloj.mockReturnValue(AHORA.getTime() + 45 * 60_000);
+      return { estado: "enviado", envioId: "env_1" };
+    });
+
+    await expect(barrerRecordatorios(AHORA)).resolves.toEqual({ ...NADA, organizaciones: 1, enviados: 1 });
+    expect(enviadas()).toEqual(["bk_1"]);
+  });
+
+  it("tras un `reintentar` deja de mandar en esa organización, pero anota y sigue con las demás", async () => {
+    base.organizaciones = ["org_1", "org_2"];
+    citasDe({
+      org_1: [cita("bk_1"), cita("bk_2"), cita("bk_insta", { canal: "instagram" })],
+      org_2: [cita("bk_3")],
+    });
+    envio.enviar.mockImplementation(async ({ bookingId }: { bookingId: string }) =>
+      bookingId === "bk_1" ? { estado: "reintentar", envioId: "env_1" } : { estado: "enviado", envioId: "env_2" }
+    );
+
+    await expect(barrerRecordatorios(AHORA)).resolves.toEqual({
+      ...NADA,
+      organizaciones: 2,
+      enviados: 1,
+      reintentar: 1,
+      omitidos: 1,
+    });
+    expect(enviadas()).toEqual(["bk_1", "bk_3"]);
   });
 
   it("si un envío o una anotación revienta, sigue con los demás y no filtra el mensaje del error", async () => {

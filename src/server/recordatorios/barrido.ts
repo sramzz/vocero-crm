@@ -121,7 +121,8 @@ async function barrerOrganizacion(
   organizationId: string,
   ahora: Date,
   resumen: ResumenBarrido,
-  cupo: { envios: number }
+  cupo: { envios: number },
+  transcurrido: () => number
 ) {
   const ajustes = await leerAjustesRecordatorios(organizationId);
   const { activos, minutos, vigentesDesde } = ajustes;
@@ -141,6 +142,8 @@ async function barrerOrganizacion(
   const { citas, envios } = await leerCandidatas(organizationId, ahora, hasta);
   const decisiones = planificarRecordatorios({ ahora, minutos, vigentesDesde, citas, envios });
 
+  // Tras un `reintentar` (WhatsApp sin conectar) los demás de esta organización fallarían igual.
+  let sinConexion = false;
   // Uno por uno: cada envío bloquea su hilo y su cita mientras habla con Meta.
   for (const decision of decisiones) {
     const { bookingId, minutosAntes, horario } = decision;
@@ -152,7 +155,12 @@ async function barrerOrganizacion(
           decision.motivo
         );
         resumen.omitidos++;
-      } else if (cupo.envios > 0) {
+      } else if (sinConexion || cupo.envios <= 0) {
+        continue;
+      } else if (horario.getTime() <= ahora.getTime() + transcurrido()) {
+        // La cita empezó mientras el barrido esperaba a Meta: ya no se manda, ni se reclama.
+        continue;
+      } else {
         cupo.envios--;
         const { estado } = await enviarRecordatorio({
           organizationId,
@@ -164,6 +172,7 @@ async function barrerOrganizacion(
         });
         const cuenta = CUENTA[estado];
         if (cuenta) resumen[cuenta]++;
+        if (estado === "reintentar") sinConexion = true;
       }
     } catch (err) {
       avisarFallo(`organización ${organizationId}, cita ${bookingId}, ${minutosAntes} min`, err);
@@ -193,9 +202,11 @@ export async function barrerRecordatorios(ahora: Date): Promise<ResumenBarrido> 
   }
 
   const cupo = { envios: MAX_ENVIOS_POR_BARRIDO };
+  const inicio = Date.now();
+  const transcurrido = () => Date.now() - inicio;
   for (const { id } of organizaciones) {
     try {
-      await barrerOrganizacion(id, ahora, resumen, cupo);
+      await barrerOrganizacion(id, ahora, resumen, cupo, transcurrido);
     } catch (err) {
       avisarFallo(`organización ${id}`, err);
     }
