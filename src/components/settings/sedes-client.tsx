@@ -191,11 +191,17 @@ function EliminarSede({ sede, cerrar }: { sede: Sede; cerrar: () => void }) {
               )}
             </div>
           )}
-          {(vista.bloqueos.includes("trabajo") || vista.bloqueos.includes("citas")) && (
+          {vista.bloqueos.includes("trabajo") && (
             <p className="text-sm">
-              Hay trabajo o citas pendientes de esta sede: se resuelven al trasladar sus conversaciones
-              (<Link className="font-medium text-primary underline underline-offset-2" href="/inbox">Bandeja</Link>) o
-              al cerrar las <Link className="font-medium text-primary underline underline-offset-2" href="/bookings">citas</Link>.
+              Hay trabajo pendiente de esta sede: se resuelve al trasladar sus conversaciones
+              (<Link className="font-medium text-primary underline underline-offset-2" href="/inbox">Bandeja</Link>).
+            </p>
+          )}
+          {vista.bloqueos.includes("citas") && (
+            <p className="text-sm">
+              Hay citas pendientes en esta sede: cancélalas o ciérralas en{" "}
+              <Link className="font-medium text-primary underline underline-offset-2" href="/bookings">Citas</Link>;
+              si el paciente sigue, agéndalo de nuevo en otra sede. Trasladar la conversación no mueve sus citas.
             </p>
           )}
 

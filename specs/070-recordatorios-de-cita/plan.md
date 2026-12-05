@@ -97,7 +97,7 @@ Prefijos nuevos en `src/lib/db/ids.ts`: `ajustesRecordatorios: "arec"`, `envioCi
 | `PATCH /api/bookings/{id}` | `cancel` y `reschedule` aceptan `notificar?: boolean`. | 200 `{ ok, label?, aviso?: ResultadoEnvio }`. Un aviso fallido NO cambia el 200. |
 | `GET /api/bookings/{id}` | `booking` gana `sede: {id,nombre}\|null`, `tituloMostrado`, `envios: FilaEstadoEnvio[]`, `avisos: {cancelacion, reprogramacion}: DisponibilidadAviso`. | sin cambios |
 | `GET /api/bookings` (lista) | `BookingListItem` gana `sede` y `tituloMostrado`. | sin cambios |
-| `POST /api/bookings` (`kind: session`) | `sedeId?: string \| null`. | 422 `invalid` «Sede no válida» si no es activa de la organización |
+| `POST /api/bookings` (`kind: session`) | `sedeId?: string \| null`. | 422 `invalid_body` «Sede no válida» si no es activa de la organización (`BookingError("invalid")`, mapeo existente de `src/server/agenda/http.ts`) |
 | `PATCH /api/contacts/{id}` | `sinRecordatorios?: boolean`. | sin cambios |
 | `POST /api/bot/bookings` | `recordatoriosAceptados?: boolean`; `false` ⇒ `booking.sin_recordatorios = true`; omitido ⇒ `false`. | sin cambios |
 | `GET /api/bot/profile` | Con AGENDA: `agenda: { recordatorios: { activos: boolean, antes: string[] } }` (p. ej. `["1 semana","1 día","1 hora"]`). | sin cambios |

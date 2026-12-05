@@ -33,8 +33,9 @@ assert(local.has(BASE.hostname), "El arnés necesita una app local");
 assert.equal(process.env.WA_MOCK_ENABLED, "true", "Activa WA_MOCK_ENABLED=true");
 assert.equal(new URL(process.env.META_GRAPH_BASE_URL).pathname, "/api/dev/wa-mock/graph");
 const urlBd = new URL(process.env.DATABASE_URL);
-assert(local.has(urlBd.hostname) && /(_pruebas|\/vocero_069[a-z0-9_]*)$/.test(urlBd.pathname),
-  "La base debe ser local y desechable (_pruebas o vocero_069*)");
+// Las bases por feature de cada worktree (vocero_069, vocero_070…) también son desechables.
+assert(local.has(urlBd.hostname) && /(_pruebas|\/vocero_0\d\d[a-z0-9_]*)$/.test(urlBd.pathname),
+  "La base debe ser local y desechable (_pruebas o vocero_0NN*)");
 
 const PASSWORD = "Temporal-069-bajas";
 const NUMERO = "PN-069-BAJAS";
