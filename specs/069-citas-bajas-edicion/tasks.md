@@ -81,3 +81,17 @@ QA usa dos organizaciones desechables, un propietario, un supervisor y un operad
 ## Cierre
 
 Cada PR ejecuta `pnpm typecheck`, `pnpm lint`, `pnpm test` y `pnpm build`, y el guion E2E de su recorrido. QA registra SHA, actor, pasos, respuesta esperada/observada y evidencia sintética. Cubrir permisos y fallo además del camino feliz. Las casillas pendientes describen trabajo futuro.
+
+## Verificación en Oral 10 · `9dc7817` · 4 de diciembre de 2026
+
+Antes de subir: copias de Oral 10 correctas (PostgreSQL 22:00 UTC y media 22:20 UTC) y una copia de PostgreSQL adicional justo antes del despliegue (`2026-12-05T00-12-43-535Z`). Tejas Trading no se despliega al hacer push: su último despliegue es del 1 de diciembre y queda pendiente de una decisión aparte. Coolify desplegó `9dc7817` a las 19:16 de Bogotá y `/api/health` confirmó el SHA verificado, la Agenda activa y media escribible. La migración 0045 quedó aplicada: `availability.opciones` responde con el conector y el valor de Meet.
+
+Recorrido con la cuenta de propietario de prueba y datos sintéticos (38/38):
+
+- **C09/C10/C05a.** Se cambió «Con Meet» a «Sin Meet», se releyó, el diálogo recibió el nuevo valor y se restauró el original.
+- **C1/C2/C3 con Google real.** En el hilo de prueba del responsable, una cita sin Meet con título, ubicación y descripción respondió 201. Quedó sincronizada, sin enlace, sin enlace pendiente ni entrega. Una cita con Meet generó su enlace de Meet. Al reprogramar la presencial, conservó «Sin Meet» y la sincronización. Las dos se cancelaron y quedaron sin sincronización pendiente. El propietario tomó el hilo para reservar y se lo devolvió a test Operador. No se envió ningún mensaje al contacto. IDs: `bk_prwjsb8axlfx6ki1enn9`, `bk_ormcsndix03vlvee9w53`.
+- **B.** Se creó una P/R de prueba, se cambió solo la pregunta y se conservaron el id y la respuesta. Un campo de otro tipo y una respuesta vacía dieron 422. La entrada se eliminó.
+- **S.** Una sede desechable con cero dependencias se retiró con 200. Repetir el retiro dio 200. La sede desapareció de Ajustes y su nombre quedó reservado (409). La vista previa de «Sede principal» mostró sus dependencias actuales, y la sede no se tocó.
+- **M.** Una cuenta desechable activa dio 409 al intentar eliminarla. Después de desactivarla, siguió visible. Eliminarla dio 200 y repetirlo también. Desapareció de Equipo, reactivarla dio 409 y su inicio de sesión dio 403.
+
+**Pendiente.** C08a y C08b: falta conectar la herramienta de reserva de Nea con `includeGoogleMeet`, `title` y `location`, en su repositorio, y hacer la QA por WhatsApp con el cerebro. Mientras tanto, si Nea omite el campo, se aplica el valor de la organización. Falta también la verificación visual por el equipo de los diálogos de Agendar, Sedes y Equipo en Oral 10, y la promoción a `main` después de la aprobación.
