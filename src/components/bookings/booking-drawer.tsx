@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { CalendarClock, MessageSquareText, Sparkles, Video, X } from "lucide-react";
 import { bookingSegments, hhmm, longDayLabel } from "@/lib/time/calendar";
@@ -55,6 +55,9 @@ export function BookingDrawer({
   const [rescheduling, setRescheduling] = useState(false);
   const [porConfirmar, setPorConfirmar] = useState<CambioDeCita | null>(null);
   const [sinAviso, setSinAviso] = useState<{ id: string; texto: string } | null>(null);
+  const cerrar = useRef<HTMLButtonElement>(null);
+  /** 070: a dónde vuelve el foco cuando se cierre el diálogo de confirmación. */
+  const alCerrarElDialogo = useRef<Element | null>(null);
 
   // Otra cita, otro panel: ni el error ni el selector de horarios se heredan.
   // (La advertencia de un aviso va con el id de su cita.)
@@ -76,6 +79,16 @@ export function BookingDrawer({
     return () => window.removeEventListener("keydown", onKey);
   }, [busy, onClose, porConfirmar]);
 
+  // Se enfoca ya cerrado el diálogo: mientras el panel está inerte nada de él lo recibe.
+  useEffect(() => {
+    const destino = alCerrarElDialogo.current;
+    if (porConfirmar || !destino) return;
+    alCerrarElDialogo.current = null;
+    // Safari no enfoca un botón al hacerle clic: ahí no hay a cuál volver.
+    const sirve = destino instanceof HTMLElement && destino !== document.body && destino.isConnected;
+    (sirve ? destino : cerrar.current)?.focus();
+  }, [porConfirmar]);
+
   async function run(body: Record<string, unknown>): Promise<ActResult> {
     setBusy(true);
     setError(null);
@@ -93,6 +106,8 @@ export function BookingDrawer({
         ? { action: "cancel", notificar }
         : { action: "reschedule", startUtc: cambio.startUtc, notificar }
     );
+    // Hecho el cambio, lo que abrió el diálogo ya no está o ya no viene al caso.
+    if (result.ok) alCerrarElDialogo.current = cerrar.current;
     setPorConfirmar(null);
     if (!result.ok) return;
     const texto = result.aviso ? textoSinAviso(cambio.tipo, result.aviso) : null;
@@ -105,8 +120,12 @@ export function BookingDrawer({
 
   /** Una cita se confirma antes; un bloqueo no tiene a quién avisarle. */
   function pedir(cambio: CambioDeCita) {
-    if (b.kind === "session") setPorConfirmar(cambio);
-    else void aplicar(cambio);
+    if (b.kind !== "session") {
+      void aplicar(cambio);
+      return;
+    }
+    alCerrarElDialogo.current = document.activeElement;
+    setPorConfirmar(cambio);
   }
 
   const segments = bookingSegments(b.scheduledAtUtc, b.durationMinutes, timezone);
@@ -129,14 +148,18 @@ export function BookingDrawer({
         className="fixed inset-0 z-40 bg-overlay md:hidden"
       />
 
+      {/* 070: con el diálogo de confirmación abierto, el panel de debajo no
+          recibe ni el foco ni los clics. */}
       <aside
         role="dialog"
         aria-label={isSession ? bookingTitle(b) : `Bloqueo: ${bookingTitle(b)}`}
+        inert={porConfirmar !== null}
         className="fixed inset-y-0 right-0 z-50 flex w-[min(400px,94vw)] flex-col border-l bg-popover shadow-pop lg:static lg:z-auto lg:w-[360px] lg:shrink-0 lg:shadow-none"
       >
         <header className="flex items-center justify-between border-b px-4 py-3">
           <h3 className="kicker text-text-2">{isSession ? "Cita" : "Bloqueo de horario"}</h3>
           <button
+            ref={cerrar}
             autoFocus
             onClick={onClose}
             aria-label="Cerrar el panel de la cita"
