@@ -212,6 +212,7 @@ export function RecordatoriosCard() {
               <BloquePlantilla
                 key={tipo}
                 tipo={tipo}
+                activos={form.activos}
                 bloque={form.bloques[tipo]}
                 guardado={servidor.guardado}
                 plantillas={plantillas}

@@ -179,6 +179,18 @@ export function estadoDelInterruptor(
   };
 }
 
+/**
+ * Lo que se le dice a quien eligió una plantilla que Meta aún revisa. Con los
+ * recordatorios encendidos, la de recordatorio no se puede guardar así: los
+ * dejaría en pausa sin que nadie lo decidiera (`validarAjustes`).
+ */
+export function avisoDePendiente(tipo: TipoEnvio, activos: boolean): string {
+  if (tipo === "recordatorio" && activos) {
+    return "Meta aún la revisa. Con los recordatorios encendidos se guarda cuando Meta la apruebe; mientras, deja la que tenías o apágalos para dejarla elegida.";
+  }
+  return "Meta aún la revisa. Puedes guardarla ya: no se envía hasta que la apruebe.";
+}
+
 /* ----------------------------------------------------------- vista previa */
 
 /** La cita de ejemplo con que se pinta cada plantilla. */

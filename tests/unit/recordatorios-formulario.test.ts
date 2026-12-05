@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { nombreUnidad, revisarVariables, type TipoEnvio, type VariableCita } from "@/lib/recordatorios";
 import {
   asignacionPara,
+  avisoDePendiente,
   cuerpoDeGuardado,
   errorDeFila,
   errorDeLista,
@@ -390,5 +391,19 @@ describe("lo que se manda al guardar", () => {
     expect(despues.filas).toEqual([{ cantidad: "10", unidad: "minutos" }]);
     expect(despues.bloques.cancelacion).toEqual(escrito.bloques.cancelacion);
     expect(despues.bloques.recordatorio).toEqual({ plantillaId: "tpl_r", variables: MAPEO });
+  });
+});
+
+describe("avisoDePendiente", () => {
+  it("un aviso, o el recordatorio con los recordatorios apagados, se puede guardar ya", () => {
+    const ya = "Meta aún la revisa. Puedes guardarla ya: no se envía hasta que la apruebe.";
+    expect(avisoDePendiente("cancelacion", true)).toBe(ya);
+    expect(avisoDePendiente("reprogramacion", false)).toBe(ya);
+    expect(avisoDePendiente("recordatorio", false)).toBe(ya);
+  });
+
+  it("el recordatorio con los recordatorios encendidos no invita a guardarla: el servidor la rechaza", () => {
+    expect(avisoDePendiente("recordatorio", true)).not.toMatch(/Puedes guardarla ya/);
+    expect(avisoDePendiente("recordatorio", true)).toMatch(/cuando Meta la apruebe/);
   });
 });

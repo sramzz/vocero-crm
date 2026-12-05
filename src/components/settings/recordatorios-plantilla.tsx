@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { ETIQUETA_VARIABLE, type TipoEnvio } from "@/lib/recordatorios";
 import {
   asignacionPara,
+  avisoDePendiente,
   PLANTILLAS_SUGERIDAS,
   sugeridaExistente,
   variablesDe,
@@ -39,6 +40,7 @@ const ESTADO = {
 /** 070 — La plantilla de un tipo de envío: cuál es, qué llena cada variable y cómo queda. */
 export function BloquePlantilla({
   tipo,
+  activos,
   bloque,
   guardado,
   plantillas,
@@ -50,6 +52,8 @@ export function BloquePlantilla({
   onActualizar,
 }: {
   tipo: TipoEnvio;
+  /** Si el formulario deja los recordatorios encendidos. */
+  activos: boolean;
   bloque: Bloque;
   guardado: AjustesGuardados;
   plantillas: TemplateDto[];
@@ -138,9 +142,7 @@ export function BloquePlantilla({
         </figure>
       )}
 
-      {elegida?.status === "pending" && (
-        <p className="text-xs text-text-2">Meta aún la revisa. Puedes guardarla ya: no se envía hasta que la apruebe.</p>
-      )}
+      {elegida?.status === "pending" && <p className="text-xs text-text-2">{avisoDePendiente(tipo, activos)}</p>}
       {elegida?.status === "rejected" && (
         <p className="text-xs text-destructive">Meta la rechazó: elige otra o revísala en Plantillas.</p>
       )}
