@@ -185,11 +185,18 @@ Con los recordatorios encendidos y el hilo de Ana a cargo del propietario.
    queda `omitido/contacto_sin_recordatorios`.
 3. Desmarcarlo ⇒ `false`. El mismo barrido no reenvía ese recordatorio ni toca
    su fila; el de 1 hora sí sale a su hora.
-4. El propietario finaliza la atención y deja de llevar el hilo ⇒ cambiarlo da
+4. Lo que llega tarde no cuenta. Una lectura del contacto pedida antes de
+   guardar y entregada después no deshace lo guardado. Un guardado de Ana que
+   falla cuando ya se mira a otro contacto no cambia su interruptor ni le
+   muestra el error.
+5. Si la lectura del contacto falla, el interruptor queda sin poder tocarse y
+   dice «No pudimos leer este dato» (no «Recibe los que tengas
+   configurados»); con la siguiente lectura buena se habilita.
+6. El propietario finaliza la atención y deja de llevar el hilo ⇒ cambiarlo da
    403 (el mismo permiso que la pausa de la IA); en el panel el interruptor
    vuelve atrás y dice «Solo la persona responsable puede editar este
    contacto».
-5. Al salir, el arnés recupera el hilo, deja la casilla apagada, borra los
+7. Al salir, el arnés recupera el hilo, deja la casilla apagada, borra los
    ajustes de A y cancela la cita.
 
 ## Recordatorios en el detalle de la cita (`seccionRecordatoriosEnCita`)
@@ -204,17 +211,20 @@ una línea por fila y con las horas en la zona del negocio.
    «1 hora antes · Pendiente».
 2. Una cita agendada hoy para el primer hueco libre: la de 1 semana dice «No se
    envió: ya había pasado al agendar».
-3. Con «No enviar recordatorios» y barrido a su hora: «1 hora antes · Omitido:
-   el paciente no los quiere».
-4. La cita movida ya no muestra los del horario anterior. Escritos a mano un
-   recordatorio en `reintentar` y dos avisos: «Pendiente: WhatsApp
-   desconectado, se reintenta», y los avisos al final, en orden: «Aviso de
-   reprogramación · Enviado … · por Operador E2E» y «Aviso de cancelación · No
-   se envió: WhatsApp estaba desconectado · por Operador E2E».
-5. Se quita el de 1 hora de la lista ⇒ «No salió: WhatsApp estaba
+3. Con «No enviar recordatorios», antes de que barra nadie: «1 hora antes · No
+   se enviará: el paciente no los quiere». Barrido a su hora: «1 hora antes ·
+   Omitido: el paciente no los quiere».
+4. La cita movida ya no muestra los del horario anterior. Si Meta rechaza la
+   plantilla, lo que viene dice «En pausa: La plantilla «recordatorio_cita» aún
+   no está aprobada por Meta» (después se vuelve a aprobar).
+5. Escritos a mano un recordatorio en `reintentar` y dos avisos: «Pendiente:
+   WhatsApp desconectado, se reintenta», y los avisos al final, en orden:
+   «Aviso de reprogramación · Enviado … · por Operador E2E» y «Aviso de
+   cancelación · No se envió: WhatsApp estaba desconectado · por Operador E2E».
+6. Se quita el de 1 hora de la lista ⇒ «No salió: WhatsApp estaba
    desconectado».
-6. Cancelada, no queda nada pendiente: solo lo registrado. Con los
-   recordatorios apagados, una cita sin registros no tiene filas ni muestra la
-   sección.
-7. Al salir, el arnés borra las filas escritas a mano, borra los ajustes de A y
+7. Cancelada, no queda nada pendiente: solo lo registrado. Con los
+   recordatorios apagados, una cita nueva dice «1 día antes · En pausa: los
+   recordatorios están apagados»; cancelada y sin registros, no tiene filas.
+8. Al salir, el arnés borra las filas escritas a mano, borra los ajustes de A y
    cancela las citas.

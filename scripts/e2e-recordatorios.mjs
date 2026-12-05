@@ -203,6 +203,11 @@ async function huecos(quien = req) {
   return avail.filter((s) => s.dayIso > hoy);
 }
 const detalle = async (id, quien = req) => (await api(`/api/bookings/${id}`, {}, quien)).json?.booking ?? null;
+/**
+ * Las citas de un día, como las pide el calendario. El listado sin rango se corta
+ * a las 200 más lejanas, y las canceladas de corridas anteriores lo llenan.
+ */
+const citasDelDia = async (dia) => (await api(`/api/bookings?from=${dia}&to=${dia}`)).json?.bookings ?? [];
 
 /**
  * La organización B de control (patrón de e2e-bajas): una cuenta creada en A y
@@ -324,7 +329,7 @@ async function seccionSede() {
     ok("el título mostrado termina en « · Norte»",
       Boolean(citaNorte?.tituloMostrado?.startsWith("Cita — ") && citaNorte.tituloMostrado.endsWith(" · Norte")),
       citaNorte?.tituloMostrado);
-    const enLista = ((await api("/api/bookings")).json?.bookings ?? []).find((c) => c.id === citaNorte?.id);
+    const enLista = (await citasDelDia(diaDelNegocio(citaNorte?.scheduledAtUtc))).find((c) => c.id === citaNorte?.id);
     ok("la lista trae la misma sede y el mismo título",
       enLista?.sede?.nombre === "Norte" && enLista.tituloMostrado === citaNorte?.tituloMostrado);
     ok("la cita cuenta para la baja de Norte aunque el contacto sea de Centro",
@@ -1295,6 +1300,109 @@ async function tocarBaja(pagina, interruptor) {
   return { status: respuesta.status(), enviado: respuesta.request().postDataJSON() };
 }
 
+/** Ana escribe otra vez: el hilo abierto relee su panel en vivo. */
+const escribeAna = (motivo) => api("/api/dev/wa-mock/inbound", {
+  method: "POST",
+  body: { phoneNumberId: PN, from: ANA.telefono, name: ANA.nombre, text: `Hola (${motivo} ${CORRIDA})`,
+    waMessageId: `wamid.e2e.070.baja.${motivo}.${CORRIDA}` },
+});
+
+/**
+ * Retiene la primera petición de ese método al contacto de Ana hasta `soltar()`.
+ * `responder` decide qué recibe la página; se llama al interceptarla.
+ */
+async function retenerDeAna(pagina, metodo, responder) {
+  const esDeAna = (url) => url.pathname === `/api/contacts/${contactId}`;
+  let soltar;
+  let tomada = false;
+  const permiso = new Promise((r) => (soltar = r));
+  await pagina.route(esDeAna, async (route) => {
+    if (tomada || route.request().method() !== metodo) return route.continue();
+    tomada = true;
+    const entregar = await responder(route);
+    await permiso;
+    await entregar();
+  });
+  return {
+    interceptada: () => until(async () => tomada, 30000),
+    soltar,
+    quitar: () => pagina.unroute(esDeAna),
+  };
+}
+
+/** Lo que el panel hace cuando la lectura falla o las respuestas llegan tarde. */
+async function bajaSinCarreras(pagina) {
+  const interruptor = pagina.getByRole("switch", { name: "No enviar recordatorios" });
+  const marcado = () => interruptor.getAttribute("aria-checked");
+
+  console.log("-- Una lectura pedida antes de guardar no deshace lo guardado");
+  await abrirBaja(pagina, contactId);
+  await sleep(1500);
+  const lecturaVieja = await retenerDeAna(pagina, "GET", async (route) => {
+    const antes = await route.fetch();
+    return () => route.fulfill({ response: antes });
+  });
+  await escribeAna("lectura");
+  ok("queda retenida una lectura anterior al cambio", await lecturaVieja.interceptada());
+  const guardado = await tocarBaja(pagina, interruptor);
+  await sleep(1500);
+  lecturaVieja.soltar();
+  await sleep(1000);
+  ok("cuando llega, el interruptor sigue como se guardó",
+    guardado.status === 200 && (await marcado()) === "true" && (await bajaDeAna()) === true,
+    `status=${guardado.status} checked=${await marcado()}`);
+  await lecturaVieja.quitar();
+  await guardarBajaDeAna(false);
+
+  console.log("-- Un guardado que falla tarde no toca el panel de otro contacto");
+  const otro = await pacienteNuevo({ telefono: "573000000007", nombre: "Beto Prueba" });
+  await api(`/api/contacts/${otro.contactId}`, { method: "PATCH", body: { sinRecordatorios: true } });
+  try {
+    await abrirBaja(pagina, contactId);
+    const guardadoLento = await retenerDeAna(pagina, "PATCH", async (route) => () => route.fulfill({
+      status: 403, contentType: "application/json",
+      body: JSON.stringify({ error: { code: "forbidden", message: "No se pudo guardar lo de Ana" } }),
+    }));
+    await interruptor.click();
+    ok("el guardado de Ana queda en el aire", await guardadoLento.interceptada());
+    await pagina.getByRole("listitem").getByRole("button").filter({ hasText: otro.nombre }).first().click();
+    ok("al pasar a otro contacto se ve lo suyo y se deja tocar",
+      await until(async () => (await marcado()) === "true" && (await interruptor.isEnabled()), 15000),
+      `checked=${await marcado()} enabled=${await interruptor.isEnabled()}`);
+    guardadoLento.soltar();
+    await sleep(1000);
+    ok("el fallo de Ana no aparece ni cambia el interruptor del otro",
+      (await marcado()) === "true" && (await pagina.getByText("No se pudo guardar lo de Ana").count()) === 0,
+      `checked=${await marcado()}`);
+    await guardadoLento.quitar();
+  } finally {
+    await api(`/api/contacts/${otro.contactId}`, { method: "PATCH", body: { sinRecordatorios: false } });
+  }
+
+  console.log("-- Sin poder leer el contacto, el interruptor no inventa su estado");
+  const lecturaDeAna = (url) => url.pathname === `/api/contacts/${contactId}`;
+  await pagina.route(lecturaDeAna, (route) => route.request().method() !== "GET" ? route.continue()
+    : route.fulfill({ status: 500, contentType: "application/json", body: '{"error":{"code":"internal","message":"x"}}' }));
+  await pagina.goto(`${BASE}/inbox?contact=${contactId}`, { waitUntil: "domcontentloaded", timeout: 90000 });
+  // Las notas se habilitan cuando la carga del panel ya terminó, bien o mal.
+  const notas = pagina.getByPlaceholder("Lo fijo del cliente", { exact: false });
+  const cargado = await until(async () => {
+    if (await notas.isVisible()) return notas.isEnabled();
+    await pagina.getByRole("button", { name: "Mostrar detalles" }).click({ timeout: 2000 });
+    return false;
+  }, 90000);
+  ok("el interruptor queda sin poder tocarse y no dice que los recibe",
+    cargado && (await interruptor.isDisabled()) &&
+      (await pagina.getByText("Recibe los que tengas configurados").count()) === 0 &&
+      (await seVe(pagina.getByText("No pudimos leer este dato"), 5000)),
+    `cargado=${cargado} disabled=${await interruptor.isDisabled()}`);
+  await capturar(pagina, "r06-panel-sin-leer");
+  await pagina.unroute(lecturaDeAna);
+  await escribeAna("relectura");
+  ok("con la siguiente lectura buena se habilita",
+    await until(async () => (await interruptor.isEnabled()) && (await marcado()) === "false", 20000));
+}
+
 async function seccionContactoSinRecordatorios() {
   console.log("== 070: contacto sin recordatorios ==");
   const creadas = [];
@@ -1343,6 +1451,8 @@ async function seccionContactoSinRecordatorios() {
     ok("el siguiente, el de 1 hora, sí sale",
       resumio(siguiente, { enviados: 1 }) && siguiente.nuevas.length === 1 && siguiente.nuevas[0].to === ANA.telefono,
       visto(siguiente));
+
+    await bajaSinCarreras(pagina);
 
     console.log("-- Sin el hilo a cargo no se puede cambiar");
     const soltado = await cambiarTrabajoDeAna({ accion: "finalizar" });
@@ -1440,7 +1550,7 @@ async function seccionRecordatoriosEnCita() {
       resumio(barrido, { enviados: 1 }) && son(tras, "1 semana:ya_pasado/al_agendar", "1 día:enviado", "1 hora:pendiente") &&
         Math.abs(Date.parse(tras[1].enviadoAt) - Date.now()) < 120_000,
       `${visto(barrido)} ${JSON.stringify(tras)}`);
-    const enLista = ((await api("/api/bookings")).json?.bookings ?? []).find((c) => c.id === cita);
+    const enLista = (await citasDelDia(hueco.dayIso)).find((c) => c.id === cita);
     ok("la lista de citas no los carga", Boolean(enLista) && !("envios" in enLista), JSON.stringify(Object.keys(enLista ?? {})));
 
     let vista = await verRecordatorios(pagina, hueco);
@@ -1464,6 +1574,15 @@ async function seccionRecordatoriosEnCita() {
 
     console.log("-- Omitido porque el paciente no los quiere");
     await guardarBajaDeAna(true);
+    const anticipado = await enviosDe(cita);
+    ok("antes de que barra, el de 1 hora ya no se anuncia como pendiente",
+      son(anticipado, "1 semana:ya_pasado/al_agendar", "1 día:enviado", "1 hora:no_se_enviara/contacto_sin_recordatorios"),
+      enBreve(anticipado));
+    vista = await verRecordatorios(pagina, hueco);
+    ok("el detalle dice «No se enviará: el paciente no los quiere»",
+      vista.lineas[2] === "1 hora antes · No se enviará: el paciente no los quiere", JSON.stringify(vista.lineas));
+    await vista.seccion.scrollIntoViewIfNeeded();
+    await capturar(pagina, "r07-detalle-no-se-enviara");
     const sinQuererlos = await barrerYMirar(Date.parse(hueco.startUtc) - HORA / 2);
     const omitido = await enviosDe(cita);
     ok("el de 1 hora queda omitido con su motivo",
@@ -1483,6 +1602,18 @@ async function seccionRecordatoriosEnCita() {
       mover.status === 200 && son(movida, "1 semana:ya_pasado/al_agendar", "1 día:pendiente", "1 hora:pendiente") &&
         movida.every((f) => f.horario === nuevo.startUtc),
       `status=${mover.status} ${JSON.stringify(movida)}`);
+
+    console.log("-- La plantilla deja de estar aprobada");
+    const sinAprobar = "La plantilla «recordatorio_cita» aún no está aprobada por Meta";
+    ok("Meta la rechaza", await rechazarPlantilla(PLANTILLA_RECORDATORIO.name));
+    const enPausa = await enviosDe(cita);
+    ok("lo que viene queda en pausa con ese motivo",
+      son(enPausa, "1 semana:ya_pasado/al_agendar", `1 día:en_pausa/${sinAprobar}`, `1 hora:en_pausa/${sinAprobar}`),
+      enBreve(enPausa));
+    vista = await verRecordatorios(pagina, nuevo);
+    ok("el detalle lo explica", vista.lineas[1] === `1 día antes · En pausa: ${sinAprobar}`, JSON.stringify(vista.lineas));
+    ok("Meta la vuelve a aprobar", await aprobarPlantilla(PLANTILLA_RECORDATORIO.name));
+
     const [propietario] = await sql`SELECT id, name FROM "user" WHERE email = 'e2e@vocero.test'`;
     await anotarEnvioAMano(cita, { nombre: "espera", tipo: "recordatorio", minutos: 60, estado: "reintentar", motivo: "not_connected" });
     await anotarEnvioAMano(cita, {
@@ -1528,10 +1659,20 @@ async function seccionRecordatoriosEnCita() {
     const [libre] = await huecosEnVentana();
     const sinNada = await agendarCita(creadas, libre);
     ok("se apagan", (await guardarAjustes({ activos: false })).status === 200);
-    ok("apagados, una cita sin registros no tiene filas", son(await enviosDe(sinNada)), enBreve(await enviosDe(sinNada)));
+    const apagadas = await enviosDe(sinNada);
+    ok("apagados, lo que viene queda en pausa",
+      son(apagadas, "1 semana:ya_pasado/al_agendar", "1 día:en_pausa/recordatorios_apagados"), enBreve(apagadas));
     vista = await verRecordatorios(pagina, libre);
-    ok("y su detalle no muestra la sección",
-      (await vista.panel.getByRole("button", { name: "Cancelar cita" }).isVisible()) && (await vista.seccion.count()) === 0);
+    const pausadas = [
+      "1 semana antes · No se envió: ya había pasado al agendar",
+      "1 día antes · En pausa: los recordatorios están apagados",
+    ];
+    ok("el detalle dice «En pausa: los recordatorios están apagados»",
+      JSON.stringify(vista.lineas) === JSON.stringify(pausadas), JSON.stringify(vista.lineas));
+    await vista.seccion.scrollIntoViewIfNeeded();
+    await capturar(pagina, "r07-detalle-en-pausa");
+    await cancelarCita(sinNada);
+    ok("cancelada y sin registros, no le queda ninguna fila", son(await enviosDe(sinNada)), enBreve(await enviosDe(sinNada)));
   } finally {
     await pagina.close();
     await borrarEnviosAMano();
