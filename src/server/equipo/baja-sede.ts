@@ -1,4 +1,4 @@
-import { and, count, eq, exists, gt, inArray, isNull, ne, not } from "drizzle-orm";
+import { and, count, eq, exists, gt, inArray, isNull, ne, not, sql } from "drizzle-orm";
 import { politicaDelRol } from "@/lib/auth/capacidades";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
@@ -99,9 +99,11 @@ export async function dependenciasDeSede(
         isNull(tramoConversacion.cerradoAt)))
       .where(scoped(trabajoConversacion.organizationId, organizationId,
         ne(trabajoConversacion.estado, "finalizado"), eq(tramoConversacion.sedeId, sedeId))),
+    // 070: manda la sede de la cita; las que no la tienen, la de su contacto.
     db.select({ total: count() }).from(booking)
       .innerJoin(contact, eq(contact.id, booking.contactId))
-      .where(scoped(booking.organizationId, organizationId, eq(contact.sedeId, sedeId),
+      .where(scoped(booking.organizationId, organizationId,
+        eq(sql`coalesce(${booking.sedeId}, ${contact.sedeId})`, sedeId),
         eq(booking.kind, "session"), eq(booking.status, "agendada"), gt(booking.scheduledAt, ahora))),
     db.select({ id: sede.id, nombre: sede.nombre }).from(sede)
       .where(scoped(sede.organizationId, organizationId, isNull(sede.retiradaAt)))

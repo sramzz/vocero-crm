@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { politicaDelRol, tieneCapacidad } from "@/lib/auth/capacidades";
+import { schema } from "@/lib/db";
 import { accesoDeSesion } from "@/server/auth/on-signup";
-import { calcularBloqueos, type DependenciasSede } from "@/server/equipo/baja-sede";
+import { calcularBloqueos, dependenciasDeSede, type DependenciasSede } from "@/server/equipo/baja-sede";
 
 const { requireSession, retirarSede, vistaPreviaBajaSede, retirarMiembro, cambiarSedeContactoSinHilo } = vi.hoisted(() => ({
   requireSession: vi.fn(), retirarSede: vi.fn(), vistaPreviaBajaSede: vi.fn(),
@@ -196,6 +199,41 @@ describe("PATCH /api/contacts/{id}/sede (S03a)", () => {
     cambiarSedeContactoSinHilo.mockResolvedValueOnce({ estado: "ok", sedeId: "s", movido: true });
     expect((await PATCH(peticion("PATCH", { sedeId: "s" }), ctx)).status).toBe(200);
     expect((await PATCH(peticion("PATCH", {}), ctx)).status).toBe(422);
+  });
+});
+
+describe("070 — las citas pendientes que bloquean el retiro", () => {
+  /** Ejecutor de mentira: filas por tabla y el WHERE del conteo de citas. */
+  function ejecutor() {
+    const captura: { whereCitas?: SQL } = {};
+    const db = {
+      select: () => {
+        let tabla: unknown;
+        const c: Record<string, unknown> = {};
+        c.from = (t: unknown) => { tabla = t; return c; };
+        for (const paso of ["innerJoin", "leftJoin", "orderBy", "limit"]) c[paso] = () => c;
+        c.where = (w: SQL) => {
+          if (tabla === schema.booking) captura.whereCitas = w;
+          return c;
+        };
+        c.then = (resuelve: (filas: unknown[]) => unknown) => resuelve(
+          tabla === schema.sede ? [{ id: "sede_norte", nombre: "Norte", predeterminada: false, retiradaAt: null }]
+            : tabla === schema.booking ? [{ total: 2 }] : []
+        );
+        return c;
+      },
+    };
+    return { db: db as unknown as Parameters<typeof dependenciasDeSede>[0], captura };
+  }
+
+  it("cuentan por la sede de la cita y, sin ella, por la del contacto", async () => {
+    const { db, captura } = ejecutor();
+    const dependencias = await dependenciasDeSede(db, "org", "sede_norte");
+    const consulta = new PgDialect().sqlToQuery(captura.whereCitas!);
+    expect(consulta.sql).toContain('coalesce("booking"."sede_id", "contact"."sede_id") = $');
+    expect(consulta.params).toContain("sede_norte");
+    expect(dependencias?.conteos.citasPendientes).toBe(2);
+    expect(dependencias?.bloqueos).toContain("citas");
   });
 });
 
