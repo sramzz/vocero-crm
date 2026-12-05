@@ -1107,15 +1107,16 @@ async function encenderRecordatorios() {
 /** Las filas de `envio_cita` escritas a mano: si quedaran `enviando`, un barrido posterior las contaría al vencer su plazo. */
 const borrarEnviosAMano = () => sql`DELETE FROM envio_cita WHERE id LIKE 'env_e2e_070_%'`;
 
-/** `recordatorio_cita` aprobada: suele quedar así de `seccionAjustes`, pero esta sección se sostiene sola. */
-async function plantillaRecordatorioAprobada() {
+/** La plantilla sugerida, aprobada: puede quedar así de una sección anterior, pero cada una se sostiene sola. */
+async function plantillaAprobada({ name, body }) {
   const actual = ((await api("/api/templates")).json?.templates ?? [])
-    .find((t) => t.name === PLANTILLA_RECORDATORIO.name && t.language === "es");
-  if (actual?.status === "approved" && actual.body === PLANTILLA_RECORDATORIO.body) return actual.id;
-  const id = await crearPlantilla(PLANTILLA_RECORDATORIO);
-  if (!(await aprobarPlantilla(PLANTILLA_RECORDATORIO.name))) throw new Error("no se aprobó recordatorio_cita");
+    .find((t) => t.name === name && t.language === "es");
+  if (actual?.status === "approved" && actual.body === body) return actual.id;
+  const id = await crearPlantilla({ name, body });
+  if (!(await aprobarPlantilla(name))) throw new Error(`no se aprobó ${name}`);
   return id;
 }
+const plantillaRecordatorioAprobada = () => plantillaAprobada(PLANTILLA_RECORDATORIO);
 
 /** Un contacto nuevo escribe y el propietario toma su hilo, para poder agendarle. */
 async function pacienteNuevo({ telefono, nombre }) {
@@ -2128,6 +2129,163 @@ async function seccionPantallaRecordatorios() {
   }
 }
 
+/** Las dos plantillas de aviso aprobadas y asignadas. Los recordatorios quedan apagados: avisar no depende de ellos. */
+async function configurarAvisos() {
+  return guardarAjustes({
+    plantillaCancelacionId: await plantillaAprobada(PLANTILLA_CANCELACION),
+    variablesCancelacion: PLANTILLA_CANCELACION.variables,
+    plantillaReprogramacionId: await plantillaAprobada(PLANTILLA_REPROGRAMACION),
+    variablesReprogramacion: PLANTILLA_REPROGRAMACION.variables,
+  });
+}
+const cambiarCita = (id, body, quien) => api(`/api/bookings/${id}`, { method: "PATCH", body }, quien);
+/** Hace algo y devuelve su respuesta junto con las plantillas que salieron mientras. */
+async function yMirarAvisos(hacer) {
+  const antes = (await plantillasDelOutbox()).length;
+  const r = await hacer();
+  return { ...r, nuevas: (await plantillasDelOutbox()).slice(antes) };
+}
+const avisado = (r) => `status=${r.status} ${JSON.stringify(r.json)} salió=${JSON.stringify(r.nuevas.map((m) => m.body))}`;
+/** Un aviso a Ana con la plantilla dada: `[nombre, hora, fecha]` del hueco. */
+const esAvisoDe = (envios, plantilla, hueco) =>
+  envios.length === 1 && envios[0].to === ANA.telefono && envios[0].body.template.name === plantilla.name &&
+  JSON.stringify(parametros(envios[0])) === JSON.stringify([ANA.nombre, horaDicha(hueco.time), fechaDicha(hueco.dayIso)]);
+const SIN_PLANTILLA = "Elige la plantilla en Ajustes → Agenda → Recordatorios";
+const DEL_LABORATORIO = "Cita del Laboratorio: no se avisa por WhatsApp";
+
+/** El paciente, el hilo y una cita del Laboratorio, escritos a mano. */
+async function citaDeLaboratorio(etiqueta, hueco) {
+  const marca = `${etiqueta}_${CORRIDA}`;
+  const lab = { contacto: `ct_lab_070_${marca}`, hilo: `cv_lab_070_${marca}`, cita: `bk_lab_070_${marca}` };
+  const wa = `52${etiqueta.length}${CORRIDA}`;
+  await sql`INSERT INTO contact (id, organization_id, wa_identity, phone, name)
+    SELECT ${lab.contacto}, organization_id, ${wa}, ${wa}, '[Prueba] Laboratorio 070'
+    FROM conversation WHERE id = ${conversationId}`;
+  await sql`INSERT INTO conversation (id, organization_id, contact_id, is_test)
+    SELECT ${lab.hilo}, organization_id, ${lab.contacto}, true FROM conversation WHERE id = ${conversationId}`;
+  await sql`INSERT INTO booking (id, organization_id, source, contact_id, conversation_id, scheduled_at, duration_minutes, is_test)
+    SELECT ${lab.cita}, organization_id, 'ai', ${lab.contacto}, ${lab.hilo}, ${hueco.startUtc}::timestamp, 30, true
+    FROM conversation WHERE id = ${conversationId}`;
+  const borrar = async () => {
+    await sql`DELETE FROM booking WHERE id = ${lab.cita}`;
+    await sql`DELETE FROM conversation WHERE id = ${lab.hilo}`;
+    await sql`DELETE FROM contact WHERE id = ${lab.contacto}`;
+  };
+  return { ...lab, borrar };
+}
+
+async function seccionAvisos() {
+  console.log("== 070: avisar al cancelar o mover (API) ==");
+  const creadas = [];
+  let operador = null;
+  let lab = null;
+  try {
+    await borrarAjustesDeA();
+    await ponerHiloDeAnaEnCentro();
+    const configurados = await configurarAvisos();
+    ok("plantillas de aviso asignadas, con los recordatorios apagados",
+      configurados.status === 200 && configurados.json.ajustes.activos === false,
+      `status=${configurados.status} ${JSON.stringify(configurados.json)}`);
+
+    console.log("-- Cancelar y notificar");
+    const [primero] = await huecos();
+    const cancelada = await agendarCita(creadas, primero);
+    const ofrece = (await detalle(cancelada))?.avisos;
+    const disponible = { disponible: true, motivo: null };
+    ok("el detalle dice que se puede avisar de cancelar y de mover",
+      JSON.stringify(ofrece) === JSON.stringify({ cancelacion: disponible, reprogramacion: disponible }), JSON.stringify(ofrece));
+    const cancelar = await yMirarAvisos(() => cambiarCita(cancelada, { action: "cancel", notificar: true }));
+    ok("cancelar con notificar ⇒ 200 y aviso enviado",
+      cancelar.status === 200 && cancelar.json?.ok === true && cancelar.json.aviso?.estado === "enviado", avisado(cancelar));
+    ok("sale cita_cancelada con su nombre, hora y fecha", esAvisoDe(cancelar.nuevas, PLANTILLA_CANCELACION, primero), avisado(cancelar));
+    const repetido = await yMirarAvisos(() => cambiarCita(cancelada, { action: "cancel", notificar: true }));
+    ok("repetir el PATCH ⇒ 200 y ningún aviso más",
+      repetido.status === 200 && repetido.json?.aviso?.estado === "ya_reclamado" &&
+        repetido.json.aviso.motivo === "ya_avisado" && repetido.nuevas.length === 0, avisado(repetido));
+    const [propietario] = await sql`SELECT id, name FROM "user" WHERE email = 'e2e@vocero.test'`;
+    const registrado = (await enviosDe(cancelada))?.filter((f) => f.tipo === "cancelacion");
+    ok("el detalle guarda un solo aviso, con quien lo disparó",
+      registrado?.length === 1 && registrado[0].estado === "enviado" && registrado[0].actorNombre === propietario.name,
+      JSON.stringify(registrado));
+    const [mensaje] = await sql`SELECT origin, direction, author_user_id FROM message WHERE id = ${cancelar.json?.aviso?.messageId ?? ""}`;
+    ok("en el hilo queda como automático, sin autor",
+      mensaje?.origin === "automatico" && mensaje.direction === "out" && mensaje.author_user_id === null,
+      JSON.stringify(mensaje));
+
+    console.log("-- Mover y notificar");
+    const [a, b, c] = await huecos();
+    const movida = await agendarCita(creadas, a);
+    const mover = await yMirarAvisos(() => cambiarCita(movida, { action: "reschedule", startUtc: b.startUtc, notificar: true }));
+    ok("mover con notificar ⇒ 200 con la etiqueta y aviso enviado",
+      mover.status === 200 && Boolean(mover.json?.label) && mover.json.aviso?.estado === "enviado", avisado(mover));
+    ok("sale cita_reprogramada con la hora y la fecha nuevas", esAvisoDe(mover.nuevas, PLANTILLA_REPROGRAMACION, b), avisado(mover));
+    const callada = await yMirarAvisos(() => cambiarCita(movida, { action: "reschedule", startUtc: c.startUtc, notificar: false }));
+    const sinDecirlo = await yMirarAvisos(() => cambiarCita(movida, { action: "reschedule", startUtc: a.startUtc }));
+    ok("sin notificar (false u omitido) no sale nada ni viene `aviso`",
+      [callada, sinDecirlo].every((r) => r.status === 200 && !("aviso" in r.json) && r.nuevas.length === 0),
+      `${avisado(callada)} / ${avisado(sinDecirlo)}`);
+    const vuelta = await yMirarAvisos(() => cambiarCita(movida, { action: "reschedule", startUtc: b.startUtc, notificar: true }));
+    ok("volver a un horario ya avisado ⇒ se mueve, y no sale un segundo aviso",
+      vuelta.status === 200 && vuelta.json?.aviso?.estado === "ya_reclamado" && vuelta.json.aviso.motivo === "ya_avisado" &&
+        vuelta.nuevas.length === 0 && (await detalle(movida))?.scheduledAtUtc === b.startUtc, avisado(vuelta));
+
+    console.log("-- El propietario cancela una cita de un hilo que no lleva");
+    const [libre] = await huecos();
+    const ajena = await agendarCita(creadas, libre);
+    operador = await crearOperador({ nombre: "Nora", red: 74, sedeIds: [sedes.centro] });
+    await api("/api/presencia", { method: "PUT", body: { sessionId: randomUUID(), accion: "conectar" } }, operador.sesion.request);
+    const asignado = await cambiarTrabajoDeAna({ accion: "asignar", memberId: operador.memberId });
+    ok("el hilo de Ana pasa a una operadora", asignado.status === 200 && (await hiloDeAna())?.trabajo?.propio === false,
+      `status=${asignado.status} ${JSON.stringify((await hiloDeAna())?.trabajo)}`);
+    const porElPropietario = await yMirarAvisos(() => cambiarCita(ajena, { action: "cancel", notificar: true }));
+    ok("el aviso sale igual",
+      porElPropietario.status === 200 && porElPropietario.json?.aviso?.estado === "enviado" &&
+        esAvisoDe(porElPropietario.nuevas, PLANTILLA_CANCELACION, libre), avisado(porElPropietario));
+    ok("el propietario recupera el hilo", (await tomarHiloDeAna()).status === 200);
+
+    console.log("-- Sin plantilla de cancelación");
+    ok("se quita", (await guardarAjustes({ plantillaCancelacionId: null, variablesCancelacion: [] })).status === 200);
+    const [otro] = await huecos();
+    const sinPlantilla = await agendarCita(creadas, otro);
+    const falta = (await detalle(sinPlantilla))?.avisos;
+    ok("el detalle dice por qué no se puede avisar de la cancelación, y de mover sí",
+      falta?.cancelacion.disponible === false && falta.cancelacion.motivo === SIN_PLANTILLA && falta.reprogramacion.disponible,
+      JSON.stringify(falta));
+    const igual = await yMirarAvisos(() => cambiarCita(sinPlantilla, { action: "cancel", notificar: true }));
+    ok("la cita se cancela igual y el aviso no sale",
+      igual.status === 200 && igual.json?.aviso?.estado === "omitido" && igual.json.aviso.motivo === "plantilla_no_lista" &&
+        igual.nuevas.length === 0 && (await detalle(sinPlantilla))?.status === "cancelada", avisado(igual));
+    ok("y el detalle lo deja anotado",
+      (await enviosDe(sinPlantilla))?.some((f) => f.tipo === "cancelacion" && f.estado === "omitido" && f.motivo === "plantilla_no_lista"),
+      enBreve(await enviosDe(sinPlantilla)));
+
+    console.log("-- Una cita del Laboratorio");
+    ok("se vuelve a asignar la de cancelación", (await configurarAvisos()).status === 200);
+    const [deLab] = await huecos();
+    lab = await citaDeLaboratorio("api", deLab);
+    const delLab = (await detalle(lab.cita))?.avisos;
+    ok("el detalle no ofrece avisar",
+      delLab?.cancelacion.motivo === DEL_LABORATORIO && delLab.reprogramacion.motivo === DEL_LABORATORIO, JSON.stringify(delLab));
+    const enPrueba = await yMirarAvisos(() => cambiarCita(lab.cita, { action: "cancel", notificar: true }));
+    ok("aunque se pida, no sale nada ni queda registro",
+      enPrueba.status === 200 && enPrueba.json?.aviso?.motivo === "cita_de_prueba" && enPrueba.nuevas.length === 0 &&
+        (await filasDeEnvio(lab.cita)).length === 0, avisado(enPrueba));
+
+    const malo = await cambiarCita(movida, { action: "cancel", notificar: "sí" });
+    ok("`notificar` que no es booleano ⇒ 422", malo.status === 422, `status=${malo.status}`);
+  } finally {
+    await lab?.borrar();
+    if (operador) {
+      await tomarHiloDeAna();
+      await operador.sesion.close();
+      const estados = await retirarOperador(operador.memberId);
+      ok("la operadora sale del equipo", estados.every((s) => s === 200), estados.join(" "));
+    }
+    await borrarAjustesDeA();
+    await limpiarSeccion(creadas, null);
+  }
+}
+
 async function main() {
   if (!(await seccionPreparacion())) return;
   // Cada tarea de la 070 agrega aquí su `await seccionX();`, en orden.
@@ -2140,6 +2298,7 @@ async function main() {
   await seccionContactoSinRecordatorios();
   await seccionRecordatoriosEnCita();
   await seccionPantallaRecordatorios();
+  await seccionAvisos();
 }
 
 try {

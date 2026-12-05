@@ -27,6 +27,7 @@ const state = vi.hoisted(() => ({
   sedes: [] as { id: string; nombre: string; predeterminada: boolean }[],
   lecturasDeSedes: [] as string[],
   lecturasDeEnvios: [] as string[][],
+  lecturasDeAvisos: [] as string[][],
   actor: {
     userId: "usr_1",
     memberId: "mem_1",
@@ -64,6 +65,15 @@ vi.mock("@/server/recordatorios/estado", () => ({
   enviosDeCita: async (organizationId: string, bookingId: string) => {
     state.lecturasDeEnvios.push([organizationId, bookingId]);
     return { recordatoriosActivos: false, envios: [{ tipo: "recordatorio", antes: "1 día", estado: "enviado" }] };
+  },
+}));
+
+// 070: y a quién se le puede avisar al cancelar o mover.
+vi.mock("@/server/recordatorios/avisos", () => ({
+  disponibilidadDeAvisos: async (organizationId: string, bookingId: string) => {
+    state.lecturasDeAvisos.push([organizationId, bookingId]);
+    const disponible = { disponible: true, motivo: null };
+    return { cancelacion: disponible, reprogramacion: disponible };
   },
 }));
 
@@ -165,6 +175,7 @@ beforeEach(() => {
   state.sedes = [];
   state.lecturasDeSedes = [];
   state.lecturasDeEnvios = [];
+  state.lecturasDeAvisos = [];
   state.actor = {
     userId: "usr_1",
     memberId: "mem_1",
@@ -317,11 +328,16 @@ describe("GET /api/bookings?from=&to=: el rango del calendario", () => {
 });
 
 describe("070 — los recordatorios de una cita", () => {
-  it("van en su detalle, leídos de la organización de la sesión", async () => {
+  it("van en su detalle, leídos de la organización de la sesión, junto con a quién se puede avisar", async () => {
     state.rows = [row("bk_1", "2026-09-24T21:00:00.000Z")];
     const { body } = await getDetail();
-    expect(body.booking).toMatchObject({ recordatoriosActivos: false, envios: [{ antes: "1 día", estado: "enviado" }] });
+    expect(body.booking).toMatchObject({
+      recordatoriosActivos: false,
+      envios: [{ antes: "1 día", estado: "enviado" }],
+      avisos: { cancelacion: { disponible: true }, reprogramacion: { disponible: true } },
+    });
     expect(state.lecturasDeEnvios).toEqual([["org_a", "bk_1"]]);
+    expect(state.lecturasDeAvisos).toEqual([["org_a", "bk_1"]]);
   });
 
   it("la lista y el rango no los piden", async () => {
@@ -329,11 +345,13 @@ describe("070 — los recordatorios de una cita", () => {
     await get();
     await get("?from=2026-09-21&to=2026-09-27");
     expect(state.lecturasDeEnvios).toEqual([]);
+    expect(state.lecturasDeAvisos).toEqual([]);
   });
 
   it("una cita que no se puede leer no los lee", async () => {
     expect((await getDetail()).status).toBe(404);
     expect(state.lecturasDeEnvios).toEqual([]);
+    expect(state.lecturasDeAvisos).toEqual([]);
   });
 });
 

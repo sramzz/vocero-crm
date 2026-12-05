@@ -14,15 +14,19 @@ import { puedeOperarCita } from "@/server/agenda/acceso";
 import { enviarEnlaceDeCita } from "@/server/agenda/enviar-enlace";
 import { errorEscrituraHilo } from "@/server/inbox/escritura-hilo";
 import { SendError } from "@/server/inbox/send";
+import { avisarCambioDeCita, disponibilidadDeAvisos } from "@/server/recordatorios/avisos";
 import { enviosDeCita } from "@/server/recordatorios/estado";
 
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ id: string }> };
 
+/** 070 — avisarle al paciente por WhatsApp una vez hecho el cambio. */
+const notificar = z.boolean().optional();
+
 const patchSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("reschedule"), startUtc: z.string().min(1) }),
-  z.object({ action: z.literal("cancel") }),
+  z.object({ action: z.literal("reschedule"), startUtc: z.string().min(1), notificar }),
+  z.object({ action: z.literal("cancel"), notificar }),
   z.object({
     action: z.literal("status"),
     status: z.enum(["realizada", "no_show"]),
@@ -38,8 +42,11 @@ export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
   const booking = await getBookingById(session.organizationId, id, session);
   if (!booking) return apiError(404, "not_found", "Cita no encontrada");
   // 070: los recordatorios y avisos solo van en el detalle; el calendario no los pinta.
-  const { recordatoriosActivos, envios } = await enviosDeCita(session.organizationId, id);
-  return Response.json({ booking: { ...booking, recordatoriosActivos, envios } });
+  const [{ recordatoriosActivos, envios }, avisos] = await Promise.all([
+    enviosDeCita(session.organizationId, id),
+    disponibilidadDeAvisos(session.organizationId, id),
+  ]);
+  return Response.json({ booking: { ...booking, recordatoriosActivos, envios, avisos } });
 });
 
 /**
@@ -59,6 +66,16 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
     return apiError(404, "not_found", "Cita no encontrada");
   }
 
+  /** 070 — nunca lanza: el cambio ya está hecho y lo que pase con el aviso va en la respuesta. */
+  const avisar = (tipo: "cancelacion" | "reprogramacion", anteriorAt: Date | null) =>
+    avisarCambioDeCita({
+      organizationId: session.organizationId,
+      bookingId: id,
+      tipo,
+      anteriorAt,
+      actorUserId: session.userId,
+    });
+
   try {
     switch (body.data.action) {
       case "reschedule": {
@@ -67,14 +84,18 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
           bookingId: id,
           startUtc: body.data.startUtc,
         });
-        return Response.json({ ok: true, label: result.label });
+        const aviso = body.data.notificar
+          ? await avisar("reprogramacion", new Date(result.anteriorUtc))
+          : undefined;
+        return Response.json({ ok: true, label: result.label, aviso });
       }
       case "cancel": {
         await cancelBooking({
           organizationId: session.organizationId,
           bookingId: id,
         });
-        return Response.json({ ok: true });
+        const aviso = body.data.notificar ? await avisar("cancelacion", null) : undefined;
+        return Response.json({ ok: true, aviso });
       }
       case "status": {
         await markBookingStatus({

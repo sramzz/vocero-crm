@@ -288,3 +288,30 @@ las tres plantillas sugeridas (ni en la base ni en el wa-mock) y sin ajustes.
 La tarjeta tampoco existe con `AGENDA` apagada: eso lo cubre
 `tests/unit/recordatorios-pantalla.test.ts` (el servidor de desarrollo no
 cambia de bandera en caliente).
+
+## Avisar al cancelar o mover (`seccionAvisos`)
+
+Por la API, con las plantillas `cita_cancelada` y `cita_reprogramada` aprobadas
+y asignadas y los **recordatorios apagados** (avisar no depende de ellos).
+
+1. El detalle de una cita de Ana trae `avisos.cancelacion` y
+   `avisos.reprogramacion` disponibles, sin motivo.
+2. `PATCH {action:"cancel", notificar:true}` ⇒ 200 con `aviso.estado:
+   "enviado"`; sale `cita_cancelada` a su teléfono con su nombre, la hora y la
+   fecha. Repetirlo ⇒ 200, `aviso.estado: "ya_reclamado"` y ningún mensaje más.
+3. El detalle guarda un solo aviso, con quien lo disparó; en el hilo queda como
+   mensaje **automático**, sin autor.
+4. `{action:"reschedule", notificar:true}` ⇒ 200 y sale `cita_reprogramada` con
+   la fecha y la hora nuevas.
+5. Mover con `notificar:false` o sin el campo ⇒ nada sale y no viene `aviso`.
+6. Volver, con notificar, a un horario que ya se avisó ⇒ la cita se mueve y no
+   sale un segundo aviso (`ya_reclamado` / `ya_avisado`).
+7. El hilo de Ana pasa a una operadora: el **propietario** cancela con notificar
+   una cita de ese hilo y el aviso sale igual.
+8. Sin plantilla de cancelación ⇒ el detalle da el motivo «Elige la plantilla
+   en Ajustes → Agenda → Recordatorios»; cancelar con notificar ⇒ 200, la cita
+   queda cancelada, nada sale y el aviso queda omitido (`plantilla_no_lista`).
+9. Una cita del **Laboratorio** (escrita a mano): el detalle no ofrece avisar
+   («Cita del Laboratorio: no se avisa por WhatsApp») y, aunque se pida, no
+   sale nada ni queda registro.
+10. `notificar` que no es booleano ⇒ 422.
