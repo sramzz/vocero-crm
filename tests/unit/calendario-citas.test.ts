@@ -4,6 +4,7 @@ import {
   clampListTo,
   datesOf,
   hhmm,
+  hora12,
   isIsoDate,
   layoutOverlaps,
   longDayLabel,
@@ -234,5 +235,19 @@ describe("parseRangeQuery — ?from=&to= de /api/bookings", () => {
     expect(parseRangeQuery("2026-09-20", "2026-09-14").ok).toBe(false);
     expect(parseRangeQuery("2026-01-01", "2026-04-03").ok).toBe(false); // 93 días
     expect(parseRangeQuery("2026-01-01", "2026-04-02").ok).toBe(true); // 92 días, el tope
+  });
+});
+
+describe("070 hora12", () => {
+  it.each([
+    [0, "12:00 a. m."],
+    [5, "12:05 a. m."],
+    [9 * 60 + 7, "9:07 a. m."],
+    [12 * 60, "12:00 p. m."],
+    [15 * 60, "3:00 p. m."],
+    [23 * 60 + 59, "11:59 p. m."],
+    [1440, "12:00 a. m."],
+  ])("el minuto %i del día se dice «%s»", (minutos, dicho) => {
+    expect(hora12(minutos)).toBe(dicho);
   });
 });

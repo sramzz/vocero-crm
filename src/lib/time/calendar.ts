@@ -277,6 +277,16 @@ export function hhmm(minutes: number): string {
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 }
 
+/**
+ * «3:00 p. m.», de un minuto del día. El «a. m.»/«p. m.» lo pone el código:
+ * `Intl` lo escribe distinto según la versión de Node.
+ */
+export function hora12(minutes: number): string {
+  const m = ((minutes % 1440) + 1440) % 1440;
+  const h24 = Math.floor(m / 60);
+  return `${h24 % 12 || 12}:${String(m % 60).padStart(2, "0")} ${h24 < 12 ? "a. m." : "p. m."}`;
+}
+
 export type DaySegment = {
   day: string;
   /** Minuto del día en que empieza el tramo (0–1439). */

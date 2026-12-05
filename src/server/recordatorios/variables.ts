@@ -6,6 +6,7 @@
  */
 import type { VariableCita } from "@/lib/recordatorios";
 import { NOMBRE_SIN_PERFIL } from "@/lib/channels";
+import { hora12, wallClock } from "@/lib/time/calendar";
 
 export type DatosCita = {
   contactName: string;
@@ -47,26 +48,21 @@ export function nombreParaPlantilla(nombre: string, respaldo: string): string {
   return limpiarParametro(respaldo) || NOMBRE_POR_DEFECTO;
 }
 
-function leerPartes(utc: Date, tz: string, formato: Intl.DateTimeFormatOptions) {
-  const partes = new Intl.DateTimeFormat("es-CO", { timeZone: tz, ...formato }).formatToParts(utc);
-  return (tipo: Intl.DateTimeFormatPartTypes) => partes.find((p) => p.type === tipo)?.value ?? "";
-}
-
 /** «viernes 11 de diciembre», en la zona del negocio. */
 export function fechaParaPlantilla(utc: Date, tz: string): string {
-  const parte = leerPartes(utc, tz, { weekday: "long", day: "numeric", month: "long" });
+  const partes = new Intl.DateTimeFormat("es-CO", {
+    timeZone: tz,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  }).formatToParts(utc);
+  const parte = (tipo: Intl.DateTimeFormatPartTypes) => partes.find((p) => p.type === tipo)?.value ?? "";
   return `${parte("weekday")} ${parte("day")} de ${parte("month")}`;
 }
 
-/**
- * «3:00 p. m.», en la zona del negocio. El «a. m.»/«p. m.» lo pone el código:
- * `Intl` lo escribe distinto según la versión de Node.
- */
+/** «3:00 p. m.», en la zona del negocio. */
 export function horaParaPlantilla(utc: Date, tz: string): string {
-  const parte = leerPartes(utc, tz, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-  const h24 = Number(parte("hour"));
-  const minutos = parte("minute").padStart(2, "0");
-  return `${h24 % 12 || 12}:${minutos} ${h24 < 12 ? "a. m." : "p. m."}`;
+  return hora12(wallClock(utc, tz).minutes);
 }
 
 function primeroConTexto(...candidatos: (string | null)[]): string {
