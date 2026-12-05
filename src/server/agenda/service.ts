@@ -473,7 +473,7 @@ export async function cancelBooking(input: {
 
   await db
     .update(schema.booking)
-    .set({ status: "cancelada", updatedAt: new Date() })
+    .set({ status: "cancelada", calendarSyncPending: false, updatedAt: new Date() })
     .where(scoped(schema.booking.organizationId, input.organizationId, eq(schema.booking.id, booking.id)));
 
   const settings = await getSettings(input.organizationId);

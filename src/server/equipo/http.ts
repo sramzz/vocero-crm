@@ -2,7 +2,7 @@ import { apiError } from "@/lib/api";
 
 const errores = {
   sin_permiso: [403, "forbidden", "No tienes permiso para hacer este cambio"],
-  sede_duplicada: [409, "duplicate", "Ya existe una sede con ese nombre"],
+  sede_duplicada: [409, "duplicate", "Ya existe una sede con ese nombre, activa o eliminada. Elige otro nombre."],
   sede_inexistente: [404, "not_found", "Sede no encontrada"],
   cuenta_duplicada: [409, "duplicate", "Ya existe una cuenta con ese correo"],
   cuenta_invalida: [422, "invalid", "No se pudo crear la cuenta"],
