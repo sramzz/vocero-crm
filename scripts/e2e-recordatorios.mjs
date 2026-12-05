@@ -1044,10 +1044,11 @@ const HORA = 3_600_000;
  * ya había pasado al agendarla. Lo que se prueba sale de la hora `ahora` que se
  * le pasa al barrido.
  */
-const huecosEnVentana = async () => (await huecos()).filter((s) => {
+const enVentana = (s) => {
   const faltan = (Date.parse(s.startUtc) - Date.now()) / HORA;
   return faltan > 50 && faltan < 156;
-});
+};
+const huecosEnVentana = async () => (await huecos()).filter(enVentana);
 const unDiaAntes = (hueco) => Date.parse(hueco.startUtc) - 24 * HORA;
 const barrer = (ahora) =>
   api("/api/dev/recordatorios/barrer", { method: "POST", body: { ahora: new Date(ahora).toISOString() } });
@@ -2163,25 +2164,32 @@ const esAvisoDe = (envios, plantilla, hueco) =>
 const SIN_PLANTILLA = "Elige la plantilla en Ajustes → Agenda → Recordatorios";
 const DEL_LABORATORIO = "Cita del Laboratorio: no se avisa por WhatsApp";
 
-/** El paciente, el hilo y una cita del Laboratorio, escritos a mano. */
-async function citaDeLaboratorio(etiqueta, hueco) {
+/** El paciente y el hilo del Laboratorio, escritos a mano. `borrar` se lleva también sus citas. */
+async function hiloDeLaboratorio(etiqueta) {
   const marca = `${etiqueta}_${CORRIDA}`;
-  const lab = { contacto: `ct_lab_070_${marca}`, hilo: `cv_lab_070_${marca}`, cita: `bk_lab_070_${marca}` };
+  const lab = { contacto: `ct_lab_070_${marca}`, hilo: `cv_lab_070_${marca}` };
   const wa = `52${etiqueta.length}${CORRIDA}`;
   await sql`INSERT INTO contact (id, organization_id, wa_identity, phone, name)
     SELECT ${lab.contacto}, organization_id, ${wa}, ${wa}, '[Prueba] Laboratorio 070'
     FROM conversation WHERE id = ${conversationId}`;
   await sql`INSERT INTO conversation (id, organization_id, contact_id, is_test)
     SELECT ${lab.hilo}, organization_id, ${lab.contacto}, true FROM conversation WHERE id = ${conversationId}`;
-  await sql`INSERT INTO booking (id, organization_id, source, contact_id, conversation_id, scheduled_at, duration_minutes, is_test)
-    SELECT ${lab.cita}, organization_id, 'ai', ${lab.contacto}, ${lab.hilo}, ${hueco.startUtc}::timestamp, 30, true
-    FROM conversation WHERE id = ${conversationId}`;
   const borrar = async () => {
-    await sql`DELETE FROM booking WHERE id = ${lab.cita}`;
+    await sql`DELETE FROM booking WHERE contact_id = ${lab.contacto}`;
     await sql`DELETE FROM conversation WHERE id = ${lab.hilo}`;
     await sql`DELETE FROM contact WHERE id = ${lab.contacto}`;
   };
   return { ...lab, borrar };
+}
+
+/** El paciente, el hilo y una cita del Laboratorio, escritos a mano. */
+async function citaDeLaboratorio(etiqueta, hueco) {
+  const lab = await hiloDeLaboratorio(etiqueta);
+  const cita = `bk_lab_070_${etiqueta}_${CORRIDA}`;
+  await sql`INSERT INTO booking (id, organization_id, source, contact_id, conversation_id, scheduled_at, duration_minutes, is_test)
+    SELECT ${cita}, organization_id, 'ai', ${lab.contacto}, ${lab.hilo}, ${hueco.startUtc}::timestamp, 30, true
+    FROM conversation WHERE id = ${conversationId}`;
+  return { ...lab, cita };
 }
 
 async function seccionAvisos() {
@@ -2563,6 +2571,92 @@ async function seccionAvisosUI() {
   }
 }
 
+/** El cerebro (Nea u otro) llama con su llave; resuelve la organización A, la primera de la instancia. */
+const cerebro = (path, opts = {}) =>
+  api(path, { ...opts, headers: { "x-api-key": process.env.BOT_API_KEY ?? "", ...opts.headers } });
+
+/** El cerebro pide horarios para un hilo (queda registrada la oferta) y toma el primero de la ventana. */
+async function huecoOfrecido(conversacion = conversationId) {
+  const oferta = await cerebro(`/api/bot/availability?conversationId=${conversacion}&limit=48&perDay=8&days=14`);
+  const hueco = (oferta.json?.slots ?? []).find(enVentana);
+  if (!hueco) throw new Error(`el cerebro no tiene horario que ofrecer: ${oferta.status} ${JSON.stringify(oferta.json?.error)}`);
+  return hueco;
+}
+
+/** Reserva como el cerebro y anota la cita en `creadas`. */
+async function agendarComoCerebro(creadas, hueco, extra = {}, conversacion = conversationId) {
+  const r = await cerebro("/api/bot/bookings", {
+    method: "POST",
+    body: { conversationId: conversacion, startUtc: hueco.startUtc, ...extra },
+  });
+  if (r.json?.bookingId) creadas.push(r.json.bookingId);
+  return r;
+}
+
+const marcaDeCita = async (id) => (await sql`SELECT source, sin_recordatorios, is_test FROM booking WHERE id = ${id ?? ""}`)[0];
+const respondio = (r) => `status=${r.status} ${JSON.stringify(r.json)}`;
+
+async function seccionBot() {
+  console.log("== 070: el cerebro agenda y anota el rechazo de recordatorios ==");
+  const creadas = [];
+  let lab = null;
+  try {
+    await borrarEnviosAMano();
+    await borrarAjustesDeA();
+    await ponerHiloDeAnaEnCentro();
+    ok("recordatorios encendidos con recordatorio_cita", (await encenderRecordatorios()).status === 200);
+
+    console.log("-- El paciente los rechaza");
+    const rechazado = await huecoOfrecido();
+    const noBooleano = await agendarComoCerebro(creadas, rechazado, { recordatoriosAceptados: "no" });
+    ok("un `recordatoriosAceptados` que no es booleano ⇒ 422 y no agenda",
+      noBooleano.status === 422 && !noBooleano.json?.bookingId, respondio(noBooleano));
+    const sinEllos = await agendarComoCerebro(creadas, rechazado, { recordatoriosAceptados: false });
+    const marcada = await marcaDeCita(sinEllos.json?.bookingId);
+    ok("con `recordatoriosAceptados: false` ⇒ 201 y la cita queda sin recordatorios",
+      sinEllos.status === 201 && marcada?.source === "ai" && marcada.sin_recordatorios === true,
+      `${respondio(sinEllos)} ${JSON.stringify(marcada)}`);
+    const callado = await barrerYMirar(unDiaAntes(rechazado));
+    ok("a la hora de su recordatorio no sale nada", resumio(callado, { omitidos: 1 }) && callado.nuevas.length === 0, visto(callado));
+    const filas = await filasDeEnvio(sinEllos.json?.bookingId ?? "");
+    ok("queda omitido/cita_sin_recordatorios",
+      filas.length === 1 && filas[0].minutos_antes === 1440 && filas[0].estado === "omitido" &&
+        filas[0].motivo === "cita_sin_recordatorios", JSON.stringify(filas));
+    await cancelarCita(sinEllos.json?.bookingId);
+
+    console.log("-- Si no dice nada, los recibe");
+    const porDefecto = await huecoOfrecido();
+    const conEllos = await agendarComoCerebro(creadas, porDefecto);
+    const normal = await marcaDeCita(conEllos.json?.bookingId);
+    ok("omitido ⇒ 201 y la cita queda con recordatorios",
+      conEllos.status === 201 && normal?.sin_recordatorios === false, `${respondio(conEllos)} ${JSON.stringify(normal)}`);
+    const sale = await barrerYMirar(unDiaAntes(porDefecto));
+    ok("a la hora de su recordatorio le sale a Ana",
+      resumio(sale, { enviados: 1 }) && sale.nuevas.length === 1 && sale.nuevas[0].to === ANA.telefono &&
+        sale.nuevas[0].body.template.name === PLANTILLA_RECORDATORIO.name, visto(sale));
+    await cancelarCita(conEllos.json?.bookingId);
+
+    console.log("-- Una cita del Laboratorio agendada por el cerebro");
+    lab = await hiloDeLaboratorio("cerebro");
+    const deLab = await huecoOfrecido(lab.hilo);
+    const enPrueba = await agendarComoCerebro(creadas, deLab, { recordatoriosAceptados: true }, lab.hilo);
+    const dePrueba = await marcaDeCita(enPrueba.json?.bookingId);
+    ok("queda como cita de prueba, aunque acepte recordatorios",
+      enPrueba.status === 201 && dePrueba?.is_test === true && dePrueba.sin_recordatorios === false,
+      `${respondio(enPrueba)} ${JSON.stringify(dePrueba)}`);
+    const nada = await barrerYMirar(unDiaAntes(deLab));
+    ok("y nunca llega a Meta: ni mensaje ni registro",
+      resumio(nada) && nada.nuevas.length === 0 && (await filasDeEnvio(enPrueba.json?.bookingId ?? "")).length === 0,
+      visto(nada));
+    await cancelarCita(enPrueba.json?.bookingId);
+  } finally {
+    await borrarAjustesDeA();
+    await limpiarSeccion(creadas, null);
+    // Después de cancelar: borrar el hilo del Laboratorio se lleva su cita.
+    await lab?.borrar();
+  }
+}
+
 async function main() {
   if (!(await seccionPreparacion())) return;
   // Cada tarea de la 070 agrega aquí su `await seccionX();`, en orden.
@@ -2577,6 +2671,7 @@ async function main() {
   await seccionPantallaRecordatorios();
   await seccionAvisos();
   await seccionAvisosUI();
+  await seccionBot();
 }
 
 try {

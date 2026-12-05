@@ -353,3 +353,18 @@ de Ana, con las plantillas de aviso aprobadas.
 Con `CAPTURAS_DIR` guarda el diálogo (cancelar, mover, sin plantilla,
 Laboratorio), las dos advertencias y el aviso en el hilo, en claro, oscuro y a
 390 px.
+
+## El cerebro: agendar y leer recordatorios (`seccionBot`)
+
+Con la llave `BOT_API_KEY` contra `/api/bot/*` (organización A) y los
+recordatorios encendidos. El hilo de Ana está en **Centro**.
+
+1. El cerebro pide horarios (`GET /api/bot/availability`) y reserva con
+   `recordatoriosAceptados: "no"` ⇒ 422 y no agenda.
+2. Reserva con `recordatoriosAceptados: false` ⇒ 201; al barrer a un día de la
+   cita no sale nada y queda `omitido/cita_sin_recordatorios`.
+3. Reserva sin el campo ⇒ 201 y a un día de la cita le sale
+   `recordatorio_cita` a Ana.
+4. En una conversación del **Laboratorio**, aunque mande
+   `recordatoriosAceptados: true`, la cita queda de prueba: el barrido no manda
+   nada ni registra nada.

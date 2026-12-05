@@ -29,6 +29,8 @@ const createSchema = z.object({
   startUtc: z.string().min(1),
   /** Descripción visible del evento de Calendar. */
   notes: z.string().nullish(),
+  /** 070 — `false` ⇒ el paciente no quiere recordatorios de esta cita; omitido ⇒ los recibe. */
+  recordatoriosAceptados: z.boolean().optional(),
   ...camposCitaShape,
 });
 
@@ -53,6 +55,7 @@ export async function POST(req: Request) {
       includeGoogleMeet: body.data.includeGoogleMeet,
       title: body.data.title,
       location: body.data.location,
+      sinRecordatorios: body.data.recordatoriosAceptados === false,
       source: "ai",
       // La regla innegociable: el agente solo reserva lo que ya ofreció.
       requireOffer: true,
