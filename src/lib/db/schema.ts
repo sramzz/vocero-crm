@@ -13,6 +13,8 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+// Solo tipo: se borra al compilar, así que drizzle-kit (fuera de Next) no la carga.
+import type { VariableCita } from "../recordatorios";
 
 /**
  * Tiempo: todas las columnas son `timestamp without time zone` y el marco es
@@ -1863,20 +1865,6 @@ export const horarioRecepcion = pgTable("horario_recepcion", {
  * Las tablas se crean con o sin la bandera AGENDA (ADR-001).
  * ============================================================ */
 
-/**
- * Espejo de `VariableCita` (src/lib/recordatorios.ts): el esquema no importa
- * código de la app porque drizzle-kit lo carga fuera de Next.
- */
-type VariableDePlantilla =
-  | "nombre"
-  | "fecha"
-  | "hora"
-  | "sede"
-  | "ubicacion"
-  | "negocio"
-  | "fecha_anterior"
-  | "hora_anterior";
-
 /** Una fila por organización. Sin fila ⇒ valores por defecto. */
 export const ajustesRecordatorios = pgTable(
   "ajustes_recordatorios",
@@ -1901,15 +1889,15 @@ export const ajustesRecordatorios = pgTable(
     /** El elemento `i` de cada lista llena la variable `{{i+1}}`. */
     variablesRecordatorio: jsonb("variables_recordatorio")
       .notNull()
-      .$type<VariableDePlantilla[]>()
+      .$type<VariableCita[]>()
       .default(sql`'[]'::jsonb`),
     variablesCancelacion: jsonb("variables_cancelacion")
       .notNull()
-      .$type<VariableDePlantilla[]>()
+      .$type<VariableCita[]>()
       .default(sql`'[]'::jsonb`),
     variablesReprogramacion: jsonb("variables_reprogramacion")
       .notNull()
-      .$type<VariableDePlantilla[]>()
+      .$type<VariableCita[]>()
       .default(sql`'[]'::jsonb`),
     /** Si el nombre del contacto no sirve para saludar. */
     nombreRespaldo: text("nombre_respaldo").notNull().default("paciente"),
