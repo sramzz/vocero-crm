@@ -19,7 +19,7 @@ import { getSettings } from "@/server/agenda/settings";
 import { dbDelHilo, escribirEnHilo, EscrituraHiloError } from "@/server/inbox/escritura-hilo";
 import { SendError } from "@/server/inbox/send";
 import { sendTemplate, TemplateError } from "@/server/whatsapp/templates";
-import type { AjustesRecordatorios } from "./ajustes";
+import { nombreDelNegocio, type AjustesRecordatorios } from "./ajustes";
 import { clasificarFalloEnvio } from "./fallos";
 import type { ClaveEnvio, MotivoOmision, ResultadoEnvio } from "./tipos";
 import { valoresDePlantilla } from "./variables";
@@ -143,7 +143,7 @@ async function omitir(
 /** T2. */
 async function enviarBajoCandado(input: EnvioReclamado): Promise<ResultadoEnvio> {
   const { organizationId, envioId, clave, ajustes } = input;
-  const { booking, contact, conversation, envioCita, organization, sede } = schema;
+  const { booking, contact, conversation, envioCita, sede } = schema;
   const laCita = scoped(booking.organizationId, organizationId, eq(booking.id, clave.bookingId));
 
   // El candado del hilo va antes que el de la cita: primero hay que saber cuál es.
@@ -161,8 +161,8 @@ async function enviarBajoCandado(input: EnvioReclamado): Promise<ResultadoEnvio>
   // Solo WhatsApp tiene plantillas, y `sendTemplate` no mira el canal.
   if (canal !== "whatsapp") return omitir(organizationId, envioId, "sin_whatsapp");
 
-  const [[negocio], { timezone }] = await Promise.all([
-    getDb().select({ name: organization.name }).from(organization).where(scoped(organization.id, organizationId)),
+  const [negocio, { timezone }] = await Promise.all([
+    nombreDelNegocio(organizationId),
     getSettings(organizationId),
   ]);
 
@@ -211,7 +211,7 @@ async function enviarBajoCandado(input: EnvioReclamado): Promise<ResultadoEnvio>
         anteriorAt: input.anteriorAt,
         sedeNombre: lugar?.nombre ?? null,
         ubicacion: cita.ubicacion,
-        negocio: negocio?.name ?? "",
+        negocio,
         timezone,
       },
       { nombreRespaldo: ajustes.nombreRespaldo, ubicacionPorDefecto: ajustes.ubicacionPorDefecto }
