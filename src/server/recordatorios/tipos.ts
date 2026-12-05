@@ -16,7 +16,9 @@ export type MotivoOmision =
   | "cita_sin_recordatorios"
   | "contacto_sin_recordatorios"
   | "sin_conversacion"
-  | "sin_whatsapp";
+  | "sin_whatsapp"
+  /** El contacto no tiene teléfono ni BSUID al que mandarle. */
+  | "sin_identidad";
 
 /** Lo que hace único un envío: una vez como máximo por esta combinación. */
 export type ClaveEnvio = {

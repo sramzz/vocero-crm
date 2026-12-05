@@ -126,7 +126,7 @@ export function validarMinutos(lista: number[]): string | null;// mensaje de err
 // src/server/recordatorios/tipos.ts
 export type TipoEnvio = "recordatorio" | "cancelacion" | "reprogramacion";
 export type EstadoEnvio = "enviando" | "enviado" | "omitido" | "fallido" | "reintentar" | "incierto";
-export type MotivoOmision = "superado" | "cita_cambio" | "cita_sin_recordatorios" | "contacto_sin_recordatorios" | "sin_conversacion" | "sin_whatsapp";
+export type MotivoOmision = "superado" | "cita_cambio" | "cita_sin_recordatorios" | "contacto_sin_recordatorios" | "sin_conversacion" | "sin_whatsapp" | "sin_identidad";
 export type ClaveEnvio = { bookingId: string; tipo: TipoEnvio; minutosAntes: number; horario: Date };
 export type ResultadoEnvio = { estado: EstadoEnvio | "ya_reclamado"; envioId: string | null; messageId?: string; motivo?: string };
 
@@ -205,6 +205,7 @@ Reglas de los núcleos:
 - `verificarCitaParaEnvio`: `cita_cambio` si `isTest`, si `scheduledAt` ≠ `clave.horario` (comparar `getTime()`), o si el estado no es el esperado: `agendada` para `recordatorio` y `reprogramacion`, `cancelada` para `cancelacion`.
 - `validarAjustes(a, plantillas, antes)`: `minutos` con `validarMinutos` ⇒ `minutos_invalidos`, siempre. Apagar (`antes.activos` y `!a.activos`) no revisa ninguna plantilla: apagar nunca falla por una. En los demás guardados, la plantilla de un tipo y su mapeo se revisan solo si el guardado cambia la elegida o el mapeo o, la de recordatorio, si enciende (`activos` de `false` a `true`). Al revisarla: la de recordatorio sin elegir y con `activos` ⇒ `plantilla_requerida`; la elegida debe existir y estar `approved` ⇒ `plantilla_no_aprobada`, y tener tantas variables como `countVariables(body)` ⇒ `variables_incompletas`; `fecha_anterior`/`hora_anterior` fuera de la plantilla de reprogramación ⇒ `variable_invalida`. Lo que el guardado no toca no se vuelve a validar (que Meta rechace después una plantilla elegida no frena otros cambios): el envío ya consulta `plantillaLista`.
 - `nuevoVigentesDesde`: apagado ⇒ conserva el anterior; pasa de apagado a encendido ⇒ `ahora`; encendido y cambia `normalizarMinutos(minutos)` ⇒ `ahora`; si no, conserva.
+- `enviarEnvio`, dentro del candado y después de `verificarCitaParaEnvio`: solo en un recordatorio, `booking.sin_recordatorios` ⇒ `omitido / cita_sin_recordatorios` y si no `contact.sin_recordatorios` ⇒ `omitido / contacto_sin_recordatorios` (los avisos no miran estas bajas); en todo envío, contacto sin teléfono ni BSUID ⇒ `omitido / sin_identidad`, sin llamar a Meta.
 - `disponibilidad`, en este orden: `isTest` ⇒ «Cita del Laboratorio: no se avisa por WhatsApp»; plantilla no lista ⇒ su `motivo`; sin conversación ⇒ «La cita no tiene conversación»; canal ≠ `whatsapp` ⇒ «El paciente no está en WhatsApp»; si no, disponible.
 - Motivos de `plantillaLista`: sin plantilla ⇒ «Elige la plantilla en Ajustes → Agenda → Recordatorios»; no aprobada ⇒ «La plantilla «{name}» aún no está aprobada por Meta»; variables ⇒ «Faltan variables por asignar en la plantilla «{name}»».
 
@@ -225,6 +226,8 @@ Para cada cita (`session`, `agendada`, no `is_test`, `scheduledAt > ahora`) y ca
 4. Previos: una fila con la misma `(bookingId, m, horario)` cuenta como «ya tratado», salvo `reintentar`.
 5. Sea `c` = el `m` más pequeño de `D` (el más cercano a la cita). Para cada `m` de `D` sin fila (o con `reintentar`) y distinto de `c` ⇒ `omitir / superado`.
 6. Para `c` sin fila (o con `reintentar`), en este orden: `cita.sinRecordatorios` ⇒ `omitir / cita_sin_recordatorios`; `contactoSinRecordatorios` ⇒ `omitir / contacto_sin_recordatorios`; `conversationId === null` ⇒ `omitir / sin_conversacion`; `canal !== "whatsapp"` ⇒ `omitir / sin_whatsapp`; si no, `enviar` (o `reintentar` si había fila `reintentar`).
+
+El planificador no decide `sin_identidad` (no mira la identidad del contacto): lo decide el envío, dentro del candado, donde un recordatorio también vuelve a mirar las dos bajas, que pudieron marcarse después de planear (§4).
 
 ## 6. Clasificación de fallos (`clasificarFalloEnvio`)
 

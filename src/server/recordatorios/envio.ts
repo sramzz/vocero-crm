@@ -4,14 +4,15 @@
  *
  *   T1  la fila de `envio_cita` se reclama en `enviando` (la clave única deja
  *       pasar a uno solo) y se confirma sola, ANTES de hablar con Meta;
- *   T2  con el hilo y la cita bloqueados se vuelve a comprobar la cita, sale la
- *       plantilla y se anota;
+ *   T2  con el hilo y la cita bloqueados se vuelve a comprobar la cita, las
+ *       bajas y que haya a quién mandarle; sale la plantilla y se anota;
  *   T3  si T2 falla, se anota el desenlace. Aquí nada se repite.
  */
 import { eq, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
+import { destinatarioMeta } from "@/lib/meta/destinatario";
 import type { VariableCita } from "@/lib/recordatorios";
 import { getSettings } from "@/server/agenda/settings";
 import { dbDelHilo, escribirEnHilo, EscrituraHiloError } from "@/server/inbox/escritura-hilo";
@@ -176,10 +177,25 @@ async function enviarBajoCandado(input: EnvioReclamado): Promise<ResultadoEnvio>
 
     const [paciente] = cita.contactId
       ? await db
-          .select({ name: contact.name })
+          .select({
+            name: contact.name,
+            phone: contact.phone,
+            waUserId: contact.waUserId,
+            sinRecordatorios: contact.sinRecordatorios,
+          })
           .from(contact)
           .where(scoped(contact.organizationId, organizationId, eq(contact.id, cita.contactId)))
       : [];
+    // El barrido ya miró las bajas al planear, pero pudieron marcarse después.
+    // Solo frenan recordatorios: un aviso de cambio sale igual.
+    if (clave.tipo === "recordatorio") {
+      if (cita.sinRecordatorios) return omitir(organizationId, envioId, "cita_sin_recordatorios");
+      if (paciente?.sinRecordatorios) return omitir(organizationId, envioId, "contacto_sin_recordatorios");
+    }
+    // Sin teléfono ni BSUID no hay a quién mandarle: la misma regla de `sendTemplate`.
+    if (!destinatarioMeta(paciente?.phone ?? null, paciente?.waUserId ?? null)) {
+      return omitir(organizationId, envioId, "sin_identidad");
+    }
     const [lugar] = cita.sedeId
       ? await db
           .select({ nombre: sede.nombre })

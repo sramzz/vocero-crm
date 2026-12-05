@@ -140,7 +140,10 @@ const CITA = {
   contactId: "ct_1",
   sedeId: "sede_norte",
   ubicacion: null,
+  sinRecordatorios: false,
 };
+
+const PACIENTE = { name: "Ana Pérez", phone: "573001112233", waUserId: null, sinRecordatorios: false };
 
 const RECORDATORIO = {
   organizationId: "org_1",
@@ -198,7 +201,7 @@ beforeEach(() => {
     "base:select:booking": [{ conversationId: "cv_1", canal: "whatsapp" }],
     "base:select:organization": [{ name: "Clínica Sonrisa" }],
     "hilo:select:booking": [CITA],
-    "hilo:select:contact": [{ name: "Ana Pérez" }],
+    "hilo:select:contact": [PACIENTE],
     "hilo:select:sede": [{ nombre: "Norte" }],
   };
   hilo.escribir.mockImplementation(transaccionDelHilo());
@@ -405,6 +408,35 @@ describe("070 R03 enviarRecordatorio", () => {
     expect(cierre!.set).toMatchObject({ estado: "omitido", motivo: "cita_cambio" });
   });
 
+  // El barrido ya las miró al planear, pero pudieron marcarse después.
+  it.each([
+    ["la cita quedó sin recordatorios", { sinRecordatorios: true }, {}, "cita_sin_recordatorios"],
+    ["el contacto pidió no recibirlos", {}, { sinRecordatorios: true }, "contacto_sin_recordatorios"],
+    ["pasan las dos cosas", { sinRecordatorios: true }, { sinRecordatorios: true }, "cita_sin_recordatorios"],
+    ["el contacto no tiene teléfono ni BSUID", {}, { phone: null }, "sin_identidad"],
+  ])("si bajo el candado %s, queda omitido sin enviar", async (_caso, enCita, enContacto, motivo) => {
+    base.filas["hilo:select:booking"] = [{ ...CITA, ...enCita }];
+    base.filas["hilo:select:contact"] = [{ ...PACIENTE, ...enContacto }];
+
+    await expect(enviarRecordatorio(RECORDATORIO)).resolves.toEqual({
+      estado: "omitido",
+      envioId: "env_1",
+      motivo,
+    });
+    expect(meta.sendTemplate).not.toHaveBeenCalled();
+    expect(base.bitacora).toContain("hilo:select booking for update");
+    const [cierre] = enEnvios("update");
+    expect(cierre!.db).toBe("hilo");
+    expect(cierre!.set).toMatchObject({ estado: "omitido", motivo });
+  });
+
+  it("a quien solo tiene BSUID sí le sale", async () => {
+    base.filas["hilo:select:contact"] = [{ ...PACIENTE, phone: null, waUserId: "CO.123" }];
+
+    await expect(enviarRecordatorio(RECORDATORIO)).resolves.toMatchObject({ estado: "enviado" });
+    expect(meta.sendTemplate).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ["la cita no tiene conversación", { conversationId: null, canal: null }, "sin_conversacion"],
     ["el hilo es de Instagram", { conversationId: "cv_1", canal: "instagram" }, "sin_whatsapp"],
@@ -488,6 +520,32 @@ describe("070 R03 enviarEnvio con un aviso", () => {
       variables: ["Ana Pérez", "Norte", "Clínica Sonrisa"],
       bizOpaqueCallbackData: "env_aviso",
     });
+  });
+
+  const AVISOS = [
+    ["cancelación", "cancelacion", "cancelada"],
+    ["reprogramación", "reprogramacion", "agendada"],
+  ] as const;
+
+  it.each(AVISOS)("las bajas de recordatorios no frenan el aviso de %s", async (_caso, tipo, status) => {
+    base.filas["hilo:select:booking"] = [{ ...CITA, status, sinRecordatorios: true }];
+    base.filas["hilo:select:contact"] = [{ ...PACIENTE, sinRecordatorios: true }];
+
+    await expect(
+      enviarEnvio({ ...AVISO, clave: { ...CLAVE, tipo, minutosAntes: 0 }, variables: ["nombre"], anteriorAt: null })
+    ).resolves.toMatchObject({ estado: "enviado" });
+    expect(meta.sendTemplate).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(AVISOS)("el aviso de %s sin identidad utilizable queda omitido", async (_caso, tipo, status) => {
+    base.filas["hilo:select:booking"] = [{ ...CITA, status }];
+    base.filas["hilo:select:contact"] = [{ ...PACIENTE, phone: null }];
+
+    await expect(
+      enviarEnvio({ ...AVISO, clave: { ...CLAVE, tipo, minutosAntes: 0 }, variables: ["nombre"], anteriorAt: null })
+    ).resolves.toEqual({ estado: "omitido", envioId: "env_aviso", motivo: "sin_identidad" });
+    expect(meta.sendTemplate).not.toHaveBeenCalled();
+    expect(enEnvios("update")[0]!.set).toMatchObject({ estado: "omitido", motivo: "sin_identidad" });
   });
 
   it("la reprogramación dice el horario nuevo y el anterior", async () => {
