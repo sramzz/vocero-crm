@@ -343,8 +343,9 @@ repetible.
   empaquetarlo como `migrate.mjs` o llamar un endpoint interno protegido.
 - Kuma admite monitores HTTP con cabeceras y monitores *Push*, como todas sus
   versiones actuales.
-- Una instancia es un negocio. Si una instancia tuviera varias
-  organizaciones, las señales las suman.
+- Una instancia es un negocio con una sola organización: el registro se
+  cierra tras la primera, y `/api/bot/*` solo escribe en esa. Se vigila esa
+  organización ([research.md R4](research.md#r4--qué-organización-se-vigila)).
 
 ## Constitution Check
 
@@ -352,7 +353,7 @@ repetible.
 |---|---|
 | I · Seguridad | El token se compara en tiempo constante y nunca va a logs. Las señales no llevan datos de clientes ni secretos. Del token de WhatsApp solo se dice si es válido |
 | II · Soberanía | Kuma es un conector opcional: apagado sin `VITALES_PUSH_URL`, con un camino sin dependencia (la salida de la tarea). Su caída no toca la operación. Sin colas ni procesos nuevos |
-| III · Multi-tenancy | Toda lectura pasa por `scoped()`. Las señales son del sistema y recorren cada organización de la instancia |
+| III · Multi-tenancy | Toda lectura pasa por `scoped()` con la organización de la instancia |
 | IV · Idempotencia | Una sola conversación de prueba, reutilizada. Una ejecución a la vez. Leer una señal no cambia nada |
 | V · Hecho | Unitarias de cada regla de señal. Arnés E2E con mocks: verde, cerebro mudo, despacho caducado, Kuma caído. Los cuatro gates |
 | VI · Specs | Ciclo completo: esta spec, `plan.md` y `tasks.md` antes del código. Contrato de `/api/vitales/*` en `contracts/` |
