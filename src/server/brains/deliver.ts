@@ -160,12 +160,14 @@ export async function rafagaDe(
           eq(schema.message.direction, "in"),
           inArray(schema.message.id, faltan),
           mismoTramo,
+          // 070: un recordatorio automático no es una respuesta humana; no corta la ráfaga.
           sql`${schema.message.createdAt} > coalesce((
             select max(s.created_at) from message s
             where s.organization_id = ${organizationId}
               and s.conversation_id = ${conversationId}
               and s.direction = 'out'
               and s.ai_generated = false
+              and s.origin <> 'automatico'
               and s.tramo_id is not distinct from ${message.tramoId}
           ), '-infinity'::timestamp)`
         )

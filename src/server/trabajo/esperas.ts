@@ -14,9 +14,11 @@ export async function esperasDelHilo(actor: SessionContext, conversationId: stri
   const db = getDb();
   const { message, tramoConversacion } = schema;
   const mensajes = scoped(message.organizationId, organizationId, eq(message.conversationId, conversationId));
+  // 070: un recordatorio o aviso automático no le contesta a nadie; no corta ninguna espera.
   const salida = (humana: boolean) => db.select({ fecha: message.createdAt }).from(message)
     .where(scoped(message.organizationId, organizationId, mensajes, eq(message.direction, "out"),
-      ne(message.status, "failed"), humana ? eq(message.aiGenerated, false) : undefined))
+      ne(message.status, "failed"), ne(message.origin, "automatico"),
+      humana ? eq(message.aiGenerated, false) : undefined))
     .orderBy(desc(message.createdAt)).limit(1);
   const primeraEntrada = (despues?: Date) => db.select({ fecha: message.createdAt }).from(message)
     .where(scoped(message.organizationId, organizationId, mensajes, eq(message.direction, "in"),
