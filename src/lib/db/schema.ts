@@ -290,6 +290,8 @@ export const contact = pgTable(
      * (`getOrCreateConversation`); después manda el interruptor de la Bandeja.
      */
     aiPaused: boolean("ai_paused").notNull().default(false),
+    /** 070 — «No enviar recordatorios»: ninguna cita de esta persona recibe uno. */
+    sinRecordatorios: boolean("sin_recordatorios").notNull().default(false),
     archivedAt: timestamp("archived_at"),
     sedeId: text("sede_id"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -704,10 +706,11 @@ export const message = pgTable(
     /**
      * 008 — Origen del saliente: IA (bot), operador del CRM, manual desde la
      * app de WhatsApp Business del teléfono (echo), o plantilla. En entrantes
-     * queda el default y la UI lo ignora.
+     * queda el default y la UI lo ignora. 070 — `automatico`: plantilla que
+     * envió el CRM sin que nadie la pulsara (recordatorios y avisos de cita).
      */
     origin: text("origin", {
-      enum: ["ai", "operator", "manual", "template"],
+      enum: ["ai", "operator", "manual", "template", "automatico"],
     })
       .notNull()
       .default("operator"),
@@ -1204,6 +1207,11 @@ export const booking = pgTable(
     leadId: text("lead_id").references(() => lead.id, { onDelete: "set null" }),
     /** Instante UTC. El horario semanal es de pared; esto ya está resuelto. */
     scheduledAt: timestamp("scheduled_at").notNull(),
+    /**
+     * 070 — cuándo recibió la cita su horario actual: se escribe al crear y al
+     * reprogramar. Un recordatorio que debía salir antes de ese instante no sale.
+     */
+    horarioFijadoAt: timestamp("horario_fijado_at").notNull().defaultNow(),
     /** Capturada al crear: cambiar la configuración no reescribe el pasado. */
     durationMinutes: integer("duration_minutes").notNull(),
     /**
@@ -1237,6 +1245,10 @@ export const booking = pgTable(
     titulo: text("titulo"),
     /** 069 — ubicación del evento (p. ej. consultorio); null ⇒ sin ubicación. */
     ubicacion: text("ubicacion"),
+    /** 070 — sede de la cita (no la del contacto, que puede cambiar). */
+    sedeId: text("sede_id"),
+    /** 070 — el paciente rechazó los recordatorios al agendar con el cerebro. */
+    sinRecordatorios: boolean("sin_recordatorios").notNull().default(false),
     /**
      * 069 — el EVENTO de Calendar falta por crear/sincronizar (fallo del
      * proveedor al insertar). Independiente de `linkPending` (falta el enlace
@@ -1277,6 +1289,11 @@ export const booking = pgTable(
       .where(
         sql`${t.status} in ('agendada','realizada') and ${t.isTest} = false`
       ),
+    foreignKey({
+      columns: [t.organizationId, t.sedeId],
+      foreignColumns: [sede.organizationId, sede.id],
+      name: "booking_sede_fk",
+    }),
   ]
 );
 
@@ -1837,3 +1854,129 @@ export const horarioRecepcion = pgTable("horario_recepcion", {
     name: "horario_recepcion_numero_fk",
   }).onDelete("cascade"),
 ]);
+
+/* ============================================================
+ * 070 — Recordatorios de cita y avisos (ADR-003)
+ *
+ * Los recordatorios no se agendan en una cola: un barrido calcula cuáles
+ * tocan. Lo único que se guarda es el ajuste y el registro de cada intento.
+ * Las tablas se crean con o sin la bandera AGENDA (ADR-001).
+ * ============================================================ */
+
+/**
+ * Espejo de `VariableCita` (src/lib/recordatorios.ts): el esquema no importa
+ * código de la app porque drizzle-kit lo carga fuera de Next.
+ */
+type VariableDePlantilla =
+  | "nombre"
+  | "fecha"
+  | "hora"
+  | "sede"
+  | "ubicacion"
+  | "negocio"
+  | "fecha_anterior"
+  | "hora_anterior";
+
+/** Una fila por organización. Sin fila ⇒ valores por defecto. */
+export const ajustesRecordatorios = pgTable(
+  "ajustes_recordatorios",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /** Interruptor «Enviar recordatorios». */
+    activos: boolean("activos").notNull().default(false),
+    /** Antelaciones en minutos, sin repetidos, en orden descendente. */
+    minutos: jsonb("minutos").notNull().$type<number[]>().default(sql`'[10080,1440,60]'::jsonb`),
+    /**
+     * Se pone en «ahora» al encender, o al cambiar `minutos` estando
+     * encendidos: solo son elegibles los envíos posteriores.
+     */
+    vigentesDesde: timestamp("vigentes_desde"),
+    /** Plantilla de cada tipo (FKs con nombre corto, abajo). */
+    plantillaRecordatorioId: text("plantilla_recordatorio_id"),
+    plantillaCancelacionId: text("plantilla_cancelacion_id"),
+    plantillaReprogramacionId: text("plantilla_reprogramacion_id"),
+    /** El elemento `i` de cada lista llena la variable `{{i+1}}`. */
+    variablesRecordatorio: jsonb("variables_recordatorio")
+      .notNull()
+      .$type<VariableDePlantilla[]>()
+      .default(sql`'[]'::jsonb`),
+    variablesCancelacion: jsonb("variables_cancelacion")
+      .notNull()
+      .$type<VariableDePlantilla[]>()
+      .default(sql`'[]'::jsonb`),
+    variablesReprogramacion: jsonb("variables_reprogramacion")
+      .notNull()
+      .$type<VariableDePlantilla[]>()
+      .default(sql`'[]'::jsonb`),
+    /** Si el nombre del contacto no sirve para saludar. */
+    nombreRespaldo: text("nombre_respaldo").notNull().default("paciente"),
+    /** Si la cita no trae `ubicacion`. */
+    ubicacionPorDefecto: text("ubicacion_por_defecto"),
+  },
+  (t) => [
+    uniqueIndex("ajustes_recordatorios_org_uq").on(t.organizationId),
+    // Nombres a mano: el automático de la tercera pasa los 63 de Postgres.
+    foreignKey({
+      columns: [t.plantillaRecordatorioId],
+      foreignColumns: [template.id],
+      name: "ajustes_recordatorios_tpl_recordatorio_fk",
+    }).onDelete("set null"),
+    foreignKey({
+      columns: [t.plantillaCancelacionId],
+      foreignColumns: [template.id],
+      name: "ajustes_recordatorios_tpl_cancelacion_fk",
+    }).onDelete("set null"),
+    foreignKey({
+      columns: [t.plantillaReprogramacionId],
+      foreignColumns: [template.id],
+      name: "ajustes_recordatorios_tpl_reprogramacion_fk",
+    }).onDelete("set null"),
+  ]
+);
+
+/** Registro de cada intento de recordatorio o aviso. */
+export const envioCita = pgTable(
+  "envio_cita",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    bookingId: text("booking_id")
+      .notNull()
+      .references(() => booking.id, { onDelete: "cascade" }),
+    tipo: text("tipo", {
+      enum: ["recordatorio", "cancelacion", "reprogramacion"],
+    }).notNull(),
+    /** Antelación en minutos; 0 en los avisos. */
+    minutosAntes: integer("minutos_antes").notNull(),
+    /** `booking.scheduled_at` al que corresponde: mover la cita cambia la clave. */
+    horario: timestamp("horario").notNull(),
+    estado: text("estado", {
+      enum: ["enviando", "enviado", "omitido", "fallido", "reintentar", "incierto"],
+    }).notNull(),
+    /** Motivo de la omisión o código del error. */
+    motivo: text("motivo"),
+    messageId: text("message_id").references(() => message.id, { onDelete: "set null" }),
+    /** Quién disparó un aviso; null en los recordatorios. */
+    actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+    intentos: integer("intentos").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    /** También es el lease de las filas en `enviando`. */
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    /** La garantía «una vez como máximo». */
+    uniqueIndex("envio_cita_clave_uq").on(
+      t.organizationId,
+      t.bookingId,
+      t.tipo,
+      t.minutosAntes,
+      t.horario
+    ),
+    index("envio_cita_estado_idx").on(t.organizationId, t.estado),
+  ]
+);
