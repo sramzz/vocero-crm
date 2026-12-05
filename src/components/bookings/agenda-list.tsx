@@ -84,11 +84,12 @@ export function AgendaList({
                   <span className="min-w-0 flex-1">
                     <span
                       className={cn(
-                        "flex items-center gap-1.5 truncate text-sm font-semibold",
+                        "flex items-center gap-1.5 text-sm font-semibold",
                         b.status === "cancelada" && "text-text-3 line-through"
                       )}
                     >
-                      <span className="truncate">{bookingTitle(b)}</span>
+                      {/* 070: en el celular se parte en líneas: la sede va al final. */}
+                      <span className="min-w-0 break-words sm:truncate">{bookingTitle(b)}</span>
                       {b.source === "ai" && b.kind === "session" && (
                         <Sparkles aria-label="Agendó la IA" className="h-3.5 w-3.5 shrink-0 text-brand-text" />
                       )}
