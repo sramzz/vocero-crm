@@ -110,12 +110,20 @@ export type FalloDePlantilla = {
 
 type DatosPlantilla = { name: string; status: string; body: string };
 
-/** Tiene que estar aprobada y tener asignadas tantas variables como pide. */
+/**
+ * Para enviar, la plantilla tiene que estar aprobada. Para dejarla elegida
+ * también sirve la que Meta aún revisa (`admitePendiente`).
+ */
+export type Exigencia = { admitePendiente?: boolean };
+
+/** Su estado tiene que servir y tener asignadas tantas variables como pide. */
 export function revisarPlantilla(
   plantilla: DatosPlantilla,
-  variables: readonly VariableCita[]
+  variables: readonly VariableCita[],
+  { admitePendiente = false }: Exigencia = {}
 ): FalloDePlantilla | null {
-  if (plantilla.status !== "approved") {
+  const enRevision = admitePendiente && plantilla.status === "pending";
+  if (plantilla.status !== "approved" && !enRevision) {
     return {
       code: "plantilla_no_aprobada",
       message: `La plantilla «${plantilla.name}» aún no está aprobada por Meta`,
@@ -144,14 +152,16 @@ export function revisarVariables(
 }
 
 /**
- * Lo que le falta a la plantilla de un tipo para poder enviarse, o `null` si
- * está lista. Sin plantilla (o con una que ya no existe), la que falta elegir.
+ * Lo que le falta a la plantilla de un tipo para poder enviarse (o, con
+ * `admitePendiente`, para dejarla elegida), o `null` si no le falta nada. Sin
+ * plantilla (o con una que ya no existe), la que falta elegir.
  */
 export function motivoPlantillaNoLista(
   plantilla: DatosPlantilla | undefined,
   variables: readonly VariableCita[],
-  tipo: TipoEnvio
+  tipo: TipoEnvio,
+  exigencia?: Exigencia
 ): string | null {
   if (!plantilla) return ELIGE_PLANTILLA;
-  return (revisarPlantilla(plantilla, variables) ?? revisarVariables(variables, tipo))?.message ?? null;
+  return (revisarPlantilla(plantilla, variables, exigencia) ?? revisarVariables(variables, tipo))?.message ?? null;
 }

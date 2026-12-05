@@ -68,7 +68,7 @@ describe("validarAjustes", () => {
     expect(error?.message).toBe("Elige la plantilla en Ajustes → Agenda → Recordatorios");
   });
 
-  it("una plantilla pendiente ⇒ plantilla_no_aprobada", () => {
+  it("encender con la plantilla de recordatorio pendiente ⇒ plantilla_no_aprobada", () => {
     const error = validar(encendido(), mapa(plantilla("pending")));
     expect(error?.code).toBe("plantilla_no_aprobada");
     expect(error?.message).toBe("La plantilla «recordatorio_cita» aún no está aprobada por Meta");
@@ -149,10 +149,10 @@ describe("validarAjustes · solo revisa las plantillas que este guardado toca", 
     expect(alGuardar({ nombreRespaldo: "vecino" }, { ...guardados, plantillaRecordatorioId: null })).toBeNull();
   });
 
-  it("cambiar a una plantilla sin aprobar ⇒ plantilla_no_aprobada", () => {
-    const conPendiente = new Map([...rechazadas, ["tpl_3", plantilla("pending")]]);
-    expect(alGuardar({ plantillaRecordatorioId: "tpl_3" }, guardados, conPendiente)).toBe("plantilla_no_aprobada");
-    expect(alGuardar({ plantillaReprogramacionId: "tpl_3", variablesReprogramacion: MAPEO }, guardados, conPendiente))
+  it.each(["rejected", "draft"])("cambiar a una plantilla en estado %s ⇒ plantilla_no_aprobada", (status) => {
+    const conOtra = new Map([...rechazadas, ["tpl_3", plantilla(status)]]);
+    expect(alGuardar({ plantillaRecordatorioId: "tpl_3" }, guardados, conOtra)).toBe("plantilla_no_aprobada");
+    expect(alGuardar({ plantillaReprogramacionId: "tpl_3", variablesReprogramacion: MAPEO }, guardados, conOtra))
       .toBe("plantilla_no_aprobada");
   });
 
@@ -178,6 +178,44 @@ describe("validarAjustes · solo revisa las plantillas que este guardado toca", 
 
   it("los minutos se revisan siempre, también al apagar", () => {
     expect(alGuardar({ activos: false, minutos: [10] })).toBe("minutos_invalidos");
+  });
+});
+
+describe("validarAjustes · la plantilla que Meta aún revisa se puede dejar elegida", () => {
+  const pendiente = mapa(plantilla("pending"));
+  const elegida = { plantillaRecordatorioId: "tpl_1", variablesRecordatorio: MAPEO };
+
+  it("apagados, las tres se guardan con su mapeo", () => {
+    const las3 = {
+      ...base,
+      ...elegida,
+      plantillaCancelacionId: "tpl_1",
+      variablesCancelacion: MAPEO,
+      plantillaReprogramacionId: "tpl_1",
+      variablesReprogramacion: MAPEO,
+    };
+    expect(validar(las3, pendiente)).toBeNull();
+  });
+
+  it("encendidos, también se puede cambiar a una pendiente: el envío la espera", () => {
+    const antes = encendido({ plantillaRecordatorioId: "tpl_0" });
+    expect(validar(encendido(), pendiente, antes)).toBeNull();
+  });
+
+  it("encender admite los avisos pendientes si la de recordatorio está aprobada", () => {
+    const plantillas = new Map([["tpl_1", plantilla()], ["tpl_2", plantilla("pending")]]);
+    expect(validar(encendido({ plantillaCancelacionId: "tpl_2", variablesCancelacion: MAPEO }), plantillas)).toBeNull();
+  });
+
+  it("encender con la pendiente que ya estaba guardada ⇒ plantilla_no_aprobada", () => {
+    expect(codigo(encendido(), pendiente, { ...base, ...elegida })).toBe("plantilla_no_aprobada");
+  });
+
+  it("pendiente o no, tiene que tener todas sus variables y de las que su tipo admite", () => {
+    expect(codigo({ ...base, ...elegida, variablesRecordatorio: ["nombre"] }, pendiente)).toBe("variables_incompletas");
+    expect(
+      codigo({ ...base, plantillaCancelacionId: "tpl_1", variablesCancelacion: ["nombre", "negocio", "fecha", "hora_anterior"] }, pendiente)
+    ).toBe("variable_invalida");
   });
 });
 

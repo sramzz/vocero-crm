@@ -70,19 +70,27 @@ const comoError = (fallo: FalloDePlantilla | null) =>
 
 const NO_EXISTE = "La plantilla elegida ya no existe: elige otra";
 
+/** ¿Este guardado enciende lo que ese tipo envía? Solo los recordatorios tienen interruptor. */
+function enciende(antes: AjustesRecordatorios, a: AjustesRecordatorios, tipo: TipoEnvio): boolean {
+  return tipo === "recordatorio" && a.activos && !antes.activos;
+}
+
 /**
  * ¿Este guardado tiene que revisar la plantilla de ese tipo? Solo si cambia la
  * elegida o su mapeo o, la de recordatorio, si enciende los recordatorios.
  */
 function tocaPlantilla(antes: AjustesRecordatorios, a: AjustesRecordatorios, tipo: TipoEnvio): boolean {
   const { plantilla, variables } = CAMPOS[tipo];
-  const enciende = tipo === "recordatorio" && a.activos && !antes.activos;
-  return enciende || a[plantilla] !== antes[plantilla] || a[variables].join() !== antes[variables].join();
+  return enciende(antes, a, tipo) || a[plantilla] !== antes[plantilla] || a[variables].join() !== antes[variables].join();
 }
 
 /**
  * Lo primero que impide guardar `a` sobre lo que había en `antes`, o `null`.
  * Pura: `plantillas` son las de la organización que `a` nombra, por id.
+ *
+ * Una plantilla que Meta aún revisa se puede dejar elegida con su mapeo, para
+ * no tener que rehacerlo cuando la apruebe; encender exige que la de
+ * recordatorio ya esté aprobada.
  *
  * Lo que el guardado no toca no se vuelve a revisar, y apagar no revisa
  * ninguna: que Meta rechace después una plantilla ya elegida no puede impedir
@@ -110,7 +118,8 @@ export function validarAjustes(
       if (!plantilla) {
         return new AjustesRecordatoriosError("plantilla_no_aprobada", NO_EXISTE);
       }
-      const fallo = comoError(revisarPlantilla(plantilla, variables));
+      const admitePendiente = !enciende(antes, a, tipo);
+      const fallo = comoError(revisarPlantilla(plantilla, variables, { admitePendiente }));
       if (fallo) return fallo;
     } else if (tipo === "recordatorio" && a.activos) {
       return new AjustesRecordatoriosError("plantilla_requerida", ELIGE_PLANTILLA);
@@ -248,7 +257,7 @@ export async function plantillaLista(
     : { ok: false, motivo: motivo ?? ELIGE_PLANTILLA };
 }
 
-/** El `{{negocio}}` de las plantillas, para la vista previa de la pantalla. */
+/** El `{{negocio}}` de las plantillas: el que sale en el envío y en la vista previa. */
 export async function nombreDelNegocio(organizationId: string): Promise<string> {
   const { organization } = schema;
   const [fila] = await getDb()
