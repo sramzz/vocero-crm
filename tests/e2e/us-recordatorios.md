@@ -65,8 +65,9 @@ Las citas van a un día que no tenga otras.
 4. En semana, día y mes, en escritorio y a 390 px, la celda dice «Ana Pérez
    · Norte» (sin «Cita — »): la sede sale entera —ni recortada ni tapada— y al
    nombre le queda sitio. El nombre accesible y `title` llevan el título
-   completo. La lista muestra «Cita — Ana Pérez · Norte». Para nada de esto
-   Citas pide sedes ni disponibilidad aparte.
+   completo. La lista muestra «Cita — Ana Pérez · Norte»; a 390 px un título
+   largo baja de línea en vez de recortarse, así que la sede del final se lee.
+   Para nada de esto Citas pide sedes ni disponibilidad aparte.
 5. El diálogo siguiente vuelve a «Automática»: no se envía sede y la cita toma
    la del chat (**Centro**).
 6. Con un título escrito a mano («Control») la celda dice «Control · Norte» y el
@@ -191,7 +192,9 @@ Con los recordatorios encendidos y el hilo de Ana a cargo del propietario.
    guardar y entregada después no deshace lo guardado. Un guardado de Ana que
    falla cuando ya se mira a otro contacto no cambia su interruptor ni le
    muestra el error. Una lectura de Ana entregada cuando ya se mira a otro no
-   pinta sus notas en el panel del otro.
+   pinta sus notas en el panel del otro. Mientras carga otro contacto no se
+   ofrece mover la etapa, y una lectura de Ana que llega tarde no cambia de
+   quién es la etapa: tocarla mueve el lead del contacto a la vista.
 5. Si la lectura del contacto falla, el interruptor queda sin poder tocarse y
    dice «No pudimos leer este dato» (no «Recibe los que tengas
    configurados»); las notas y su botón quedan bloqueados, con el aviso «No
@@ -252,7 +255,9 @@ de contestarle, así que el arnés espera a que quede `procesado`.
 3. La respuesta de Meta «se pierde»: por SQL la fila queda
    `incierto/meta_unavailable` y se borra su mensaje. El detalle dice «1 día
    antes · Incierto: Meta no confirmó».
-4. Un `failed` no la mueve. Un `delivered` la pasa a `enviado`, sin motivo, sin
+4. Un `failed` de su id la cierra como `fallido/meta_error`, sin cambiar su
+   hora, y el detalle dice «1 día antes · No se envió: Meta lo rechazó». Puesta
+   otra vez en `incierto`, un `delivered` la pasa a `enviado`, sin motivo, sin
    cambiar su hora y sin crear mensajes; el detalle dice «1 día antes ·
    Enviado …» y el barrido no lo repite. (`message_id` queda vacío: ningún
    mensaje del hilo tiene ese id de Meta.)
@@ -260,6 +265,18 @@ de contestarle, así que el arnés espera a que quede `procesado`.
    `sent` también la deja `enviado`.
 6. Al salir, borra la organización de control, las filas escritas a mano, los
    ajustes de A y cancela la cita.
+
+## Un envío que Meta rechaza después (`seccionFalloTardio`)
+
+1. Cita de Ana; barrido un día antes ⇒ sale el recordatorio y
+   `GET /api/bot/context` lo lista en `recordatoriosEnviados`.
+2. Meta manda `failed` de ese mensaje (con su id) ⇒ el detalle dice «1 día
+   antes · No se envió: Meta lo rechazó», sin hora de envío, y el contexto del
+   cerebro ya no lo lista. La fila sigue `enviado` y el barrido no lo repite.
+3. Con las plantillas de aviso, cancelar con notificar ⇒ sale el aviso; Meta lo
+   rechaza después ⇒ el detalle lo da por fallido, y pedirlo otra vez no manda
+   otro: `ya_reclamado` / `aviso_ya_intentado` (no «ya se le había avisado»).
+4. Al salir, borra los ajustes de A y cancela la cita.
 
 ## Ajustes → Agenda → Recordatorios (UI) (`seccionPantallaRecordatorios`)
 
@@ -345,8 +362,11 @@ de Ana, con las plantillas de aviso aprobadas.
 
 1. «Cancelar cita» pregunta «¿Cancelar la cita de Ana Pérez el {fecha} a las
    {hora}?», en la hora del negocio, con «Notificar al paciente por WhatsApp»
-   **marcada**. «Volver» y Escape cierran solo el diálogo: la cita sigue
-   agendada y no se envía nada.
+   **marcada**. Con el diálogo abierto, Shift+Tab nunca cae en el panel de la
+   cita («Realizada», «No asistió», los horarios). «Volver» y Escape cierran
+   solo el diálogo y el foco vuelve al botón (o al horario) que lo abrió; hecho
+   el cambio, queda en el botón de cerrar el panel. La cita sigue agendada y no
+   se envía nada.
 2. Confirmar con la casilla ⇒ mientras corre, ni «Cancelando…», ni «Volver», ni
    la casilla se dejan tocar, y sale **un** solo `PATCH`; la cita queda
    cancelada, sale `cita_cancelada`, el detalle anota «Aviso de cancelación ·
@@ -358,7 +378,8 @@ de Ana, con las plantillas de aviso aprobadas.
 5. Volver a la hora original (avisa) y otra vez a la que ya tuvo aviso ⇒ la
    mueve, no repite el mensaje y el panel dice «La cita quedó movida. No le
    enviamos otro aviso: ya se le había avisado de este horario. Si hace falta,
-   escríbele desde la conversación.»
+   escríbele desde la conversación. Puede que su último mensaje diga otra hora:
+   confírmasela desde la conversación.»
 6. Meta rechaza la plantilla con el diálogo abierto ⇒ la cita se cancela igual
    y el panel avisa, sin bloquear, «La cita quedó cancelada, pero no pudimos
    avisarle: la plantilla del aviso no está lista (revísala en Ajustes →
@@ -368,6 +389,9 @@ de Ana, con las plantillas de aviso aprobadas.
 8. Si el detalle no se puede leer al abrir el diálogo, la casilla queda
    deshabilitada («No pudimos comprobar si se le puede avisar por WhatsApp») y
    «Cancelar cita» sigue disponible.
+   Una cita cuya hora **ya pasó** (movida a ayer por SQL): al cancelarla la
+   casilla viene **sin marcar** y se puede marcar; confirmada tal cual, no sale
+   nada. Al moverla, en cambio, viene marcada.
 9. Como propietario, una cita del **Laboratorio** ⇒ casilla deshabilitada con
    «Cita del Laboratorio: no se avisa por WhatsApp».
 10. «Quitar bloqueo» sigue siendo inmediato: sin diálogo ni aviso.
@@ -432,8 +456,9 @@ sintéticos (contacto, cita, registros `env_`, mensajes y `wamid` del mock).
 3. Barrer a 1 semana, 1 día y 1 hora de la cita ⇒ cada vez sale un solo
    `recordatorio_cita` con el nombre, la hora y la fecha.
 4. En Citas, el detalle dice «Sede: Norte» y los tres como «… antes · Enviado …».
-5. **Reprogramar** con «Avisar por WhatsApp» (marcado) ⇒ sale
-   `cita_reprogramada`; los tres vuelven a «pendiente» para el horario nuevo.
+5. **Reprogramar**, elegir la hora y, con «Notificar al paciente por WhatsApp»
+   marcado, **Mover cita** ⇒ sale `cita_reprogramada`; los tres vuelven a
+   «pendiente» para el horario nuevo.
 6. **Cancelar cita** con aviso ⇒ sale `cita_cancelada`; al barrer a un día del
    horario nuevo no sale nada.
 7. En la ficha de Ana, marcar «No enviar recordatorios» y agendarle otra cita ⇒

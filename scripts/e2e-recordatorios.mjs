@@ -646,6 +646,31 @@ async function seccionSedeUI() {
       (await seVe(panel)) && (await panel.getByText(ANA.nombre, { exact: true }).count()) === 1);
     await capturar(pagina, "v03-citas-titulo-escrito");
 
+    console.log("-- La lista, en el celular");
+    const [hl] = (await huecos()).filter((s) => s.dayIso !== h1.dayIso && !ocupados.has(s.dayIso));
+    const tituloLargo = "Control de ortodoncia y ajuste de brackets";
+    const larga = await api("/api/bookings", {
+      method: "POST",
+      body: { kind: "session", contactId, conversationId, startUtc: hl?.startUtc, sedeId: sedes.norte,
+        title: tituloLargo, includeGoogleMeet: false },
+    });
+    if (larga.json?.booking?.id) creadas.push(larga.json.booking.id);
+    await pagina.setViewportSize(TELEFONO);
+    await abrirCitas(pagina, "lista", hl.dayIso);
+    const rotulo = pagina.getByText(`${tituloLargo} · Norte`, { exact: true });
+    const enFila = (await seVe(rotulo)) ? await rotulo.first().evaluate((el) => {
+      const caja = el.closest("button").getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      return {
+        entero: [el, el.parentElement].every((n) => n.scrollWidth <= n.clientWidth) && r.right <= caja.right + 0.5,
+        ancho: el.clientWidth, texto: el.scrollWidth,
+      };
+    }) : null;
+    ok("la lista a 390 px no recorta el título: la sede del final se lee", enFila?.entero === true,
+      `status=${larga.status} ${JSON.stringify(enFila)}`);
+    await pagina.setViewportSize(ESCRITORIO);
+    await capturar(pagina, "fw-lista-titulo-largo");
+
     const nota = `Bloqueo 070 ${CORRIDA}`;
     const bloqueo = await api("/api/bookings", {
       method: "POST",
@@ -1325,15 +1350,15 @@ const escribeAna = (motivo) => api("/api/dev/wa-mock/inbound", {
 });
 
 /**
- * Retiene la primera petición de ese método al contacto de Ana hasta `soltar()`.
+ * Retiene la primera petición de ese método a un contacto hasta `soltar()`.
  * `responder` decide qué recibe la página; se llama al interceptarla.
  */
-async function retenerDeAna(pagina, metodo, responder) {
-  const esDeAna = (url) => url.pathname === `/api/contacts/${contactId}`;
+async function retenerDeContacto(pagina, contacto, metodo, responder) {
+  const esDeEse = (url) => url.pathname === `/api/contacts/${contacto}`;
   let soltar;
   let tomada = false;
   const permiso = new Promise((r) => (soltar = r));
-  await pagina.route(esDeAna, async (route) => {
+  await pagina.route(esDeEse, async (route) => {
     if (tomada || route.request().method() !== metodo) return route.continue();
     tomada = true;
     const entregar = await responder(route);
@@ -1343,8 +1368,95 @@ async function retenerDeAna(pagina, metodo, responder) {
   return {
     interceptada: () => until(async () => tomada, 30000),
     soltar,
-    quitar: () => pagina.unroute(esDeAna),
+    quitar: () => pagina.unroute(esDeEse),
   };
+}
+const retenerDeAna = (pagina, metodo, responder) => retenerDeContacto(pagina, contactId, metodo, responder);
+/** Entrega lo que el servidor contestó al interceptar, no lo que conteste al soltar. */
+const loLeidoAlPedir = async (route) => {
+  const leida = await route.fetch();
+  return () => route.fulfill({ response: leida });
+};
+
+/** Pasa al hilo de ese contacto desde la lista, sin recargar la página. */
+const elegirHilo = (pagina, nombre) =>
+  pagina.getByRole("listitem").getByRole("button").filter({ hasText: nombre }).first().click();
+
+/**
+ * R06 (c): las etapas que se ofrecen son siempre las del contacto a la vista. Ni
+ * mientras carga se puede mover el lead del anterior, ni una lectura suya que
+ * llega tarde cambia de quién es la etapa.
+ */
+async function etapaSinCarreras(pagina, otro) {
+  const estadoDe = async (id) => {
+    const d = (await api(`/api/contacts/${id}`)).json;
+    return { lead: d?.lead?.id ?? null, etapa: d?.stage?.id ?? null };
+  };
+  const mover = (lead, stageId) => api(`/api/pipeline/leads/${lead}`, { method: "PATCH", body: { stageId, position: 0 } });
+  const etapas = (await api("/api/pipeline/stages")).json?.stages ?? [];
+  const ana = await estadoDe(contactId);
+  const beto = await estadoDe(otro.contactId);
+  const destino = etapas.find((e) => e.id !== ana.etapa && e.id !== beto.etapa);
+  ok("los dos contactos tienen lead y queda una etapa distinta a la de ambos",
+    Boolean(ana.lead && beto.lead && destino), JSON.stringify({ ana, beto, etapas: etapas.length }));
+  const movidas = [];
+  const anotar = (r) => {
+    const ruta = new URL(r.url()).pathname;
+    if (r.method() === "PATCH" && ruta.startsWith("/api/pipeline/leads/")) movidas.push(ruta.split("/").pop());
+  };
+  pagina.on("request", anotar);
+  const alDestino = pagina.getByRole("button", { name: `Mover a ${destino.name}`, exact: true });
+  try {
+    console.log("-- Mientras carga otro contacto, no se mueve la etapa del anterior");
+    await abrirBaja(pagina, contactId);
+    ok("Ana tiene sus etapas a la vista", await seVe(alDestino));
+    // Se retienen TODAS sus lecturas: al cambiar de hilo el panel lo pide más de una vez.
+    const lecturasDelOtro = (url) => url.pathname === `/api/contacts/${otro.contactId}`;
+    let soltar;
+    const permiso = new Promise((r) => (soltar = r));
+    let retenidas = 0;
+    await pagina.route(lecturasDelOtro, async (route) => {
+      if (route.request().method() === "GET") {
+        retenidas++;
+        await permiso;
+      }
+      await route.continue();
+    });
+    await elegirHilo(pagina, otro.nombre);
+    ok("la lectura del otro queda en el aire", await until(async () => retenidas > 0, 30000));
+    await sleep(500);
+    const ofrecidas = await alDestino.count();
+    if (ofrecidas) await alDestino.click();
+    await sleep(1000);
+    ok("sin haberlo leído no se ofrece mover la etapa, y la de Ana sigue donde estaba",
+      ofrecidas === 0 && movidas.length === 0 && (await estadoDe(contactId)).etapa === ana.etapa,
+      `ofrecidas=${ofrecidas} movidas=${JSON.stringify(movidas)}`);
+    soltar();
+    ok("al llegar su lectura sí se ofrecen", await seVe(alDestino));
+    await pagina.unroute(lecturasDelOtro);
+    await mover(ana.lead, ana.etapa);
+
+    console.log("-- Una lectura del contacto anterior que llega tarde no cambia de quién es la etapa");
+    const lecturaDeAna = await retenerDeAna(pagina, "GET", loLeidoAlPedir);
+    await pagina.goto(`${BASE}/inbox?contact=${contactId}`, { waitUntil: "domcontentloaded", timeout: 90000 });
+    ok("la lectura de Ana queda en el aire", await lecturaDeAna.interceptada());
+    await elegirHilo(pagina, otro.nombre);
+    ok("el otro carga sus etapas", await seVe(alDestino));
+    await sleep(1000);
+    lecturaDeAna.soltar();
+    await sleep(1000);
+    movidas.length = 0;
+    await alDestino.click();
+    await until(async () => movidas.length > 0, 10000);
+    ok("tocar una etapa mueve el lead del contacto a la vista",
+      JSON.stringify(movidas) === JSON.stringify([beto.lead]) && (await estadoDe(contactId)).etapa === ana.etapa,
+      `movidas=${JSON.stringify(movidas)} esperaba ${beto.lead}`);
+    await lecturaDeAna.quitar();
+  } finally {
+    pagina.off("request", anotar);
+    if (ana.lead) await mover(ana.lead, ana.etapa);
+    if (beto.lead) await mover(beto.lead, beto.etapa);
+  }
 }
 
 /** Lo que el panel hace cuando la lectura falla o las respuestas llegan tarde. */
@@ -1416,6 +1528,8 @@ async function bajaSinCarreras(pagina) {
     ok("cuando llega, se siguen viendo las notas del otro",
       lasDeBeto && (await notas.inputValue()) === deBeto, `${lasDeBeto} «${await notas.inputValue()}»`);
     await lecturaTardia.quitar();
+
+    await etapaSinCarreras(pagina, otro);
   } finally {
     await api(`/api/contacts/${otro.contactId}`, { method: "PATCH", body: { sinRecordatorios: false } });
   }
@@ -1851,8 +1965,15 @@ async function seccionConciliar() {
     await capturar(pagina, "r09-detalle-incierto");
     const incierta = await registroDe(fila.id);
     const fallido = await estadoDeMeta(wamid, "failed", fila.id);
-    ok("un estado `failed` no la mueve", fallido.procesado && JSON.stringify(await registroDe(fila.id)) === JSON.stringify(incierta),
-      `${JSON.stringify(fallido)} ${JSON.stringify(await registroDe(fila.id))}`);
+    const rechazada = await registroDe(fila.id);
+    ok("con `failed` de su id pasa a fallido/meta_error, sin mover la hora",
+      fallido.procesado && rechazada?.estado === "fallido" && rechazada.motivo === "meta_error" &&
+        rechazada.updated_at === incierta.updated_at, `${JSON.stringify(fallido)} ${JSON.stringify(rechazada)}`);
+    vista = await verRecordatorios(pagina, hueco);
+    ok("el detalle dice que no salió", vista.lineas[1] === "1 día antes · No se envió: Meta lo rechazó",
+      JSON.stringify(vista.lineas));
+    // De vuelta a como estaba, para probar el otro desenlace.
+    await sql`UPDATE envio_cita SET estado = 'incierto', motivo = 'meta_unavailable' WHERE id = ${fila.id}`;
     const entregado = await estadoDeMeta(wamid, "delivered", fila.id);
     const conciliada = await registroDe(fila.id);
     const enElHilo = await sql`SELECT id FROM message WHERE wa_message_id = ${wamid}`;
@@ -1883,6 +2004,69 @@ async function seccionConciliar() {
     await pagina.close();
     await sql`DELETE FROM organization WHERE id = ${ajeno.org}`;
     await borrarEnviosAMano();
+    await borrarAjustesDeA();
+    await limpiarSeccion(creadas, null);
+  }
+}
+
+/**
+ * I1: Meta acepta el envío y después avisa que falló. La fila sigue diciendo
+ * `enviado` (como máximo una vez: nada se repite), pero ni el detalle ni el
+ * cerebro pueden darlo por entregado.
+ */
+async function seccionFalloTardio() {
+  console.log("== 070: un envío que Meta rechaza después ==");
+  const creadas = [];
+  const pagina = await ctx.newPage();
+  try {
+    await borrarEnviosAMano();
+    await borrarAjustesDeA();
+    await ponerHiloDeAnaEnCentro();
+    await guardarBajaDeAna(false);
+    ok("recordatorios encendidos con recordatorio_cita", (await encenderRecordatorios()).status === 200);
+    const [hueco] = await huecosEnVentana();
+    const cita = await agendarCita(creadas, hueco);
+    const barrido = await barrerYMirar(unDiaAntes(hueco));
+    const [fila] = await filasDeEnvio(cita);
+    const wamid = barrido.nuevas[0]?.waMessageId;
+    const antes = await proximaDeAna();
+    ok("sale el recordatorio de 1 día y el cerebro lo cuenta",
+      resumio(barrido, { enviados: 1 }) && Boolean(wamid) && antes?.id === cita && antes.recordatoriosEnviados.length === 1,
+      `${visto(barrido)} ${JSON.stringify(antes)}`);
+
+    const fallo = await estadoDeMeta(wamid, "failed", fila?.id);
+    const filas = await enviosDe(cita);
+    ok("con `failed`, el detalle lo da por fallido y sin hora de envío",
+      fallo.procesado && son(filas, "1 semana:ya_pasado/al_agendar", "1 día:fallido/meta_error", "1 hora:pendiente") &&
+        filas[1].enviadoAt === null, `${JSON.stringify(fallo)} ${JSON.stringify(filas)}`);
+    const vista = await verRecordatorios(pagina, hueco);
+    ok("el detalle dice «No se envió: Meta lo rechazó»",
+      vista.lineas[1] === "1 día antes · No se envió: Meta lo rechazó", JSON.stringify(vista.lineas));
+    await vista.seccion.scrollIntoViewIfNeeded();
+    await capturar(pagina, "fw-detalle-fallo-tardio");
+    const despues = await proximaDeAna();
+    ok("el cerebro ya no lo lista como enviado",
+      despues?.id === cita && JSON.stringify(despues.recordatoriosEnviados) === "[]", JSON.stringify(despues));
+    const otroBarrido = await barrerYMirar(unDiaAntes(hueco));
+    ok("el registro sigue en enviado y el barrido no lo repite",
+      (await registroDe(fila?.id))?.estado === "enviado" && resumio(otroBarrido) && otroBarrido.nuevas.length === 0,
+      `${JSON.stringify(await registroDe(fila?.id))} ${visto(otroBarrido)}`);
+
+    console.log("-- Un aviso que Meta rechaza después");
+    ok("plantillas de aviso aprobadas y asignadas", (await configurarAvisos()).status === 200);
+    const aviso = await yMirarAvisos(() => cambiarCita(cita, { action: "cancel", notificar: true }));
+    ok("sale el aviso de cancelación", aviso.json?.aviso?.estado === "enviado" && aviso.nuevas.length === 1, avisado(aviso));
+    const rechazado = await estadoDeMeta(aviso.nuevas[0]?.waMessageId, "failed", aviso.json?.aviso?.envioId);
+    const conAviso = await enviosDe(cita);
+    ok("el detalle da el aviso por fallido",
+      rechazado.procesado && son(conAviso.filter((f) => f.tipo === "cancelacion"), "cancelacion:fallido/meta_error"),
+      `${JSON.stringify(rechazado)} ${enBreve(conAviso)}`);
+    const repetido = await yMirarAvisos(() => cambiarCita(cita, { action: "cancel", notificar: true }));
+    ok("pedirlo otra vez no manda otro ni dice que ya se le avisó",
+      repetido.json?.aviso?.estado === "ya_reclamado" && repetido.json.aviso.motivo === "aviso_ya_intentado" &&
+        repetido.nuevas.length === 0, avisado(repetido));
+  } finally {
+    await pagina.close();
     await borrarAjustesDeA();
     await limpiarSeccion(creadas, null);
   }
@@ -2502,6 +2686,29 @@ const advertencia = (panel) => panel.locator('[data-detalle="sin-aviso"]');
 /** Lo que dice; vacío si no hay ninguna. */
 const loQueNoSalio = async (panel) => (await advertencia(panel).allInnerTexts()).join(" | ").replace(/\s+/g, " ").trim();
 
+/**
+ * Retrocede con el teclado desde el diálogo y devuelve en qué cayó dentro del
+ * panel de la cita. Está tapado: «Realizada» o «No asistió» se aplican de una.
+ */
+async function alPanelConShiftTab(pagina) {
+  const caidas = [];
+  for (let i = 0; i < 12; i++) {
+    await pagina.keyboard.press("Shift+Tab");
+    const caida = await pagina.evaluate(() => {
+      const el = document.activeElement;
+      if (!el?.closest('aside[role="dialog"]')) return null;
+      return el.textContent?.trim() || el.getAttribute("aria-label") || el.tagName;
+    });
+    if (caida) caidas.push(caida);
+  }
+  return caidas;
+}
+const tieneElFoco = (locator) => locator.evaluate((el) => el === document.activeElement);
+const dondeEstaElFoco = (pagina) => pagina.evaluate(() => {
+  const el = document.activeElement;
+  return `${el?.tagName} ${el?.getAttribute("aria-label") ?? el?.textContent?.trim().slice(0, 40) ?? ""}`;
+});
+
 /** La prueba de aceptación de A03: quien opera es la persona responsable del hilo. */
 async function seccionAvisosUI() {
   console.log("== 070: confirmar y notificar en Citas (UI) ==");
@@ -2516,12 +2723,14 @@ async function seccionAvisosUI() {
     await ponerHiloDeAnaEnCentro();
     ok("plantillas de aviso aprobadas y asignadas", (await configurarAvisos()).status === 200);
     const libres = await huecos();
-    const [h1, h2, h3, h4, h5, h6] = libres;
-    if (!h6) throw new Error("no hay seis huecos libres para la sección de avisos");
+    const [h1, h2, h3, h4, h5, h6, h7] = libres;
+    if (!h7) throw new Error("no hay siete huecos libres para la sección de avisos");
     const [c1, c2, c3, c4, c5] = [
       await agendarCita(creadas, h1), await agendarCita(creadas, h2), await agendarCita(creadas, h3),
       await agendarCita(creadas, h4), await agendarCita(creadas, h5),
     ];
+    // La que se hará «de ayer»: se agenda aquí, mientras el hilo de Ana aún no es de la operadora.
+    const vieja = await agendarCita(creadas, h7);
     operador = await crearOperador({ nombre: "Ursula", red: 75, sedeIds: [sedes.centro] });
     await api("/api/presencia", { method: "PUT", body: { sessionId: randomUUID(), accion: "conectar" } }, operador.sesion.request);
     const asignado = await cambiarTrabajoDeAna({ accion: "asignar", memberId: operador.memberId });
@@ -2542,8 +2751,13 @@ async function seccionAvisosUI() {
       (await pagina.getByRole("dialog", { name: pregunta, exact: true }).count()) === 1, await d.dialogo.innerText());
     ok("la casilla viene marcada y se puede quitar", d.puede && d.marcada, JSON.stringify([d.puede, d.marcada]));
     await capturar(pagina, "a03-dialogo-cancelar");
+    let caidas = await alPanelConShiftTab(pagina);
+    ok("con el diálogo abierto, Shift+Tab nunca cae en el panel de la cita", caidas.length === 0, JSON.stringify(caidas));
     await d.dialogo.getByRole("button", { name: "Volver", exact: true }).click();
     await d.dialogo.waitFor({ state: "hidden" });
+    const cancelarDelPanel = panel.getByRole("button", { name: "Cancelar cita", exact: true });
+    ok("al volver, el foco regresa a «Cancelar cita»", await until(() => tieneElFoco(cancelarDelPanel), 3000),
+      await dondeEstaElFoco(pagina));
     d = await pedirCancelar(pagina, panel);
     await pagina.keyboard.press("Escape");
     await d.dialogo.waitFor({ state: "hidden" });
@@ -2577,6 +2791,9 @@ async function seccionAvisosUI() {
       conCasilla.status === 200 && (await detalle(c1))?.status === "cancelada" && esAvisoDe(conCasilla.nuevas, PLANTILLA_CANCELACION, h1),
       cambio(conCasilla));
     ok("como salió, no hay nada que advertir", (await loQueNoSalio(panel)) === "", await loQueNoSalio(panel));
+    ok("confirmado el cambio, el foco queda en el panel, en su botón de cerrar",
+      await until(() => tieneElFoco(panel.getByRole("button", { name: "Cerrar el panel de la cita" })), 3000),
+      await dondeEstaElFoco(pagina));
     const linea = panel.getByRole("region", { name: "Recordatorios" }).getByRole("listitem")
       .filter({ hasText: /^Aviso de cancelación · Enviado .* · por Ursula Operadora$/ });
     ok("el detalle anota el aviso y quién lo disparó", await seVe(linea), await panel.innerText());
@@ -2613,8 +2830,13 @@ async function seccionAvisosUI() {
       (await pagina.getByRole("dialog", { name: preguntaMover, exact: true }).count()) === 1 && m.puede && m.marcada,
       await m.dialogo.innerText());
     await capturar(pagina, "a03-dialogo-mover");
+    caidas = await alPanelConShiftTab(pagina);
+    ok("con el selector de horas abierto, Shift+Tab tampoco cae en los horarios ni en el panel",
+      caidas.length === 0, JSON.stringify(caidas));
     await m.dialogo.getByRole("button", { name: "Volver", exact: true }).click();
     await m.dialogo.waitFor({ state: "hidden" });
+    ok("al volver, el foco regresa al horario elegido",
+      await until(() => tieneElFoco(m.selector.locator(`[data-start="${h6.startUtc}"]`)), 3000), await dondeEstaElFoco(pagina));
     ok("«Volver» no mueve nada y deja el selector abierto",
       cambios.length === antesDeMover && (await m.selector.isVisible()) && (await detalle(c3))?.scheduledAtUtc === h3.startUtc);
     m = await pedirMover(pagina, panel, h6);
@@ -2633,7 +2855,7 @@ async function seccionAvisosUI() {
     ok("la vuelta a la hora original sí se avisa", esAvisoDe(deVuelta.nuevas, PLANTILLA_REPROGRAMACION, h3), cambio(deVuelta));
     m = await pedirMover(pagina, panel, h6);
     const repetida = await confirmarCambio(pagina, m.dialogo, "Mover cita");
-    const YA_AVISADO = "La cita quedó movida. No le enviamos otro aviso: ya se le había avisado de este horario. Si hace falta, escríbele desde la conversación.";
+    const YA_AVISADO = "La cita quedó movida. No le enviamos otro aviso: ya se le había avisado de este horario. Si hace falta, escríbele desde la conversación. Puede que su último mensaje diga otra hora: confírmasela desde la conversación.";
     ok("la mueve sin repetir el aviso y lo cuenta tal cual",
       repetida.status === 200 && repetida.nuevas.length === 0 && (await detalle(c3))?.scheduledAtUtc === h6.startUtc &&
         (await seVe(advertencia(panel))) && (await loQueNoSalio(panel)) === YA_AVISADO,
@@ -2678,6 +2900,29 @@ async function seccionAvisosUI() {
       await d.dialogo.innerText());
     await d.dialogo.getByRole("button", { name: "Volver", exact: true }).click();
     await pagina.unroute(esUnaCita);
+
+    console.log("-- Cancelar una cita que ya pasó: la casilla viene sin marcar");
+    const [futuro] = await huecos();
+    // Ayer a las 7:10 de Bogotá, fuera del horario de atención: no choca con ninguna.
+    const ayer = diaDelNegocio(Date.now() - 24 * HORA);
+    await sql`UPDATE booking SET scheduled_at = ${`${ayer}T12:10:00Z`}::timestamp WHERE id = ${vieja}`;
+    panel = await abrirCita(pagina, { dayIso: ayer, time: "07:10" });
+    d = await pedirCancelar(pagina, panel);
+    ok("la casilla se puede usar pero viene sin marcar", d.puede && !d.marcada, JSON.stringify([d.puede, d.marcada]));
+    await capturar(pagina, "fw-dialogo-cancelar-pasada");
+    await casilla(d.dialogo).check();
+    ok("quien quiera avisar puede marcarla", await casilla(d.dialogo).isChecked());
+    await d.dialogo.getByRole("button", { name: "Volver", exact: true }).click();
+    await d.dialogo.waitFor({ state: "hidden" });
+    m = await pedirMover(pagina, panel, futuro);
+    ok("al moverla, en cambio, la casilla viene marcada", m.puede && m.marcada, JSON.stringify([m.puede, m.marcada]));
+    await m.dialogo.getByRole("button", { name: "Volver", exact: true }).click();
+    await m.dialogo.waitFor({ state: "hidden" });
+    d = await pedirCancelar(pagina, panel);
+    const pasada = await confirmarCambio(pagina, d.dialogo, "Cancelar cita");
+    ok("cancelada tal como viene, no sale nada",
+      pasada.status === 200 && pasada.enviado?.notificar === false && pasada.nuevas.length === 0 &&
+        (await detalle(vieja))?.status === "cancelada", cambio(pasada));
     await pagina.close();
 
     console.log("-- Una cita del Laboratorio (la ve el propietario)");
@@ -3003,6 +3248,7 @@ async function main() {
   await seccionContactoSinRecordatorios();
   await seccionRecordatoriosEnCita();
   await seccionConciliar();
+  await seccionFalloTardio();
   await seccionPantallaRecordatorios();
   await seccionAvisos();
   await seccionAvisosUI();
