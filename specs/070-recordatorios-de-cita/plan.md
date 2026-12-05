@@ -250,9 +250,10 @@ Para cada cita (`session`, `agendada`, no `is_test`, `scheduledAt > ahora`) y ca
 
 **Plantillas sugeridas** (categoría `UTILITY`, idioma `es`), creadas con `createTemplate`:
 
-- `recordatorio_cita`: «Hola {{1}}, te recordamos tu cita en {{2}} el {{3}} a las {{4}}. Si necesitas cambiarla, respóndenos por aquí.» ⇒ `["nombre","negocio","fecha","hora"]`
-- `cita_cancelada`: «Hola {{1}}, tu cita del {{2}} a las {{3}} quedó cancelada. Si quieres agendar otra, escríbenos por aquí.» ⇒ `["nombre","fecha","hora"]`
-- `cita_reprogramada`: «Hola {{1}}, tu cita cambió: ahora es el {{2}} a las {{3}}. Si no te sirve, respóndenos por aquí.» ⇒ `["nombre","fecha","hora"]`
+- `recordatorio_cita`: «Hola {{1}}, te recordamos tu cita en {{2}} a las {{3}} del {{4}}. Si necesitas cambiarla, respóndenos por aquí.» ⇒ `["nombre","negocio","hora","fecha"]`
+- `cita_cancelada`: «Hola {{1}}, tu cita de las {{2}} del {{3}} quedó cancelada. Si quieres agendar otra, escríbenos por aquí.» ⇒ `["nombre","hora","fecha"]`
+- `cita_reprogramada`: «Hola {{1}}, tu cita cambió: ahora es a las {{2}} del {{3}}. Si no te sirve, respóndenos por aquí.» ⇒ `["nombre","hora","fecha"]`
+- La hora va antes de la fecha en los tres: «3:00 p. m.» termina en punto, y «p. m.. Si…» se ve roto.
 
 ## 8. Lo que no cambia
 

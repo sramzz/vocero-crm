@@ -163,8 +163,9 @@ adoptarla, está en el ADR-003.
 - **Plantilla sugerida**: junto al selector, «Crear plantilla sugerida» crea la
   plantilla de recordatorio (categoría *Utility*) con el mapeo ya hecho, por
   la vía existente de `createTemplate`. Texto propuesto: «Hola {{1}}, te
-  recordamos tu cita en {{2}} el {{3}} a las {{4}}. Si necesitas cambiarla,
-  respóndenos por aquí.» Igual para cancelación y reprogramación.
+  recordamos tu cita en {{2}} a las {{3}} del {{4}}. Si necesitas cambiarla,
+  respóndenos por aquí.» Igual para cancelación y reprogramación. La hora va
+  antes de la fecha para que «p. m.» nunca quede pegada a un punto.
 - **Respaldo del nombre**: por defecto «paciente», editable.
 - **Casilla «Notificar» marcada por defecto** cuando la plantilla está aprobada
   y el contacto es alcanzable por WhatsApp; deshabilitada con el motivo si no.
