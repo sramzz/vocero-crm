@@ -14,6 +14,7 @@ import { puedeOperarCita } from "@/server/agenda/acceso";
 import { enviarEnlaceDeCita } from "@/server/agenda/enviar-enlace";
 import { errorEscrituraHilo } from "@/server/inbox/escritura-hilo";
 import { SendError } from "@/server/inbox/send";
+import { enviosDeCita } from "@/server/recordatorios/estado";
 
 export const dynamic = "force-dynamic";
 
@@ -35,9 +36,10 @@ export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
   if (!agendaEnabled()) return agendaDisabledResponse();
   const { id } = await ctx.params;
   const booking = await getBookingById(session.organizationId, id, session);
-  return booking
-    ? Response.json({ booking })
-    : apiError(404, "not_found", "Cita no encontrada");
+  if (!booking) return apiError(404, "not_found", "Cita no encontrada");
+  // 070: los recordatorios y avisos solo van en el detalle; el calendario no los pinta.
+  const envios = await enviosDeCita(session.organizationId, id);
+  return Response.json({ booking: { ...booking, envios } });
 });
 
 /**

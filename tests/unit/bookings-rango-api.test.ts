@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
   rows: [] as unknown[],
   sedes: [] as { id: string; nombre: string; predeterminada: boolean }[],
   lecturasDeSedes: [] as string[],
+  lecturasDeEnvios: [] as string[][],
   actor: {
     userId: "usr_1",
     memberId: "mem_1",
@@ -55,6 +56,14 @@ vi.mock("@/server/agenda/sede", () => ({
   sedesActivas: async (organizationId: string) => {
     state.lecturasDeSedes.push(organizationId);
     return state.sedes;
+  },
+}));
+
+// 070: lo que el detalle agrega de sus recordatorios; su contenido se prueba aparte.
+vi.mock("@/server/recordatorios/estado", () => ({
+  enviosDeCita: async (organizationId: string, bookingId: string) => {
+    state.lecturasDeEnvios.push([organizationId, bookingId]);
+    return [{ tipo: "recordatorio", antes: "1 día", estado: "pendiente" }];
   },
 }));
 
@@ -155,6 +164,7 @@ beforeEach(() => {
   state.rows = [];
   state.sedes = [];
   state.lecturasDeSedes = [];
+  state.lecturasDeEnvios = [];
   state.actor = {
     userId: "usr_1",
     memberId: "mem_1",
@@ -303,6 +313,27 @@ describe("GET /api/bookings?from=&to=: el rango del calendario", () => {
     expect((await get()).status).toBe(404);
     expect((await getDetail()).status).toBe(404);
     expect(state.calls).toHaveLength(0);
+  });
+});
+
+describe("070 — los recordatorios de una cita", () => {
+  it("van en su detalle, leídos de la organización de la sesión", async () => {
+    state.rows = [row("bk_1", "2026-09-24T21:00:00.000Z")];
+    const { body } = await getDetail();
+    expect(body.booking).toMatchObject({ envios: [{ antes: "1 día", estado: "pendiente" }] });
+    expect(state.lecturasDeEnvios).toEqual([["org_a", "bk_1"]]);
+  });
+
+  it("la lista y el rango no los piden", async () => {
+    state.rows = [row("bk_1", "2026-09-24T21:00:00.000Z")];
+    await get();
+    await get("?from=2026-09-21&to=2026-09-27");
+    expect(state.lecturasDeEnvios).toEqual([]);
+  });
+
+  it("una cita que no se puede leer no los lee", async () => {
+    expect((await getDetail()).status).toBe(404);
+    expect(state.lecturasDeEnvios).toEqual([]);
   });
 });
 

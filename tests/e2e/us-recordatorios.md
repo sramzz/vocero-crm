@@ -191,3 +191,30 @@ Con los recordatorios encendidos y el hilo de Ana a cargo del propietario.
    contacto».
 5. Al salir, el arnés recupera el hilo, deja la casilla apagada, borra los
    ajustes de A y cancela la cita.
+
+## Recordatorios en el detalle de la cita (`seccionRecordatoriosEnCita`)
+
+Con los recordatorios encendidos. `GET /api/bookings/{id}` trae `booking.envios`
+(la lista de citas, no) y el detalle en Citas lo muestra en **«Recordatorios»**,
+una línea por fila y con las horas en la zona del negocio.
+
+1. Cita de Ana a menos de una semana: «1 semana antes · No se envió: ya había
+   pasado al agendar», 1 día y 1 hora pendientes. Tras el barrido de un día
+   antes: «1 día antes · Enviado 5 dic, 3:46 a. m.» (la hora en que salió) y
+   «1 hora antes · Pendiente».
+2. Una cita agendada hoy para el primer hueco libre: la de 1 semana dice «No se
+   envió: ya había pasado al agendar».
+3. Con «No enviar recordatorios» y barrido a su hora: «1 hora antes · Omitido:
+   el paciente no los quiere».
+4. La cita movida ya no muestra los del horario anterior. Escritos a mano un
+   recordatorio en `reintentar` y dos avisos: «Pendiente: WhatsApp
+   desconectado, se reintenta», y los avisos al final, en orden: «Aviso de
+   reprogramación · Enviado … · por Operador E2E» y «Aviso de cancelación · No
+   se envió: WhatsApp estaba desconectado · por Operador E2E».
+5. Se quita el de 1 hora de la lista ⇒ «No salió: WhatsApp estaba
+   desconectado».
+6. Cancelada, no queda nada pendiente: solo lo registrado. Con los
+   recordatorios apagados, una cita sin registros no tiene filas ni muestra la
+   sección.
+7. Al salir, el arnés borra las filas escritas a mano, borra los ajustes de A y
+   cancela las citas.

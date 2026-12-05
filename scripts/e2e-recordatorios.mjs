@@ -1366,6 +1366,181 @@ async function seccionContactoSinRecordatorios() {
   }
 }
 
+const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+/** «4 dic, 3:00 p. m.», en la zona del negocio: como lo dice el detalle de la cita. */
+const momentoDicho = (iso) => {
+  const partes = new Intl.DateTimeFormat("en-CA", {
+    timeZone: TZ_NEGOCIO, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date(iso));
+  const parte = (tipo) => partes.find((p) => p.type === tipo)?.value;
+  return `${Number(parte("day"))} ${MESES[Number(parte("month")) - 1]}, ${horaDicha(`${parte("hour")}:${parte("minute")}`)}`;
+};
+const enviosDe = async (id) => (await detalle(id))?.envios ?? null;
+/** «antelación o tipo : estado / motivo», para leer la respuesta de un vistazo. */
+const enBreve = (filas) =>
+  JSON.stringify((filas ?? []).map((f) => `${f.antes || f.tipo}:${f.estado}${f.motivo ? `/${f.motivo}` : ""}`));
+const son = (filas, ...esperadas) => enBreve(filas) === JSON.stringify(esperadas);
+
+/** Abre en Citas la cita de Ana de ese hueco y devuelve su panel y las líneas de «Recordatorios». */
+async function verRecordatorios(pagina, hueco) {
+  await abrirCitas(pagina, "dia", hueco.dayIso);
+  const titulo = `Cita — ${ANA.nombre} · Centro`;
+  const evento = pagina.locator(`button[aria-label^="${titulo}, ${hueco.time} a "]`);
+  if (!(await seVe(evento, 90000))) throw new Error(`no se ve en Citas la cita de las ${hueco.time}`);
+  const panel = pagina.getByRole("dialog", { name: titulo });
+  const [respuesta] = await Promise.all([
+    pagina.waitForResponse((r) => r.request().method() === "GET" && /^\/api\/bookings\/bk_[^/]+$/.test(new URL(r.url()).pathname),
+      { timeout: 60000 }),
+    until(async () => {
+      if (await panel.isVisible()) return true;
+      await evento.first().click({ timeout: 2000 });
+      return panel.isVisible();
+    }, 60000),
+  ]);
+  const filas = (await respuesta.json()).booking.envios;
+  const seccion = panel.getByRole("region", { name: "Recordatorios" });
+  if (filas.length) await seccion.waitFor({ timeout: 30000 });
+  const lineas = filas.length
+    ? (await seccion.getByRole("listitem").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim())
+    : [];
+  return { panel, seccion, lineas };
+}
+
+/** Una fila de `envio_cita` escrita a mano sobre una cita, con el horario actual si no se dice otro. */
+const anotarEnvioAMano = (bookingId, { nombre, tipo, minutos, estado, motivo = null, actor = null, horario = null, hace = "0" }) =>
+  sql`INSERT INTO envio_cita (id, organization_id, booking_id, tipo, minutos_antes, horario, estado, motivo, intentos, actor_user_id, updated_at)
+    SELECT ${`env_e2e_070_${nombre}_${CORRIDA}`}, organization_id, id, ${tipo}, ${minutos},
+      COALESCE(${horario}::timestamp, scheduled_at), ${estado}, ${motivo}, 1, ${actor}, now() - ${hace}::interval
+    FROM booking WHERE id = ${bookingId}`;
+
+async function seccionRecordatoriosEnCita() {
+  console.log("== 070: recordatorios en el detalle de la cita ==");
+  const creadas = [];
+  const pagina = await ctx.newPage();
+  try {
+    await borrarEnviosAMano();
+    await borrarAjustesDeA();
+    await ponerHiloDeAnaEnCentro();
+    await guardarBajaDeAna(false);
+    ok("recordatorios encendidos con recordatorio_cita", (await encenderRecordatorios()).status === 200);
+
+    console.log("-- Recién agendada, y tras el barrido de un día antes");
+    const [hueco] = await huecosEnVentana();
+    const cita = await agendarCita(creadas, hueco);
+    const recien = await enviosDe(cita);
+    ok("a menos de una semana: el de 1 semana ya había pasado; 1 día y 1 hora, pendientes",
+      son(recien, "1 semana:ya_pasado/al_agendar", "1 día:pendiente", "1 hora:pendiente"), enBreve(recien));
+    ok("cada fila trae su antelación y el horario de la cita",
+      JSON.stringify(recien?.map((f) => f.minutosAntes)) === "[10080,1440,60]" &&
+        recien.every((f) => f.tipo === "recordatorio" && f.horario === hueco.startUtc && f.enviadoAt === null && f.actorNombre === null),
+      JSON.stringify(recien));
+    const barrido = await barrerYMirar(unDiaAntes(hueco));
+    const tras = await enviosDe(cita);
+    ok("tras el barrido, el de 1 día sale «enviado» con cuándo, y el de 1 hora sigue pendiente",
+      resumio(barrido, { enviados: 1 }) && son(tras, "1 semana:ya_pasado/al_agendar", "1 día:enviado", "1 hora:pendiente") &&
+        Math.abs(Date.parse(tras[1].enviadoAt) - Date.now()) < 120_000,
+      `${visto(barrido)} ${JSON.stringify(tras)}`);
+    const enLista = ((await api("/api/bookings")).json?.bookings ?? []).find((c) => c.id === cita);
+    ok("la lista de citas no los carga", Boolean(enLista) && !("envios" in enLista), JSON.stringify(Object.keys(enLista ?? {})));
+
+    let vista = await verRecordatorios(pagina, hueco);
+    const esperadas = [
+      "1 semana antes · No se envió: ya había pasado al agendar",
+      `1 día antes · Enviado ${momentoDicho(tras?.[1]?.enviadoAt ?? Date.now())}`,
+      "1 hora antes · Pendiente",
+    ];
+    ok("el detalle lo dice en la sección «Recordatorios», en la hora del negocio",
+      JSON.stringify(vista.lineas) === JSON.stringify(esperadas), `${JSON.stringify(vista.lineas)} esperaba ${JSON.stringify(esperadas)}`);
+    await vista.seccion.scrollIntoViewIfNeeded();
+    await capturar(pagina, "r07-detalle-recordatorios");
+
+    console.log("-- Una cita agendada hoy para lo antes posible");
+    const [pronto] = await huecos();
+    const citaPronto = await agendarCita(creadas, pronto);
+    vista = await verRecordatorios(pagina, pronto);
+    ok("su recordatorio de 1 semana dice «No se envió: ya había pasado al agendar»",
+      vista.lineas[0] === "1 semana antes · No se envió: ya había pasado al agendar", JSON.stringify(vista.lineas));
+    await cancelarCita(citaPronto);
+
+    console.log("-- Omitido porque el paciente no los quiere");
+    await guardarBajaDeAna(true);
+    const sinQuererlos = await barrerYMirar(Date.parse(hueco.startUtc) - HORA / 2);
+    const omitido = await enviosDe(cita);
+    ok("el de 1 hora queda omitido con su motivo",
+      resumio(sinQuererlos, { omitidos: 1 }) &&
+        son(omitido, "1 semana:ya_pasado/al_agendar", "1 día:enviado", "1 hora:omitido/contacto_sin_recordatorios"),
+      `${visto(sinQuererlos)} ${enBreve(omitido)}`);
+    vista = await verRecordatorios(pagina, hueco);
+    ok("el detalle dice «Omitido: el paciente no los quiere»",
+      vista.lineas[2] === "1 hora antes · Omitido: el paciente no los quiere", JSON.stringify(vista.lineas));
+    await guardarBajaDeAna(false);
+
+    console.log("-- La cita movida, con un reintento y avisos escritos a mano");
+    const nuevo = (await huecosEnVentana()).find((s) => s.startUtc !== hueco.startUtc);
+    const mover = await api(`/api/bookings/${cita}`, { method: "PATCH", body: { action: "reschedule", startUtc: nuevo?.startUtc } });
+    const movida = await enviosDe(cita);
+    ok("al moverla no quedan a la vista los del horario anterior",
+      mover.status === 200 && son(movida, "1 semana:ya_pasado/al_agendar", "1 día:pendiente", "1 hora:pendiente") &&
+        movida.every((f) => f.horario === nuevo.startUtc),
+      `status=${mover.status} ${JSON.stringify(movida)}`);
+    const [propietario] = await sql`SELECT id, name FROM "user" WHERE email = 'e2e@vocero.test'`;
+    await anotarEnvioAMano(cita, { nombre: "espera", tipo: "recordatorio", minutos: 60, estado: "reintentar", motivo: "not_connected" });
+    await anotarEnvioAMano(cita, {
+      nombre: "aviso_movida", tipo: "reprogramacion", minutos: 0, estado: "enviado", actor: propietario.id, hace: "1 hour",
+    });
+    await anotarEnvioAMano(cita, {
+      nombre: "aviso_fallido", tipo: "cancelacion", minutos: 0, estado: "fallido", motivo: "not_connected", actor: propietario.id,
+    });
+    const conAvisos = await enviosDe(cita);
+    ok("los avisos van al final, en orden y con quien los disparó",
+      son(conAvisos, "1 semana:ya_pasado/al_agendar", "1 día:pendiente", "1 hora:reintentar/not_connected",
+        "reprogramacion:enviado", "cancelacion:fallido/not_connected") &&
+        conAvisos.slice(3).every((f) => f.actorNombre === propietario.name && f.antes === "" && f.minutosAntes === 0),
+      JSON.stringify(conAvisos));
+    vista = await verRecordatorios(pagina, nuevo);
+    const conTodo = [
+      "1 semana antes · No se envió: ya había pasado al agendar",
+      "1 día antes · Pendiente",
+      "1 hora antes · Pendiente: WhatsApp desconectado, se reintenta",
+      `Aviso de reprogramación · Enviado ${momentoDicho(conAvisos?.[3]?.enviadoAt ?? Date.now())} · por ${propietario.name}`,
+      `Aviso de cancelación · No se envió: WhatsApp estaba desconectado · por ${propietario.name}`,
+    ];
+    ok("el detalle muestra el reintento y los dos avisos",
+      JSON.stringify(vista.lineas) === JSON.stringify(conTodo), `${JSON.stringify(vista.lineas)} esperaba ${JSON.stringify(conTodo)}`);
+    await vista.seccion.scrollIntoViewIfNeeded();
+    await capturar(pagina, "r07-detalle-avisos");
+
+    console.log("-- Un reintento que ya no se va a retomar");
+    ok("se quita el recordatorio de 1 hora de la lista", (await guardarAjustes({ minutos: [10080, 1440] })).status === 200);
+    const sinReintento = await enviosDe(cita);
+    ok("la fila en reintento queda como que no salió",
+      sinReintento?.[2]?.estado === "reintentar" && sinReintento[2].motivo === "sin_reintento", enBreve(sinReintento));
+    vista = await verRecordatorios(pagina, nuevo);
+    ok("el detalle dice «No salió: WhatsApp estaba desconectado»",
+      vista.lineas[2] === "1 hora antes · No salió: WhatsApp estaba desconectado", JSON.stringify(vista.lineas));
+
+    console.log("-- Cita cancelada y recordatorios apagados");
+    await cancelarCita(cita);
+    const cancelada = await enviosDe(cita);
+    ok("cancelada, ya no le queda nada pendiente: solo lo registrado",
+      son(cancelada, "1 hora:reintentar/sin_reintento", "reprogramacion:enviado", "cancelacion:fallido/not_connected"),
+      enBreve(cancelada));
+    const [libre] = await huecosEnVentana();
+    const sinNada = await agendarCita(creadas, libre);
+    ok("se apagan", (await guardarAjustes({ activos: false })).status === 200);
+    ok("apagados, una cita sin registros no tiene filas", son(await enviosDe(sinNada)), enBreve(await enviosDe(sinNada)));
+    vista = await verRecordatorios(pagina, libre);
+    ok("y su detalle no muestra la sección",
+      (await vista.panel.getByRole("button", { name: "Cancelar cita" }).isVisible()) && (await vista.seccion.count()) === 0);
+  } finally {
+    await pagina.close();
+    await borrarEnviosAMano();
+    await guardarBajaDeAna(false);
+    await borrarAjustesDeA();
+    await limpiarSeccion(creadas, null);
+  }
+}
+
 async function main() {
   if (!(await seccionPreparacion())) return;
   // Cada tarea de la 070 agrega aquí su `await seccionX();`, en orden.
@@ -1376,6 +1551,7 @@ async function main() {
   await seccionAutomaticos();
   await seccionRecordatorios();
   await seccionContactoSinRecordatorios();
+  await seccionRecordatoriosEnCita();
 }
 
 try {
