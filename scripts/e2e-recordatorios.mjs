@@ -243,21 +243,23 @@ async function borrarOrganizacionDeControl(b) {
   await sql`DELETE FROM "user" WHERE id = ${b.userId}`;
 }
 
-const hiloDeAna = async () =>
-  ((await api("/api/conversations")).json?.conversations ?? []).find((c) => c.id === conversationId) ?? null;
-/** Cambia quién atiende a Ana. El reparto en segundo plano puede mover la versión: se relee y se repite. */
-async function cambiarTrabajoDeAna(cuerpo) {
+const hiloDe = async (id) =>
+  ((await api("/api/conversations")).json?.conversations ?? []).find((c) => c.id === id) ?? null;
+const hiloDeAna = () => hiloDe(conversationId);
+/** Cambia quién atiende un hilo. El reparto en segundo plano puede mover la versión: se relee y se repite. */
+async function cambiarTrabajo(id, cuerpo) {
   let r;
   for (let intento = 0; intento < 8; intento++) {
-    r = await api(`/api/conversations/${conversationId}/trabajo`, {
+    r = await api(`/api/conversations/${id}/trabajo`, {
       method: "POST",
-      body: { ...cuerpo, version: (await hiloDeAna())?.trabajo?.version ?? 0 },
+      body: { ...cuerpo, version: (await hiloDe(id))?.trabajo?.version ?? 0 },
     });
     if (r.status !== 409) break;
     await sleep(300);
   }
   return r;
 }
+const cambiarTrabajoDeAna = (cuerpo) => cambiarTrabajo(conversationId, cuerpo);
 /** El propietario toma el hilo de Ana: sin él a su cargo no puede agendarle. */
 const tomarHiloDeAna = () => cambiarTrabajoDeAna({ accion: "asumir" });
 
@@ -791,6 +793,16 @@ const PLANTILLA_RECORDATORIO = {
   body: "Hola {{1}}, te recordamos tu cita en {{2}} el {{3}} a las {{4}}. Si necesitas cambiarla, respóndenos por aquí.",
   variables: ["nombre", "negocio", "fecha", "hora"],
 };
+const PLANTILLA_CANCELACION = {
+  name: "cita_cancelada",
+  body: "Hola {{1}}, tu cita del {{2}} a las {{3}} quedó cancelada. Si quieres agendar otra, escríbenos por aquí.",
+  variables: ["nombre", "fecha", "hora"],
+};
+const PLANTILLA_REPROGRAMACION = {
+  name: "cita_reprogramada",
+  body: "Hola {{1}}, tu cita cambió: ahora es el {{2}} a las {{3}}. Si no te sirve, respóndenos por aquí.",
+  variables: ["nombre", "fecha", "hora"],
+};
 
 const leerAjustes = (quien) => api("/api/calendar/recordatorios", {}, quien);
 const guardarAjustes = (body, quien) => api("/api/calendar/recordatorios", { method: "PUT", body }, quien);
@@ -804,15 +816,21 @@ async function crearPlantilla({ name, body }) {
   if (r.status !== 201) throw new Error(`no se creó la plantilla ${name}: ${r.status} ${JSON.stringify(r.json)}`);
   return r.json.template.id;
 }
-/** Meta (el wa-mock) la aprueba por su webhook; devuelve si ya quedó aprobada. */
-async function aprobarPlantilla(name) {
+let resoluciones = 0;
+/** Meta (el wa-mock) la resuelve por su webhook; devuelve si ya quedó así. */
+async function resolverPlantilla(name, event) {
+  // El CRM descarta un cuerpo de webhook repetido, y aprobar dos veces la misma
+  // plantilla lo repite: el motivo hace que cada resolución sea un evento distinto.
+  const reason = `070 ${CORRIDA}.${++resoluciones}`;
   await api("/api/dev/wa-mock/template-status", {
     method: "POST",
-    body: { wabaId: "WABA-E2E-070", name, language: "es", event: "APPROVED" },
+    body: { wabaId: "WABA-E2E-070", name, language: "es", event, reason },
   });
   return until(async () =>
-    ((await api("/api/templates")).json?.templates ?? []).some((t) => t.name === name && t.status === "approved"));
+    ((await api("/api/templates")).json?.templates ?? []).some((t) => t.name === name && t.status === event.toLowerCase()));
 }
+const aprobarPlantilla = (name) => resolverPlantilla(name, "APPROVED");
+const rechazarPlantilla = (name) => resolverPlantilla(name, "REJECTED");
 
 async function seccionAjustes() {
   console.log("== 070: ajustes de recordatorios ==");
@@ -887,6 +905,30 @@ async function seccionAjustes() {
         (await leerAjustes()).json?.ajustes?.activos === false,
       `alta=${operador.alta} entra=${operador.entra} get=${lee.status} put=${escribe.status}`);
 
+    console.log("-- Meta rechaza después una plantilla elegida");
+    const cancelacionId = await crearPlantilla(PLANTILLA_CANCELACION);
+    const conAviso = (await aprobarPlantilla(PLANTILLA_CANCELACION.name)) && (await guardarAjustes({
+      activos: true, plantillaCancelacionId: cancelacionId, variablesCancelacion: PLANTILLA_CANCELACION.variables,
+    }));
+    ok("encendida y con plantilla de cancelación aprobada", conAviso?.status === 200, JSON.stringify(conAviso?.json));
+    ok("Meta rechaza la de cancelación", await rechazarPlantilla(PLANTILLA_CANCELACION.name));
+    const otroCambio = await guardarAjustes({ nombreRespaldo: "vecina" });
+    ok("cambiar el respaldo no tropieza con ella ⇒ 200",
+      otroCambio.status === 200 && otroCambio.json.ajustes.nombreRespaldo === "vecina" &&
+        otroCambio.json.ajustes.plantillaCancelacionId === cancelacionId,
+      `status=${otroCambio.status} ${JSON.stringify(otroCambio.json)}`);
+    ok("Meta rechaza también la de recordatorio", await rechazarPlantilla(PLANTILLA_RECORDATORIO.name));
+    const apagar = await guardarAjustes({ activos: false });
+    ok("apagar sigue funcionando ⇒ 200", apagar.status === 200 && apagar.json.ajustes.activos === false,
+      `status=${apagar.status} ${JSON.stringify(apagar.json)}`);
+    rechazado("encender con la de recordatorio rechazada ⇒ 422 plantilla_no_aprobada",
+      await guardarAjustes({ activos: true }), "plantilla_no_aprobada");
+    const pendienteId = await crearPlantilla(PLANTILLA_REPROGRAMACION);
+    rechazado("cambiar a una plantilla sin aprobar ⇒ 422 plantilla_no_aprobada",
+      await guardarAjustes({ plantillaReprogramacionId: pendienteId, variablesReprogramacion: PLANTILLA_REPROGRAMACION.variables }),
+      "plantilla_no_aprobada");
+    ok("la de recordatorio vuelve a quedar aprobada", await aprobarPlantilla(PLANTILLA_RECORDATORIO.name));
+
     console.log("-- Organización B");
     ok("A vuelve a quedar encendida", (await guardarAjustes({ activos: true })).status === 200);
     b = await crearOrganizacionDeControl("ajustes");
@@ -911,6 +953,70 @@ async function seccionAjustes() {
   }
 }
 
+/**
+ * Un recordatorio o aviso no le contesta a nadie: el paciente sigue esperando en
+ * su hilo y su ventana sigue «por vencer» en Resultados. Ninguna ruta manda
+ * todavía una plantilla como `automatico` (llega con el barrido), así que la
+ * fila se escribe como la deja `sendTemplate`: saliente sin autor que además
+ * mueve la última actividad del hilo.
+ */
+async function seccionAutomaticos() {
+  console.log("== 070: un envío automático no le contesta a nadie ==");
+  const telefono = `57311${String(CORRIDA).slice(-7)}`;
+  const texto = `¿A qué hora puedo ir? (${CORRIDA})`;
+  const entrante = await api("/api/dev/wa-mock/inbound", {
+    method: "POST",
+    body: {
+      phoneNumberId: PN, from: telefono, name: "Lucía Espera",
+      text: texto, waMessageId: `wamid.e2e.070.espera.${CORRIDA}`,
+    },
+  });
+  // El hilo aparece antes de que el mensaje quede escrito: se espera el mensaje.
+  let hilo = null;
+  const llego = entrante.status === 200 && (await until(async () => {
+    hilo = ((await api("/api/conversations")).json?.conversations ?? []).find((c) => c.contact?.phone === telefono) ?? null;
+    if (!hilo) return false;
+    const mensajes = (await api(`/api/conversations/${hilo.id}/messages`)).json?.messages ?? [];
+    return mensajes.some((m) => m.text === texto);
+  }));
+  ok("entra un paciente que queda sin respuesta", llego, `status=${entrante.status}`);
+  if (!llego) return;
+
+  // Escribió hace 23 h 30 min: la ventana sigue abierta y vence en media hora.
+  const escribio = new Date(Date.now() - 23.5 * 3_600_000).toISOString();
+  await sql`UPDATE message SET created_at = ${escribio}::timestamp, wa_timestamp = ${escribio}::timestamp
+    WHERE conversation_id = ${hilo.id}`;
+  await sql`UPDATE conversation SET last_inbound_at = ${escribio}::timestamp, last_message_at = ${escribio}::timestamp
+    WHERE id = ${hilo.id}`;
+  await sql`INSERT INTO message (id, organization_id, conversation_id, tramo_id, wa_message_id, direction, type, text, status, origin)
+    SELECT ${`msg_e2e_070_auto_${CORRIDA}`}, c.organization_id, c.id, t.id, ${`wamid.e2e.070.auto.${CORRIDA}`},
+      'out', 'template', 'Hola Lucía, te recordamos tu cita.', 'sent', 'automatico'
+    FROM conversation c
+    LEFT JOIN tramo_conversacion t ON t.conversation_id = c.id AND t.cerrado_at IS NULL
+    WHERE c.id = ${hilo.id}`;
+  await sql`UPDATE conversation SET last_message_at = now() WHERE id = ${hilo.id}`;
+
+  const espera = async () => (await api(`/api/conversations/${hilo.id}/esperas`)).json;
+  const porVencer = async () =>
+    ((await api("/api/analytics/hygiene")).json?.closingWindows ?? []).find((v) => v.conversationId === hilo.id) ?? null;
+
+  const conAutomatico = await espera();
+  ok("tras el automático, el hilo dice que el paciente sigue esperando desde que escribió",
+    conAutomatico?.cliente?.desde === escribio, JSON.stringify(conAutomatico));
+  const ventana = await porVencer();
+  ok("y Resultados lo sigue listando en las ventanas por vencer",
+    ventana !== null && ventana.hoursLeft > 0 && ventana.hoursLeft <= 0.5, JSON.stringify(ventana));
+
+  const tomado = await cambiarTrabajo(hilo.id, { accion: "asumir" });
+  const respuesta = await api(`/api/conversations/${hilo.id}/messages`,
+    { method: "POST", body: { text: "Puedes venir a las 3." } });
+  ok("una persona toma el hilo y responde", tomado.status === 200 && respuesta.status < 300,
+    `asumir=${tomado.status} enviar=${respuesta.status} ${JSON.stringify(respuesta.json)}`);
+  const respondido = await espera();
+  ok("ya nadie espera en el hilo", respondido !== null && respondido.cliente === null, JSON.stringify(respondido));
+  ok("y sale de las ventanas por vencer", (await porVencer()) === null);
+}
+
 async function main() {
   if (!(await seccionPreparacion())) return;
   // Cada tarea de la 070 agrega aquí su `await seccionX();`, en orden.
@@ -918,6 +1024,7 @@ async function main() {
   await seccionSedeUI();
   await seccionSedeOperador();
   await seccionAjustes();
+  await seccionAutomaticos();
 }
 
 try {

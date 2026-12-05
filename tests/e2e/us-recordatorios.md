@@ -117,3 +117,27 @@ Por la API (`GET`/`PUT /api/calendar/recordatorios`). La pantalla llega con R08.
    `plantilla_no_aprobada`.
 9. Al salir, el arnés saca a la operadora, borra B y borra los ajustes de A:
    los recordatorios quedan apagados.
+
+### Meta rechaza después una plantilla elegida (dentro de `seccionAjustes`)
+
+Corre antes de la organización B.
+
+1. Encendida, con `cita_cancelada` aprobada como plantilla de cancelación; Meta
+   la rechaza. `PUT {nombreRespaldo}` ⇒ 200 y la elección se conserva.
+2. Meta rechaza también `recordatorio_cita`. `PUT {activos: false}` ⇒ 200.
+3. `PUT {activos: true}` ⇒ 422 `plantilla_no_aprobada`.
+4. Elegir como reprogramación una plantilla pendiente ⇒ 422
+   `plantilla_no_aprobada`.
+5. `recordatorio_cita` vuelve a quedar aprobada.
+
+## Un envío automático no le contesta a nadie (`seccionAutomaticos`)
+
+Ninguna ruta manda todavía una plantilla como `automatico`, así que el guion
+escribe la fila como la deja `sendTemplate`.
+
+1. Un paciente nuevo escribe; por SQL se lleva a hace 23 h 30 min.
+2. Sale un mensaje `automatico` y mueve la última actividad del hilo.
+3. `GET /api/conversations/{id}/esperas` sigue diciendo que el cliente espera
+   desde que escribió, y `GET /api/analytics/hygiene` lo lista en las ventanas
+   por vencer.
+4. El propietario toma el hilo y responde ⇒ nadie espera y sale de la lista.
