@@ -640,6 +640,9 @@ async function main() {
   ok("la vista previa ya no muestra dependencias", /Reglas territoriales\s*0/.test(await panel.locator("dl").innerText()) &&
     /Contactos actuales\s*0/.test(await panel.locator("dl").innerText()) && /Citas pendientes\s*0/.test(await panel.locator("dl").innerText()) &&
     /Trabajo pendiente\s*0/.test(await panel.locator("dl").innerText()));
+  const operacion = pagina.getByRole("region", { name: "Operación y horarios" });
+  await operacion.getByText("Política y atención humana de esta sede.").first().waitFor();
+  ok("Operación y horarios muestra la política de Norte antes de retirarla", (await operacion.getByText("Norte", { exact: true }).count()) === 1);
   const confirmarSede = panel.getByRole("button", { name: "Confirmar eliminación" });
   ok("exige escribir el nombre de la sede", await confirmarSede.isDisabled());
   await panel.getByLabel("Escribe «Norte» para confirmar").fill("Nort");
@@ -647,6 +650,10 @@ async function main() {
   await panel.getByLabel("Escribe «Norte» para confirmar").fill("Norte");
   await confirmarSede.click();
   await liNorte.waitFor({ state: "detached" });
+  // Retroalimentación de Oral 10: sin recargar, la sección de políticas también la retira.
+  await hasta(async () => (await operacion.getByText("Norte", { exact: true }).count()) === 0, "Operación y horarios deja de mostrar Norte");
+  ok("sin recargar, Operación y horarios ya no ofrece horario ni política de Norte",
+    (await operacion.getByText("Norte", { exact: true }).count()) === 0 && (await operacion.getByText("Centro", { exact: true }).count()) === 1);
   const [bdNorte] = await sql`SELECT retirada_at, nombre FROM sede WHERE id = ${Norte}`;
   ok("tras confirmar desaparece de Ajustes → Sedes y queda retirada con su fila", Boolean(bdNorte.retirada_at) && bdNorte.nombre === "Norte");
   ok("desaparece de los selectores operativos", !(await nombresSedes(dueno)).includes("Norte") && !(await nombresSedes(sesSol)).includes("Norte"));

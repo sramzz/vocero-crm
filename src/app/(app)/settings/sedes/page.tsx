@@ -11,11 +11,13 @@ export default async function SedesPage() {
   const session = await getSessionOrNull();
   if (!session) redirect("/login");
   if (filtroDeAmbito(session.politica, "sedes.leer", "sedes") === "ninguno") notFound();
+  const sedes = await listarSedes(session);
   return (
     <div className="space-y-8">
-      <SedesClient sedes={await listarSedes(session)} puedeCrear={session.politica["sedes.crear"] === "organizacion"}
+      <SedesClient sedes={sedes} puedeCrear={session.politica["sedes.crear"] === "organizacion"}
         puedeRetirar={session.politica["sedes.retirar"] === "organizacion"} />
-      {session.politica["sedes.crear"] === "organizacion" && <OperacionClient />}
+      {/* La clave cambia al crear o retirar una sede: el refresh remonta la sección y relee sus políticas. */}
+      {session.politica["sedes.crear"] === "organizacion" && <OperacionClient key={sedes.map(({ id }) => id).join(",")} />}
     </div>
   );
 }
