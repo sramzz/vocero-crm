@@ -157,7 +157,9 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
               <Input id="agendar-titulo" maxLength={200} value={titulo} disabled={ocupado}
                 onChange={(e) => setTitulo(e.target.value)}
                 placeholder={`Cita — ${hilo.contact.name}${sedeElegida ? ` · ${sedeElegida.nombre}` : ""}`} />
-              <p className="text-xs text-text-3">Aparece como el título en Calendar. Vacío usa «Cita — nombre».</p>
+              <p className="text-xs text-text-3">
+                Aparece como el título en Calendar. Vacío usa «Cita — nombre{sedes.length > 0 && " · Sede"}».
+              </p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="agendar-ubicacion">Ubicación del evento</Label>

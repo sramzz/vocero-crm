@@ -142,7 +142,7 @@ export function BookingDrawer({
                 <p className="text-xs text-text-3">
                   {b.durationMinutes} min · {timezone}
                 </p>
-                {isSession && b.sede && (
+                {isSession && b.variasSedes && b.sede && (
                   <p className="mt-1 text-sm text-text-2">Sede: {b.sede.nombre}</p>
                 )}
               </div>

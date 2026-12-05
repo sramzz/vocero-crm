@@ -9,6 +9,21 @@ function nombra(texto: string, sede: string): boolean {
   return new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`, "iu").test(texto);
 }
 
+/** La sede que `tituloDeCita` le agrega al título; null si no le agrega ninguna. */
+export function sedeDelTitulo(input: {
+  titulo: string | null;
+  sedeNombre: string | null;
+  /** Solo con más de una sede activa: con una sola no distingue nada. */
+  mostrarSede: boolean;
+}): string | null {
+  const escrito = input.titulo?.trim();
+  const sede = input.mostrarSede ? input.sedeNombre?.trim() : null;
+  // Solo lo escrito a mano puede estar nombrando la sede: en «Cita — Luz
+  // Norte», «Norte» es el apellido.
+  if (!sede || (escrito && nombra(escrito, sede))) return null;
+  return sede;
+}
+
 export function tituloDeCita(input: {
   titulo: string | null;
   contactName: string | null;
@@ -16,11 +31,7 @@ export function tituloDeCita(input: {
   /** Solo con más de una sede activa: con una sola no distingue nada. */
   mostrarSede: boolean;
 }): string {
-  const escrito = input.titulo?.trim();
-  const base = escrito || (input.contactName ? `Cita — ${input.contactName}` : "Cita");
-  const sede = input.mostrarSede ? input.sedeNombre?.trim() : null;
-  // Solo lo escrito a mano puede estar nombrando la sede: en «Cita — Luz
-  // Norte», «Norte» es el apellido.
-  if (!sede || (escrito && nombra(escrito, sede))) return base;
-  return `${base} · ${sede}`;
+  const base = input.titulo?.trim() || (input.contactName ? `Cita — ${input.contactName}` : "Cita");
+  const sede = sedeDelTitulo(input);
+  return sede ? `${base} · ${sede}` : base;
 }

@@ -96,7 +96,7 @@ Prefijos nuevos en `src/lib/db/ids.ts`: `ajustesRecordatorios: "arec"`, `envioCi
 | `PUT /api/calendar/recordatorios` (nueva) | Cuerpo parcial de `AjustesRecordatorios` (sin `vigentesDesde`). | 200 con los ajustes guardados · 403 · 422 `minutos_invalidos` · `plantilla_requerida` · `plantilla_no_aprobada` · `variables_incompletas` · `variable_invalida` |
 | `PATCH /api/bookings/{id}` | `cancel` y `reschedule` aceptan `notificar?: boolean`. | 200 `{ ok, label?, aviso?: ResultadoEnvio }`. Un aviso fallido NO cambia el 200. |
 | `GET /api/bookings/{id}` | `booking` gana `sede: {id,nombre}\|null`, `tituloMostrado`, `envios: FilaEstadoEnvio[]`, `avisos: {cancelacion, reprogramacion}: DisponibilidadAviso`. | sin cambios |
-| `GET /api/bookings` (lista) | `BookingListItem` gana `sede` y `tituloMostrado`. | sin cambios |
+| `GET /api/bookings` (lista) | `BookingListItem` gana `sede`, `tituloMostrado`, `sedeEnTitulo: string\|null` (la sede agregada al título) y `variasSedes: boolean` (más de una sede activa). | sin cambios |
 | `POST /api/bookings` (`kind: session`) | `sedeId?: string \| null`. | 422 `invalid_body` «Sede no válida» si no es activa de la organización (`BookingError("invalid")`, mapeo existente de `src/server/agenda/http.ts`) |
 | `PATCH /api/contacts/{id}` | `sinRecordatorios?: boolean`. | sin cambios |
 | `POST /api/bot/bookings` | `recordatoriosAceptados?: boolean`; `false` ⇒ `booking.sin_recordatorios = true`; omitido ⇒ `false`. | sin cambios |

@@ -54,21 +54,39 @@ hilo de Ana en **Centro** y el propietario lo toma, para poder agendarle.
 
 En el navegador, como propietario y con el hilo de Ana en **Centro** y a su
 cargo. El conector queda en Google (google-mock) para ver el título del evento.
+Las citas van a un día que no tenga otras.
 
 1. «Agendar cita» muestra **Sede**, con «Automática (la del chat)» primero y
-   luego cada sede activa; empieza en «Automática».
+   luego cada sede activa; empieza en «Automática». La ayuda del título dice
+   «Vacío usa «Cita — nombre · Sede».».
 2. Al elegir **Norte**, el ejemplo del título pasa a «Cita — Ana Pérez · Norte»;
    la reserva se envía con esa sede.
-3. Citas muestra «Cita — Ana Pérez · Norte» en semana, día, mes y lista, y el
-   detalle agrega «Sede: Norte». Para eso no pide sedes ni disponibilidad aparte.
-4. El diálogo siguiente vuelve a «Automática»: no se envía sede y la cita toma
+3. El detalle se titula «Cita — Ana Pérez · Norte» y agrega «Sede: Norte».
+4. En semana, día y mes, en escritorio y a 390 px, la celda dice «Ana Pérez
+   · Norte» (sin «Cita — »): la sede sale entera —ni recortada ni tapada— y al
+   nombre le queda sitio. El nombre accesible y `title` llevan el título
+   completo. La lista muestra «Cita — Ana Pérez · Norte». Para nada de esto
+   Citas pide sedes ni disponibilidad aparte.
+5. El diálogo siguiente vuelve a «Automática»: no se envía sede y la cita toma
    la del chat (**Centro**).
-5. Con un título escrito a mano («Control») Citas muestra «Control · Norte» y el
+6. Con un título escrito a mano («Control») la celda dice «Control · Norte» y el
    detalle sigue diciendo con quién es.
-6. Un bloqueo conserva su etiqueta (su nota) y su detalle no habla de sede.
-7. En **B**, con una sola sede, no aparece el selector, el ejemplo del título y
-   la cita en Citas siguen siendo «Cita — nombre».
-8. Al salir, el arnés cancela las citas de A, deja el enlace fijo y borra B.
+7. Un bloqueo conserva su etiqueta (su nota) y su detalle no habla de sede.
+8. A 390 px, la celda de mes llena crece («+1 más») en vez de montarse sobre la
+   semana siguiente.
+9. En **B**, con una sola sede, no aparece el selector; el ejemplo y la ayuda
+   del título no nombran sede; la celda dice solo «Beto Control», el título
+   completo sigue siendo «Cita — Beto Control» y el detalle no tiene «Sede:».
+10. Al salir, el arnés cancela las citas de A, deja el enlace fijo y borra B.
 
 Con `CAPTURAS_DIR=<carpeta>` el arnés guarda cada pantalla en claro, oscuro y a
 390 px de ancho, para revisarlas a ojo.
+
+## Agendar eligiendo sede como operador (`seccionSedeOperador`)
+
+1. El propietario crea una persona operadora de **Centro**; entra, se pone en
+   línea y recibe el hilo de Ana.
+2. Desde ese hilo agenda eligiendo **Norte** ⇒ la reserva se envía con esa sede.
+3. En su Citas la celda muestra « · Norte» y el detalle «Sede: Norte».
+4. Al salir, el arnés cancela la cita, el propietario recupera el hilo y la
+   persona sale del equipo.

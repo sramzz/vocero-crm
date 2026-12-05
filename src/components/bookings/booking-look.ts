@@ -18,12 +18,23 @@ export function statusLabel(b: Booking): string {
 }
 
 /**
- * Lo que se lee en la rejilla. En una cita, el título que arma el servidor
+ * El nombre completo de la cita. En una cita, el título que arma el servidor
  * (070: el mismo del evento de Calendar, con su sede); en un bloqueo, su nota.
  */
 export function bookingTitle(b: Booking): string {
   if (b.kind === "block") return b.notes?.trim() || "Bloqueo";
   return b.tituloMostrado;
+}
+
+/**
+ * 070 — Lo que se ve en una celda de semana, día o mes. «Cita — » no aporta en
+ * Citas y en una celda angosta se comía la sede: va el título escrito o el
+ * nombre, y la sede aparte para que solo se recorte lo primero. El título
+ * completo (`bookingTitle`) queda en el nombre accesible y en `title`.
+ */
+export function cellText(b: Booking): { main: string; sede: string | null } {
+  if (b.kind === "block") return { main: bookingTitle(b), sede: null };
+  return { main: b.titulo?.trim() || b.contact?.name || "Cita", sede: b.sedeEnTitulo };
 }
 
 /**

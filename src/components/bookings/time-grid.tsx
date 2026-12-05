@@ -13,7 +13,7 @@ import {
 } from "@/lib/time/calendar";
 import type { WeeklyHours } from "@/server/agenda/settings";
 import { cn } from "@/lib/utils";
-import { bookingTitle, bookingTone, hasDeliveryIssue, type Booking } from "./booking-look";
+import { bookingTitle, bookingTone, cellText, hasDeliveryIssue, type Booking } from "./booking-look";
 
 /**
  * 215 — La rejilla de horas de las vistas Día y Semana, como Google Calendar:
@@ -247,6 +247,7 @@ function EventBlock({
   const top = (startMin / 60) * HOUR_PX;
   const height = Math.max(MIN_EVENT_PX, ((endMin - startMin) / 60) * HOUR_PX - 2);
   const title = bookingTitle(b);
+  const cell = cellText(b);
   const start = hhmm(startMin);
   const end = hhmm(endMin);
   const range = `${placed.continuesBefore ? "…" : start} – ${placed.continuesAfter ? "…" : end}`;
@@ -263,6 +264,7 @@ function EventBlock({
         onSelect(b);
       }}
       aria-label={`${title}, ${start} a ${end}`}
+      title={title}
       className={cn(
         "absolute z-10 overflow-hidden rounded-[6px] border text-left leading-tight shadow-sm transition-[box-shadow,filter] hover:brightness-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
         cols > 1 ? "px-1" : "px-1.5",
@@ -288,10 +290,15 @@ function EventBlock({
         {hasDeliveryIssue(b) && (
           <AlertTriangle aria-label="Sin enlace de la reunión" className="h-3 w-3 shrink-0" strokeWidth={2} />
         )}
-        <span className="truncate">
+        <span data-principal className="truncate">
           {b.isTest && "Prueba · "}
-          {title}
+          {cell.main}
         </span>
+        {cell.sede && (
+          <span data-sede className="max-w-full shrink-0 truncate">
+            · {cell.sede}
+          </span>
+        )}
       </span>
       {showTime && (
         <span

@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { bookingSegments, hhmm, weekdayShortNames } from "@/lib/time/calendar";
 import { cn } from "@/lib/utils";
-import { bookingTitle, bookingTone, type Booking } from "./booking-look";
+import { bookingTitle, bookingTone, cellText, type Booking } from "./booking-look";
 
 /**
  * 215 — La vista de mes: de lunes a domingo, hasta tres citas por día y
@@ -58,7 +58,9 @@ export function MonthGrid({
       </div>
       <div
         className="grid min-h-0 min-w-[36rem] flex-1 grid-cols-7"
-        style={{ gridTemplateRows: `repeat(${weeks.length}, minmax(6.5rem, 1fr))` }}
+        // El mínimo es el contenido y no un alto fijo: una celda llena crece
+        // (y el mes se desplaza) en vez de pintarse sobre la semana siguiente.
+        style={{ gridTemplateRows: `repeat(${weeks.length}, minmax(min-content, 1fr))` }}
       >
         {weeks.flat().map((day, i) => {
           const items = byDay.get(day) ?? [];
@@ -70,7 +72,7 @@ export function MonthGrid({
               key={day}
               onClick={() => onOpenDay(day)}
               className={cn(
-                "flex min-w-0 cursor-pointer flex-col gap-0.5 border-l border-t p-1 transition-colors hover:bg-row-hover",
+                "flex min-h-[6.5rem] min-w-0 cursor-pointer flex-col gap-0.5 border-l border-t p-1 transition-colors hover:bg-row-hover",
                 i % 7 === 0 && "border-l-0",
                 i < 7 && "border-t-0",
                 outside && "bg-subtle"
@@ -92,27 +94,45 @@ export function MonthGrid({
               >
                 {Number(day.slice(8))}
               </button>
-              {items.slice(0, MAX_CHIPS).map(({ booking: b, startMin }) => (
-                <button
-                  key={b.id}
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelect(b);
-                  }}
-                  className={cn(
-                    "flex w-full min-w-0 items-center gap-1.5 rounded-[5px] px-1 py-px text-left text-[11.5px] hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
-                    b.id === selectedId && "bg-accent",
-                    b.status === "cancelada" && "text-text-3 line-through"
-                  )}
-                >
-                  <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-full", bookingTone(b).dot)} />
-                  <span className="hidden shrink-0 font-mono text-[10.5px] text-text-3 sm:inline">
-                    {hhmm(startMin)}
-                  </span>
-                  <span className="truncate">{bookingTitle(b)}</span>
-                </button>
-              ))}
+              {items.slice(0, MAX_CHIPS).map(({ booking: b, startMin }) => {
+                const title = bookingTitle(b);
+                const cell = cellText(b);
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelect(b);
+                    }}
+                    aria-label={`${title}, ${hhmm(startMin)}`}
+                    title={title}
+                    className={cn(
+                      "flex w-full min-w-0 items-center gap-1.5 rounded-[5px] px-1 py-px text-left text-[11.5px] hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
+                      b.id === selectedId && "bg-accent",
+                      b.status === "cancelada" && "text-text-3 line-through"
+                    )}
+                  >
+                    <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-full", bookingTone(b).dot)} />
+                    <span className="hidden shrink-0 font-mono text-[10.5px] text-text-3 sm:inline">
+                      {hhmm(startMin)}
+                    </span>
+                    {/* En una celda angosta no caben juntos: la sede baja de
+                        línea (y parte si es larga) en vez de recortarse o de
+                        dejar sin sitio al nombre. */}
+                    <span className="flex min-w-0 flex-1 flex-wrap gap-x-1">
+                      <span data-principal className="min-w-0 max-w-max grow basis-[4.5em] truncate">
+                        {cell.main}
+                      </span>
+                      {cell.sede && (
+                        <span data-sede className="max-w-full shrink-0 break-words">
+                          · {cell.sede}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
               {extra > 0 && (
                 <button
                   type="button"

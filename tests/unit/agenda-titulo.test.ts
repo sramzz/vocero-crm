@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tituloDeCita } from "@/server/agenda/titulo";
+import { sedeDelTitulo, tituloDeCita } from "@/server/agenda/titulo";
 
 /** 070 — El título de la cita, en Citas y en el evento de Calendar. */
 
@@ -51,5 +51,20 @@ describe("070 título de la cita con sede", () => {
 
   it("un título en blanco cuenta como sin título", () => {
     expect(titulo({ titulo: "   " })).toBe("Cita — Ana · Norte");
+  });
+});
+
+describe("070 — sedeDelTitulo: la sede que se le agrega al título", () => {
+  const base = { titulo: null, sedeNombre: "Norte", mostrarSede: true };
+
+  it("con varias sedes es la sede de la cita", () => {
+    expect(sedeDelTitulo(base)).toBe("Norte");
+    expect(sedeDelTitulo({ ...base, titulo: "Control", sedeNombre: " Norte " })).toBe("Norte");
+  });
+
+  it("es null cuando el título no la lleva: una sola sede, sin sede o ya nombrada a mano", () => {
+    expect(sedeDelTitulo({ ...base, mostrarSede: false })).toBeNull();
+    expect(sedeDelTitulo({ ...base, sedeNombre: null })).toBeNull();
+    expect(sedeDelTitulo({ ...base, titulo: "Control norte" })).toBeNull();
   });
 });

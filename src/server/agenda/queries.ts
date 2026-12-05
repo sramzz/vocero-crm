@@ -7,7 +7,7 @@ import { addDaysISO, partsInTz, zonedWallClockToUtc } from "@/lib/time/slots";
 import { filtroLecturaCitas } from "@/server/agenda/acceso";
 import { sedesActivas } from "@/server/agenda/sede";
 import { getSettings, type CalendarSettings } from "@/server/agenda/settings";
-import { tituloDeCita } from "@/server/agenda/titulo";
+import { sedeDelTitulo, tituloDeCita } from "@/server/agenda/titulo";
 import { capabilitiesFor } from "@/server/channels/capabilities";
 import { tramoVisible } from "@/server/inbox/acceso-tramos";
 import { contactoOperable } from "@/server/trabajo/acceso";
@@ -43,6 +43,10 @@ export type BookingListItem = {
   sede: { id: string; nombre: string } | null;
   /** 070 — el título para pintar: con « · Sede» si hay más de una activa. */
   tituloMostrado: string;
+  /** 070 — la sede que `tituloMostrado` lleva agregada; null si no lleva ninguna. */
+  sedeEnTitulo: string | null;
+  /** 070 — hay más de una sede activa: solo entonces tiene sentido nombrarla. */
+  variasSedes: boolean;
   linkDelivery?: {
     messageId: string | null;
     author: string | null;
@@ -216,6 +220,12 @@ export async function listBookingsInRange(
 function toListItem(r: Row, timezone: string, mostrarSede: boolean): BookingListItem {
   const scheduledAtUtc = r.booking.scheduledAt.toISOString();
   const parts = partsInTz(scheduledAtUtc, timezone);
+  const titulo = {
+    titulo: r.booking.titulo,
+    contactName: r.contactName,
+    sedeNombre: r.sede?.nombre ?? null,
+    mostrarSede,
+  };
   return {
     id: r.booking.id,
     kind: r.booking.kind,
@@ -237,12 +247,9 @@ function toListItem(r: Row, timezone: string, mostrarSede: boolean): BookingList
     ubicacion: r.booking.ubicacion,
     calendarSyncPending: r.booking.calendarSyncPending,
     sede: r.sede,
-    tituloMostrado: tituloDeCita({
-      titulo: r.booking.titulo,
-      contactName: r.contactName,
-      sedeNombre: r.sede?.nombre ?? null,
-      mostrarSede,
-    }),
+    tituloMostrado: tituloDeCita(titulo),
+    sedeEnTitulo: sedeDelTitulo(titulo),
+    variasSedes: mostrarSede,
     linkDelivery: r.envio?.status ? { messageId: r.envio.id, author: r.envio.author, status: r.envio.status,
       hasReceipts: r.channel ? capabilitiesFor(r.channel).deliveryReceipts : true } : null,
     reconnectGoogle: r.booking.connector === "google" &&

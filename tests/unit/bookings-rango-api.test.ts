@@ -317,7 +317,7 @@ describe("070 — la sede y el título mostrado de cada cita", () => {
   it("con dos sedes activas, la lista, el rango y el detalle dicen en cuál es", async () => {
     state.sedes = dosSedes;
     state.rows = [citaEnNorte("bk_1")];
-    const esperada = { sede: NORTE, tituloMostrado: "Cita — María · Norte" };
+    const esperada = { sede: NORTE, tituloMostrado: "Cita — María · Norte", variasSedes: true, sedeEnTitulo: "Norte" };
     expect((await get()).body.bookings).toMatchObject([esperada]);
     expect((await get("?from=2026-09-21&to=2026-09-27")).body.bookings).toMatchObject([esperada]);
     expect((await getDetail()).body.booking).toMatchObject(esperada);
@@ -326,13 +326,23 @@ describe("070 — la sede y el título mostrado de cada cita", () => {
   it("con una sola sede activa el título es el de siempre", async () => {
     state.sedes = dosSedes.slice(1);
     state.rows = [citaEnNorte("bk_1")];
-    expect((await getDetail()).body.booking).toMatchObject({ sede: NORTE, tituloMostrado: "Cita — María" });
+    expect((await getDetail()).body.booking)
+      .toMatchObject({ sede: NORTE, tituloMostrado: "Cita — María", variasSedes: false, sedeEnTitulo: null });
   });
 
   it("una cita sin sede la trae en null", async () => {
     state.sedes = dosSedes;
     state.rows = [row("bk_1", "2026-09-24T21:00:00.000Z")];
-    expect((await getDetail()).body.booking).toMatchObject({ sede: null, tituloMostrado: "Cita — María" });
+    expect((await getDetail()).body.booking)
+      .toMatchObject({ sede: null, tituloMostrado: "Cita — María", variasSedes: true, sedeEnTitulo: null });
+  });
+
+  it("si el título escrito ya nombra la sede no se agrega, pero sigue habiendo varias", async () => {
+    state.sedes = dosSedes;
+    const base = citaEnNorte("bk_1");
+    state.rows = [{ ...base, booking: { ...base.booking, titulo: "Control Norte" } }];
+    expect((await getDetail()).body.booking)
+      .toMatchObject({ tituloMostrado: "Control Norte", variasSedes: true, sedeEnTitulo: null });
   });
 
   it("las sedes se leen una vez por petición, no por cita", async () => {
