@@ -405,3 +405,16 @@ recordatorios encendidos. El hilo de Ana está en **Centro**.
    barrido no manda nada ni registra nada.
 9. Al salir, el arnés cancela sus citas, deja los ajustes sin fila (apagados) y
    borra el hilo del Laboratorio.
+
+## Cancelar mientras sale el recordatorio (`seccionCarreraCancelar`)
+
+Con los recordatorios encendidos, diez veces: una cita de Ana y, a la vez, el
+barrido a un día de ella y `PATCH /api/bookings/{id} {action: "cancel"}` (la
+cancelación sale 0, 6, 12… 54 ms después, para cruzarse en puntos distintos).
+
+1. En cada una sale a lo sumo un recordatorio, y la cita queda cancelada.
+2. Su fila es `enviado`, con `message_id` y un mensaje en el outbox con su id; o
+   `omitido/cita_cambio` sin mensaje; o no hay fila (la cancelación llegó antes
+   de que el barrido leyera la cita) y tampoco mensaje.
+3. Ninguna queda `enviando`. El arnés imprime cuántas cayeron en cada desenlace.
+

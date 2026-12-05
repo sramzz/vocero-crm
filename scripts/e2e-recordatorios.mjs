@@ -2409,6 +2409,54 @@ async function seccionAvisos() {
   }
 }
 
+const CARRERAS = 10;
+/**
+ * Q02: el barrido y la cancelación a la vez, sobre una cita con el recordatorio
+ * vencido. Gane quien gane, a lo sumo sale un mensaje y lo anotado lo cuenta.
+ */
+async function seccionCarreraCancelar() {
+  console.log("== 070: cancelar mientras sale el recordatorio ==");
+  const creadas = [];
+  try {
+    await borrarEnviosAMano();
+    await borrarAjustesDeA();
+    await ponerHiloDeAnaEnCentro();
+    await guardarBajaDeAna(false);
+    ok("recordatorios encendidos con recordatorio_cita", (await encenderRecordatorios()).status === 200);
+    const desenlaces = {};
+    for (let i = 0; i < CARRERAS; i++) {
+      const [hueco] = await huecosEnVentana();
+      const cita = await agendarCita(creadas, hueco);
+      const antes = (await plantillasDelOutbox()).length;
+      // La cancelación sale cada vez unos milisegundos más tarde (la primera, a la
+      // vez): así el cruce cae en puntos distintos del barrido.
+      const [barrido, cancelacion] = await Promise.all([
+        barrer(unDiaAntes(hueco)),
+        sleep(i * 6).then(() => cancelarCita(cita)),
+      ]);
+      const nuevas = (await plantillasDelOutbox()).slice(antes);
+      const filas = await filasDeEnvio(cita);
+      const [fila] = filas;
+      const desenlace = !fila ? "sin registro" : fila.motivo ? `${fila.estado}/${fila.motivo}` : fila.estado;
+      desenlaces[desenlace] = (desenlaces[desenlace] ?? 0) + 1;
+      const salioUno = desenlace === "enviado" && Boolean(fila.message_id) &&
+        nuevas.length === 1 && nuevas[0].body.biz_opaque_callback_data === fila.id;
+      const noSalio = ["sin registro", "omitido/cita_cambio"].includes(desenlace) && nuevas.length === 0;
+      ok(`carrera ${i + 1}/${CARRERAS} (${cita}): ${desenlace}`,
+        barrido.status === 200 && cancelacion.status === 200 && filas.length <= 1 && (salioUno || noSalio) &&
+          (await detalle(cita))?.status === "cancelada",
+        `barrido=${barrido.status} ${JSON.stringify(barrido.json)} cancelar=${cancelacion.status} ` +
+          `${JSON.stringify(filas)} salieron=${nuevas.length}`);
+    }
+    console.log(`  (desenlaces: ${JSON.stringify(desenlaces)})`);
+    const colgadas = await sql`SELECT id FROM envio_cita WHERE estado = 'enviando' AND booking_id IN ${sql(creadas)}`;
+    ok("ninguna queda «enviando»", creadas.length === CARRERAS && colgadas.length === 0, JSON.stringify(colgadas));
+  } finally {
+    await borrarAjustesDeA();
+    await limpiarSeccion(creadas, null);
+  }
+}
+
 /** «lunes, 7 de diciembre», como lo pregunta el diálogo. */
 const fechaDelDialogo = (dayIso) => fechaDicha(dayIso).replace(" ", ", ");
 const dialogoDeCambio = (pagina) => pagina.getByRole("dialog", { name: /^¿(Cancelar|Mover) la cita de / });
@@ -2835,6 +2883,7 @@ async function main() {
   await seccionAvisos();
   await seccionAvisosUI();
   await seccionBot();
+  await seccionCarreraCancelar();
 }
 
 try {
