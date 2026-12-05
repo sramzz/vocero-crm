@@ -92,9 +92,10 @@ function tocaPlantilla(antes: AjustesRecordatorios, a: AjustesRecordatorios, tip
  * no tener que rehacerlo cuando la apruebe; encender exige que la de
  * recordatorio ya esté aprobada.
  *
- * Lo que el guardado no toca no se vuelve a revisar, y apagar no revisa
- * ninguna: que Meta rechace después una plantilla ya elegida no puede impedir
- * apagar ni cambiar otra cosa. El envío la revisa otra vez (`plantillaLista`).
+ * Lo que el guardado no toca no se vuelve a revisar, y apagar solo exige que
+ * una plantilla recién elegida sea de la organización: que Meta rechace después
+ * una ya elegida no puede impedir apagar ni cambiar otra cosa. El envío la
+ * revisa otra vez (`plantillaLista`).
  */
 export function validarAjustes(
   a: AjustesRecordatorios,

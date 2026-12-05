@@ -9,6 +9,38 @@ imagen `ghcr.io/kevinrivm/vocero-crm:X.Y.Z`.
 
 ### Nuevo
 
+- **Recordatorios de cita por WhatsApp** (spec 070). En Ajustes → Agenda, la
+  tarjeta «Recordatorios y avisos» define cuántos salen y con cuánta antelación
+  (hasta 5, entre 15 minutos y 8 semanas; por defecto 1 semana, 1 día y 1
+  hora), con qué plantilla y qué llena cada variable, y ofrece plantillas
+  sugeridas. **Llegan apagados**: encenderlos exige una plantilla de
+  recordatorio aprobada por Meta, y encenderlos no dispara los atrasados. Un
+  barrido dentro del proceso los envía, como máximo una vez cada uno; en el
+  hilo se ven como «Automático» y el detalle de la cita dice qué pasó con cada
+  uno, también cuando Meta lo rechaza después de aceptarlo. En el panel del
+  contacto, «No enviar recordatorios» lo da de baja.
+
+- **Avisar al cancelar o mover una cita** (spec 070). Citas pide confirmación y
+  ofrece «Notificar al paciente por WhatsApp», con una plantilla aparte para
+  cada caso. La casilla viene marcada, salvo al cancelar una cita cuya hora ya
+  pasó, y queda deshabilitada con el motivo si no se le puede avisar. Si el
+  aviso falla, la cita queda cancelada o movida igual y la pantalla lo dice.
+
+- **La cita dice en qué sede es** (spec 070). Se elige al agendar desde el hilo
+  y, con más de una sede activa, el título —en Citas y en el evento de
+  Calendar— termina en « · Sede». Las citas futuras ya agendadas toman la sede
+  de su contacto; sus eventos de Calendar no se renombran.
+
+- **Para el cerebro** (spec 070, campos opcionales y aditivos en
+  `docs/openapi.json`): el perfil trae `agenda.recordatorios`; el contexto, la
+  `sede` y los `recordatoriosEnviados` de cada cita y `contact.sinRecordatorios`;
+  y al reservar se puede mandar `recordatoriosAceptados: false`.
+
+  La 070 trae la migración `0046_recordatorios_cita`, aditiva, que se aplica
+  sola al arrancar el contenedor. Todo vive detrás de la bandera `AGENDA`:
+  apagada, no aparece nada de esto ni corre el barrido (la migración se aplica
+  igual).
+
 - **Citas de Google con o sin Meet** (spec 069). El propietario elige en
   Ajustes → Agenda si las citas nuevas llevan Meet por defecto; quien agenda
   desde el hilo (y el cerebro, con `includeGoogleMeet`) puede decidirlo cita

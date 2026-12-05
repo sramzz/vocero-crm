@@ -1,6 +1,6 @@
 # ADR-003 — Los recordatorios de cita se derivan por barrido, no se programan
 
-**Estado**: propuesto · **Fecha**: 2026-12-04 · **Feature**:
+**Estado**: aceptado · **Fecha**: 2026-12-04 · **Feature**:
 [`070-recordatorios-de-cita`](../specs/070-recordatorios-de-cita/spec.md)
 
 ## Contexto
@@ -38,7 +38,17 @@ Las preguntas son dos: **dónde vive la verdad de «qué recordatorio toca»** y
    que cuenta como «incierto». El id del registro
    viaja en `biz_opaque_callback_data`, que Meta devuelve en los webhooks de
    estado: si después llega un estado con ese id, el «incierto» pasa a
-   «enviado» solo.
+   «enviado» solo, o a «fallido» si el estado es un rechazo.
+5. **Un rechazo que llega después se deriva al leer.** Que Meta acepte la
+   petición no prueba que el mensaje llegue: varios fallos (131042, un problema
+   de pago; 131026, no entregable) se avisan más tarde, con un estado `failed`.
+   La fila «enviado» no se reescribe ni se reintenta —sigue siendo como máximo
+   una vez—: el detalle de la cita, el contexto del cerebro y la repetición de
+   un aviso miran el mensaje del hilo enlazado y, si falló, la leen como
+   «fallido» (`meta_error`). Un `failed` sobre una fila aún abierta
+   («incierto» o «enviando») sí la cierra como «fallido». Límite aceptado: una
+   fila conciliada a «enviado» sin mensaje enlazado no puede mostrar un fallo
+   posterior.
 
 ## Por qué (principios de *Designing Data-Intensive Applications*)
 

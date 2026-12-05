@@ -169,6 +169,7 @@ adoptarla, está en el ADR-003.
 - **Respaldo del nombre**: por defecto «paciente», editable.
 - **Casilla «Notificar» marcada por defecto** cuando la plantilla está aprobada
   y el contacto es alcanzable por WhatsApp; deshabilitada con el motivo si no.
+  Excepción: al cancelar una cita cuya hora ya pasó empieza sin marcar.
 - **El aviso sale después de confirmar la cancelación/el cambio**; su fallo no
   revierte la acción.
 - **Origen del mensaje**: recordatorios y avisos se guardan con un origen
