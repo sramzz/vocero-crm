@@ -1,13 +1,31 @@
-# Horario de atención en Nea
+# Nea en Oral 10
 
-El Compose de Coolify construye esta imagen sobre Nea 2.0.2. La integración lleva `routing` de `GET /api/bot/context` a la herramienta `handoff`. La herramienta devuelve cuándo vuelve el equipo, en la zona del destino. Nea redacta una despedida acorde con la conversación y la envía por Vocero antes del traspaso. El CRM solo añade su aviso si el último saliente de IA del turno omitió la frase de apertura vigente.
+El Compose de Coolify (`docker-compose.coolify.yml`, servicio `nea`) construye
+esta carpeta: una imagen del fork [`sramzz/nea-agent`](https://github.com/sramzz/nea-agent),
+fijada por digest y usada tal cual, sin parches al construir. La imagen es
+pública en GHCR, así que el servidor la baja sin credenciales.
 
-Para validar la integración, clona `kevinrivm/nea-agent` en el tag `v2.0.2`, instala `requirements-dev.txt` en un entorno virtual y ejecuta desde la raíz de esa copia:
+Lo que el fork agrega sobre `kevinrivm/nea-agent` vive en su código y sus
+pruebas, no aquí (ver su `CHANGELOG.md`):
 
-```sh
-python /ruta/a/self-vocero/integraciones/nea/aplicar-horario.py app
-cp /ruta/a/self-vocero/integraciones/nea/test_horario.py tests/test_horario_vocero.py
-python -m pytest tests/test_horario_vocero.py tests/test_turn.py
-```
+- **Horario del equipo en el traspaso** (068). Con `routing.staffOpen: false`,
+  la herramienta `handoff` devuelve cuándo vuelve el equipo y la despedida lo
+  dice antes del traspaso. Hasta Nea 2.0.2 lo aplicaba aquí
+  `aplicar-horario.py` al construir; hoy es `tests/test_horario_vocero.py`
+  en el fork.
+- **Recordatorios de cita** (070, N1 y N2): avisa de los recordatorios al
+  proponer la cita y entiende a quien contesta uno. Solo con
+  `agenda.recordatorios.activos: true` en el perfil; apagados, no dice nada.
 
-Al actualizar la imagen base, vuelve a comprobar estas pruebas y el guion de roles y sedes de Vocero. Si cambia la implementación de Nea donde se aplica la integración, la construcción se detiene antes de crear un contenedor.
+El trato (tú o usted) y las palabras que el negocio no usa los pone el tono y
+las instrucciones del perfil del agente en el CRM, no la imagen.
+
+## Actualizar la imagen
+
+1. Publica el tag en el fork y toma su digest
+   (`docker buildx imagetools inspect ghcr.io/sramzz/nea-agent:<tag>`).
+2. Cambia la línea `FROM` por `ghcr.io/sramzz/nea-agent:<tag>@sha256:<digest>`.
+3. Antes de desplegar, saca una copia de la base: Nea guarda sus tablas en el
+   esquema `nea` de la misma base.
+4. Tras desplegar, comprueba en vivo agendar, mover y el traspaso fuera de
+   horario, y vuelve a correr el guion de roles y sedes de Vocero.
