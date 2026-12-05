@@ -92,6 +92,21 @@ const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864000
 const weekdayIdx = (day) => (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7; // lunes = 0
 const mondayOf = (day) => addDays(day, -weekdayIdx(day));
 
+/** Tomar el hilo choca con el reparto en segundo plano (`version_obsoleta`): se relee y se repite. */
+async function asumir(conversationId) {
+  let r;
+  for (let intento = 0; intento < 8; intento++) {
+    const hilo = ((await api("/api/conversations")).json?.conversations ?? []).find((c) => c.id === conversationId);
+    r = await api(`/api/conversations/${conversationId}/trabajo`, {
+      method: "POST",
+      body: { accion: "asumir", version: hilo?.trabajo?.version ?? 0 },
+    });
+    if (r.status !== 409) break;
+    await sleep(300);
+  }
+  return r;
+}
+
 /** De 15 en 15: `next dev` no agradece 200 peticiones a la vez. */
 async function enLotes(items, fn, n = 15) {
   const out = [];
@@ -193,10 +208,9 @@ async function main() {
   });
   ok("hay una conversación con quien agendar", Boolean(conv));
   if (!conv) return;
-  const toma = await api(`/api/conversations/${conv.id}/trabajo`, {
-    method: "POST", body: { accion: "asumir", version: conv.trabajo?.version ?? 0 },
-  });
-  ok("el propietario toma el hilo antes de operar sus citas", toma.status === 200);
+  const toma = await asumir(conv.id);
+  ok("el propietario toma el hilo antes de operar sus citas", toma.status === 200,
+    `status=${toma.status} ${JSON.stringify(toma.json)}`);
 
   // Día de las citas: el primer día hábil con huecos a partir de pasado mañana.
   const avail = (await api("/api/calendar/availability")).json?.slots ?? [];
@@ -555,9 +569,7 @@ async function probarEnlaceTardio(page) {
   ok("la agenda visible indica que solo el responsable puede reintentar",
     (await panel.getByRole("button", { name: "Reintentar enlace" }).count()) === 0 &&
     (await operar("retry_link")).status === 403);
-  const toma = await api(`/api/conversations/${hilo.id}/trabajo`, {
-    method: "POST", body: { accion: "asumir", version: hilo.trabajo?.version ?? 0 },
-  });
+  const toma = await asumir(hilo.id);
   ok("la persona responsable queda a cargo de recuperar el enlace", toma.status === 200);
   await cambiaMock({ lecturasPendientes: 8, rechazarCredenciales: true });
   await panel.getByRole("button", { name: "Reintentar enlace" }).click();
