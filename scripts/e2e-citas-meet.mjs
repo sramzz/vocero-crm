@@ -263,11 +263,13 @@ async function main() {
   const ajustes = await duenoCtx.newPage();
   await ajustes.goto("/settings/calendar", { waitUntil: "domcontentloaded", timeout: 90000 });
   const grupo = ajustes.getByRole("radiogroup", { name: "Google Meet por defecto" });
+  // 070: la tarjeta «Recordatorios y avisos», más abajo, trae su propio «Guardar».
+  const guardarAgenda = ajustes.getByRole("button", { name: "Guardar", exact: true }).first();
   await grupo.waitFor({ timeout: 60000 });
   ok("con Google el control existe y empieza en «Con Meet»",
     (await grupo.getByRole("radio", { name: /Con Meet/ }).getAttribute("aria-checked")) === "true");
   await grupo.getByRole("radio", { name: /Sin Meet/ }).click();
-  await ajustes.getByRole("button", { name: "Guardar", exact: true }).click();
+  await guardarAgenda.click();
   await ajustes.getByText("Guardado", { exact: true }).waitFor();
   await ajustes.reload({ waitUntil: "domcontentloaded" });
   await grupo.waitFor();
@@ -276,12 +278,12 @@ async function main() {
   const [{ n: citasAntes }] = await sql`select count(*)::int as n from booking where organization_id = ${ORG}`;
   await ajustes.getByLabel("Respiro entre citas (min)").fill("0");
   await ajustes.getByLabel("Aviso mínimo (horas)").fill("0");
-  await ajustes.getByRole("button", { name: "Guardar", exact: true }).click();
+  await guardarAgenda.click();
   await ajustes.getByText("Guardado", { exact: true }).waitFor();
   const [{ n: citasDespues }] = await sql`select count(*)::int as n from booking where organization_id = ${ORG}`;
   ok("cambiar otro ajuste conserva la preferencia y las reservas", (await valorDe(ORG)) === false && citasAntes === citasDespues);
   await grupo.getByRole("radio", { name: /Con Meet/ }).click();
-  await ajustes.getByRole("button", { name: "Guardar", exact: true }).click();
+  await guardarAgenda.click();
   await ajustes.getByText("Guardado", { exact: true }).waitFor();
   ok("y se puede volver a «Con Meet»", (await valorDe(ORG)) === true);
   await ajustes.close();
