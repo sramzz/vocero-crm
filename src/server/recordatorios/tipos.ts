@@ -1,0 +1,36 @@
+/** 070 — Vocabulario del registro de recordatorios y avisos (`envio_cita`). */
+
+export type TipoEnvio = "recordatorio" | "cancelacion" | "reprogramacion";
+
+export type EstadoEnvio =
+  | "enviando"
+  | "enviado"
+  | "omitido"
+  | "fallido"
+  | "reintentar"
+  | "incierto";
+
+export type MotivoOmision =
+  | "superado"
+  | "cita_cambio"
+  | "cita_sin_recordatorios"
+  | "contacto_sin_recordatorios"
+  | "sin_conversacion"
+  | "sin_whatsapp";
+
+/** Lo que hace único un envío: una vez como máximo por esta combinación. */
+export type ClaveEnvio = {
+  bookingId: string;
+  tipo: TipoEnvio;
+  /** Antelación en minutos; 0 en los avisos. */
+  minutosAntes: number;
+  /** El `scheduledAt` de la cita al que corresponde. */
+  horario: Date;
+};
+
+export type ResultadoEnvio = {
+  estado: EstadoEnvio | "ya_reclamado";
+  envioId: string | null;
+  messageId?: string;
+  motivo?: string;
+};
