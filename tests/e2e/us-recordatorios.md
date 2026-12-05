@@ -90,3 +90,30 @@ Con `CAPTURAS_DIR=<carpeta>` el arnés guarda cada pantalla en claro, oscuro y a
 3. En su Citas la celda muestra « · Norte» y el detalle «Sede: Norte».
 4. Al salir, el arnés cancela la cita, el propietario recupera el hilo y la
    persona sale del equipo.
+
+## Ajustes de recordatorios (`seccionAjustes`)
+
+Por la API (`GET`/`PUT /api/calendar/recordatorios`). La pantalla llega con R08.
+
+1. Sin fila en `ajustes_recordatorios` ⇒ `activos: false`,
+   `minutos: [10080, 1440, 60]`, `vigentesDesde: null`, respaldo «paciente» y
+   `sedesMultiples: true`.
+2. `PUT {activos: true}` sin plantilla ⇒ 422 `plantilla_requerida`.
+3. Se crea `recordatorio_cita` (4 variables). Pendiente de Meta ⇒ 422
+   `plantilla_no_aprobada`; aprobada en el wa-mock, `GET` la ofrece en
+   `plantillas` con su cuerpo y `variables: 4`.
+4. 3 variables ⇒ 422 `variables_incompletas`; `hora_anterior` en el
+   recordatorio ⇒ 422 `variable_invalida`; `minutos: [10]` ⇒ 422
+   `minutos_invalidos`. Ningún rechazo deja nada guardado.
+5. Con la plantilla y las 4 variables ⇒ 200. `vigentesDesde` lo pone el
+   servidor (el que mande el cliente se ignora) y `GET` devuelve lo guardado.
+6. Los mismos minutos en otro orden (con repetidos) se normalizan y
+   `vigentesDesde` se conserva; el respaldo se guarda recortado y la dirección
+   en blanco queda vacía. Cambiar la lista estando encendidos mueve
+   `vigentesDesde`; apagar lo conserva.
+7. Una persona **operadora** ⇒ 403 en `GET` y `PUT`, y nada cambia.
+8. La organización **B** sigue en los valores por defecto y no ve las
+   plantillas de A; una plantilla aprobada de B en un `PUT` de A ⇒ 422
+   `plantilla_no_aprobada`.
+9. Al salir, el arnés saca a la operadora, borra B y borra los ajustes de A:
+   los recordatorios quedan apagados.

@@ -720,28 +720,41 @@ async function seccionSedeUI() {
   }
 }
 
+/** Una persona operadora de las sedes dadas, con su propia sesión. */
+async function crearOperador({ nombre, red, sedeIds }) {
+  const credenciales = { email: `${nombre.toLowerCase()}-070-${CORRIDA}@vocero.test`, password: "password-e2e-123" };
+  const alta = await api("/api/settings/team", {
+    method: "POST",
+    body: { ...credenciales, nombre, apellido: "Operadora", role: "member", sedeIds },
+  });
+  const memberId = ((await api("/api/settings/team")).json?.members ?? []).find((m) => m.email === credenciales.email)?.id ?? null;
+  const sesion = await nuevaSesion(red);
+  const entra = await api("/api/auth/sign-in/email", { method: "POST", body: credenciales }, sesion.request);
+  return { sesion, memberId, alta: alta.status, entra: entra.status };
+}
+/** La persona sale del equipo: no queda repartiendo hilos. Devuelve los dos estados. */
+async function retirarOperador(memberId) {
+  const inactivo = await api(`/api/settings/team/${memberId}/estado`, { method: "PATCH", body: { activo: false } });
+  const retirado = await api(`/api/settings/team/${memberId}`, { method: "DELETE" });
+  return [inactivo.status, retirado.status];
+}
+
 /** QA pide la prueba «como operador»: una persona de Centro con el hilo de Ana a su cargo. */
 async function seccionSedeOperador() {
   console.log("== 070: agendar eligiendo sede como operador ==");
   const creadas = [];
-  const credenciales = { email: `olga-070-${CORRIDA}@vocero.test`, password: "password-e2e-123" };
   let sesion = null;
   let memberId = null;
   try {
     await ponerHiloDeAnaEnCentro();
-    const alta = await api("/api/settings/team", {
-      method: "POST",
-      body: { ...credenciales, nombre: "Olga", apellido: "Operadora", role: "member", sedeIds: [sedes.centro] },
-    });
-    memberId = ((await api("/api/settings/team")).json?.members ?? []).find((m) => m.email === credenciales.email)?.id ?? null;
-    sesion = await nuevaSesion(72);
-    const entra = await api("/api/auth/sign-in/email", { method: "POST", body: credenciales }, sesion.request);
+    const olga = await crearOperador({ nombre: "Olga", red: 72, sedeIds: [sedes.centro] });
+    ({ sesion, memberId } = olga);
     const enLinea = await api("/api/presencia",
       { method: "PUT", body: { sessionId: randomUUID(), accion: "conectar" } }, sesion.request);
     const asignado = await cambiarTrabajoDeAna({ accion: "asignar", memberId });
-    const listo = [entra.status, enLinea.status, asignado.status].every((s) => s === 200) && alta.status === 201;
+    const listo = [olga.entra, enLinea.status, asignado.status].every((s) => s === 200) && olga.alta === 201;
     ok("un operador de Centro queda con el hilo de Ana a su cargo", listo,
-      `alta=${alta.status} entra=${entra.status} presencia=${enLinea.status} asignar=${asignado.status} ${JSON.stringify(asignado.json)}`);
+      `alta=${olga.alta} entra=${olga.entra} presencia=${enLinea.status} asignar=${asignado.status} ${JSON.stringify(asignado.json)}`);
     if (!listo) return;
 
     const pagina = await sesion.newPage();
@@ -765,12 +778,136 @@ async function seccionSedeOperador() {
     // Se devuelve el hilo al propietario y la persona sale del equipo: no queda repartiendo hilos.
     if (memberId) {
       const tomado = await tomarHiloDeAna();
-      const inactivo = await api(`/api/settings/team/${memberId}/estado`, { method: "PATCH", body: { activo: false } });
-      const retirado = await api(`/api/settings/team/${memberId}`, { method: "DELETE" });
+      const [inactivo, retirado] = await retirarOperador(memberId);
       ok("el propietario recupera el hilo y el operador sale del equipo",
-        [tomado.status, inactivo.status, retirado.status].every((s) => s === 200),
-        `tomar=${tomado.status} desactivar=${inactivo.status} retirar=${retirado.status}`);
+        [tomado.status, inactivo, retirado].every((s) => s === 200),
+        `tomar=${tomado.status} desactivar=${inactivo} retirar=${retirado}`);
     }
+  }
+}
+
+const PLANTILLA_RECORDATORIO = {
+  name: "recordatorio_cita",
+  body: "Hola {{1}}, te recordamos tu cita en {{2}} el {{3}} a las {{4}}. Si necesitas cambiarla, respóndenos por aquí.",
+  variables: ["nombre", "negocio", "fecha", "hora"],
+};
+
+const leerAjustes = (quien) => api("/api/calendar/recordatorios", {}, quien);
+const guardarAjustes = (body, quien) => api("/api/calendar/recordatorios", { method: "PUT", body }, quien);
+/** Sin fila: A vuelve a los valores por defecto y no queda ningún recordatorio encendido. */
+const borrarAjustesDeA = () => sql`DELETE FROM ajustes_recordatorios
+  WHERE organization_id = (SELECT organization_id FROM conversation WHERE id = ${conversationId})`;
+
+/** La crea por la API: queda pendiente de Meta. Devuelve su id. */
+async function crearPlantilla({ name, body }) {
+  const r = await api("/api/templates", { method: "POST", body: { name, language: "es", category: "UTILITY", body } });
+  if (r.status !== 201) throw new Error(`no se creó la plantilla ${name}: ${r.status} ${JSON.stringify(r.json)}`);
+  return r.json.template.id;
+}
+/** Meta (el wa-mock) la aprueba por su webhook; devuelve si ya quedó aprobada. */
+async function aprobarPlantilla(name) {
+  await api("/api/dev/wa-mock/template-status", {
+    method: "POST",
+    body: { wabaId: "WABA-E2E-070", name, language: "es", event: "APPROVED" },
+  });
+  return until(async () =>
+    ((await api("/api/templates")).json?.templates ?? []).some((t) => t.name === name && t.status === "approved"));
+}
+
+async function seccionAjustes() {
+  console.log("== 070: ajustes de recordatorios ==");
+  let b = null;
+  let operador = null;
+  const rechazado = (nombre, r, codigo) =>
+    ok(nombre, r.status === 422 && r.json?.error?.code === codigo, `status=${r.status} ${JSON.stringify(r.json?.error)}`);
+  try {
+    await borrarAjustesDeA();
+    const inicial = await leerAjustes();
+    const sinFila = inicial.json?.ajustes;
+    ok("GET sin fila ⇒ apagados, con 1 semana, 1 día y 1 hora",
+      inicial.status === 200 && sinFila?.activos === false && JSON.stringify(sinFila.minutos) === "[10080,1440,60]" &&
+        sinFila.vigentesDesde === null && sinFila.plantillaRecordatorioId === null && sinFila.nombreRespaldo === "paciente",
+      `status=${inicial.status} ${JSON.stringify(sinFila)}`);
+    ok("y avisa que hay varias sedes", inicial.json?.sedesMultiples === true);
+
+    rechazado("encender sin plantilla ⇒ 422 plantilla_requerida", await guardarAjustes({ activos: true }), "plantilla_requerida");
+
+    const plantillaId = await crearPlantilla(PLANTILLA_RECORDATORIO);
+    const encender = { activos: true, plantillaRecordatorioId: plantillaId, variablesRecordatorio: PLANTILLA_RECORDATORIO.variables };
+    rechazado("con la plantilla pendiente de Meta ⇒ 422 plantilla_no_aprobada", await guardarAjustes(encender), "plantilla_no_aprobada");
+    ok("la plantilla queda aprobada", await aprobarPlantilla(PLANTILLA_RECORDATORIO.name));
+    const ofrecida = ((await leerAjustes()).json?.plantillas ?? []).find((t) => t.id === plantillaId);
+    ok("GET ofrece la plantilla aprobada con su cuerpo y sus 4 variables",
+      ofrecida?.name === PLANTILLA_RECORDATORIO.name && ofrecida.language === "es" &&
+        ofrecida.body === PLANTILLA_RECORDATORIO.body && ofrecida.variables === 4,
+      JSON.stringify(ofrecida));
+
+    rechazado("con 3 variables para 4 ⇒ 422 variables_incompletas",
+      await guardarAjustes({ ...encender, variablesRecordatorio: ["nombre", "fecha", "hora"] }), "variables_incompletas");
+    rechazado("la hora anterior en un recordatorio ⇒ 422 variable_invalida",
+      await guardarAjustes({ ...encender, variablesRecordatorio: ["nombre", "negocio", "fecha", "hora_anterior"] }), "variable_invalida");
+    rechazado("un recordatorio de 10 minutos ⇒ 422 minutos_invalidos",
+      await guardarAjustes({ ...encender, minutos: [10] }), "minutos_invalidos");
+    ok("ningún rechazo dejó nada guardado", (await leerAjustes()).json?.ajustes?.plantillaRecordatorioId === null);
+
+    const antes = Date.now();
+    const encendido = await guardarAjustes({ ...encender, vigentesDesde: "2000-01-01T00:00:00.000Z" });
+    const vigentes = encendido.json?.ajustes?.vigentesDesde;
+    ok("encender con plantilla y 4 variables ⇒ 200, y vigentesDesde lo pone el servidor, no el cliente",
+      encendido.status === 200 && encendido.json.ajustes.activos === true && Date.parse(vigentes) >= antes,
+      `status=${encendido.status} ${JSON.stringify(encendido.json)}`);
+    const releido = (await leerAjustes()).json?.ajustes;
+    ok("GET devuelve lo guardado",
+      releido?.activos === true && releido.vigentesDesde === vigentes && releido.plantillaRecordatorioId === plantillaId &&
+        JSON.stringify(releido.variablesRecordatorio) === JSON.stringify(PLANTILLA_RECORDATORIO.variables),
+      JSON.stringify(releido));
+
+    const reordenado = (await guardarAjustes({ minutos: [60, 10080, 1440, 60], nombreRespaldo: "  vecino ", ubicacionPorDefecto: "   " })).json?.ajustes;
+    ok("los mismos minutos en otro orden se normalizan y vigentesDesde se conserva",
+      JSON.stringify(reordenado?.minutos) === "[10080,1440,60]" && reordenado.vigentesDesde === vigentes, JSON.stringify(reordenado));
+    ok("el respaldo se guarda recortado, la dirección en blanco queda vacía y lo no enviado no cambia",
+      reordenado?.nombreRespaldo === "vecino" && reordenado.ubicacionPorDefecto === null &&
+        reordenado.plantillaRecordatorioId === plantillaId && reordenado.activos === true, JSON.stringify(reordenado));
+    await sleep(20);
+    const cambiada = (await guardarAjustes({ minutos: [60, 1440] })).json?.ajustes;
+    ok("cambiar la lista estando encendidos mueve vigentesDesde",
+      JSON.stringify(cambiada?.minutos) === "[1440,60]" && Date.parse(cambiada.vigentesDesde) > Date.parse(vigentes),
+      JSON.stringify(cambiada));
+    const apagado = (await guardarAjustes({ activos: false })).json?.ajustes;
+    ok("apagar conserva vigentesDesde y la plantilla",
+      apagado?.activos === false && apagado.vigentesDesde === cambiada?.vigentesDesde &&
+        apagado.plantillaRecordatorioId === plantillaId, JSON.stringify(apagado));
+
+    console.log("-- Como operador");
+    operador = await crearOperador({ nombre: "Rita", red: 73, sedeIds: [sedes.centro] });
+    const lee = await leerAjustes(operador.sesion.request);
+    const escribe = await guardarAjustes({ activos: true }, operador.sesion.request);
+    ok("un operador no ve ni cambia los ajustes ⇒ 403",
+      operador.alta === 201 && operador.entra === 200 && lee.status === 403 && escribe.status === 403 &&
+        (await leerAjustes()).json?.ajustes?.activos === false,
+      `alta=${operador.alta} entra=${operador.entra} get=${lee.status} put=${escribe.status}`);
+
+    console.log("-- Organización B");
+    ok("A vuelve a quedar encendida", (await guardarAjustes({ activos: true })).status === 200);
+    b = await crearOrganizacionDeControl("ajustes");
+    const enB = await leerAjustes(b.ctx.request);
+    ok("B sigue en los valores por defecto y no ve las plantillas de A",
+      enB.status === 200 && enB.json?.ajustes?.activos === false && JSON.stringify(enB.json.ajustes.minutos) === "[10080,1440,60]" &&
+        enB.json.ajustes.plantillaRecordatorioId === null && enB.json.plantillas?.length === 0 && enB.json.sedesMultiples === false,
+      `status=${enB.status} ${JSON.stringify(enB.json)}`);
+    const ajena = `tpl_b_070_${CORRIDA}`;
+    await sql`INSERT INTO template (id, organization_id, name, language, category, body, status)
+      VALUES (${ajena}, ${b.orgId}, 'recordatorio_b', 'es', 'UTILITY', ${PLANTILLA_RECORDATORIO.body}, 'approved')`;
+    rechazado("una plantilla aprobada de B no sirve en A ⇒ 422 plantilla_no_aprobada",
+      await guardarAjustes({ plantillaRecordatorioId: ajena }), "plantilla_no_aprobada");
+  } finally {
+    await operador?.sesion.close();
+    if (operador?.memberId) {
+      const estados = await retirarOperador(operador.memberId);
+      ok("el operador sale del equipo", estados.every((s) => s === 200), estados.join(" "));
+    }
+    if (b) await borrarOrganizacionDeControl(b);
+    await borrarAjustesDeA();
   }
 }
 
@@ -780,6 +917,7 @@ async function main() {
   await seccionSede();
   await seccionSedeUI();
   await seccionSedeOperador();
+  await seccionAjustes();
 }
 
 try {

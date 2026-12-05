@@ -1,0 +1,74 @@
+import { z } from "zod";
+import { apiError, parseBody, withAuth } from "@/lib/api";
+import type { SessionContext } from "@/lib/auth/session";
+import { ETIQUETA_VARIABLE, type VariableCita } from "@/lib/recordatorios";
+import { agendaDisabledResponse, agendaEnabled } from "@/server/agenda/flag";
+import { sedesActivas } from "@/server/agenda/sede";
+import {
+  AjustesRecordatoriosError,
+  guardarAjustesRecordatorios,
+  leerAjustesRecordatorios,
+  plantillasAprobadas,
+} from "@/server/recordatorios/ajustes";
+
+export const dynamic = "force-dynamic";
+
+/** 070 — Los ajustes de recordatorios y avisos (plan §3). */
+function puerta(session: SessionContext): Response | null {
+  if (!agendaEnabled()) return agendaDisabledResponse();
+  if (session.politica["negocio.configurar"] !== "organizacion") {
+    return apiError(403, "forbidden", "Solo quien administra configura los recordatorios");
+  }
+  return null;
+}
+
+export const GET = withAuth(async (session) => {
+  const cerrada = puerta(session);
+  if (cerrada) return cerrada;
+  const [ajustes, plantillas, sedes] = await Promise.all([
+    leerAjustesRecordatorios(session.organizationId),
+    plantillasAprobadas(session.organizationId),
+    sedesActivas(session.organizationId),
+  ]);
+  return Response.json({ ajustes, plantillas, sedesMultiples: sedes.length > 1 });
+});
+
+const plantillaId = z.string().min(1).nullable().optional();
+const variables = z
+  .array(z.enum(Object.keys(ETIQUETA_VARIABLE) as [VariableCita, ...VariableCita[]]))
+  .max(10)
+  .optional();
+
+/**
+ * Todo es opcional: se guarda sobre lo vigente. `vigentesDesde` no está, así
+ * que Zod lo descarta: lo decide el servidor. Los límites de `minutos` los pone
+ * el servicio, para responder con `minutos_invalidos`.
+ */
+const putSchema = z.object({
+  activos: z.boolean().optional(),
+  minutos: z.array(z.number()).optional(),
+  plantillaRecordatorioId: plantillaId,
+  variablesRecordatorio: variables,
+  plantillaCancelacionId: plantillaId,
+  variablesCancelacion: variables,
+  plantillaReprogramacionId: plantillaId,
+  variablesReprogramacion: variables,
+  nombreRespaldo: z.string().max(200).optional(),
+  ubicacionPorDefecto: z.string().max(200).nullable().optional(),
+});
+
+export const PUT = withAuth(async (session, req: Request) => {
+  const cerrada = puerta(session);
+  if (cerrada) return cerrada;
+  const body = await parseBody(req, putSchema);
+  if (!body.ok) return body.response;
+  try {
+    const ajustes = await guardarAjustesRecordatorios(session.organizationId, body.data);
+    return Response.json({ ajustes });
+  } catch (err) {
+    if (err instanceof AjustesRecordatoriosError) {
+      return apiError(422, err.code, err.message);
+    }
+    throw err;
+  }
+});
