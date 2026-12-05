@@ -222,13 +222,24 @@ esto ignora `date`) no debe afirmar nada de ese día.
 
 ```json
 { "conversationId": "cv_…", "startUtc": "2026-09-01T15:00:00.000Z", "notes": "…",
-  "includeGoogleMeet": false, "title": "…", "location": "…" }
+  "includeGoogleMeet": false, "title": "…", "location": "…",
+  "recordatoriosAceptados": false }
 ```
 
-Los cuatro últimos son opcionales (069, ver `POST /api/bookings`).
+Solo `conversationId` y `startUtc` son obligatorios. `notes`,
+`includeGoogleMeet`, `title` y `location` son los de la 069 (ver
+`POST /api/bookings`).
 **Omite `includeGoogleMeet` si el cliente no expresó preferencia**: el CRM
 aplica el valor del negocio. Envía `false` solo si pidió sin videollamada. La
 oferta previa sigue siendo obligatoria (`409 slot_not_offered`, sin cita).
+
+**070 — `recordatoriosAceptados`** (boolean, opcional): con `false`, el
+paciente no quiere recordatorios por WhatsApp de **esta** cita y no se le manda
+ninguno, tampoco si luego se mueve (en Citas quedan omitidos con ese motivo).
+Omitido o `true`, los recibe según los ajustes del negocio. No toca los avisos
+de cancelación o reprogramación que dispara el equipo. Un valor que no es
+booleano (tampoco `null`) ⇒ `422 invalid_body`, sin cita. La cita de una
+conversación del Laboratorio sigue sin llegar nunca a Meta.
 
 | Caso | Código | Cuerpo | Qué hacer |
 |---|---|---|---|
@@ -264,6 +275,35 @@ humano (incidente real del fork).
 **Cancelar por esta superficie NO existe en v1**: esa decisión es del dueño —
 el camino es handoff.
 
+### `GET /api/bot/profile` → `agenda`
+
+> 070 (aditivo).
+
+Como el contexto, el perfil existe siempre; lo que depende de la bandera es
+**un campo**. Con `AGENDA=on` trae `agenda`; apagada —o si los ajustes no se
+pueden leer— la llave **falta**.
+
+```json
+{
+  "agenda": {
+    "recordatorios": { "activos": true, "antes": ["1 semana", "1 día", "1 hora"] }
+  }
+}
+```
+
+- `activos`: el interruptor «Enviar recordatorios» del negocio.
+- `antes`: las antelaciones configuradas, en palabras y de la más lejana a la
+  más cercana a la cita. Viajan también con `activos: false`, y entonces no
+  prometen nada.
+
+> **Para quien escribe un cerebro**: dile al paciente que le llegarán
+> recordatorios por WhatsApp **solo** si `agenda.recordatorios.activos` es
+> `true`. Si al oírlo dice que no los quiere, reserva con
+> `recordatoriosAceptados: false`. Dos límites al prometer: solo salen por
+> WhatsApp (en una conversación de otro canal no los ofrezcas), y una
+> antelación cuya hora ya pasó al agendar no se manda (a una cita para mañana
+> en la tarde no le llega la de «1 semana»).
+
 ### `GET /api/bot/context` → `booking`
 
 > Añadido después de la implementación de 015 (aditivo, sin migración): se
@@ -286,7 +326,11 @@ cita».
       "endUtc": "2026-09-15T15:30:00.000Z",
       "label": "mañana martes, 15 de septiembre, 09:00",
       "meetingLink": "https://meet.google.com/…",
-      "linkPending": false
+      "linkPending": false,
+      "sede": "Norte",
+      "recordatoriosEnviados": [
+        { "antes": "1 día", "enviadoAt": "2026-09-14T15:00:04.000Z" }
+      ]
     },
     "unresolved": null,
     "lastClosed": {
@@ -310,6 +354,13 @@ cita».
   sirve. `cancelledBy` solo en las canceladas, y aquí siempre es `equipo`:
   cancelar no existe por esta superficie, así que solo se cancela desde el
   panel. (La edición cloud, donde el cerebro sí cancela, también usa `agente`.)
+- **070** — `next` y `unresolved` dicen además `sede`, el nombre de la sede de
+  la cita (`null` si no tiene), y `recordatoriosEnviados`, los recordatorios que
+  salieron para **el horario que la cita tiene ahora** (`antes` y `enviadoAt`),
+  en el orden en que salieron; `[]` si ninguno. Si la cita se mueve, los del
+  horario anterior dejan de listarse. El historial del CRM no llega al cerebro:
+  con esto sabe a qué contesta quien responde «confirmo» o «no puedo». Los
+  avisos de cancelación o reprogramación no van aquí, y `lastClosed` no cambia.
 - `label` trae el día en palabras relativo a *ahora* («hoy», «mañana») en la
   zona de `timezone`. Los instantes, en UTC con `Z`.
 - Las citas **de prueba** (Laboratorio) no aparecen nunca, y los bloqueos del
@@ -320,8 +371,9 @@ cita».
 Es la verdad sobre las citas; el historial no lo es: no se entera de que una
 hora ya pasó ni de que el equipo canceló desde el panel. Un cerebro que afirma
 citas solo por el historial acaba reservando una segunda cita para quien no
-llegó a la primera. Misma forma que la edición cloud (más `status` en las
-vigentes), para que un cerebro sirva contra las dos.
+llegó a la primera. Misma forma que la edición cloud (más `status`, `sede` y
+`recordatoriosEnviados` en las vigentes), para que un cerebro sirva contra las
+dos.
 
 ---
 

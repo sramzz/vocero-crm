@@ -12,7 +12,7 @@
     "/api/bot/context": {
       "get": {
         "summary": "Contexto de una conversación",
-        "description": "Lo que solo el CRM sabe: quién es la persona, su etapa, si una persona tomó la conversación, si la ventana sigue abierta, de qué anuncio llegó y (con la agenda encendida) sus citas. No trae el historial: el cerebro lleva su propia memoria. Por `conversationId` (recomendado: es el que trae el despacho) o por `identity`.",
+        "description": "Lo que solo el CRM sabe: quién es la persona, su etapa, si una persona tomó la conversación, si la ventana sigue abierta, de qué anuncio llegó y (con la agenda encendida) sus citas, con su sede y los recordatorios ya enviados. No trae el historial: el cerebro lleva su propia memoria. Por `conversationId` (recomendado: es el que trae el despacho) o por `identity`.",
         "parameters": [
           { "name": "conversationId", "in": "query", "schema": { "type": "string" } },
           { "name": "identity", "in": "query", "description": "Teléfono normalizado, `bsuid:<id>`, `ig:<id>`, `fb:<id>` o `tt:<id>`.", "schema": { "type": "string" } },
@@ -44,7 +44,7 @@
     "/api/bot/profile": {
       "get": {
         "summary": "Perfil del agente y conocimiento",
-        "description": "Lo que el dueño configura en la pantalla Agente: nombre, tono, instrucciones, reglas de escalado, saludo, rol y herramientas encendidas, y la base de conocimiento ya renderizada. Cámbialo y relee: el cerebro no necesita redesplegarse.",
+        "description": "Lo que el dueño configura en la pantalla Agente: nombre, tono, instrucciones, reglas de escalado, saludo, rol y herramientas encendidas, y la base de conocimiento ya renderizada; con la agenda encendida, también si salen recordatorios de cita (`agenda`). Cámbialo y relee: el cerebro no necesita redesplegarse.",
         "responses": {
           "200": { "description": "Perfil", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Perfil" } } } },
           "404": { "description": "Sin perfil todavía." },
@@ -185,8 +185,8 @@
     "/api/bot/bookings": {
       "post": {
         "summary": "Reservar una cita (con la agenda encendida)",
-        "description": "Solo un horario que se le ofreció a esa conversación.",
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["conversationId", "startUtc"], "properties": { "conversationId": { "type": "string" }, "startUtc": { "type": "string", "format": "date-time" }, "notes": { "type": ["string", "null"], "description": "La descripción visible del evento de Calendar." }, "includeGoogleMeet": { "type": ["boolean", "null"], "description": "069 — Con conector Google: `true` con Meet, `false` sin videollamada (cita presencial). OMÍTELA si el cliente no expresó preferencia: el CRM aplica el valor vigente del negocio. Envía `false` solo cuando pidió sin videollamada. Cualquier valor explícito con un conector distinto de Google es 422; un valor que no es booleano también." }, "title": { "type": ["string", "null"], "maxLength": 200, "description": "069 — Título del evento. Vacío u omitido ⇒ «Cita — nombre»." }, "location": { "type": ["string", "null"], "maxLength": 200, "description": "069 — Ubicación del evento (p. ej. consultorio). Vacío ⇒ sin ubicación." } } } } } },
+        "description": "Solo un horario que se le ofreció a esa conversación. 070 — Para el autor del cerebro: dile al paciente que le llegarán recordatorios por WhatsApp solo si `agenda.recordatorios.activos` es `true` en el perfil, y si dice que no los quiere reserva con `recordatoriosAceptados: false`.",
+        "requestBody": { "required": true, "content": { "application/json": { "examples": { "sinRecordatorios": { "summary": "070 — El paciente no quiere recordatorios", "value": { "conversationId": "cv_prueba", "startUtc": "2026-09-15T15:00:00.000Z", "recordatoriosAceptados": false } } }, "schema": { "type": "object", "required": ["conversationId", "startUtc"], "properties": { "conversationId": { "type": "string" }, "startUtc": { "type": "string", "format": "date-time" }, "notes": { "type": ["string", "null"], "description": "La descripción visible del evento de Calendar." }, "includeGoogleMeet": { "type": ["boolean", "null"], "description": "069 — Con conector Google: `true` con Meet, `false` sin videollamada (cita presencial). OMÍTELA si el cliente no expresó preferencia: el CRM aplica el valor vigente del negocio. Envía `false` solo cuando pidió sin videollamada. Cualquier valor explícito con un conector distinto de Google es 422; un valor que no es booleano también." }, "title": { "type": ["string", "null"], "maxLength": 200, "description": "069 — Título del evento. Vacío u omitido ⇒ «Cita — nombre»." }, "location": { "type": ["string", "null"], "maxLength": 200, "description": "069 — Ubicación del evento (p. ej. consultorio). Vacío ⇒ sin ubicación." }, "recordatoriosAceptados": { "type": "boolean", "description": "070 — Opcional. `false` cuando el paciente no quiere recordatorios por WhatsApp de esta cita: no se le manda ninguno, tampoco si luego se mueve. Omitido o `true`, los recibe según los ajustes del negocio. No afecta los avisos de cancelación o reprogramación del equipo. Un valor que no es booleano (tampoco `null`) es 422." } } } } } },
         "responses": {
           "201": { "description": "Reservada", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Cita" } } } },
           "404": { "description": "Sin agenda (vacío) o no existe la conversación." },
@@ -267,9 +267,26 @@
           "conversation": { "type": "object", "properties": { "id": { "type": "string" }, "aiEnabled": { "type": "boolean" }, "handoffAt": { "type": ["string", "null"] }, "windowOpen": { "type": "boolean" }, "windowRemainingMs": { "type": ["integer", "null"] } } },
           "lead": { "type": ["object", "null"], "properties": { "id": { "type": "string" }, "stageName": { "type": "string" }, "nextStages": { "type": "array", "description": "038 — A qué etapas puede moverlo el cerebro con `POST /api/bot/stage`: las abiertas después de la actual, en el orden del pipeline. Vacía en la última abierta o en una de cierre.", "items": { "type": "object", "required": ["id", "name"], "properties": { "id": { "type": "string" }, "name": { "type": "string" } } } } } },
           "adOrigen": { "type": ["object", "null"], "description": "031 — De qué anuncio llegó la persona.", "properties": { "headline": { "type": ["string", "null"] }, "body": { "type": ["string", "null"] }, "sourceType": { "type": ["string", "null"] }, "sourceUrl": { "type": ["string", "null"] }, "hasCtwaClid": { "type": "boolean" }, "capturedAt": { "type": "string" } } },
-          "booking": { "type": "object", "description": "Solo con la agenda encendida.", "additionalProperties": true },
+          "booking": { "type": "object", "description": "Solo con la agenda encendida.", "additionalProperties": true, "properties": { "next": { "description": "La próxima cita agendada, la que mueve `PATCH /api/bot/bookings`.", "oneOf": [{ "$ref": "#/components/schemas/CitaEnContexto" }, { "type": "null" }] }, "unresolved": { "description": "La última que ya empezó (hasta 7 días atrás) y nadie cerró.", "oneOf": [{ "$ref": "#/components/schemas/CitaEnContexto" }, { "type": "null" }] } } },
           "routing": { "type": "object", "description": "Ámbito vigente de la conversación. En recepción contiene la pregunta y las respuestas configuradas.", "properties": { "state": { "enum": ["reception", "routed"] }, "mode": { "enum": ["dedicated", "shared"] }, "tramoId": { "type": "string" }, "sedeId": { "type": "string" }, "staffOpen": { "type": "boolean", "description": "El equipo está en el horario de atención de la sede o recepción." }, "nextOpening": { "type": ["string", "null"], "format": "date-time" }, "nextOpeningLabel": { "type": ["string", "null"], "description": "Frase en la zona de la sede o recepción para incluir literalmente al indicar cuándo se puede retomar el hilo. Es nula durante el horario y genérica si no hay próxima apertura configurada." }, "question": { "type": ["string", "null"] }, "options": { "type": "array", "items": { "type": "object", "properties": { "response": { "type": "string" }, "sedeId": { "type": "string" }, "sede": { "type": "string" } } } } } }
         }
+      },
+      "CitaEnContexto": {
+        "type": "object",
+        "description": "Una cita vigente en el contexto (`booking.next` y `booking.unresolved`).",
+        "additionalProperties": true,
+        "properties": {
+          "id": { "type": "string" },
+          "status": { "const": "agendada" },
+          "startUtc": { "type": "string", "format": "date-time" },
+          "endUtc": { "type": "string", "format": "date-time" },
+          "label": { "type": "string", "description": "El día en palabras y la hora, en la zona del negocio." },
+          "meetingLink": { "type": ["string", "null"] },
+          "linkPending": { "type": "boolean" },
+          "sede": { "type": ["string", "null"], "description": "070 — Opcional. Nombre de la sede de la cita; `null` si no tiene." },
+          "recordatoriosEnviados": { "type": "array", "description": "070 — Opcional. Los recordatorios que ya salieron para el horario que la cita tiene ahora, en el orden en que salieron; vacía si ninguno. Si la cita se mueve, los del horario anterior dejan de listarse. Quien contesta a un recordatorio habla de esta cita.", "items": { "type": "object", "required": ["antes", "enviadoAt"], "properties": { "antes": { "type": "string", "examples": ["1 día"] }, "enviadoAt": { "type": "string", "format": "date-time" } } } }
+        },
+        "examples": [{ "id": "bk_prueba", "status": "agendada", "startUtc": "2026-09-15T15:00:00.000Z", "endUtc": "2026-09-15T15:30:00.000Z", "label": "mañana martes, 15 de septiembre, 10:00", "meetingLink": null, "linkPending": false, "sede": "Norte", "recordatoriosEnviados": [{ "antes": "1 día", "enviadoAt": "2026-09-14T15:00:04.000Z" }] }]
       },
       "Perfil": {
         "type": "object",
@@ -283,6 +300,15 @@
               { "type": "object", "required": ["path", "model"], "properties": { "path": { "type": "string", "examples": ["/api/bot/llm"] }, "model": { "type": "string", "examples": ["openai/gpt-4o-mini"] } } },
               { "type": "null" }
             ]
+          },
+          "agenda": {
+            "type": "object",
+            "description": "070 — Opcional: solo con la agenda encendida (falta si está apagada o si los ajustes no se pudieron leer). Para el autor del cerebro: dile al paciente que le llegarán recordatorios por WhatsApp solo si `recordatorios.activos` es `true`, y si dice que no los quiere reserva con `recordatoriosAceptados: false`. Solo salen por WhatsApp, y una antelación cuya hora ya pasó al agendar no se manda.",
+            "required": ["recordatorios"],
+            "properties": {
+              "recordatorios": { "type": "object", "required": ["activos", "antes"], "properties": { "activos": { "type": "boolean", "description": "El interruptor «Enviar recordatorios» del negocio. Con `false` no prometas ninguno." }, "antes": { "type": "array", "description": "Las antelaciones configuradas, en palabras, de la más lejana a la más cercana a la cita. Viajan también con `activos: false`.", "items": { "type": "string" } } } }
+            },
+            "examples": [{ "recordatorios": { "activos": true, "antes": ["1 semana", "1 día", "1 hora"] } }]
           }
         }
       },
