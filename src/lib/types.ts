@@ -163,6 +163,8 @@ export type ContactDto = {
   ficha?: FichaDto;
   /** 027 — El agente no le responde a esta persona: la atiende el dueño. */
   aiPaused?: boolean;
+  /** 070 — «No enviar recordatorios»: sus citas no los reciben. */
+  sinRecordatorios?: boolean;
 };
 
 /* ============================================================

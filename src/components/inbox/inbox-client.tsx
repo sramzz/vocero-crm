@@ -724,6 +724,7 @@ export function InboxClient({
           <div className="h-full w-[320px] max-xl:w-[min(320px,88vw)]">
             <ContactPanel
               conversation={selected}
+              agendaActiva={agendaActiva}
               refreshKey={detailRev}
               onPatchConversation={patchConversation}
               onDeleteConversation={canDelete ? deleteConversation : undefined}

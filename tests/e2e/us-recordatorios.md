@@ -172,3 +172,22 @@ Recordatorios encendidos (`[10080, 1440, 60]`) con `recordatorio_cita`:
    `incierto/sin_confirmacion`; una de hace 9 no se toca.
 9. Al salir, el arnés borra las filas escritas a mano y los datos del
    Laboratorio, borra los ajustes de A y cancela sus citas.
+
+## Contacto sin recordatorios (`seccionContactoSinRecordatorios`)
+
+Con los recordatorios encendidos y el hilo de Ana a cargo del propietario.
+
+1. En el panel del contacto, junto a «IA en esta conversación», el interruptor
+   **«No enviar recordatorios»** empieza apagado. Tocarlo envía
+   `PATCH /api/contacts/{id} {sinRecordatorios: true}`; al recargar sigue
+   marcado y `GET` lo devuelve.
+2. Cita de Ana; barrido un día antes ⇒ `omitidos: 1`, no sale nada y la fila
+   queda `omitido/contacto_sin_recordatorios`.
+3. Desmarcarlo ⇒ `false`. El mismo barrido no reenvía ese recordatorio ni toca
+   su fila; el de 1 hora sí sale a su hora.
+4. El propietario finaliza la atención y deja de llevar el hilo ⇒ cambiarlo da
+   403 (el mismo permiso que la pausa de la IA); en el panel el interruptor
+   vuelve atrás y dice «Solo la persona responsable puede editar este
+   contacto».
+5. Al salir, el arnés recupera el hilo, deja la casilla apagada, borra los
+   ajustes de A y cancela la cita.

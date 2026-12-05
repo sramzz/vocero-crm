@@ -55,6 +55,8 @@ const patchSchema = z.object({
   notes: z.string().max(4000).nullable().optional(),
   /** 027 — El agente no le responde a esta persona; se lleva a su conversación. */
   aiPaused: z.boolean().optional(),
+  /** 070 — «No enviar recordatorios»: los de sus citas quedan omitidos. */
+  sinRecordatorios: z.boolean().optional(),
   archived: z.boolean().optional(),
   /**
    * Parche de la ficha: solo las claves que cambian. `null` borra una clave.
@@ -100,6 +102,7 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
     set.archivedAt = body.data.archived ? new Date() : null;
   }
   if (body.data.aiPaused !== undefined) set.aiPaused = body.data.aiPaused;
+  if (body.data.sinRecordatorios !== undefined) set.sinRecordatorios = body.data.sinRecordatorios;
 
   const db = getDb();
   const updated = await db

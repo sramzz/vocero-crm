@@ -1063,6 +1063,30 @@ const filasDeEnvio = (bookingId) => sql`
   SELECT id, tipo, minutos_antes, to_char(horario, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS horario, estado, motivo, message_id
   FROM envio_cita WHERE booking_id = ${bookingId} ORDER BY created_at, id`;
 
+/** Agenda una cita (de Ana, si no se dice otro) y la anota en `creadas` para cancelarla al salir. */
+async function agendarCita(creadas, hueco, quien = { contactId, conversationId }) {
+  const r = await api("/api/bookings", {
+    method: "POST",
+    body: { kind: "session", contactId: quien.contactId, conversationId: quien.conversationId, startUtc: hueco.startUtc },
+  });
+  if (r.status !== 201) throw new Error(`no se agendó: ${r.status} ${JSON.stringify(r.json)}`);
+  creadas.push(r.json.booking.id);
+  return r.json.booking.id;
+}
+const cancelarCita = (id) => api(`/api/bookings/${id}`, { method: "PATCH", body: { action: "cancel" } });
+
+/** Encendidos con `recordatorio_cita`, la lista por defecto y el respaldo «paciente». Devuelve la respuesta. */
+async function encenderRecordatorios() {
+  const plantillaRecordatorioId = await plantillaRecordatorioAprobada();
+  return guardarAjustes({
+    activos: true, minutos: [10080, 1440, 60], nombreRespaldo: "paciente",
+    plantillaRecordatorioId, variablesRecordatorio: PLANTILLA_RECORDATORIO.variables,
+  });
+}
+
+/** Las filas de `envio_cita` escritas a mano: si quedaran `enviando`, un barrido posterior las contaría al vencer su plazo. */
+const borrarEnviosAMano = () => sql`DELETE FROM envio_cita WHERE id LIKE 'env_e2e_070_%'`;
+
 /** `recordatorio_cita` aprobada: suele quedar así de `seccionAjustes`, pero esta sección se sostiene sola. */
 async function plantillaRecordatorioAprobada() {
   const actual = ((await api("/api/templates")).json?.templates ?? [])
@@ -1097,27 +1121,12 @@ async function seccionRecordatorios() {
   const creadas = [];
   /** El paciente, el hilo y la cita del Laboratorio, escritos a mano. */
   const lab = { contacto: `ct_lab_070_${CORRIDA}`, hilo: `cv_lab_070_${CORRIDA}`, cita: `bk_lab_070_${CORRIDA}` };
-  const agendar = async (hueco, quien = { contactId, conversationId }) => {
-    const r = await api("/api/bookings", {
-      method: "POST",
-      body: { kind: "session", contactId: quien.contactId, conversationId: quien.conversationId, startUtc: hueco.startUtc },
-    });
-    if (r.status !== 201) throw new Error(`no se agendó: ${r.status} ${JSON.stringify(r.json)}`);
-    creadas.push(r.json.booking.id);
-    return r.json.booking.id;
-  };
-  const cancelar = (id) => api(`/api/bookings/${id}`, { method: "PATCH", body: { action: "cancel" } });
-  // Las filas `enviando` escritas a mano: si quedaran, un barrido posterior las contaría al vencer su plazo.
-  const borrarEnviosAMano = () => sql`DELETE FROM envio_cita WHERE id LIKE 'env_e2e_070_%'`;
+  const agendar = (hueco, quien) => agendarCita(creadas, hueco, quien);
   try {
     await borrarEnviosAMano();
     await borrarAjustesDeA();
-    const plantillaRecordatorioId = await plantillaRecordatorioAprobada();
     await ponerHiloDeAnaEnCentro();
-    const encendido = await guardarAjustes({
-      activos: true, minutos: [10080, 1440, 60], nombreRespaldo: "paciente",
-      plantillaRecordatorioId, variablesRecordatorio: PLANTILLA_RECORDATORIO.variables,
-    });
+    const encendido = await encenderRecordatorios();
     ok("recordatorios encendidos con recordatorio_cita", encendido.status === 200,
       `status=${encendido.status} ${JSON.stringify(encendido.json)}`);
 
@@ -1167,7 +1176,7 @@ async function seccionRecordatorios() {
     console.log("-- Barrer otra vez no repite");
     const otraVez = await barrerYMirar(unDiaAntes(hueco));
     ok("el mismo barrido ya no manda nada", resumio(otraVez) && otraVez.nuevas.length === 0, visto(otraVez));
-    await cancelar(citaDeAna);
+    await cancelarCita(citaDeAna);
 
     console.log("-- Un nombre que es solo un teléfono");
     const sinNombre = await pacienteNuevo({ telefono: "573000000000", nombre: "+57 300 000 0000" });
@@ -1179,12 +1188,12 @@ async function seccionRecordatorios() {
       resumio(saludo, { enviados: 1 }) && saludo.nuevas.length === 1 && saludo.nuevas[0].to === "573000000000" &&
         parametros(saludo.nuevas[0])[0] === "paciente",
       visto(saludo));
-    await cancelar(suCita);
+    await cancelarCita(suCita);
 
     console.log("-- Una cita cancelada antes de su hora de envío");
     const [libre] = await huecosEnVentana();
     const cancelada = await agendar(libre);
-    ok("se cancela", (await cancelar(cancelada)).status === 200);
+    ok("se cancela", (await cancelarCita(cancelada)).status === 200);
     const trasCancelar = await barrerYMirar(unDiaAntes(libre));
     ok("no sale nada ni se anota nada",
       resumio(trasCancelar) && trasCancelar.nuevas.length === 0 && (await filasDeEnvio(cancelada)).length === 0, visto(trasCancelar));
@@ -1209,7 +1218,7 @@ async function seccionRecordatorios() {
     ok("y queda un solo registro, contra el horario nuevo",
       registro.length === 1 && registro[0].estado === "enviado" && registro[0].horario === nuevo.startUtc,
       `${JSON.stringify(registro)} esperaba ${nuevo.startUtc}`);
-    await cancelar(movida);
+    await cancelarCita(movida);
 
     console.log("-- Una cita del Laboratorio");
     const [deLab] = await huecosEnVentana();
@@ -1259,6 +1268,104 @@ async function seccionRecordatorios() {
   }
 }
 
+const bajaDeAna = async () => (await api(`/api/contacts/${contactId}`)).json?.contact?.sinRecordatorios;
+const guardarBajaDeAna = (sinRecordatorios) =>
+  api(`/api/contacts/${contactId}`, { method: "PATCH", body: { sinRecordatorios } });
+
+/** Abre el hilo de un contacto con su panel y devuelve «No enviar recordatorios» cuando ya se deja tocar. */
+async function abrirBaja(pagina, contacto) {
+  await pagina.goto(`${BASE}/inbox?contact=${contacto}`, { waitUntil: "domcontentloaded", timeout: 90000 });
+  const interruptor = pagina.getByRole("switch", { name: "No enviar recordatorios" });
+  const listo = await until(async () => {
+    if (await interruptor.isVisible()) return interruptor.isEnabled();
+    // A pantalla ancha el panel recuerda si alguien lo cerró.
+    await pagina.getByRole("button", { name: "Mostrar detalles" }).click({ timeout: 2000 });
+    return false;
+  }, 90000);
+  if (!listo) throw new Error("no se pudo abrir «No enviar recordatorios» en el panel del contacto");
+  return interruptor;
+}
+/** Lo toca y devuelve lo que se envió y el estado de la respuesta. */
+async function tocarBaja(pagina, interruptor) {
+  const [respuesta] = await Promise.all([
+    pagina.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname === `/api/contacts/${contactId}`,
+      { timeout: 60000 }),
+    interruptor.click(),
+  ]);
+  return { status: respuesta.status(), enviado: respuesta.request().postDataJSON() };
+}
+
+async function seccionContactoSinRecordatorios() {
+  console.log("== 070: contacto sin recordatorios ==");
+  const creadas = [];
+  const pagina = await ctx.newPage();
+  try {
+    await borrarAjustesDeA();
+    await ponerHiloDeAnaEnCentro();
+    ok("recordatorios encendidos con recordatorio_cita", (await encenderRecordatorios()).status === 200);
+    // Por si una corrida anterior quedó a medias.
+    await guardarBajaDeAna(false);
+
+    console.log("-- Marcarlo en el panel del contacto");
+    let interruptor = await abrirBaja(pagina, contactId);
+    ok("el interruptor empieza apagado", (await interruptor.getAttribute("aria-checked")) === "false");
+    const marcar = await tocarBaja(pagina, interruptor);
+    ok("tocarlo guarda solo sinRecordatorios: true",
+      marcar.status === 200 && JSON.stringify(marcar.enviado) === '{"sinRecordatorios":true}',
+      `status=${marcar.status} ${JSON.stringify(marcar.enviado)}`);
+    interruptor = await abrirBaja(pagina, contactId);
+    ok("al recargar sigue marcado, y el contacto lo devuelve",
+      (await interruptor.getAttribute("aria-checked")) === "true" && (await bajaDeAna()) === true);
+    await capturar(pagina, "r06-panel-sin-recordatorios");
+
+    console.log("-- A la hora de su recordatorio no sale nada");
+    const [hueco] = await huecosEnVentana();
+    const cita = await agendarCita(creadas, hueco);
+    const marcada = await barrerYMirar(unDiaAntes(hueco));
+    ok("el barrido no manda nada y lo cuenta como omitido",
+      resumio(marcada, { omitidos: 1 }) && marcada.nuevas.length === 0, visto(marcada));
+    const filas = await filasDeEnvio(cita);
+    ok("queda omitido/contacto_sin_recordatorios",
+      filas.length === 1 && filas[0].minutos_antes === 1440 && filas[0].estado === "omitido" &&
+        filas[0].motivo === "contacto_sin_recordatorios", JSON.stringify(filas));
+
+    console.log("-- Desmarcarlo");
+    interruptor = await abrirBaja(pagina, contactId);
+    const desmarcar = await tocarBaja(pagina, interruptor);
+    ok("desmarcar guarda false",
+      desmarcar.status === 200 && desmarcar.enviado?.sinRecordatorios === false && (await bajaDeAna()) === false,
+      `status=${desmarcar.status} ${JSON.stringify(desmarcar.enviado)}`);
+    const otraVez = await barrerYMirar(unDiaAntes(hueco));
+    ok("el recordatorio omitido no se reenvía",
+      resumio(otraVez) && otraVez.nuevas.length === 0 && JSON.stringify(await filasDeEnvio(cita)) === JSON.stringify(filas),
+      `${visto(otraVez)} ${JSON.stringify(await filasDeEnvio(cita))}`);
+    const siguiente = await barrerYMirar(Date.parse(hueco.startUtc) - HORA / 2);
+    ok("el siguiente, el de 1 hora, sí sale",
+      resumio(siguiente, { enviados: 1 }) && siguiente.nuevas.length === 1 && siguiente.nuevas[0].to === ANA.telefono,
+      visto(siguiente));
+
+    console.log("-- Sin el hilo a cargo no se puede cambiar");
+    const soltado = await cambiarTrabajoDeAna({ accion: "finalizar" });
+    const ajeno = await guardarBajaDeAna(true);
+    ok("quien no lleva el hilo no la cambia ⇒ 403, como la pausa de la IA",
+      soltado.status === 200 && ajeno.status === 403 && (await bajaDeAna()) === false,
+      `finalizar=${soltado.status} patch=${ajeno.status} ${JSON.stringify(ajeno.json)}`);
+    interruptor = await abrirBaja(pagina, contactId);
+    const rechazado = await tocarBaja(pagina, interruptor);
+    ok("en el panel el interruptor vuelve atrás y dice por qué",
+      rechazado.status === 403 &&
+        (await seVe(pagina.getByRole("alert").filter({ hasText: "Solo la persona responsable puede editar este contacto" }), 10000)) &&
+        (await until(async () => (await interruptor.getAttribute("aria-checked")) === "false", 5000)),
+      `status=${rechazado.status} checked=${await interruptor.getAttribute("aria-checked")}`);
+  } finally {
+    await pagina.close();
+    if (!(await hiloDeAna())?.trabajo?.propio) await tomarHiloDeAna();
+    await guardarBajaDeAna(false);
+    await borrarAjustesDeA();
+    await limpiarSeccion(creadas, null);
+  }
+}
+
 async function main() {
   if (!(await seccionPreparacion())) return;
   // Cada tarea de la 070 agrega aquí su `await seccionX();`, en orden.
@@ -1268,6 +1375,7 @@ async function main() {
   await seccionAjustes();
   await seccionAutomaticos();
   await seccionRecordatorios();
+  await seccionContactoSinRecordatorios();
 }
 
 try {

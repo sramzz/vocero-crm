@@ -37,12 +37,15 @@ import { DeleteConversationDialog } from "./delete-conversation-dialog";
 
 export function ContactPanel({
   conversation,
+  agendaActiva,
   refreshKey = 0,
   onPatchConversation,
   onDeleteConversation,
   onClose,
 }: {
   conversation: ConversationDto;
+  /** 070 — Sin agenda no hay citas que recordar: la baja ni se muestra. */
+  agendaActiva: boolean;
   /** Aumenta con cada evento SSE relevante: dispara un refetch en vivo. */
   refreshKey?: number;
   onPatchConversation: (patch: {
@@ -63,6 +66,10 @@ export function ContactPanel({
   const [leadId, setLeadId] = useState<string | null>(null);
   // 018: de qué anuncio llegó; null si escribió por su cuenta.
   const [anuncio, setAnuncio] = useState<AnuncioDto | null>(null);
+  // 070: «No enviar recordatorios», y por qué no se pudo guardar.
+  const [sinRecordatorios, setSinRecordatorios] = useState(false);
+  const [savingRecordatorios, setSavingRecordatorios] = useState(false);
+  const [errorRecordatorios, setErrorRecordatorios] = useState<string | null>(null);
   // Quién responde: el agente conectado (036: el CRM no trae uno), conectado
   // pero apagado, o nadie (bandeja manual). Sin esto, el toggle diría
   // «Respondiendo» cuando no contesta nadie.
@@ -100,6 +107,7 @@ export function ContactPanel({
       setCurrentStageId(detail.stage?.id ?? null);
       setLeadId(detail.lead?.id ?? null);
       setAnuncio(detail.anuncio ?? null);
+      setSinRecordatorios(Boolean(detail.contact?.sinRecordatorios));
     }
     if (stagesRes) setStages(stagesRes.stages);
     setNotesLoaded(true);
@@ -122,6 +130,7 @@ export function ContactPanel({
       // La imagen del creativo se copia después de que entra el mensaje: este
       // refetch en vivo es lo que la hace aparecer sin recargar.
       setAnuncio(detail.anuncio ?? null);
+      setSinRecordatorios(Boolean(detail.contact?.sinRecordatorios));
     }
   }, [contactId, loadBrain]);
 
@@ -129,6 +138,8 @@ export function ContactPanel({
     setNotesLoaded(false);
     // Al cambiar de contacto no puede asomarse el anuncio del anterior.
     setAnuncio(null);
+    setSinRecordatorios(false);
+    setErrorRecordatorios(null);
     void refetch();
   }, [refetch]);
 
@@ -164,6 +175,24 @@ export function ContactPanel({
       body: JSON.stringify({ ficha: patch }),
     }).catch(() => null);
     void refreshLive();
+  }
+
+  /** 070 — Mismo permiso que el resto de la ficha: el servidor decide quién puede. */
+  async function saveSinRecordatorios(valor: boolean) {
+    setSinRecordatorios(valor); // optimista
+    setSavingRecordatorios(true);
+    setErrorRecordatorios(null);
+    const res = await fetch(`/api/contacts/${contactId}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sinRecordatorios: valor }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      const data = (await res?.json().catch(() => null)) as { error?: { message?: string } } | null | undefined;
+      setSinRecordatorios(!valor);
+      setErrorRecordatorios(data?.error?.message ?? "No se pudo guardar. Revisa la conexión.");
+    }
+    setSavingRecordatorios(false);
   }
 
   async function saveNotes() {
@@ -311,6 +340,31 @@ export function ContactPanel({
               </p>
             ) : null}
           </div>
+
+          {agendaActiva && (
+            <div className="mt-2 rounded-md border bg-subtle px-3 py-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[13px] font-medium">No enviar recordatorios</p>
+                  <p className="text-[11px] text-text-3">
+                    {sinRecordatorios ? "Sus citas quedan sin recordatorios" : "Recibe los que tengas configurados"}
+                  </p>
+                </div>
+                <Switch
+                  size="sm"
+                  checked={sinRecordatorios}
+                  disabled={!notesLoaded || savingRecordatorios}
+                  label="No enviar recordatorios"
+                  onCheckedChange={(valor) => void saveSinRecordatorios(valor)}
+                />
+              </div>
+              {errorRecordatorios && (
+                <p role="alert" className="mt-2 text-[11px] leading-relaxed text-danger-text">
+                  {errorRecordatorios}
+                </p>
+              )}
+            </div>
+          )}
 
           {anuncio && (
             <div className="mt-3">
