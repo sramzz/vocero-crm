@@ -100,6 +100,8 @@ function revisarVariables(
   );
 }
 
+const NO_EXISTE = "La plantilla elegida ya no existe: elige otra";
+
 /**
  * ¿Este guardado tiene que revisar la plantilla de ese tipo? Solo si cambia la
  * elegida o su mapeo o, la de recordatorio, si enciende los recordatorios.
@@ -125,6 +127,12 @@ export function validarAjustes(
 ): AjustesRecordatoriosError | null {
   const minutos = validarMinutos(a.minutos);
   if (minutos) return new AjustesRecordatoriosError("minutos_invalidos", minutos);
+  // Una plantilla recién elegida tiene que ser de esta organización, aunque se esté apagando.
+  const ajena = TIPOS.some((tipo) => {
+    const id = a[CAMPOS[tipo].plantilla];
+    return id !== null && id !== antes[CAMPOS[tipo].plantilla] && !plantillas.has(id);
+  });
+  if (ajena) return new AjustesRecordatoriosError("plantilla_no_aprobada", NO_EXISTE);
   if (antes.activos && !a.activos) return null;
   for (const tipo of TIPOS.filter((t) => tocaPlantilla(antes, a, t))) {
     const variables = a[CAMPOS[tipo].variables];
@@ -132,10 +140,7 @@ export function validarAjustes(
     if (id) {
       const plantilla = plantillas.get(id);
       if (!plantilla) {
-        return new AjustesRecordatoriosError(
-          "plantilla_no_aprobada",
-          "La plantilla elegida ya no existe: elige otra"
-        );
+        return new AjustesRecordatoriosError("plantilla_no_aprobada", NO_EXISTE);
       }
       const fallo = revisarPlantilla(plantilla, variables);
       if (fallo) return fallo;

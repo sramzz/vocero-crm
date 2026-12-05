@@ -132,6 +132,10 @@ describe("validarAjustes · solo revisa las plantillas que este guardado toca", 
     expect(alGuardar({ activos: false })).toBeNull();
   });
 
+  it("apagar no deja colar una plantilla que no es de esta organización", () => {
+    expect(alGuardar({ activos: false, plantillaCancelacionId: "tpl_de_otra" })).toBe("plantilla_no_aprobada");
+  });
+
   it("apagar se puede aunque el mismo guardado deje una plantilla a medio asignar", () => {
     expect(alGuardar({ activos: false, variablesCancelacion: ["nombre"] })).toBeNull();
   });
