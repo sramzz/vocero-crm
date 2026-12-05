@@ -1,7 +1,7 @@
 "use client";
 
 import { HANDOFF_LABELS } from "@/lib/eventos-hilo";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Cable,
@@ -74,6 +74,8 @@ export function ContactPanel({
   const [brain, setBrain] = useState<BrainStatusDto | null>(null);
 
   const contactId = conversation.contact.id;
+  /** 070: el contacto a la vista. La lectura de otro que llegue tarde no se aplica. */
+  const aLaVista = useRef(contactId);
   // 070: «No enviar recordatorios».
   const baja = useBajaDeRecordatorios(contactId);
   const { alPedirContacto, olvidar: olvidarBaja } = baja;
@@ -106,6 +108,7 @@ export function ContactPanel({
       fetch(`/api/contacts/${contactId}`).then((r) => (r.ok ? r.json() : null)),
       fetch("/api/pipeline/stages").then((r) => (r.ok ? r.json() : null)),
     ]).catch(() => [null, null]);
+    if (aLaVista.current !== contactId) return;
     anotarNotas(detail?.contact);
     if (detail) {
       setFicha(detail.contact?.ficha ?? {});
@@ -127,6 +130,7 @@ export function ContactPanel({
     const detail = await fetch(`/api/contacts/${contactId}`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
+    if (aLaVista.current !== contactId) return;
     // Si la primera lectura falló, la primera buena es la que las trae.
     anotarNotas(detail?.contact);
     if (detail) {
@@ -144,13 +148,17 @@ export function ContactPanel({
   }, [contactId, loadBrain, alPedirContacto, alPedirNotas]);
 
   useEffect(() => {
+    aLaVista.current = contactId;
     setCargaTerminada(false);
-    // Al cambiar de contacto no puede asomarse el anuncio del anterior.
+    // Al cambiar de contacto no puede asomarse el anuncio del anterior, ni
+    // quedar a mano la etapa de su lead.
     setAnuncio(null);
+    setLeadId(null);
+    setCurrentStageId(null);
     olvidarBaja();
     olvidarNotas();
     void refetch();
-  }, [refetch, olvidarBaja, olvidarNotas]);
+  }, [contactId, refetch, olvidarBaja, olvidarNotas]);
 
   useEffect(() => {
     if (!cargaTerminada) return; // la carga inicial ya trae el estado fresco
