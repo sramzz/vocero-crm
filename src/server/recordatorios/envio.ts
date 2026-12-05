@@ -240,10 +240,26 @@ function codigoDeError(err: unknown): string {
   return "error_desconocido";
 }
 
+/** Cómo quedó la fila en la base; `null` si ya no existe. */
+async function resultadoAnotado(organizationId: string, envioId: string): Promise<ResultadoEnvio | null> {
+  const { envioCita } = schema;
+  const [fila] = await getDb()
+    .select({ estado: envioCita.estado, motivo: envioCita.motivo, messageId: envioCita.messageId })
+    .from(envioCita)
+    .where(filaPorId(organizationId, envioId));
+  if (!fila) return null;
+  return {
+    estado: fila.estado,
+    envioId,
+    motivo: fila.motivo ?? undefined,
+    messageId: fila.messageId ?? undefined,
+  };
+}
+
 /**
  * T2 y T3 sobre una fila que `reclamarEnvio` le entregó a quien llama. Un envío
  * que falla no lanza: devuelve el desenlace que quedó anotado. Solo lanza si ni
- * eso se puede escribir; la fila se queda entonces en `enviando`.
+ * eso se puede escribir o leer; si no se escribió, la fila se queda en `enviando`.
  */
 export async function enviarEnvio(input: EnvioReclamado): Promise<ResultadoEnvio> {
   const { organizationId, envioId, clave } = input;
@@ -256,12 +272,16 @@ export async function enviarEnvio(input: EnvioReclamado): Promise<ResultadoEnvio
     const motivo = codigoDeError(err);
     const nombre = err instanceof Error ? err.name : typeof err;
     console.warn(`[recordatorios] envío ${envioId} de la cita ${clave.bookingId}: ${estado} (${nombre}, ${motivo})`);
-    // T2 ya se deshizo; esto se confirma aparte y solo sobre una fila aún abierta.
-    await getDb()
+    // T2 dio error; esto se confirma aparte y solo sobre una fila aún abierta.
+    const [cerrada] = await getDb()
       .update(schema.envioCita)
       .set({ estado, motivo, updatedAt: new Date() })
-      .where(filaPorId(organizationId, envioId, eq(schema.envioCita.estado, "enviando")));
-    return { estado, envioId, motivo };
+      .where(filaPorId(organizationId, envioId, eq(schema.envioCita.estado, "enviando")))
+      .returning({ id: schema.envioCita.id });
+    const desenlace: ResultadoEnvio = { estado, envioId, motivo };
+    if (cerrada) return desenlace;
+    // La cerró otro, o el COMMIT de T2 sí entró: manda lo que dice la fila.
+    return (await resultadoAnotado(organizationId, envioId)) ?? desenlace;
   }
 }
 

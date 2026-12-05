@@ -21,6 +21,7 @@ type Operacion = {
   set?: Record<string, unknown>;
   where?: unknown;
   candado?: string;
+  devuelve?: boolean;
   conflicto?: {
     tipo: "nada" | "actualizar";
     target?: unknown;
@@ -52,7 +53,7 @@ vi.mock("@/lib/db", async () => {
         from: (t: Tabla) => anotar("tabla", getTableName(t)),
         leftJoin: () => c,
         limit: () => c,
-        returning: () => c,
+        returning: () => anotar("devuelve", true),
         values: (v: unknown) => anotar("valores", v),
         set: (v: unknown) => anotar("set", v),
         where: (w: unknown) => anotar("where", w),
@@ -67,7 +68,10 @@ vi.mock("@/lib/db", async () => {
               .filter(Boolean)
               .join(" ")
           );
-          return Promise.resolve(base.filas[`${db}:${op.accion}:${op.tabla}`] ?? []).then(bien, mal);
+          // Como la de verdad: una escritura sin `returning()` no devuelve filas.
+          const devuelve = op.accion === "select" || op.devuelve;
+          const filas = devuelve ? (base.filas[`${db}:${op.accion}:${op.tabla}`] ?? []) : [];
+          return Promise.resolve(filas).then(bien, mal);
         },
       };
       return c;
@@ -483,6 +487,50 @@ describe("070 R03 enviarRecordatorio", () => {
       motivo: "not_found",
     });
     expect(meta.sendTemplate).not.toHaveBeenCalled();
+  });
+
+  it("si la confirmación de T2 sí entró aunque dio error, devuelve lo que quedó escrito", async () => {
+    hilo.escribir.mockImplementation(
+      transaccionDelHilo(() => {
+        throw new Error("se perdió la respuesta del COMMIT");
+      })
+    );
+    // La fila ya no está `enviando`: el guardado de T3 no toca nada.
+    base.filas["base:update:envio_cita"] = [];
+    base.filas["base:select:envio_cita"] = [{ estado: "enviado", motivo: null, messageId: "msg_1" }];
+
+    await expect(enviarRecordatorio(RECORDATORIO)).resolves.toEqual({
+      estado: "enviado",
+      envioId: "env_1",
+      messageId: "msg_1",
+    });
+    expect(meta.sendTemplate).toHaveBeenCalledTimes(1);
+    const lectura = operaciones().find((o) => o.accion === "select" && o.tabla === "envio_cita");
+    expect(sqlDe(lectura!.where).params).toEqual(["org_1", "env_1"]);
+  });
+
+  it("si otro cerró la fila mientras tanto, devuelve su estado y su motivo", async () => {
+    meta.sendTemplate.mockRejectedValue(new SendError("meta_error", "x"));
+    base.filas["base:update:envio_cita"] = [];
+    base.filas["base:select:envio_cita"] = [{ estado: "incierto", motivo: "sin_confirmacion", messageId: null }];
+
+    await expect(enviarRecordatorio(RECORDATORIO)).resolves.toEqual({
+      estado: "incierto",
+      envioId: "env_1",
+      motivo: "sin_confirmacion",
+    });
+    expect(meta.sendTemplate).toHaveBeenCalledTimes(1);
+  });
+
+  it("si la fila ya no existe, devuelve el desenlace del fallo", async () => {
+    meta.sendTemplate.mockRejectedValue(new SendError("meta_error", "x"));
+    base.filas["base:update:envio_cita"] = [];
+
+    await expect(enviarRecordatorio(RECORDATORIO)).resolves.toEqual({
+      estado: "fallido",
+      envioId: "env_1",
+      motivo: "meta_error",
+    });
   });
 
   it("si Meta aceptó y luego no se pudo anotar, queda incierto y no se repite", async () => {
