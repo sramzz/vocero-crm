@@ -546,11 +546,23 @@ describe("070 R07 recordatoriosEnviadosParaBot", () => {
   });
 
   it("no cuenta como enviado el que Meta rechazó después", async () => {
-    const fila = (minutosAntes: number, estadoDelMensaje: string | null) => ({
-      minutosAntes, estadoDelMensaje, updatedAt: en("2026-12-19T15:03:00.000Z"),
+    const fila = (minutosAntes: number, estadoDelMensaje: string | null, motivo: string | null = null) => ({
+      minutosAntes, estadoDelMensaje, motivo, updatedAt: en("2026-12-19T15:03:00.000Z"),
     });
-    base.filas = { envio_cita: [fila(10080, "failed"), fila(1440, "delivered"), fila(60, null)] };
+    base.filas = {
+      envio_cita: [
+        fila(10080, "failed"),
+        fila(1440, "delivered"),
+        fila(60, null),
+        // El `failed` llegó antes de que el envío anotara `enviado`: quedó el motivo.
+        fila(120, null, "meta_error"),
+        // El lease la cerró mientras el envío terminaba: sí salió.
+        fila(30, null, "sin_confirmacion"),
+      ],
+    };
 
-    expect((await recordatoriosEnviadosParaBot("org_a", "bk_1")).map((f) => f.antes)).toEqual(["1 día", "1 hora"]);
+    expect((await recordatoriosEnviadosParaBot("org_a", "bk_1")).map((f) => f.antes)).toEqual([
+      "1 día", "1 hora", "30 minutos",
+    ]);
   });
 });

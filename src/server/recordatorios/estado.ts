@@ -245,7 +245,12 @@ export async function recordatoriosEnviadosParaBot(
 ): Promise<{ antes: string; enviadoAt: string }[]> {
   const { booking, envioCita, message } = schema;
   const filas = await getDb()
-    .select({ minutosAntes: envioCita.minutosAntes, updatedAt: envioCita.updatedAt, estadoDelMensaje: message.status })
+    .select({
+      minutosAntes: envioCita.minutosAntes,
+      motivo: envioCita.motivo,
+      updatedAt: envioCita.updatedAt,
+      estadoDelMensaje: message.status,
+    })
     .from(envioCita)
     .innerJoin(booking, scoped(booking.organizationId, organizationId, eq(booking.id, envioCita.bookingId)))
     .leftJoin(message, scoped(message.organizationId, organizationId, eq(message.id, envioCita.messageId)))
@@ -261,6 +266,6 @@ export async function recordatoriosEnviadosParaBot(
     )
     .orderBy(asc(envioCita.updatedAt));
   return filas
-    .filter((f) => f.estadoDelMensaje !== "failed")
+    .filter((f) => comoQuedo({ estado: "enviado" as const, motivo: f.motivo }, f.estadoDelMensaje).estado === "enviado")
     .map((f) => ({ antes: textoAntelacion(f.minutosAntes), enviadoAt: f.updatedAt.toISOString() }));
 }

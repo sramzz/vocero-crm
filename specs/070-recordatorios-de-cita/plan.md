@@ -164,7 +164,7 @@ export function valoresDePlantilla(mapeo: VariableCita[], datos: DatosCita, opci
 
 // src/server/recordatorios/fallos.ts — pura
 export function clasificarFalloEnvio(err: unknown): "reintentar" | "fallido" | "incierto";
-export function comoQuedo<E extends { estado: EstadoEnvio; motivo: string | null }>(envio: E, estadoDelMensaje: string | null): E; // un `enviado` cuyo mensaje del hilo falló es `fallido/meta_error`
+export function comoQuedo<E extends { estado: EstadoEnvio; motivo: string | null }>(envio: E, estadoDelMensaje: string | null): E; // un `enviado` cuyo mensaje del hilo falló, o con motivo `meta_error`, es `fallido/meta_error`
 
 // src/server/recordatorios/ajustes.ts
 export type AjustesRecordatorios = { activos: boolean; minutos: number[]; vigentesDesde: Date | null; plantillaRecordatorioId: string | null; variablesRecordatorio: VariableCita[]; plantillaCancelacionId: string | null; variablesCancelacion: VariableCita[]; plantillaReprogramacionId: string | null; variablesReprogramacion: VariableCita[]; nombreRespaldo: string; ubicacionPorDefecto: string | null };
@@ -272,7 +272,7 @@ Los avisos (`cancelacion`, `reprogramacion`) son de una sola vez: si les toca `r
 | `sent`, `delivered`, `read` | `enviado` | no cambia |
 | `failed` | `fallido / meta_error` | no cambia; si es un `enviado` con su mensaje en el hilo, el mensaje queda `failed` y así se lee (§4, «Rechazo tardío») |
 
-La conciliación no mueve `updated_at`. Límite aceptado: una fila conciliada a `enviado` sin mensaje enlazado no puede mostrar un fallo posterior.
+La conciliación no mueve `updated_at`. Si el `failed` cierra la fila `enviando` como `fallido` y el envío anota `enviado` justo después (esa escritura no toca `motivo`), `comoQuedo` lee igual `fallido/meta_error` por el motivo: `enviado` + `meta_error` es fallido; `enviado` + `sin_confirmacion` sigue siendo enviado (el lease la cerró y el envío terminó). Límites aceptados: una fila conciliada a `enviado` sin mensaje enlazado no puede mostrar un fallo posterior, y un `failed` que espera el candado del envío y luego ve `enviado` (el instante del commit) se pierde.
 
 ## 7. Variables de plantilla
 

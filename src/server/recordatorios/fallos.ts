@@ -36,11 +36,17 @@ export function clasificarFalloEnvio(err: unknown): "reintentar" | "fallido" | "
  * ADR-003: Meta puede rechazar un mensaje después de haberlo aceptado. La fila
  * no se reescribe ni se reintenta: se lee fallida. `estadoDelMensaje` es el de
  * su mensaje en el hilo, o `null` si no tiene.
+ *
+ * También se lee fallida una fila `enviado` con motivo `meta_error`: el
+ * `failed` de Meta llegó (y la cerró `fallido`) antes de que el envío anotara
+ * `enviado`, que no toca el motivo. Solo `meta_error`: `enviado` con
+ * `sin_confirmacion` es legítimo (el lease la cerró y el envío terminó después).
  */
 export function comoQuedo<E extends { estado: EstadoEnvio; motivo: string | null }>(
   envio: E,
   estadoDelMensaje: string | null
 ): E {
-  if (envio.estado !== "enviado" || estadoDelMensaje !== "failed") return envio;
+  if (envio.estado !== "enviado") return envio;
+  if (estadoDelMensaje !== "failed" && envio.motivo !== "meta_error") return envio;
   return { ...envio, estado: "fallido", motivo: "meta_error" };
 }

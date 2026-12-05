@@ -46,9 +46,13 @@ Las preguntas son dos: **dónde vive la verdad de «qué recordatorio toca»** y
    una vez—: el detalle de la cita, el contexto del cerebro y la repetición de
    un aviso miran el mensaje del hilo enlazado y, si falló, la leen como
    «fallido» (`meta_error`). Un `failed` sobre una fila aún abierta
-   («incierto» o «enviando») sí la cierra como «fallido». Límite aceptado: una
-   fila conciliada a «enviado» sin mensaje enlazado no puede mostrar un fallo
-   posterior.
+   («incierto» o «enviando») sí la cierra como «fallido»; si el envío anota
+   «enviado» justo después, el motivo `meta_error` que quedó en la fila basta
+   para leerla fallida. Límites aceptados: una fila conciliada a «enviado» sin
+   mensaje enlazado no puede mostrar un fallo posterior, y un `failed` que
+   llega en el instante mismo en que el envío confirma (espera su candado y
+   luego ve «enviado») se pierde. Cerrarlos pediría reescribir filas «enviado»
+   o reintentar el webhook; no compensa para una ventana de milisegundos.
 
 ## Por qué (principios de *Designing Data-Intensive Applications*)
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EscrituraHiloError } from "@/server/inbox/escritura-hilo";
 import { SendError } from "@/server/inbox/send";
-import { clasificarFalloEnvio } from "@/server/recordatorios/fallos";
+import { clasificarFalloEnvio, comoQuedo } from "@/server/recordatorios/fallos";
 import { TemplateError } from "@/server/whatsapp/templates";
 
 /**
@@ -39,5 +39,27 @@ describe("070 clasificación de fallos de envío", () => {
     ["undefined", undefined],
   ])("pudo haber salido: %s ⇒ incierto", (_caso, err) => {
     expect(clasificarFalloEnvio(err)).toBe("incierto");
+  });
+});
+
+describe("comoQuedo: un envío que Meta rechazó después se lee fallido", () => {
+  const enviado = (motivo: string | null) => ({ estado: "enviado" as const, motivo });
+
+  it("con su mensaje del hilo en `failed`", () => {
+    expect(comoQuedo(enviado(null), "failed")).toEqual({ estado: "fallido", motivo: "meta_error" });
+  });
+
+  it("con `meta_error` en la fila: el `failed` llegó antes de que el envío anotara `enviado`", () => {
+    expect(comoQuedo(enviado("meta_error"), null)).toEqual({ estado: "fallido", motivo: "meta_error" });
+  });
+
+  it("`enviado` con `sin_confirmacion` (el lease la cerró y el envío terminó) sigue enviado", () => {
+    expect(comoQuedo(enviado("sin_confirmacion"), "delivered")).toEqual(enviado("sin_confirmacion"));
+    expect(comoQuedo(enviado(null), null)).toEqual(enviado(null));
+  });
+
+  it("no toca otros estados", () => {
+    const incierto = { estado: "incierto" as const, motivo: "sin_confirmacion" };
+    expect(comoQuedo(incierto, "failed")).toBe(incierto);
   });
 });
