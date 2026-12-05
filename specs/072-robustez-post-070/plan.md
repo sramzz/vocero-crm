@@ -93,9 +93,9 @@ Reglas de `graphRequest`:
 |---|---|---|
 | `src/server/whatsapp/media.ts` · `uploadGraphMedia` | `signal: AbortSignal.timeout(META_TIEMPO_LIMITE_ARCHIVOS_MS)`; `catch` ⇒ `errorDeRed(cause, "No se pudo contactar la API de Meta")`; `res.text()` en su `try` con `errorDeRed(cause, "Meta cortó la respuesta")`. | El `catch` de `sendMedia` (`src/server/inbox/send.ts`) ya convierte cualquier `MetaApiError` que no sea de autenticación en `SendError("upload_failed")` y guarda el mensaje como fallido: subir un adjunto no envía nada todavía, así que no hay duda de duplicado. |
 | `src/server/whatsapp/media.ts` · `downloadGraphMedia` | El `graphRequest` de la metadata queda con el límite por defecto. La descarga (`fetch(meta.url, …)`) gana `signal: AbortSignal.timeout(META_TIEMPO_LIMITE_ARCHIVOS_MS)`. `res.arrayBuffer()` va en un `try` que lanza `new MediaFetchError("No se pudo descargar el adjunto")` (sin `gone`). | Como con cualquier `MediaFetchError` sin `gone`: `ensureAssetAvailable` deja el adjunto en `failed` y `/api/bot/media/[mediaId]` contesta 502. |
-| `src/server/instagram/send.ts` · `fetchJson` (privada) | `signal: AbortSignal.timeout(META_TIEMPO_LIMITE_MS)` combinado con lo que traiga `init` (hoy nada); `catch` ⇒ `errorDeRed(cause, "No se pudo contactar la API de Instagram")`; `res.text()` en su `try` ⇒ `errorDeRed(cause, "Instagram cortó la respuesta")`. | `callInstagramSend` (`send.ts`) ya traduce status 0 a `meta_unavailable`. |
+| `src/server/instagram/send.ts` · `fetchJson` (privada) | `signal: AbortSignal.timeout(META_TIEMPO_LIMITE_MS)` combinado con lo que traiga `init` (`method`, `headers`, `body`; hoy no trae `signal`); `catch` ⇒ `errorDeRed(cause, "No se pudo contactar la API de Instagram")`; `res.text()` en su `try` ⇒ `errorDeRed(cause, "Instagram cortó la respuesta")`. | `callInstagramSend` (`send.ts`) ya traduce status 0 a `meta_unavailable`. |
 | `src/app/api/bot/typing/route.ts` · `POST` | `graphRequest(…, { …, tiempoLimiteMs: TIEMPO_LIMITE_ESCRIBIENDO_MS })` con `const TIEMPO_LIMITE_ESCRIBIENDO_MS = 5_000;` **sin `export`**: un archivo de ruta de Next solo exporta `GET`, `POST`, `dynamic`… | Su `catch` ya contesta `{ ok: false, reason: "meta_error" }`. |
-| `src/server/inbox/send.ts` · `callGraphSend` | Antes de la rama `status === 0 \|\| status >= 500`: `if (err.tiempoAgotado) throw new SendError("meta_unavailable", MENSAJE_TIEMPO_AGOTADO)`. | Bandeja: 503 `meta_unavailable` con ese texto. Recordatorios y avisos: `incierto`. |
+| `src/server/inbox/send.ts` · `callGraphSend` | Dentro de `if (err instanceof MetaApiError)`, como primera línea (antes de `if (err.isAuthError)` y de la rama `status === 0 \|\| status >= 500`): `if (err.tiempoAgotado) throw new SendError("meta_unavailable", MENSAJE_TIEMPO_AGOTADO)`. | Bandeja: 503 `meta_unavailable` con ese texto. Recordatorios y avisos: `incierto`. |
 
 ```ts
 // src/server/inbox/send.ts
@@ -103,7 +103,7 @@ export const MENSAJE_TIEMPO_AGOTADO =
   "Meta no respondió a tiempo. Pudo haber salido: revisa la conversación antes de reenviar.";
 ```
 
-Los demás llamadores de `graphRequest` no cambian; todos ya tratan `status === 0` (o cualquier `MetaApiError`) como Meta no disponible. Son `src/server/whatsapp/connect.ts`, `embedded.ts`, `templates.ts` (crear y sincronizar), `src/server/messenger/send.ts`, `src/app/api/settings/messenger/route.ts`, `src/lib/meta/capi.ts` y `src/server/whatsapp/media.ts` (la metadata). El verificador lo comprueba con `grep -n "status === 0" <archivo>` (tasks Q02).
+Los demás llamadores de `graphRequest` no cambian. `src/server/whatsapp/connect.ts`, `embedded.ts`, `templates.ts` y `src/app/api/settings/messenger/route.ts` ya tratan `status === 0` como Meta no disponible (el verificador lo comprueba con `grep -n "status === 0"`, tasks Q02). `src/server/messenger/send.ts` deja pasar el `MetaApiError` y lo traduce `src/server/inbox/send.ts`; `src/lib/meta/capi.ts` y `src/server/whatsapp/media.ts` (la metadata) tratan cualquier `MetaApiError` como fallo, sin mirar el status.
 
 ### 2.3 Barrido de recordatorios (`src/server/recordatorios/barrido.ts`)
 
@@ -218,7 +218,7 @@ export function FichaPanel(props: {
   if (aLaVista.current === paraQuien) void refreshLive();
   ```
 - `<FichaPanel key={contactId} ficha={ficha.ficha ?? {}} estado={comoEstaLaFicha(ficha)} onSave={saveFicha} />`.
-- `LeadDrawer`: igual con `contactId = lead.contact.id`. `cargarFicha` usa `alPedirContacto` y descarta lo de otro contacto. Un `useEffect` sobre `contactId` llama `olvidar()`. El `key` es `contactId`.
+- `LeadDrawer`: igual con `contactId = lead.contact.id`. `cargarFicha` usa `alPedirContacto` y descarta lo de otro contacto. El `useEffect(() => setAnuncio(null), [contactId])` existente llama también `olvidar()`; debe seguir declarado **antes** del efecto que llama `cargarFicha`, para que el olvido corra primero. El `key` es `contactId`.
 
 ### 3.4 Notas que no se guardaron (P2)
 
@@ -410,7 +410,7 @@ export function revisarEntorno(env) // → string[] (vacío = todo bien)
 | `panel-contacto` | `scripts/e2e-panel-contacto.mjs` | `{}` |
 | `meta-lenta` | `scripts/e2e-meta-lenta.mjs` | `{}` |
 
-`ORDEN_POR_DEFECTO` es el de la tabla. El entorno de `resultados` es el que usó `diag-res.sh` en la 070.
+`ORDEN_POR_DEFECTO` es el de la tabla. El entorno de `resultados` es el que dio verde en la 070, copiado aquí: no hace falta ningún archivo de la 070.
 
 `scripts/e2e-en-orden.mjs` (se corre con `node --env-file=.env`, `pnpm test:e2e:en-orden [lista]`):
 
@@ -431,17 +431,17 @@ No vacía la base entre guiones: esa es la prueba. Cada guion se prepara solo co
 
 | Lugar | Problema | Arreglo |
 |---|---|---|
-| `scripts/e2e-recordatorios.mjs` · `seccionAvisosUI`, «en otra cita no queda la advertencia anterior» (línea ~2879) | `abrirCita` hace `pagina.goto`: la advertencia nunca podría quedar, la comprobación no puede fallar. | Antes de cambiar de cita, comprobar que la advertencia de h4 **sí** se ve (control positivo). Abrir h5 sin recargar con `cambiarDeCitaSinRecargar(pagina, h5)`: clic en el evento si se ve; si no, clic en «Día siguiente» (`getByRole("button", { name: "Día siguiente", exact: true })`, el `aria-label` de `NavButton` en `src/components/bookings/calendar-toolbar.tsx`) hasta 14 veces hasta que se vea. Nunca `goto`. |
+| `scripts/e2e-recordatorios.mjs` · `seccionAvisosUI`, «en otra cita no queda la advertencia anterior» (línea ~2879) | `abrirCita` hace `pagina.goto`: la advertencia nunca podría quedar, la comprobación no puede fallar. | Antes de cambiar de cita, comprobar que la advertencia de h4 **sí** se ve (control positivo). Abrir h5 sin recargar con `cambiarDeCitaSinRecargar(pagina, h5)`: clic en el evento si se ve; si no, clic en «Día siguiente» (`getByRole("button", { name: "Día siguiente", exact: true })`, el `aria-label` de `NavButton` en `src/components/bookings/calendar-toolbar.tsx`) hasta 14 veces hasta que se vea. «Día siguiente» existe porque `abrirCita` deja el calendario en la vista `dia` (en `semana` sería «Semana siguiente»). Nunca `goto`. |
 | `scripts/e2e-recordatorios.mjs` · `seccionAvisosUI`, «Meta rechaza la de cancelación» (línea ~2868) | Si algo lanza entre el rechazo y la reaprobación (línea ~2889), la plantilla queda rechazada para el resto del guion. | `let cancelacionRechazada = false;` en `true` tras el rechazo y en `false` tras la reaprobación; en el `finally` de la sección (línea ~2957): `if (cancelacionRechazada) await aprobarPlantilla(PLANTILLA_CANCELACION.name);`. |
 | `scripts/e2e-citas-meet.mjs` · línea 267 | `.first()` elige el «Guardar» de la agenda por orden en el DOM. | `ajustes.locator('xpath=//button[normalize-space()="Guardar"][not(ancestor::*[@aria-label="Recordatorios y avisos"])]')`. La tarjeta de recordatorios es `role="region"` con ese `aria-label` (`src/components/settings/recordatorios-card.tsx:168`). |
-| `scripts/e2e-recordatorios-sin-agenda.mjs` · línea ~97 | «sin la línea [boot] recordatorios de cita» no tiene control positivo. | `src/instrumentation-node.ts`, `resumeRecordatorios`: con la agenda apagada, `console.log("[boot] recordatorios de cita: apagados (AGENDA=off)")` antes del `return`. El guion exige que el log **incluya** esa línea y **no incluya** `"[boot] recordatorios de cita: un barrido"`. |
+| `scripts/e2e-recordatorios-sin-agenda.mjs` · línea ~97 | «sin la línea [boot] recordatorios de cita» no tiene control positivo. | `src/instrumentation-node.ts`, `resumeRecordatorios`: con la agenda apagada, `console.log("[boot] recordatorios de cita: apagados (AGENDA=off)")` antes del `return`. La comprobación existente `ok("sin la línea «[boot] recordatorios de cita»", … !log.includes("[boot] recordatorios de cita"))` fallaría con la línea nueva: se **reemplaza** por dos más estrictas, que el log **incluya** esa línea y **no incluya** `"[boot] recordatorios de cita: un barrido"`. Es la única comprobación existente que cambia en la 072. |
 
 ## 7. Lo que no cambia
 
 - La clasificación de fallos (`clasificarFalloEnvio`), `comoQuedo`, el lease, `envio_cita`, los candados y el orden «reclamar → bloquear → enviar».
 - Los textos de `textoSinAviso` (ya hay uno para `incierto`).
 - Los códigos HTTP de todas las rutas.
-- El contrato de `/api/bot/*`, salvo que `recordatoriosEnviados` (ya opcional) puede faltar.
+- El contrato de `/api/bot/*`, salvo que `recordatoriosEnviados` puede faltar (ya era opcional en `docs/openapi.json`; en el tipo `CitaEnContexto` pasa a opcional ahora).
 - El esquema de la base.
 
 ## 8. Salida

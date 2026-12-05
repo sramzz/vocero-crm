@@ -41,7 +41,7 @@
 - [ ] Solo cambian los archivos que nombra la tarea.
 - [ ] Nombres y firmas iguales a [plan.md](plan.md), letra por letra.
 - [ ] Las pruebas nombradas existen, con esos casos, y el PR trae su salida en rojo.
-- [ ] Ninguna comprobación E2E existente se borró ni cambió su valor esperado: `git diff -U0 <base>... -- scripts/ | grep '^-.*ok('` no muestra líneas sin su reemplazo equivalente.
+- [ ] Ninguna comprobación E2E existente se borró ni cambió su valor esperado: `git diff -U0 <base>... -- scripts/ | grep '^-.*ok('` no muestra líneas sin su reemplazo equivalente. Única excepción: en T16, `ok("sin la línea «[boot] recordatorios de cita»", …)` de `scripts/e2e-recordatorios-sin-agenda.mjs` se reemplaza por dos más estrictas (plan §6.4).
 - [ ] Ningún `console.*` nuevo escribe nombres, teléfonos, textos, tokens ni URLs de base: solo IDs y códigos.
 - [ ] Gate en verde.
 
@@ -120,11 +120,11 @@
   - **Prueba:** este archivo no tiene unitarias, y una espera de 20 s no
     cabe en Vitest. Lo prueban T05 y T06. En el PR pega este `curl`, con la
     app viva:
-    `time curl -s -X POST http://localhost:3272/api/dev/wa-mock/graph/v21.0/PN-X/messages -H 'authorization: Bearer tok-x-lento' -H 'content-type: application/json' -d '{"messaging_product":"whatsapp","to":"573000720011","type":"text","text":{"body":"hola"}}'`.
+    `time curl -s -X POST http://localhost:3272/api/dev/wa-mock/graph/v25.0/PN-X/messages -H 'authorization: Bearer tok-x-lento' -H 'content-type: application/json' -d '{"messaging_product":"whatsapp","to":"573000720011","type":"text","text":{"body":"hola"}}'`.
     Esperado: responde con un `messages[0].id` tras unos 20 s. Repite con
     `tok-x`: responde de inmediato.
-    Si la versión de la ruta no es `v21.0`, usa la de `META_GRAPH_API_VERSION`
-    de tu `.env`.
+    El wa-mock acepta cualquier versión `vNN` en la ruta (`v25.0` es la de
+    `META_GRAPH_API_VERSION` por defecto).
   - **Commit:** `test(072): el wa-mock puede tardar en contestar los envíos`
 
 ---
@@ -149,7 +149,7 @@
          lanza `errorDeRed(cause, "Meta cortó la respuesta")`.
   - **Prueba** `tests/unit/meta-tiempo-limite.test.ts` (nuevo):
     - Simula `@/lib/env`:
-      `vi.mock("@/lib/env", () => ({ getEnv: () => ({ META_GRAPH_BASE_URL: "http://meta.test", META_GRAPH_API_VERSION: "v21.0" }) }))`.
+      `vi.mock("@/lib/env", () => ({ getEnv: () => ({ META_GRAPH_BASE_URL: "http://meta.test", META_GRAPH_API_VERSION: "v25.0" }) }))`.
     - Simula `fetch` con `vi.stubGlobal("fetch", …)`. Limpia con
       `vi.unstubAllGlobals()` en `afterEach`.
     - Casos:
@@ -260,10 +260,9 @@
      `grep -n "fetch(" src/lib/meta/client.ts src/server/whatsapp/media.ts src/server/instagram/send.ts`.
      Cada línea que salga tiene `signal` en su llamada (mira 3 líneas abajo).
   3. Que los llamadores siguen tratando `status 0` como Meta no disponible:
-     `grep -n "status === 0" src/server/whatsapp/connect.ts src/server/whatsapp/embedded.ts src/server/messenger/send.ts src/app/api/settings/messenger/route.ts src/server/inbox/send.ts`.
-     Esperado: al menos una línea por archivo, salvo `messenger/send.ts`,
-     que lanza `MetaApiError` y deja la traducción a `send.ts`. Ninguno de
-     estos archivos cambió en el PR, salvo `send.ts`.
+     `grep -n "status === 0" src/server/whatsapp/connect.ts src/server/whatsapp/embedded.ts src/server/whatsapp/templates.ts src/app/api/settings/messenger/route.ts src/server/inbox/send.ts`.
+     Esperado: al menos una línea por archivo. Ninguno de estos archivos
+     cambió en el PR, salvo `send.ts`.
   4. `git diff 072-robustez-post-070 -- src/server/recordatorios/fallos.ts src/server/recordatorios/envio.ts`.
      Esperado: vacío.
   5. Que `TIEMPO_LIMITE_ESCRIBIENDO_MS` no se exporta:
@@ -284,24 +283,31 @@
     3. `POST /api/dev/wa-mock/inbound`
        `{ phoneNumberId: "PN-072-LENTA", from: "573000720011", name: "Lina Lenta", text: "Hola", waMessageId: \`wamid.e2e.072.lenta.${CORRIDA}\` }`.
        Espera con `until` a que `/api/conversations` traiga su hilo.
-    4. El propietario toma el hilo: copia `asumir` de `scripts/e2e-calendario.mjs`
+    4. **«Escribiendo…», antes de tomar el hilo.** Tomarlo apaga la IA del
+       hilo, y entonces `/api/bot/typing` contesta `ai_paused` sin llamar a
+       Meta (`src/app/api/bot/typing/route.ts`): la prueba pasaría sin probar
+       nada. Por eso va aquí:
+       1. Cambia al token lento: el `PUT` del paso 2 con `token: "tok-072-lento"` ⇒ 200.
+       2. `POST /api/bot/typing` `{ conversationId }` con la cabecera
+          `x-api-key: process.env.BOT_API_KEY` ⇒ responde en menos de 7 s con
+          `ok: false` y `reason === "meta_error"` (no `ai_paused` ni
+          `no_inbound`).
+       3. Vuelve a `tok-072` con el mismo `PUT` ⇒ 200.
+    5. El propietario toma el hilo: copia `asumir` de `scripts/e2e-calendario.mjs`
        (líneas 95-107) ⇒ 200.
-    5. **Control positivo:** `POST /api/conversations/{id}/messages`
+    6. **Control positivo:** `POST /api/conversations/{id}/messages`
        `{ text: "normal" }` ⇒ 200 en menos de 5 s.
-    6. Cambia al token lento: el mismo `PUT` del paso 2 con
+    7. Cambia al token lento: el mismo `PUT` del paso 2 con
        `token: "tok-072-lento"` ⇒ 200.
-    7. Lanza a la vez (`Promise.all`) dos envíos al mismo hilo, «lento A» y
+    8. Lanza a la vez (`Promise.all`) dos envíos al mismo hilo, «lento A» y
        «lento B», midiendo cada uno con `Date.now()`:
        - A responde 503, `error.code === "meta_unavailable"`, el mensaje es
          el de `MENSAJE_TIEMPO_AGOTADO` (cópialo literal), y tarda menos de
          20 s;
        - B también responde, en menos de 35 s: no se quedó esperando el
          candado sin fin.
-    8. `GET /api/dev/wa-mock/outbox`: están «lento A» y «lento B». Salieron
+    9. `GET /api/dev/wa-mock/outbox`: están «lento A» y «lento B». Salieron
        aunque el CRM no se enteró: por eso el texto avisa que revise.
-    9. «Escribiendo…»: `POST /api/bot/typing`
-       `{ conversationId }` con la cabecera `x-api-key: process.env.BOT_API_KEY`
-       ⇒ responde en menos de 7 s con `ok: false`.
     10. Vuelve a `tok-072` y manda «ya contesta» ⇒ 200 en menos de 5 s.
     - Al final imprime `N/M` y sale con 1 si hubo fallos (como los demás
       guiones).
@@ -400,7 +406,9 @@
        1. Lo mismo con `contactId = lead.contact.id`.
        2. `cargarFicha` anota con `alPedirContacto`.
        3. El `useEffect(() => setAnuncio(null), [contactId])` existente pasa
-          a llamar también `olvidarFicha()`.
+          a llamar también `olvidarFicha()`. Déjalo **antes** del efecto que
+          llama `cargarFicha` (hoy línea 68 contra 70): los efectos corren en
+          orden, y el olvido debe ir primero.
        4. `guardarFicha` usa el mismo guardia que `saveFicha`.
   - **Prueba**
     - `tests/unit/ficha-del-contacto.test.ts` (nuevo), solo las puras:
@@ -488,7 +496,10 @@
     - Comprobaciones:
       1. **No se ve la del anterior.**
          1. Abre `/inbox?contact=<Ana>` y espera el botón
-            «Editar Alergia».
+            «Editar Alergia». Ojo: `FichaPanel` dibuja **dos** botones con
+            ese nombre por fila (la clave y el valor). Usa siempre
+            `.first()` (como hace `seVe`), o Playwright falla por modo
+            estricto. Igual con «Editar Presupuesto».
          2. Retén **todas** las lecturas `GET /api/contacts/<Beto>`, como hace
             `etapaSinCarreras` (líneas 1410-1424).
          3. Pasa a Beto con `elegirHilo(pagina, "Beto Panel")`.
@@ -690,8 +701,8 @@
        1. Tras `ok("conexión WhatsApp guardada (vía wa-mock)", …)`, abre los
           horarios.
        2. Antes de `// Movimientos por la API del pipeline …`, el propietario
-          toma los hilos 1, 2, 4, 7 y 8. Es el mismo cambio que probó
-          `diag-res.sh` en la 070.
+          toma los hilos 1, 2, 4, 7 y 8, con `asumir` copiado de
+          `scripts/e2e-calendario.mjs` (líneas 95-107).
        3. Las dos `ok` nuevas del plan.
     3. `e2e-roles-sedes-unica.mjs`: abre los horarios tras
        `PUT /api/settings/whatsapp` y antes de
@@ -722,8 +733,9 @@
     1. `suites-e2e.mjs` puro, con la tabla del plan **tal cual**.
     2. `e2e-en-orden.mjs` siguiendo los 5 pasos del plan. Usa
        `node:child_process` (`spawn`, `execFileSync` para `lsof`) y
-       `fetch` para `/api/health`. Mira cómo levantaba la app
-       `restart.sh` de la 070: el mismo `lsof -tiTCP:<puerto> -sTCP:LISTEN`.
+       `fetch` para `/api/health`. Para hallar y parar la app del puerto:
+       `lsof -tiTCP:<puerto> -sTCP:LISTEN` da los PID; mátalos y repite el
+       `lsof` cada 200 ms (hasta 20 s) hasta que no devuelva nada.
     3. `package.json`:
        `"test:e2e:en-orden": "node --env-file=.env scripts/e2e-en-orden.mjs"`.
     4. `us-en-orden.md`:
