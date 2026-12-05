@@ -53,6 +53,25 @@ const WABA = "WABA-TPLMV";
 const FROM = "5215599990001";
 const stamp = Date.now().toString(36);
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Tomar el hilo choca con el reparto en segundo plano (`version_obsoleta`): se relee y se repite. */
+async function asumir(conversationId) {
+  let r;
+  for (let intento = 0; intento < 8; intento++) {
+    const hilo = ((await api("/api/conversations")).json?.conversations ?? []).find((c) => c.id === conversationId);
+    // Ya es nuestro: la conversación puede venir de una corrida anterior.
+    if (hilo?.trabajo?.propio) return { res: { ok: true, status: 200 }, json: null };
+    r = await api(`/api/conversations/${conversationId}/trabajo`, {
+      method: "POST",
+      body: JSON.stringify({ accion: "asumir", version: hilo?.trabajo?.version ?? 0 }),
+    });
+    if (r.res.status !== 409) break;
+    await sleep(300);
+  }
+  return r;
+}
+
 async function findTemplate(name) {
   const { json } = await api("/api/templates");
   return (json?.templates ?? []).find((t) => t.name === name);
@@ -165,6 +184,9 @@ async function main() {
     (c) => (c.contact?.phone ?? "").includes("5599990001")
   );
   ok("conversación creada", Boolean(conv?.id), JSON.stringify(convs.json)?.slice(0, 200));
+  // 068: solo quien tiene el hilo a su cargo puede escribirle.
+  const toma = await asumir(conv?.id);
+  ok("el operador toma el hilo", toma.res.ok, JSON.stringify(toma.json));
 
   console.log("\n== Camino infeliz: falta un valor ==");
   const short = await api(`/api/conversations/${conv?.id}/messages/template`, {

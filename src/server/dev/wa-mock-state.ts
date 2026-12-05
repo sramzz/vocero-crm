@@ -164,8 +164,10 @@ export function resetWaMockState(): void {
   // El contador no vuelve a cero. El sello de `nextOutboundWamid` es por
   // proceso, así que reiniciarlo aquí repetía ids ya guardados: la segunda
   // corrida de un arnés contra el mismo `next dev` chocaba con el UNIQUE de
-  // `wa_message_id` y el turno fallaba al enviar.
-  const counter = globalForMock.__waMockState?.counter ?? 0;
+  // `wa_message_id` y el turno fallaba al enviar. En un proceso sin estado
+  // todavía, se toma el de arranque (la hora), no cero: con cero, los ids de
+  // plantilla repetían los de un arranque anterior sobre la misma base.
+  const { counter } = getWaMockState();
   globalForMock.__waMockState = { ...freshState(), counter };
 }
 
