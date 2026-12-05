@@ -53,7 +53,7 @@ Q01 Q02 Q03 al final
 
 ## Fase 0 · Base
 
-### D01 · Migración y esquema · depende: nada
+### Task D01 · Migración y esquema · depende: nada
 
 **Archivos:** Modificar `src/lib/db/schema.ts`, `src/lib/db/ids.ts` · Crear `drizzle/0046_recordatorios_cita.sql` (+ `drizzle/meta/*` generados)
 
@@ -77,7 +77,7 @@ Q01 Q02 Q03 al final
 
 **Prueba de aceptación (QA):** en una base con una cita futura agendada de Ana (contacto en Norte), una cita pasada y un bloqueo, aplicar la migración. Las tres filas siguen con sus IDs; la futura tiene `sede_id` = Norte; las tres tienen `horario_fijado_at = created_at`; `ajustes_recordatorios` y `envio_cita` existen vacías.
 
-### Q00 · Esqueleto del guion E2E · depende: nada
+### Task Q00 · Esqueleto del guion E2E · depende: nada
 
 **Archivos:** Crear `scripts/e2e-recordatorios.mjs`, `tests/e2e/us-recordatorios.md` · Modificar `package.json`
 
@@ -96,7 +96,7 @@ Q01 Q02 Q03 al final
 
 ## Fase 1 · Lógica pura (sin base de datos)
 
-### P01 · Antelaciones · depende: nada
+### Task P01 · Antelaciones · depende: nada
 
 **Archivos:** Crear `src/lib/recordatorios.ts` · Test `tests/unit/recordatorios-antelacion.test.ts`
 **Produce:** `aMinutos`, `deMinutos`, `textoAntelacion`, `normalizarMinutos`, `validarMinutos`, constantes y `ETIQUETA_VARIABLE` ([plan.md §4](plan.md#4-módulos-y-firmas)).
@@ -114,7 +114,7 @@ Q01 Q02 Q03 al final
 **Verificar:** `src/lib/recordatorios.ts` no importa nada de `@/server` ni de `@/lib/db` (lo usa la UI).
 **QA:** sin prueba propia; lo cubre R08.
 
-### P02 · Planificador · depende: nada · 1 día
+### Task P02 · Planificador · depende: nada · 1 día
 
 **Archivos:** Crear `src/server/recordatorios/tipos.ts`, `src/server/recordatorios/planificar.ts` · Test `tests/unit/recordatorios-planificar.test.ts`
 **Produce:** los tipos de `tipos.ts` y `planificarRecordatorios` ([plan.md §4–5](plan.md#5-reglas-del-planificador)).
@@ -138,7 +138,7 @@ Q01 Q02 Q03 al final
 **Verificar:** los 11 casos están y usan esas fechas; la función no lee el reloj; las comparaciones son con `getTime()`.
 **QA:** sin prueba propia; lo cubren R04 y Q03.
 
-### P03 · Variables de plantilla · depende: nada
+### Task P03 · Variables de plantilla · depende: nada
 
 **Archivos:** Crear `src/server/recordatorios/variables.ts` · Test `tests/unit/recordatorios-variables.test.ts`
 
@@ -156,7 +156,7 @@ Q01 Q02 Q03 al final
 **Verificar:** ningún valor puede salir vacío (buscar el caso en las pruebas); no se usa `toLocaleString` sin zona.
 **QA:** lo cubre R04 (texto del mensaje en el outbox).
 
-### P04 · Clasificación de fallos · depende: nada
+### Task P04 · Clasificación de fallos · depende: nada
 
 **Archivos:** Crear `src/server/recordatorios/fallos.ts` · Test `tests/unit/recordatorios-fallos.test.ts`
 
@@ -165,7 +165,7 @@ Q01 Q02 Q03 al final
 
 **Verificar:** el caso por defecto es `"incierto"`, nunca `"reintentar"`.
 
-### P05 · Título de la cita · depende: nada
+### Task P05 · Título de la cita · depende: nada
 
 **Archivos:** Crear `src/server/agenda/titulo.ts` · Test `tests/unit/agenda-titulo.test.ts`
 
@@ -176,7 +176,7 @@ Q01 Q02 Q03 al final
 
 ## Fase 2 · Sede de la cita (V)
 
-### V01 · Resolver y guardar la sede · depende: D01, P05
+### Task V01 · Resolver y guardar la sede · depende: D01, P05
 
 **Archivos:** Crear `src/server/agenda/sede.ts` · Modificar `src/server/agenda/service.ts` · Test `tests/unit/agenda-sede.test.ts`
 **Produce:** `sedesActivas`, `elegirSede`, `resolverSedeDeCita`; `createSessionBooking` con `sedeId`/`sinRecordatorios`; `rescheduleBooking` con `horarioFijadoAt` y `anteriorUtc`.
@@ -190,7 +190,7 @@ Q01 Q02 Q03 al final
 **Verificar:** la sede se resuelve antes del insert; `horarioFijadoAt` se escribe en los DOS caminos; `BookingResult` del bot no cambia de forma (solo se agrega un campo).
 **QA:** lo cubre V02.
 
-### V02 · API y título con sede · depende: V01
+### Task V02 · API y título con sede · depende: V01
 
 **Archivos:** Modificar `src/app/api/bookings/route.ts`, `src/server/agenda/queries.ts`, `src/server/agenda/service.ts:608`, `src/app/api/calendar/availability/route.ts` · E2E `scripts/e2e-recordatorios.mjs` (`seccionSede`)
 
@@ -204,7 +204,7 @@ Q01 Q02 Q03 al final
 **Verificar:** con UNA sede activa, `tituloMostrado` es igual al de antes (sin « · »).
 **Prueba de aceptación (QA):** el E2E en verde; además, en B (una sola sede) una cita nueva conserva «Cita — nombre».
 
-### V03 · Sede en la UI · depende: V02
+### Task V03 · Sede en la UI · depende: V02
 
 **Archivos:** Modificar `src/components/inbox/agendar-hilo.tsx`, `src/components/bookings/booking-drawer.tsx`, `src/components/bookings/time-grid.tsx`, `src/components/bookings/month-grid.tsx`, `src/components/bookings/agenda-list.tsx`
 
@@ -219,7 +219,7 @@ Q01 Q02 Q03 al final
 
 ## Fase 3 · Recordatorios (R)
 
-### R01 · Ajustes de recordatorios · depende: D01, P01
+### Task R01 · Ajustes de recordatorios · depende: D01, P01
 
 **Archivos:** Crear `src/server/recordatorios/ajustes.ts`, `src/app/api/calendar/recordatorios/route.ts` · Test `tests/unit/recordatorios-ajustes.test.ts` · E2E `seccionAjustes`
 
@@ -231,7 +231,7 @@ Q01 Q02 Q03 al final
 
 **Verificar:** el PUT nunca acepta `vigentesDesde` del cliente; la plantilla se busca con `scoped` (una plantilla de B no sirve en A).
 
-### R02 · Envío automático de plantilla · depende: D01
+### Task R02 · Envío automático de plantilla · depende: D01
 
 **Archivos:** Modificar `src/server/whatsapp/templates.ts` (`sendTemplate`), `src/server/analytics/equipo.ts:19`, `src/components/inbox/message-thread.tsx:589`, `src/server/dev/wa-mock-state.ts` (si hace falta guardar el campo) · Test `tests/unit/recordatorios-plantilla-automatica.test.ts`
 
@@ -243,7 +243,7 @@ Q01 Q02 Q03 al final
 
 **Verificar:** el guardarraíl `is_test` de `sendTemplate` sigue igual; `saldarEsperaHumana` sigue corriendo SOLO con actor.
 
-### R03 · Reclamar y enviar · depende: R01, R02, P03, P04 · 1 día
+### Task R03 · Reclamar y enviar · depende: R01, R02, P03, P04 · 1 día
 
 **Archivos:** Crear `src/server/recordatorios/envio.ts` · Test `tests/unit/recordatorios-envio.test.ts`
 **Produce:** `reclamarEnvio`, `registrarOmision`, `verificarCitaParaEnvio`, `enviarEnvio`, `enviarRecordatorio`.
@@ -259,7 +259,7 @@ Q01 Q02 Q03 al final
 **Verificar:** el reclamo (T1) se confirma ANTES de llamar a Meta, en su propia transacción; la verificación es DENTRO del candado; en ningún camino se llama dos veces a `sendTemplate` para el mismo `envioId`.
 **QA:** lo cubren R04 y Q02.
 
-### R04 · Barrido y endpoint de desarrollo · depende: R03, P02
+### Task R04 · Barrido y endpoint de desarrollo · depende: R03, P02
 
 **Archivos:** Crear `src/server/recordatorios/barrido.ts`, `src/app/api/dev/recordatorios/barrer/route.ts` · E2E `seccionRecordatorios`
 
@@ -278,7 +278,7 @@ Q01 Q02 Q03 al final
 **Verificar:** la consulta usa el rango `scheduled_at` (índice `booking_org_when_idx`); no hay `Promise.all` sobre envíos; la ruta dev responde 404 con `NODE_ENV=production`.
 **Prueba de aceptación (QA):** los 7 puntos a mano con `curl` y el outbox. Abrir el hilo de Ana: el recordatorio aparece como «Automático».
 
-### R05 · Worker · depende: R04
+### Task R05 · Worker · depende: R04
 
 **Archivos:** Crear `src/server/recordatorios/worker.ts` · Modificar `src/instrumentation-node.ts`
 
@@ -289,7 +289,7 @@ Q01 Q02 Q03 al final
 **Verificar:** con AGENDA apagada no se llama a `iniciarRecordatorios`; dos llamadas no crean dos intervalos.
 **Prueba de aceptación (QA):** con la app viva y una cita cuyo recordatorio vence en 6 minutos, sin tocar `curl`, el mensaje aparece en el outbox antes de 11 minutos.
 
-### R06 · «No enviar recordatorios» del contacto · depende: D01
+### Task R06 · «No enviar recordatorios» del contacto · depende: D01
 
 **Archivos:** Modificar `src/app/api/contacts/[id]/route.ts`, `src/components/inbox/contact-panel.tsx` · E2E `seccionContactoSinRecordatorios`
 
@@ -300,7 +300,7 @@ Q01 Q02 Q03 al final
 
 **Prueba de aceptación (QA):** el interruptor persiste al recargar; el E2E en verde.
 
-### R07 · Estado en el detalle de la cita · depende: R04
+### Task R07 · Estado en el detalle de la cita · depende: R04
 
 **Archivos:** Crear `src/server/recordatorios/estado.ts` · Modificar `src/app/api/bookings/[id]/route.ts` (GET), `src/components/bookings/booking-drawer.tsx` · Test `tests/unit/recordatorios-estado.test.ts`
 
@@ -311,7 +311,7 @@ Q01 Q02 Q03 al final
 
 **Prueba de aceptación (QA):** tras la sección de R04, el detalle de la cita de Ana muestra el de 1 día «Enviado» y el de 1 hora «Pendiente»; una cita agendada hoy para mañana muestra el de 1 semana «No se envió: ya había pasado al agendar».
 
-### R08 · Ajustes → Agenda → Recordatorios (UI) · depende: R01 · 1 día
+### Task R08 · Ajustes → Agenda → Recordatorios (UI) · depende: R01 · 1 día
 
 **Archivos:** Crear `src/components/settings/recordatorios-card.tsx` · Modificar `src/components/settings/agenda-client.tsx`
 
@@ -326,7 +326,7 @@ Q01 Q02 Q03 al final
 **Verificar:** la tarjeta no aparece con AGENDA apagada; no se guarda `vigentesDesde` desde el cliente.
 **Prueba de aceptación (QA):** como propietario: crear las tres plantillas sugeridas, aprobarlas en el mock, cambiar la lista a «2 días, 3 horas», encender, recargar ⇒ todo persiste. Intentar 6 recordatorios ⇒ no deja. Intentar «10 minutos» ⇒ error en línea. Como operador ⇒ la tarjeta no aparece. Claro, oscuro y ancho de teléfono.
 
-### R09 · Conciliar inciertos (opcional, al final) · depende: R03
+### Task R09 · Conciliar inciertos (opcional, al final) · depende: R03
 
 **Archivos:** Modificar `src/server/inbox/status.ts` (`applyStatusUpdate`), `src/app/api/dev/wa-mock/status/route.ts` · Test `tests/unit/recordatorios-conciliar.test.ts`
 
@@ -339,7 +339,7 @@ Q01 Q02 Q03 al final
 
 ## Fase 4 · Avisos al cancelar o mover (A)
 
-### A01 · Servicio de avisos · depende: R03
+### Task A01 · Servicio de avisos · depende: R03
 
 **Archivos:** Crear `src/server/recordatorios/avisos.ts` · Test `tests/unit/recordatorios-avisos.test.ts`
 
@@ -347,7 +347,7 @@ Q01 Q02 Q03 al final
 - [ ] Correr → FALLA. Implementar `disponibilidad`, `disponibilidadDeAvisos` y `avisarCambioDeCita`: clave `{ tipo, minutosAntes: 0, horario: cita.scheduledAt }`, `reclamarEnvio(..., "enviar", actorUserId)` (un doble clic ⇒ `ya_reclamado`, sin segundo mensaje), luego `enviarEnvio` con la plantilla del tipo y `anteriorAt`.
 - [ ] Correr → PASA. Gate. Commit `feat(070): avisos de cancelación y reprogramación`.
 
-### A02 · «Notificar» en la API de citas · depende: A01, V01
+### Task A02 · «Notificar» en la API de citas · depende: A01, V01
 
 **Archivos:** Modificar `src/app/api/bookings/[id]/route.ts` · E2E `seccionAvisos`
 
@@ -359,7 +359,7 @@ Q01 Q02 Q03 al final
 
 **Verificar:** `cancelaComoPropietario` sigue funcionando igual; el aviso usa el camino sin actor (no exige ser responsable).
 
-### A03 · Diálogos en el detalle de la cita · depende: A02 · 1 día
+### Task A03 · Diálogos en el detalle de la cita · depende: A02 · 1 día
 
 **Archivos:** Crear `src/components/bookings/confirmar-cambio-cita.tsx` · Modificar `src/components/bookings/booking-drawer.tsx`
 
@@ -374,7 +374,7 @@ Q01 Q02 Q03 al final
 
 ## Fase 5 · Contrato del cerebro, lado CRM (N)
 
-### N01 · `recordatoriosAceptados` al agendar · depende: D01, V01
+### Task N01 · `recordatoriosAceptados` al agendar · depende: D01, V01
 
 **Archivos:** Modificar `src/app/api/bot/bookings/route.ts` · E2E `seccionBot`
 
@@ -382,7 +382,7 @@ Q01 Q02 Q03 al final
 - [ ] **E2E:** el bot agenda con `false` ⇒ al barrer, `omitido/cita_sin_recordatorios`; omitido ⇒ sale normal.
 - [ ] Gate + E2E. Commit `feat(070): el cerebro registra el rechazo de recordatorios`.
 
-### N02 · Perfil y contexto · depende: R01, R07, V01
+### Task N02 · Perfil y contexto · depende: R01, R07, V01
 
 **Archivos:** Modificar `src/server/bot/profile.ts`, `src/server/agenda/context.ts`, `src/app/api/bot/context/route.ts` · Test: ampliar `tests/unit/bot-profile.test.ts` y `tests/unit/agenda-context.test.ts`
 
@@ -391,7 +391,7 @@ Q01 Q02 Q03 al final
 
 **Verificar:** todos los campos nuevos son aditivos; ningún campo existente cambia de forma.
 
-### N03 · Documentar el contrato · depende: N01, N02
+### Task N03 · Documentar el contrato · depende: N01, N02
 
 **Archivos:** Modificar `docs/openapi.json`, `specs/015-motor-agenda-universal/contracts/agenda.md`
 
@@ -403,16 +403,16 @@ Q01 Q02 Q03 al final
 
 ## Fase 6 · QA de integración
 
-### Q01 · Bandera apagada y Laboratorio · depende: todo lo anterior
+### Task Q01 · Bandera apagada y Laboratorio · depende: todo lo anterior
 
 - [ ] Con `AGENDA` apagada: `GET/PUT /api/calendar/recordatorios` y `POST /api/dev/recordatorios/barrer` ⇒ 404; la tarjeta no aparece; el worker no arranca (log de arranque).
 - [ ] Con AGENDA encendida: una cita del Laboratorio con recordatorio vencido ⇒ barrer ⇒ el outbox no cambia; su detalle no ofrece «Notificar».
 
-### Q02 · Carrera cancelar contra enviar · depende: R04, A02
+### Task Q02 · Carrera cancelar contra enviar · depende: R04, A02
 
 - [ ] Agregar al guion: 10 veces, crear una cita con recordatorio vencido y lanzar a la vez el barrido y `PATCH cancel`. Para cada una: a lo sumo 1 recordatorio en el outbox; si la fila es `enviado` tiene `message_id`; si es `omitido/cita_cambio` no hay mensaje; ninguna queda `enviando`.
 
-### Q03 · Recorrido completo por UI · depende: todo
+### Task Q03 · Recorrido completo por UI · depende: todo
 
 - [ ] Con `us-recordatorios.md`: configurar desde cero (R08), agendar a Ana en Norte desde el hilo (V03), barrer a 1 semana, 1 día y 1 hora, ver el detalle (R07), mover con aviso, cancelar con aviso (A03), marcar «No enviar recordatorios» (R06). Evidencia con IDs sintéticos.
 - [ ] `pnpm test:e2e:recordatorios` y los guiones vecinos (`test:e2e:calendario`, `test:e2e:citas-meet`, `test:e2e:bajas`) en verde.
