@@ -16,6 +16,8 @@ import type { WebhookMessage, WebhookValue } from "@/server/inbox/webhook";
  */
 
 export const BSUID_PREFIX = "bsuid:";
+/** El nombre que recibe un contacto sin nombre de perfil ni teléfono. */
+export const NOMBRE_SIN_PERFIL = "Contacto de WhatsApp";
 /** 014: identidad de Instagram, analoga al BSUID de WhatsApp. */
 export const IG_PREFIX = "ig:";
 /** 017: identidad de Messenger: el Page-Scoped ID (PSID) del remitente. */
@@ -316,7 +318,7 @@ export async function getOrCreateContactByIdentity(
 /** Nombre de respaldo cuando no hay nombre de perfil: nunca el BSUID crudo. */
 function displayFallback(resolved: ResolvedIdentity): string {
   if (resolved.phone) return resolved.phone;
-  return "Contacto de WhatsApp";
+  return NOMBRE_SIN_PERFIL;
 }
 
 /**

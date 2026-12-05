@@ -45,6 +45,7 @@ describe("070 nombre para la plantilla", () => {
     ["😀 Luz", "😀 Luz"],
     ["(601) 123-4567", "paciente"],
     [" \n\t ", "paciente"],
+    ["Contacto de WhatsApp", "paciente"],
   ])("%j → %j", (nombre, esperado) => {
     expect(nombreParaPlantilla(nombre, "paciente")).toBe(esperado);
   });

@@ -5,6 +5,7 @@
  * ningún valor sale así de aquí.
  */
 import type { VariableCita } from "@/lib/recordatorios";
+import { NOMBRE_SIN_PERFIL } from "@/server/inbox/identity";
 
 export type DatosCita = {
   contactName: string;
@@ -36,10 +37,13 @@ export function limpiarParametro(texto: string): string {
   );
 }
 
-/** El nombre del contacto; si está vacío o es solo un teléfono, el respaldo. */
+/**
+ * El nombre del contacto; si está vacío, es solo un teléfono o es el nombre
+ * provisional que la ingesta pone a quien no trae perfil, el respaldo.
+ */
 export function nombreParaPlantilla(nombre: string, respaldo: string): string {
   const limpio = limpiarParametro(nombre);
-  if (limpio && !SOLO_TELEFONO.test(limpio)) return limpio;
+  if (limpio && !SOLO_TELEFONO.test(limpio) && limpio !== NOMBRE_SIN_PERFIL) return limpio;
   return limpiarParametro(respaldo) || NOMBRE_POR_DEFECTO;
 }
 
