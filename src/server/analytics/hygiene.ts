@@ -187,8 +187,19 @@ async function ventanasPorVencer(organizationId: string, now: Date) {
         isNotNull(schema.conversation.lastInboundAt),
         lt(schema.conversation.lastInboundAt, limite),
         gt(schema.conversation.lastInboundAt, vencida),
-        // Sin respuesta nuestra posterior a lo último que dijo el cliente.
-        sql`(${schema.conversation.lastMessageAt} is null or ${schema.conversation.lastMessageAt} <= ${schema.conversation.lastInboundAt})`
+        // Sin respuesta nuestra posterior a lo último que dijo el cliente. No
+        // sirve `last_message_at`: es la última actividad, y la mueve también
+        // un recordatorio o aviso automático (070), que no le contesta a nadie.
+        // La respuesta hecha desde el teléfono cuenta a la hora en que salió
+        // (`wa_timestamp`), no a la que llegó su eco.
+        sql`not exists (
+          select 1 from message r
+          where r.organization_id = ${organizationId}
+            and r.conversation_id = ${schema.conversation.id}
+            and r.direction = 'out'
+            and r.origin <> 'automatico'
+            and coalesce(r.wa_timestamp, r.created_at) > ${schema.conversation.lastInboundAt}
+        )`
       )
     )
     // La que se cierra primero, arriba.

@@ -356,6 +356,10 @@ async function main() {
   await sql`update conversation set last_inbound_at = now() at time zone 'utc' - interval '8 days'
             where contact_id = ${ct(8)} and is_test = false`;
   // 5 · ventana por cerrarse: escribió hace 21 h y nadie le contestó después.
+  // Lo ya hablado (el agente le contestó) pasa a ser anterior a eso, sin
+  // cambiar su orden ni sus distancias.
+  await sql`update message set created_at = created_at - interval '22 hours'
+            where conversation_id in (select id from conversation where contact_id = ${ct(5)} and is_test = false)`;
   await sql`update conversation set last_inbound_at = now() at time zone 'utc' - interval '21 hours',
             last_message_at = now() at time zone 'utc' - interval '21 hours'
             where contact_id = ${ct(5)} and is_test = false`;

@@ -97,7 +97,11 @@ function paraEvento(m: {
  *
  * Lo que sí lo salda es que conteste una PERSONA (cualquier saliente que no
  * sea del agente): ese mensaje ya tuvo quien lo atendiera, y mandárselo al
- * cerebro sería contestarle dos veces al cliente.
+ * cerebro sería contestarle dos veces al cliente. 070 — La excepción es el
+ * envío automático (`origin = 'automatico'`: recordatorio o aviso de cita),
+ * que no es del agente ni de una persona: no salda nada de lo debido. Vale
+ * para esa recuperación de lo atrasado; el corte de la ráfaga lo cuenta como
+ * cualquier otro saliente.
  */
 export async function rafagaDe(
   organizationId: string,
@@ -160,7 +164,10 @@ export async function rafagaDe(
           eq(schema.message.direction, "in"),
           inArray(schema.message.id, faltan),
           mismoTramo,
-          // 070: un recordatorio automático no es una respuesta humana; no corta la ráfaga.
+          // 070: para recuperar lo atrasado se ignoran los envíos automáticos
+          // (un recordatorio no es una persona contestando). El corte de la
+          // ráfaga de arriba sí los cuenta: lo debido que quede detrás de uno
+          // vuelve por esta consulta.
           sql`${schema.message.createdAt} > coalesce((
             select max(s.created_at) from message s
             where s.organization_id = ${organizationId}
