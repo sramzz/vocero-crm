@@ -18,6 +18,28 @@ imagen `ghcr.io/kevinrivm/vocero-crm:X.Y.Z`.
   reutiliza el mismo evento (sin duplicados). Contrato aditivo en
   `docs/openapi.json`. Las instalaciones Google existentes siguen en «Con Meet».
 
+- **Eliminar una sede** (spec 069). En Ajustes → Sedes, el propietario ve
+  antes de confirmar qué la mantiene en uso (número dedicado o reglas de
+  reparto, personal activo, contactos, conversaciones en curso y citas por
+  venir) y puede mover cada contacto a otra sede desde esa misma vista. Si es
+  la predeterminada, elige cuál la reemplaza. La última sede activa no se
+  puede eliminar. La sede desaparece de la operación (selección, reparto,
+  horarios y altas), pero los informes y el historial conservan su nombre, y
+  ese nombre queda reservado.
+
+- **Eliminar del equipo** (spec 069). En Equipo → Inactivos, el propietario
+  puede eliminar a una persona ya desactivada: deja de aparecer y no se puede
+  reactivar ni iniciar sesión. Sus mensajes, notas y cierres siguen a su
+  nombre. Una cuenta activa hay que desactivarla primero.
+
+- **Editar una entrada del knowledge base** (spec 069). En Agente → Knowledge
+  base, «Editar» junto a la papelera corrige una pregunta, su respuesta o un
+  bloque de texto sin borrarlo ni recrearlo: conserva su id, tipo y orden, y
+  la siguiente lectura del perfil por el cerebro ya trae el cambio.
+
+  La 069 trae la migración `0045_citas_bajas_edicion`, que se aplica sola al
+  arrancar el contenedor.
+
 - **«Conectar con Meta» (Embedded Signup v4)** en Ajustes → WhatsApp (spec
   066). Con `META_APP_ID`, `META_EMBEDDED_CONFIG_ID` y `META_APP_SECRET` en la
   instancia, quien administra la cuenta autoriza su WhatsApp en la ventana
