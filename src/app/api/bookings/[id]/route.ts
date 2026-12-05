@@ -12,6 +12,7 @@ import { bookingErrorResponse } from "@/server/agenda/http";
 import { getBookingById } from "@/server/agenda/queries";
 import { puedeOperarCita } from "@/server/agenda/acceso";
 import { enviarEnlaceDeCita } from "@/server/agenda/enviar-enlace";
+import { publish } from "@/server/events/bus";
 import { errorEscrituraHilo } from "@/server/inbox/escritura-hilo";
 import { SendError } from "@/server/inbox/send";
 import { avisarCambioDeCita, disponibilidadDeAvisos } from "@/server/recordatorios/avisos";
@@ -67,14 +68,19 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   }
 
   /** 070 — nunca lanza: el cambio ya está hecho y lo que pase con el aviso va en la respuesta. */
-  const avisar = (tipo: "cancelacion" | "reprogramacion", anteriorAt: Date | null) =>
-    avisarCambioDeCita({
+  const avisar = async (tipo: "cancelacion" | "reprogramacion", anteriorAt: Date | null) => {
+    const aviso = await avisarCambioDeCita({
       organizationId: session.organizationId,
       bookingId: id,
       tipo,
       anteriorAt,
       actorUserId: session.userId,
     });
+    // El `booking.updated` del cambio salió antes del aviso: sin otro, quien
+    // tenga la cita abierta se queda viendo «Enviando…».
+    publish(session.organizationId, { type: "booking.updated", data: { bookingId: id } });
+    return aviso;
+  };
 
   try {
     switch (body.data.action) {

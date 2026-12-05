@@ -85,6 +85,21 @@ vi.mock("@/server/agenda/service", async (importOriginal) => {
   };
 });
 
+vi.mock("@/server/recordatorios/avisos", () => ({
+  avisarCambioDeCita: async () => {
+    state.llamadas.push("avisar");
+    return { estado: "enviado", envioId: "env_1" };
+  },
+  disponibilidadDeAvisos: async () => ({}),
+}));
+
+vi.mock("@/server/events/bus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/events/bus")>()),
+  publish: (organizationId: string, evento: { type: string; data: { bookingId?: string } }) => {
+    state.llamadas.push(`publicar ${organizationId} ${evento.type} ${evento.data.bookingId}`);
+  },
+}));
+
 const { POST } = await import("@/app/api/bookings/route");
 const { PATCH } = await import("@/app/api/bookings/[id]/route");
 
@@ -126,6 +141,27 @@ beforeEach(() => {
     politica: { "tramo.leer": "organizacion" },
   };
   state.llamadas = [];
+});
+
+describe("070 — el aviso de un cambio", () => {
+  // El «booking.updated» del propio cambio sale antes del aviso: sin otro después,
+  // quien más tenga la cita abierta se queda viendo «Enviando…».
+  it.each([
+    ["cancelar", { action: "cancel" }, "cancelar"],
+    ["mover", { action: "reschedule", startUtc: "2026-12-03T14:00:00Z" }, "mover"],
+  ])("al %s con aviso, publica la cita de nuevo cuando el aviso ya quedó anotado", async (_caso, cambio, hecho) => {
+    expect((await patch({ ...cambio, notificar: true })).status).toBe(200);
+
+    expect(state.llamadas.slice(state.llamadas.indexOf(hecho))).toEqual([
+      hecho, "avisar", "publicar org_a booking.updated bk_1",
+    ]);
+  });
+
+  it("sin pedir aviso no publica nada de más", async () => {
+    expect((await patch({ action: "cancel", notificar: false })).status).toBe(200);
+
+    expect(state.llamadas).toEqual(["cancelar"]);
+  });
 });
 
 describe("autorización de Agenda", () => {
