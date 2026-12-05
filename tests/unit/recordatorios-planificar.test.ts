@@ -110,6 +110,7 @@ describe("070 planificador de recordatorios", () => {
 
   it.each([
     ["cita_sin_recordatorios", { sinRecordatorios: true, canal: "instagram" }],
+    ["cita_sin_recordatorios", { sinRecordatorios: true, contactoSinRecordatorios: true }],
     ["contacto_sin_recordatorios", { contactoSinRecordatorios: true }],
     ["sin_conversacion", { conversationId: null }],
     ["sin_whatsapp", { canal: "instagram" }],

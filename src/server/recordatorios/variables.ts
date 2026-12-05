@@ -5,7 +5,7 @@
  * ningún valor sale así de aquí.
  */
 import type { VariableCita } from "@/lib/recordatorios";
-import { NOMBRE_SIN_PERFIL } from "@/server/inbox/identity";
+import { NOMBRE_SIN_PERFIL } from "@/lib/channels";
 
 export type DatosCita = {
   contactName: string;

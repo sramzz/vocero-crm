@@ -33,6 +33,9 @@ export const CHANNEL_LABEL: Record<Channel, string> = {
   tiktok: "TikTok",
 };
 
+/** El nombre que recibe un contacto de WhatsApp sin nombre de perfil ni teléfono. */
+export const NOMBRE_SIN_PERFIL = "Contacto de WhatsApp";
+
 /**
  * 028 — La etiqueta bajo el logo. Con un solo canal, el de siempre; con más,
  * decir «WhatsApp» le contaría al operador la mitad de lo que hace su CRM.

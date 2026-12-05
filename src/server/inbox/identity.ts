@@ -1,5 +1,5 @@
 import { and, eq, or } from "drizzle-orm";
-import { CHANNEL_LABEL, type Channel } from "@/lib/channels";
+import { CHANNEL_LABEL, NOMBRE_SIN_PERFIL, type Channel } from "@/lib/channels";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { normalizeMx } from "@/lib/meta/client";
@@ -16,8 +16,6 @@ import type { WebhookMessage, WebhookValue } from "@/server/inbox/webhook";
  */
 
 export const BSUID_PREFIX = "bsuid:";
-/** El nombre que recibe un contacto sin nombre de perfil ni teléfono. */
-export const NOMBRE_SIN_PERFIL = "Contacto de WhatsApp";
 /** 014: identidad de Instagram, analoga al BSUID de WhatsApp. */
 export const IG_PREFIX = "ig:";
 /** 017: identidad de Messenger: el Page-Scoped ID (PSID) del remitente. */
