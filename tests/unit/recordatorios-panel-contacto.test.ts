@@ -37,7 +37,8 @@ describe("070 R06 panel del contacto: «No enviar recordatorios»", () => {
 
     expect(boton).toContain('role="switch"');
     expect(boton).toContain('aria-checked="false"');
-    expect(boton).toContain("disabled");
+    // El atributo, no las clases: las del interruptor ya traen «disabled:…».
+    expect(boton).toMatch(/\sdisabled=""/);
   });
 
   it("junto al de la IA de la conversación", () => {
