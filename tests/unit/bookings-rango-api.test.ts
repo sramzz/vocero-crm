@@ -24,6 +24,8 @@ const state = vi.hoisted(() => ({
   agendaOn: true,
   calls: [] as { method: string; args: unknown[] }[],
   rows: [] as unknown[],
+  sedes: [] as { id: string; nombre: string; predeterminada: boolean }[],
+  lecturasDeSedes: [] as string[],
   actor: {
     userId: "usr_1",
     memberId: "mem_1",
@@ -48,6 +50,13 @@ vi.mock("@/server/agenda/settings", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/server/agenda/settings")>();
   return { ...original, getSettings: async () => SETTINGS };
 });
+
+vi.mock("@/server/agenda/sede", () => ({
+  sedesActivas: async (organizationId: string) => {
+    state.lecturasDeSedes.push(organizationId);
+    return state.sedes;
+  },
+}));
 
 vi.mock("@/server/inbox/acceso-tramos", () => ({
   contactoVisible: () => "contacto_visible",
@@ -99,8 +108,9 @@ const { GET } = await import("@/app/api/bookings/route");
 const { GET: getById } = await import("@/app/api/bookings/[id]/route");
 const { RANGE_LIMIT } = await import("@/server/agenda/queries");
 
-function row(id: string, startIso: string, durationMinutes = 30) {
+function row(id: string, startIso: string, durationMinutes = 30, sede: { id: string; nombre: string } | null = null) {
   return {
+    sede,
     booking: {
       id,
       organizationId: "org_a",
@@ -143,6 +153,8 @@ beforeEach(() => {
   state.agendaOn = true;
   state.calls = [];
   state.rows = [];
+  state.sedes = [];
+  state.lecturasDeSedes = [];
   state.actor = {
     userId: "usr_1",
     memberId: "mem_1",
@@ -291,5 +303,42 @@ describe("GET /api/bookings?from=&to=: el rango del calendario", () => {
     expect((await get()).status).toBe(404);
     expect((await getDetail()).status).toBe(404);
     expect(state.calls).toHaveLength(0);
+  });
+});
+
+describe("070 — la sede y el título mostrado de cada cita", () => {
+  const NORTE = { id: "sede_n", nombre: "Norte" };
+  const dosSedes = [
+    { id: "sede_c", nombre: "Centro", predeterminada: true },
+    { ...NORTE, predeterminada: false },
+  ];
+  const citaEnNorte = (id: string) => row(id, "2026-09-24T21:00:00.000Z", 30, NORTE);
+
+  it("con dos sedes activas, la lista, el rango y el detalle dicen en cuál es", async () => {
+    state.sedes = dosSedes;
+    state.rows = [citaEnNorte("bk_1")];
+    const esperada = { sede: NORTE, tituloMostrado: "Cita — María · Norte" };
+    expect((await get()).body.bookings).toMatchObject([esperada]);
+    expect((await get("?from=2026-09-21&to=2026-09-27")).body.bookings).toMatchObject([esperada]);
+    expect((await getDetail()).body.booking).toMatchObject(esperada);
+  });
+
+  it("con una sola sede activa el título es el de siempre", async () => {
+    state.sedes = dosSedes.slice(1);
+    state.rows = [citaEnNorte("bk_1")];
+    expect((await getDetail()).body.booking).toMatchObject({ sede: NORTE, tituloMostrado: "Cita — María" });
+  });
+
+  it("una cita sin sede la trae en null", async () => {
+    state.sedes = dosSedes;
+    state.rows = [row("bk_1", "2026-09-24T21:00:00.000Z")];
+    expect((await getDetail()).body.booking).toMatchObject({ sede: null, tituloMostrado: "Cita — María" });
+  });
+
+  it("las sedes se leen una vez por petición, no por cita", async () => {
+    state.sedes = dosSedes;
+    state.rows = [citaEnNorte("bk_1"), citaEnNorte("bk_2"), citaEnNorte("bk_3")];
+    await get();
+    expect(state.lecturasDeSedes).toEqual(["org_a"]);
   });
 });

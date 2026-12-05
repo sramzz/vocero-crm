@@ -30,7 +30,8 @@ import {
   pideVideollamada,
   resolverModalidad,
 } from "@/server/agenda/modalidad";
-import { resolverSedeDeCita } from "@/server/agenda/sede";
+import { resolverSedeDeCita, sedesActivas } from "@/server/agenda/sede";
+import { tituloDeCita } from "@/server/agenda/titulo";
 
 /**
  * 015 — Ciclo de vida de la cita y las dos reglas INNEGOCIABLES:
@@ -622,8 +623,7 @@ async function deliverMeeting(
       meeting = await conn.refreshMeeting(booking.externalRef);
     } else {
       meeting = await conn.createMeeting({
-        topic: booking.titulo?.trim() ||
-          (contactName ? `Cita — ${contactName}` : "Cita"),
+        topic: await tituloDelEvento(booking, contactName),
         startUtc: booking.scheduledAt.toISOString(),
         durationMinutes: booking.durationMinutes,
         timezone: settings.timezone,
@@ -664,6 +664,27 @@ async function deliverMeeting(
       calendarSyncPending: esGoogle && !booking.externalRef,
     }, db);
   }
+}
+
+/** 070 — El evento se llama igual que la cita en Citas, con la sede de la cita. */
+async function tituloDelEvento(booking: BookingRow, contactName: string): Promise<string> {
+  const { sede } = schema;
+  const [activas, [propia]] = await Promise.all([
+    sedesActivas(booking.organizationId),
+    booking.sedeId
+      ? getDb()
+          .select({ nombre: sede.nombre })
+          .from(sede)
+          .where(scoped(sede.organizationId, booking.organizationId, eq(sede.id, booking.sedeId)))
+          .limit(1)
+      : [],
+  ]);
+  return tituloDeCita({
+    titulo: booking.titulo,
+    contactName,
+    sedeNombre: propia?.nombre ?? null,
+    mostrarSede: activas.length > 1,
+  });
 }
 
 async function persistDelivery(

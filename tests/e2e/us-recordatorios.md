@@ -26,3 +26,26 @@ migrada. El navegador del arnés corre en `Asia/Tokyo` y el negocio en
 6. Existen las sedes **Centro** y **Norte** (se crean si faltan).
 7. **Ana Pérez** escribe por `POST /api/dev/wa-mock/inbound` y aparece su
    conversación en la bandeja; el arnés guarda `contactId` y `conversationId`.
+8. El mensaje de **esta** corrida aparece en el hilo de Ana (la conversación
+   puede venir de una corrida anterior): las secciones siguientes cuentan con
+   una ventana de 24 h recién abierta.
+
+## Sede en la API y en el título (`seccionSede`)
+
+La instancia tiene además «Sede principal» (la predeterminada). El arnés pone el
+hilo de Ana en **Centro** y el propietario lo toma, para poder agendarle.
+
+1. `GET /api/calendar/availability` ofrece en `opciones.sedes` las sedes activas,
+   cada una solo con `{id, nombre}`.
+2. Agendar a Ana con `sedeId` de **Norte** ⇒ 201; el detalle y la lista traen
+   `sede.nombre = "Norte"` y `tituloMostrado` termina en « · Norte».
+3. Esa cita cuenta como cita pendiente para la baja de **Norte** (no de Centro,
+   la sede del contacto).
+4. Sin `sedeId`, la cita toma la sede del hilo (Centro). Un bloqueo no tiene sede.
+5. `sedeId` de la organización **B** ⇒ 422 «Sede no válida» y el horario sigue
+   libre; B no aparece entre las sedes ofrecidas a A.
+6. En **B**, con una sola sede, la cita guarda su sede y el título sigue siendo
+   «Cita — nombre».
+7. Con el conector Google (google-mock), el evento creado lleva el mismo título
+   que muestra Citas.
+8. Al salir, el arnés cancela las citas de A, deja el enlace fijo y borra B.

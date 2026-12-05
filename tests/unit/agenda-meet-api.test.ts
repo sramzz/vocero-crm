@@ -65,6 +65,14 @@ vi.mock("@/server/agenda/service", async (importOriginal) => {
   };
 });
 
+vi.mock("@/server/agenda/sede", () => ({
+  resolverSedeDeCita: async () => null,
+  sedesActivas: async () => [
+    { id: "sede_c", nombre: "Centro", predeterminada: true },
+    { id: "sede_n", nombre: "Norte", predeterminada: false },
+  ],
+}));
+
 const manual = await import("@/app/api/bookings/route");
 const bot = await import("@/app/api/bot/bookings/route");
 const ajustes = await import("@/app/api/calendar/settings/route");
@@ -128,6 +136,29 @@ describe.each([
   });
 });
 
+describe("070 — la sede en las altas", () => {
+  it("el operador elige sede: sedeId llega al servicio", async () => {
+    expect((await alta({ sedeId: "sede_n" })).status).toBe(201);
+    expect(state.creaciones[0]?.sedeId).toBe("sede_n");
+  });
+
+  it("omitida o null, decide el servicio", async () => {
+    expect((await alta({})).status).toBe(201);
+    expect((await alta({ sedeId: null })).status).toBe(201);
+    expect(state.creaciones.map((c) => c.sedeId ?? null)).toEqual([null, null]);
+  });
+
+  it.each([["vacía", ""], ["numérica", 7]])("una sede %s ⇒ 422 y no se crea nada", async (_caso, sedeId) => {
+    expect((await alta({ sedeId })).status).toBe(422);
+    expect(state.creaciones).toHaveLength(0);
+  });
+
+  it("el cerebro no elige sede: la cita toma la del hilo", async () => {
+    expect((await altaBot({ sedeId: "sede_n" })).status).toBe(201);
+    expect(state.creaciones[0]).not.toHaveProperty("sedeId");
+  });
+});
+
 describe("PUT /api/calendar/settings: el Meet por defecto es del propietario", () => {
   const put = (body: unknown) => ajustes.PUT(json("/api/calendar/settings", "PUT", body));
 
@@ -165,7 +196,12 @@ describe("GET /api/calendar/availability: la lectura del diálogo", () => {
     state.vigente = false;
     const res = await disponibilidad.GET(new Request("http://localhost/api/calendar/availability"));
     expect(res.status).toBe(200);
-    expect((await res.json()).opciones).toEqual({ connector: "google", googleMeetPorDefecto: false });
+    expect((await res.json()).opciones).toEqual({
+      connector: "google",
+      googleMeetPorDefecto: false,
+      // 070: las sedes activas, solo lo que el selector necesita.
+      sedes: [{ id: "sede_c", nombre: "Centro" }, { id: "sede_n", nombre: "Norte" }],
+    });
     // …y el endpoint administrativo sigue cerrado para ella.
     expect((await ajustes.GET()).status).toBe(403);
   });

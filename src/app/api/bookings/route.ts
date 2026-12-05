@@ -59,6 +59,8 @@ const postSchema = z.discriminatedUnion("kind", [
     startUtc: z.string().min(1),
     /** Descripción visible del evento de Calendar. */
     notes: z.string().nullish(),
+    /** 070 — sede de la cita; omitida ⇒ la del hilo. El cerebro no la elige. */
+    sedeId: z.string().min(1).nullish(),
     ...camposCitaShape,
   }),
   z.object({
@@ -118,6 +120,7 @@ export const POST = withAuth(async (session, req: Request) => {
       includeGoogleMeet: body.data.includeGoogleMeet,
       title: body.data.title,
       location: body.data.location,
+      sedeId: body.data.sedeId,
       source: "manual",
       requireOffer: false,
     });

@@ -5,7 +5,9 @@ import type { SessionContext } from "@/lib/auth/session";
 import type { DateRange } from "@/lib/time/calendar";
 import { addDaysISO, partsInTz, zonedWallClockToUtc } from "@/lib/time/slots";
 import { filtroLecturaCitas } from "@/server/agenda/acceso";
+import { sedesActivas } from "@/server/agenda/sede";
 import { getSettings, type CalendarSettings } from "@/server/agenda/settings";
+import { tituloDeCita } from "@/server/agenda/titulo";
 import { capabilitiesFor } from "@/server/channels/capabilities";
 import { tramoVisible } from "@/server/inbox/acceso-tramos";
 import { contactoOperable } from "@/server/trabajo/acceso";
@@ -37,6 +39,10 @@ export type BookingListItem = {
   ubicacion: string | null;
   /** 069 — falta crear el EVENTO en Calendar (independiente del enlace). */
   calendarSyncPending: boolean;
+  /** 070 — sede de la cita; se nombra aunque ya esté retirada. */
+  sede: { id: string; nombre: string } | null;
+  /** 070 — el título para pintar: con « · Sede» si hay más de una activa. */
+  tituloMostrado: string;
   linkDelivery?: {
     messageId: string | null;
     author: string | null;
@@ -71,6 +77,7 @@ type Row = {
   booking: typeof schema.booking.$inferSelect;
   contactId: string | null;
   contactName: string | null;
+  sede: { id: string; nombre: string } | null;
   envio: {
     id: string | null;
     status: typeof schema.message.$inferSelect["status"] | null;
@@ -82,7 +89,7 @@ type Row = {
 };
 
 function baseQuery(actor: SessionContext) {
-  const { booking, contact, conversation, message, user, googleCredentials } = schema;
+  const { booking, contact, conversation, message, user, googleCredentials, sede } = schema;
   const mensajeVisible = actor.politica["tramo.leer"] === "organizacion"
     ? sql`true` : tramoVisible(actor, message.tramoId);
   return getDb()
@@ -90,6 +97,7 @@ function baseQuery(actor: SessionContext) {
       booking,
       contactId: contact.id,
       contactName: contact.name,
+      sede: { id: sede.id, nombre: sede.nombre },
       envio: {
         id: sql<string | null>`case when ${mensajeVisible} then ${message.id} end`,
         status: message.status,
@@ -102,6 +110,7 @@ function baseQuery(actor: SessionContext) {
     })
     .from(booking)
     .leftJoin(contact, and(eq(booking.contactId, contact.id), eq(booking.organizationId, contact.organizationId)))
+    .leftJoin(sede, and(eq(booking.sedeId, sede.id), eq(booking.organizationId, sede.organizationId)))
     .leftJoin(conversation, and(eq(booking.conversationId, conversation.id), eq(booking.organizationId, conversation.organizationId)))
     .leftJoin(message, and(eq(booking.linkMessageId, message.id), eq(booking.organizationId, message.organizationId),
       eq(booking.conversationId, message.conversationId)))
@@ -109,6 +118,11 @@ function baseQuery(actor: SessionContext) {
     .leftJoin(googleCredentials, and(eq(booking.organizationId, googleCredentials.organizationId),
       eq(booking.connector, "google"),
       or(eq(booking.linkPending, true), eq(booking.calendarSyncPending, true))));
+}
+
+/** Con una sola sede activa nombrarla no distingue nada. Una lectura por petición. */
+async function hayVariasSedes(organizationId: string): Promise<boolean> {
+  return (await sedesActivas(organizationId)).length > 1;
 }
 
 /** Las últimas 200 citas: el listado de siempre, para quien no pide rango. */
@@ -128,7 +142,8 @@ export async function listBookings(
     )
     .orderBy(desc(schema.booking.scheduledAt))
     .limit(LIST_LIMIT);
-  return rows.map((r) => toListItem(r, resolved.timezone));
+  const mostrarSede = await hayVariasSedes(organizationId);
+  return rows.map((r) => toListItem(r, resolved.timezone, mostrarSede));
 }
 
 /** Detalle por URL: el mismo ámbito de lectura del calendario. */
@@ -150,7 +165,7 @@ export async function getBookingById(
     )
     .limit(1);
   const row = rows[0];
-  return row ? toListItem(row, resolved.timezone) : null;
+  return row ? toListItem(row, resolved.timezone, await hayVariasSedes(organizationId)) : null;
 }
 
 /**
@@ -191,13 +206,14 @@ export async function listBookingsInRange(
       r.booking.scheduledAt.getTime() + r.booking.durationMinutes * 60_000 >
       start.getTime()
   );
+  const mostrarSede = await hayVariasSedes(organizationId);
   return {
-    bookings: inRange.map((r) => toListItem(r, tz)),
+    bookings: inRange.map((r) => toListItem(r, tz, mostrarSede)),
     truncated: rows.length === RANGE_LIMIT,
   };
 }
 
-function toListItem(r: Row, timezone: string): BookingListItem {
+function toListItem(r: Row, timezone: string, mostrarSede: boolean): BookingListItem {
   const scheduledAtUtc = r.booking.scheduledAt.toISOString();
   const parts = partsInTz(scheduledAtUtc, timezone);
   return {
@@ -220,6 +236,13 @@ function toListItem(r: Row, timezone: string): BookingListItem {
     titulo: r.booking.titulo,
     ubicacion: r.booking.ubicacion,
     calendarSyncPending: r.booking.calendarSyncPending,
+    sede: r.sede,
+    tituloMostrado: tituloDeCita({
+      titulo: r.booking.titulo,
+      contactName: r.contactName,
+      sedeNombre: r.sede?.nombre ?? null,
+      mostrarSede,
+    }),
     linkDelivery: r.envio?.status ? { messageId: r.envio.id, author: r.envio.author, status: r.envio.status,
       hasReceipts: r.channel ? capabilitiesFor(r.channel).deliveryReceipts : true } : null,
     reconnectGoogle: r.booking.connector === "google" &&

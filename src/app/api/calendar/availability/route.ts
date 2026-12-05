@@ -3,6 +3,7 @@ import { dayIsoInTz, timeInTz, dayLabelInTz } from "@/lib/time/slots";
 import { agendaDisabledResponse, agendaEnabled } from "@/server/agenda/flag";
 import { computeAvailability } from "@/server/agenda/availability";
 import { getSettings } from "@/server/agenda/settings";
+import { sedesActivas } from "@/server/agenda/sede";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +33,7 @@ export const GET = withAuth(async (session, req: Request) => {
     settings,
     now,
   });
+  const sedes = await sedesActivas(session.organizationId);
 
   return Response.json({
     // 069: lo que el diálogo de agendar necesita saber del negocio. Es la misma
@@ -40,6 +42,8 @@ export const GET = withAuth(async (session, req: Request) => {
     opciones: {
       connector: settings.connector,
       googleMeetPorDefecto: settings.googleMeetPorDefecto,
+      // 070: entre cuáles se puede agendar.
+      sedes: sedes.map(({ id, nombre }) => ({ id, nombre })),
     },
     slots: slots.map((s) => ({
       ...s,

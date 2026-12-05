@@ -56,8 +56,15 @@ vi.mock("@/server/agenda/connectors", () => ({
 }));
 vi.mock("@/server/leads/stage-history", () => ({ moveLeadToStage: async () => ({ ok: true }) }));
 vi.mock("@/server/events/bus", () => ({ publish: () => {} }));
-// 070: la sede se resuelve con sus propias lecturas; aquí no se prueba.
-vi.mock("@/server/agenda/sede", () => ({ resolverSedeDeCita: async () => null, sedesActivas: async () => [] }));
+// 070: cuál sede toca se prueba aparte; aquí solo importa el título del evento.
+const sedes = vi.hoisted(() => ({
+  resuelta: null as string | null,
+  activas: [] as { id: string; nombre: string; predeterminada: boolean }[],
+}));
+vi.mock("@/server/agenda/sede", () => ({
+  resolverSedeDeCita: async () => sedes.resuelta,
+  sedesActivas: async () => sedes.activas,
+}));
 
 const selectRows: unknown[][] = [];
 let lastInsert: Record<string, unknown> | null = null;
@@ -107,17 +114,19 @@ vi.mock("@/lib/db", () => ({
     booking: {},
     conversation: { organizationId: "organizationId", id: "id" },
     contact: { organizationId: "organizationId", id: "id", name: "name" },
+    sede: { organizationId: "organizationId", id: "id", nombre: "nombre" },
     lead: { organizationId: "organizationId", contactId: "contactId" },
     pipelineStage: { organizationId: "organizationId" },
     offeredSlot: {},
   },
 }));
 
-async function agendar(extra: Record<string, unknown> = {}) {
+async function agendar(extra: Record<string, unknown> = {}, lecturasDeLaEntrega: unknown[][] = []) {
   const { createSessionBooking } = await import("@/server/agenda/service");
   selectRows.push([{ contactId: "ct_1", isTest: false }]); // conversación
   selectRows.push([{ name: "Ana" }]); // contacto
   selectRows.push([]); // sin lead
+  selectRows.push(...lecturasDeLaEntrega);
   return createSessionBooking({
     organizationId: "org_1",
     conversationId: "cv_1",
@@ -139,6 +148,8 @@ beforeEach(() => {
   deleteMeeting.mockClear();
   settings.connector = "google";
   settings.googleMeetPorDefecto = true;
+  sedes.resuelta = null;
+  sedes.activas = [];
 });
 
 describe("alta: modalidad, detalles e identidad del evento", () => {
@@ -207,6 +218,20 @@ describe("entrega a Calendar", () => {
     createMeeting.mockResolvedValue({ externalId: "evt_1", joinUrl: null });
     await agendar({ includeGoogleMeet: false, title: null });
     expect(createMeeting).toHaveBeenCalledWith(expect.objectContaining({ topic: "Cita — Ana" }));
+  });
+
+  it.each([
+    ["con dos sedes activas el evento dice la de la cita", 2, "Cita — Ana · Norte"],
+    ["con una sola sede activa el título no cambia", 1, "Cita — Ana"],
+  ])("070: %s", async (_caso, cuantas, titulo) => {
+    createMeeting.mockResolvedValue({ externalId: "evt_1", joinUrl: null });
+    sedes.resuelta = "sede_norte";
+    sedes.activas = [
+      { id: "sede_norte", nombre: "Norte", predeterminada: true },
+      { id: "sede_centro", nombre: "Centro", predeterminada: false },
+    ].slice(0, cuantas);
+    await agendar({ includeGoogleMeet: false }, [[{ nombre: "Norte" }]]); // la sede de la cita
+    expect(createMeeting).toHaveBeenCalledWith(expect.objectContaining({ topic: titulo }));
   });
 
   it("SIN Meet y Google falla: la cita existe, falta sincronizar y NO hay enlace pendiente", async () => {
