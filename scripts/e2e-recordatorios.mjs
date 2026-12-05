@@ -1334,6 +1334,13 @@ async function retenerDeAna(pagina, metodo, responder) {
 async function bajaSinCarreras(pagina) {
   const interruptor = pagina.getByRole("switch", { name: "No enviar recordatorios" });
   const marcado = () => interruptor.getAttribute("aria-checked");
+  const notas = pagina.getByPlaceholder("Lo fijo del cliente", { exact: false });
+  const guardarNotas = pagina.getByRole("button", { name: "Guardar notas del contacto" });
+  const notasDe = async (id) => (await api(`/api/contacts/${id}`)).json?.contact?.notes ?? null;
+  const anotar = (id, texto) => api(`/api/contacts/${id}`, { method: "PATCH", body: { notes: texto } });
+  const notasPrevias = await notasDe(contactId);
+  const deAna = `Paga en efectivo (070 ${CORRIDA})`;
+  await anotar(contactId, deAna);
 
   console.log("-- Una lectura pedida antes de guardar no deshace lo guardado");
   await abrirBaja(pagina, contactId);
@@ -1375,32 +1382,67 @@ async function bajaSinCarreras(pagina) {
       (await marcado()) === "true" && (await pagina.getByText("No se pudo guardar lo de Ana").count()) === 0,
       `checked=${await marcado()}`);
     await guardadoLento.quitar();
+
+    console.log("-- Las notas de una lectura que llega tarde no caen en otro contacto");
+    const deBeto = `Prefiere la tarde (070 ${CORRIDA})`;
+    await anotar(otro.contactId, deBeto);
+    const lecturaTardia = await retenerDeAna(pagina, "GET", async (route) => {
+      const leida = await route.fetch();
+      return () => route.fulfill({ response: leida });
+    });
+    await pagina.goto(`${BASE}/inbox?contact=${contactId}`, { waitUntil: "domcontentloaded", timeout: 90000 });
+    ok("la lectura de Ana queda en el aire", await lecturaTardia.interceptada());
+    await pagina.getByRole("listitem").getByRole("button").filter({ hasText: otro.nombre }).first().click();
+    const lasDeBeto = await until(async () => (await notas.inputValue()) === deBeto, 15000);
+    lecturaTardia.soltar();
+    await sleep(1000);
+    ok("cuando llega, se siguen viendo las notas del otro",
+      lasDeBeto && (await notas.inputValue()) === deBeto, `${lasDeBeto} «${await notas.inputValue()}»`);
+    await lecturaTardia.quitar();
   } finally {
     await api(`/api/contacts/${otro.contactId}`, { method: "PATCH", body: { sinRecordatorios: false } });
   }
 
-  console.log("-- Sin poder leer el contacto, el interruptor no inventa su estado");
+  console.log("-- Sin poder leer el contacto, el panel no inventa su estado ni deja pisar sus notas");
   const lecturaDeAna = (url) => url.pathname === `/api/contacts/${contactId}`;
   await pagina.route(lecturaDeAna, (route) => route.request().method() !== "GET" ? route.continue()
     : route.fulfill({ status: 500, contentType: "application/json", body: '{"error":{"code":"internal","message":"x"}}' }));
   await pagina.goto(`${BASE}/inbox?contact=${contactId}`, { waitUntil: "domcontentloaded", timeout: 90000 });
-  // Las notas se habilitan cuando la carga del panel ya terminó, bien o mal.
-  const notas = pagina.getByPlaceholder("Lo fijo del cliente", { exact: false });
+  // La carga del panel ya terminó, mal, cuando el interruptor lo dice.
+  const sinLeer = pagina.getByText("No pudimos leer este dato");
   const cargado = await until(async () => {
-    if (await notas.isVisible()) return notas.isEnabled();
+    if (await notas.isVisible()) return sinLeer.isVisible();
     await pagina.getByRole("button", { name: "Mostrar detalles" }).click({ timeout: 2000 });
     return false;
   }, 90000);
   ok("el interruptor queda sin poder tocarse y no dice que los recibe",
     cargado && (await interruptor.isDisabled()) &&
-      (await pagina.getByText("Recibe los que tengas configurados").count()) === 0 &&
-      (await seVe(pagina.getByText("No pudimos leer este dato"), 5000)),
+      (await pagina.getByText("Recibe los que tengas configurados").count()) === 0,
     `cargado=${cargado} disabled=${await interruptor.isDisabled()}`);
+  const aviso = pagina.getByText("No pudimos cargar el contacto", { exact: false });
+  const bloqueadas = (await notas.isDisabled()) && (await guardarNotas.isDisabled());
+  ok("las notas no se dejan escribir ni guardar, y el panel dice por qué",
+    bloqueadas && (await seVe(aviso, 5000)), `bloqueadas=${bloqueadas} aviso=${await aviso.count()}`);
+  await guardarNotas.scrollIntoViewIfNeeded();
   await capturar(pagina, "r06-panel-sin-leer");
+  // Quien ve el campo vacío y puede guardar, guarda ese vacío.
+  if (await guardarNotas.isEnabled()) {
+    await Promise.all([
+      pagina.waitForResponse((r) => r.request().method() === "PATCH" && lecturaDeAna(new URL(r.url())), { timeout: 60000 }),
+      guardarNotas.click(),
+    ]);
+  }
   await pagina.unroute(lecturaDeAna);
+  ok("lo que tenía guardado sigue ahí", (await notasDe(contactId)) === deAna, `«${await notasDe(contactId)}»`);
+  await anotar(contactId, deAna);
   await escribeAna("relectura");
   ok("con la siguiente lectura buena se habilita",
     await until(async () => (await interruptor.isEnabled()) && (await marcado()) === "false", 20000));
+  ok("y las notas aparecen como estaban guardadas, ya editables y sin el aviso",
+    await until(async () => (await notas.isEnabled()) && (await guardarNotas.isEnabled()) &&
+      (await notas.inputValue()) === deAna && (await aviso.count()) === 0, 20000),
+    `«${await notas.inputValue()}» enabled=${await notas.isEnabled()}`);
+  await anotar(contactId, notasPrevias ?? "");
 }
 
 async function seccionContactoSinRecordatorios() {

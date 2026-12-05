@@ -34,6 +34,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { FichaPanel } from "@/components/ficha-panel";
 import { DeleteConversationDialog } from "./delete-conversation-dialog";
 import { useBajaDeRecordatorios } from "./use-baja-recordatorios";
+import { useNotasDelContacto } from "./use-notas-contacto";
 
 
 export function ContactPanel({
@@ -58,9 +59,9 @@ export function ContactPanel({
   onClose: () => void;
 }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [notes, setNotes] = useState("");
   const [ficha, setFicha] = useState<FichaDto>({});
-  const [notesLoaded, setNotesLoaded] = useState(false);
+  /** La primera lectura del contacto ya terminó, bien o mal. */
+  const [cargaTerminada, setCargaTerminada] = useState(false);
   const [savingNotes, setSavingNotes] = useState(false);
   const [stages, setStages] = useState<StageDto[]>([]);
   const [currentStageId, setCurrentStageId] = useState<string | null>(null);
@@ -76,6 +77,8 @@ export function ContactPanel({
   // 070: «No enviar recordatorios».
   const baja = useBajaDeRecordatorios(contactId);
   const { alPedirContacto, olvidar: olvidarBaja } = baja;
+  const notas = useNotasDelContacto(contactId);
+  const { alPedirContacto: alPedirNotas, olvidar: olvidarNotas } = notas;
 
   // Hasta donde se sabe, contesta: el CRM le despacha (agente conectado e
   // interruptor encendido) y, si hay /health, está en línea.
@@ -98,12 +101,13 @@ export function ContactPanel({
   const refetch = useCallback(async () => {
     void loadBrain();
     const anotarBaja = alPedirContacto();
+    const anotarNotas = alPedirNotas();
     const [detail, stagesRes] = await Promise.all([
       fetch(`/api/contacts/${contactId}`).then((r) => (r.ok ? r.json() : null)),
       fetch("/api/pipeline/stages").then((r) => (r.ok ? r.json() : null)),
     ]).catch(() => [null, null]);
+    anotarNotas(detail?.contact);
     if (detail) {
-      setNotes(detail.contact?.notes ?? "");
       setFicha(detail.contact?.ficha ?? {});
       setCurrentStageId(detail.stage?.id ?? null);
       setLeadId(detail.lead?.id ?? null);
@@ -111,17 +115,20 @@ export function ContactPanel({
       anotarBaja(detail.contact?.sinRecordatorios);
     }
     if (stagesRes) setStages(stagesRes.stages);
-    setNotesLoaded(true);
-  }, [contactId, loadBrain, alPedirContacto]);
+    setCargaTerminada(true);
+  }, [contactId, loadBrain, alPedirContacto, alPedirNotas]);
 
-  // Refetch en vivo (etapa/lead + quién responde) SIN tocar las notas, para
-  // no pisar lo que el operador esté escribiendo. Lo dispara el SSE.
+  // Refetch en vivo (etapa/lead + quién responde) sin pisar las notas ya
+  // leídas: el operador puede estar escribiendo. Lo dispara el SSE.
   const refreshLive = useCallback(async () => {
     void loadBrain();
     const anotarBaja = alPedirContacto();
+    const anotarNotas = alPedirNotas();
     const detail = await fetch(`/api/contacts/${contactId}`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
+    // Si la primera lectura falló, la primera buena es la que las trae.
+    anotarNotas(detail?.contact);
     if (detail) {
       // La ficha SÍ se refresca en vivo: el agente la va llenando mientras la
       // conversación ocurre, y verla aparecer sola es justo para lo que sirve.
@@ -134,20 +141,21 @@ export function ContactPanel({
       setAnuncio(detail.anuncio ?? null);
       anotarBaja(detail.contact?.sinRecordatorios);
     }
-  }, [contactId, loadBrain, alPedirContacto]);
+  }, [contactId, loadBrain, alPedirContacto, alPedirNotas]);
 
   useEffect(() => {
-    setNotesLoaded(false);
+    setCargaTerminada(false);
     // Al cambiar de contacto no puede asomarse el anuncio del anterior.
     setAnuncio(null);
     olvidarBaja();
+    olvidarNotas();
     void refetch();
-  }, [refetch, olvidarBaja]);
+  }, [refetch, olvidarBaja, olvidarNotas]);
 
   useEffect(() => {
-    if (!notesLoaded) return; // la carga inicial ya trae el estado fresco
+    if (!cargaTerminada) return; // la carga inicial ya trae el estado fresco
     void refreshLive();
-  }, [refreshKey, notesLoaded, refreshLive]);
+  }, [refreshKey, cargaTerminada, refreshLive]);
 
   async function moveToStage(stageId: string) {
     if (!leadId || stageId === currentStageId) return;
@@ -179,11 +187,12 @@ export function ContactPanel({
   }
 
   async function saveNotes() {
+    if (notas.texto === null) return;
     setSavingNotes(true);
     await fetch(`/api/contacts/${contactId}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ notes }),
+      body: JSON.stringify({ notes: notas.texto }),
     }).catch(() => null);
     setSavingNotes(false);
   }
@@ -331,7 +340,7 @@ export function ContactPanel({
                   <p className="text-[13px] font-medium">No enviar recordatorios</p>
                   <p className="text-[11px] text-text-3">
                     {baja.valor === null
-                      ? notesLoaded
+                      ? cargaTerminada
                         ? "No pudimos leer este dato"
                         : "Cargando…"
                       : baja.valor
@@ -415,18 +424,23 @@ export function ContactPanel({
         {/* Notas */}
         <section className={cn("p-4", onDeleteConversation && "border-b")}>
           <p className="kicker mb-2">Notas del contacto</p>
+          {notas.fallo && (
+            <p role="status" className="mb-2 text-[11px] leading-relaxed text-warning-text">
+              No pudimos cargar el contacto. Recarga la página para ver y editar sus notas.
+            </p>
+          )}
           <Textarea
             rows={5}
             placeholder="Lo fijo del cliente: dirección, cómo prefiere pagar… (lo de esta conversación va en Nota interna)"
-            value={notes}
-            disabled={!notesLoaded}
-            onChange={(e) => setNotes(e.target.value)}
+            value={notas.texto ?? ""}
+            disabled={notas.texto === null}
+            onChange={(e) => notas.escribir(e.target.value)}
           />
           <Button
             size="sm"
             variant="secondary"
             className="mt-2"
-            disabled={savingNotes || !notesLoaded}
+            disabled={savingNotes || notas.texto === null}
             onClick={() => void saveNotes()}
           >
             {savingNotes ? "Guardando…" : "Guardar notas del contacto"}

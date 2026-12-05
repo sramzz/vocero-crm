@@ -188,10 +188,13 @@ Con los recordatorios encendidos y el hilo de Ana a cargo del propietario.
 4. Lo que llega tarde no cuenta. Una lectura del contacto pedida antes de
    guardar y entregada después no deshace lo guardado. Un guardado de Ana que
    falla cuando ya se mira a otro contacto no cambia su interruptor ni le
-   muestra el error.
+   muestra el error. Una lectura de Ana entregada cuando ya se mira a otro no
+   pinta sus notas en el panel del otro.
 5. Si la lectura del contacto falla, el interruptor queda sin poder tocarse y
    dice «No pudimos leer este dato» (no «Recibe los que tengas
-   configurados»); con la siguiente lectura buena se habilita.
+   configurados»); las notas y su botón quedan bloqueados, con el aviso «No
+   pudimos cargar el contacto…», y lo guardado no se pierde. Con la siguiente
+   lectura buena todo se habilita y las notas aparecen como estaban.
 6. El propietario finaliza la atención y deja de llevar el hilo ⇒ cambiarlo da
    403 (el mismo permiso que la pausa de la IA); en el panel el interruptor
    vuelve atrás y dice «Solo la persona responsable puede editar este
