@@ -290,12 +290,13 @@ function EventBlock({
         {hasDeliveryIssue(b) && (
           <AlertTriangle aria-label="Sin enlace de la reunión" className="h-3 w-3 shrink-0" strokeWidth={2} />
         )}
-        <span data-principal className="truncate">
+        {/* El nombre cede primero; la sede solo se recorta, con «…», si ya no cabe ni sola. */}
+        <span data-principal className="min-w-0 shrink-[100] truncate">
           {b.isTest && "Prueba · "}
           {cell.main}
         </span>
         {cell.sede && (
-          <span data-sede className="max-w-full shrink-0 truncate">
+          <span data-sede className="min-w-0 truncate">
             · {cell.sede}
           </span>
         )}
