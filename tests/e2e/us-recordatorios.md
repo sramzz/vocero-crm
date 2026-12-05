@@ -418,3 +418,32 @@ cancelación sale 0, 6, 12… 54 ms después, para cruzarse en puntos distintos)
    de que el barrido leyera la cita) y tampoco mensaje.
 3. Ninguna queda `enviando`. El arnés imprime cuántas cayeron en cada desenlace.
 
+## Con la agenda apagada (`pnpm test:e2e:recordatorios:sin-agenda`)
+
+Guion aparte (`scripts/e2e-recordatorios-sin-agenda.mjs`): la app tiene que
+arrancar sin agenda. La variable del proceso manda sobre `.env`, así que el
+archivo no se toca:
+
+```bash
+AGENDA=off pnpm dev --port 3270 > /tmp/sin-agenda.log 2>&1 &
+DEV_LOG=/tmp/sin-agenda.log pnpm test:e2e:recordatorios:sin-agenda
+```
+
+Al terminar, reinicia la app como siempre.
+
+1. `/api/health` dice `features.agenda: false`.
+2. El log de ese arranque no trae «[boot] recordatorios de cita»: el barrido no
+   arranca.
+3. `GET` y `PUT /api/calendar/recordatorios` y
+   `POST /api/dev/recordatorios/barrer` ⇒ 404.
+4. Ajustes no ofrece «Agenda», `/settings/calendar` ⇒ 404 sin la tarjeta
+   «Recordatorios y avisos», y el panel del contacto no ofrece «No enviar
+   recordatorios».
+5. `GET /api/bot/profile` no trae `agenda` y `GET /api/bot/context` no trae
+   `contact.sinRecordatorios`.
+
+La otra mitad, el **Laboratorio** con la agenda encendida, ya la cubre
+`pnpm test:e2e:recordatorios`: una cita de prueba con el recordatorio vencido
+no sale ni deja registro (`seccionRecordatorios`, `seccionBot`), y su detalle
+no ofrece avisar (`seccionAvisos`, `seccionAvisosUI`).
+

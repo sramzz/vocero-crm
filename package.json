@@ -20,6 +20,7 @@
     "test:e2e:calendario": "node --env-file=.env scripts/e2e-calendario.mjs",
     "test:e2e:citas-meet": "node --env-file=.env scripts/e2e-citas-meet.mjs",
     "test:e2e:recordatorios": "node --env-file=.env scripts/e2e-recordatorios.mjs",
+    "test:e2e:recordatorios:sin-agenda": "node --env-file=.env scripts/e2e-recordatorios-sin-agenda.mjs",
     "test:e2e:bajas": "node --env-file=.env scripts/e2e-bajas.mjs",
     "test:e2e:kb-editar": "node --env-file=.env scripts/e2e-kb-editar.mjs",
     "test:e2e:resultados": "node --env-file=.env scripts/e2e-resultados.mjs",
