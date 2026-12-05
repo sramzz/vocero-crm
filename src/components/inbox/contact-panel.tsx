@@ -33,6 +33,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { FichaPanel } from "@/components/ficha-panel";
 import { DeleteConversationDialog } from "./delete-conversation-dialog";
+import { useBajaDeRecordatorios } from "./use-baja-recordatorios";
 
 
 export function ContactPanel({
@@ -66,16 +67,15 @@ export function ContactPanel({
   const [leadId, setLeadId] = useState<string | null>(null);
   // 018: de qué anuncio llegó; null si escribió por su cuenta.
   const [anuncio, setAnuncio] = useState<AnuncioDto | null>(null);
-  // 070: «No enviar recordatorios», y por qué no se pudo guardar.
-  const [sinRecordatorios, setSinRecordatorios] = useState(false);
-  const [savingRecordatorios, setSavingRecordatorios] = useState(false);
-  const [errorRecordatorios, setErrorRecordatorios] = useState<string | null>(null);
   // Quién responde: el agente conectado (036: el CRM no trae uno), conectado
   // pero apagado, o nadie (bandeja manual). Sin esto, el toggle diría
   // «Respondiendo» cuando no contesta nadie.
   const [brain, setBrain] = useState<BrainStatusDto | null>(null);
 
   const contactId = conversation.contact.id;
+  // 070: «No enviar recordatorios».
+  const baja = useBajaDeRecordatorios(contactId);
+  const { alPedirContacto, olvidar: olvidarBaja } = baja;
 
   // Hasta donde se sabe, contesta: el CRM le despacha (agente conectado e
   // interruptor encendido) y, si hay /health, está en línea.
@@ -97,6 +97,7 @@ export function ContactPanel({
   // Carga inicial (incluye notas): se re-ejecuta al cambiar de contacto.
   const refetch = useCallback(async () => {
     void loadBrain();
+    const anotarBaja = alPedirContacto();
     const [detail, stagesRes] = await Promise.all([
       fetch(`/api/contacts/${contactId}`).then((r) => (r.ok ? r.json() : null)),
       fetch("/api/pipeline/stages").then((r) => (r.ok ? r.json() : null)),
@@ -107,16 +108,17 @@ export function ContactPanel({
       setCurrentStageId(detail.stage?.id ?? null);
       setLeadId(detail.lead?.id ?? null);
       setAnuncio(detail.anuncio ?? null);
-      setSinRecordatorios(Boolean(detail.contact?.sinRecordatorios));
+      anotarBaja(detail.contact?.sinRecordatorios);
     }
     if (stagesRes) setStages(stagesRes.stages);
     setNotesLoaded(true);
-  }, [contactId, loadBrain]);
+  }, [contactId, loadBrain, alPedirContacto]);
 
   // Refetch en vivo (etapa/lead + quién responde) SIN tocar las notas, para
   // no pisar lo que el operador esté escribiendo. Lo dispara el SSE.
   const refreshLive = useCallback(async () => {
     void loadBrain();
+    const anotarBaja = alPedirContacto();
     const detail = await fetch(`/api/contacts/${contactId}`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
@@ -130,18 +132,17 @@ export function ContactPanel({
       // La imagen del creativo se copia después de que entra el mensaje: este
       // refetch en vivo es lo que la hace aparecer sin recargar.
       setAnuncio(detail.anuncio ?? null);
-      setSinRecordatorios(Boolean(detail.contact?.sinRecordatorios));
+      anotarBaja(detail.contact?.sinRecordatorios);
     }
-  }, [contactId, loadBrain]);
+  }, [contactId, loadBrain, alPedirContacto]);
 
   useEffect(() => {
     setNotesLoaded(false);
     // Al cambiar de contacto no puede asomarse el anuncio del anterior.
     setAnuncio(null);
-    setSinRecordatorios(false);
-    setErrorRecordatorios(null);
+    olvidarBaja();
     void refetch();
-  }, [refetch]);
+  }, [refetch, olvidarBaja]);
 
   useEffect(() => {
     if (!notesLoaded) return; // la carga inicial ya trae el estado fresco
@@ -175,24 +176,6 @@ export function ContactPanel({
       body: JSON.stringify({ ficha: patch }),
     }).catch(() => null);
     void refreshLive();
-  }
-
-  /** 070 — Mismo permiso que el resto de la ficha: el servidor decide quién puede. */
-  async function saveSinRecordatorios(valor: boolean) {
-    setSinRecordatorios(valor); // optimista
-    setSavingRecordatorios(true);
-    setErrorRecordatorios(null);
-    const res = await fetch(`/api/contacts/${contactId}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ sinRecordatorios: valor }),
-    }).catch(() => null);
-    if (!res?.ok) {
-      const data = (await res?.json().catch(() => null)) as { error?: { message?: string } } | null | undefined;
-      setSinRecordatorios(!valor);
-      setErrorRecordatorios(data?.error?.message ?? "No se pudo guardar. Revisa la conexión.");
-    }
-    setSavingRecordatorios(false);
   }
 
   async function saveNotes() {
@@ -347,20 +330,26 @@ export function ContactPanel({
                 <div className="min-w-0">
                   <p className="text-[13px] font-medium">No enviar recordatorios</p>
                   <p className="text-[11px] text-text-3">
-                    {sinRecordatorios ? "Sus citas quedan sin recordatorios" : "Recibe los que tengas configurados"}
+                    {baja.valor === null
+                      ? notesLoaded
+                        ? "No pudimos leer este dato"
+                        : "Cargando…"
+                      : baja.valor
+                        ? "Sus citas quedan sin recordatorios"
+                        : "Recibe los que tengas configurados"}
                   </p>
                 </div>
                 <Switch
                   size="sm"
-                  checked={sinRecordatorios}
-                  disabled={!notesLoaded || savingRecordatorios}
+                  checked={baja.valor === true}
+                  disabled={baja.valor === null || baja.guardando}
                   label="No enviar recordatorios"
-                  onCheckedChange={(valor) => void saveSinRecordatorios(valor)}
+                  onCheckedChange={(valor) => void baja.guardar(valor)}
                 />
               </div>
-              {errorRecordatorios && (
+              {baja.error && (
                 <p role="alert" className="mt-2 text-[11px] leading-relaxed text-danger-text">
-                  {errorRecordatorios}
+                  {baja.error}
                 </p>
               )}
             </div>

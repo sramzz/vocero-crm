@@ -41,6 +41,13 @@ describe("070 R06 panel del contacto: «No enviar recordatorios»", () => {
     expect(boton).toMatch(/\sdisabled=""/);
   });
 
+  it("lo que aún no se ha leído no se muestra como si recibiera recordatorios", () => {
+    const html = dibujar(true);
+
+    expect(html).toContain("Cargando…");
+    expect(html).not.toContain("Recibe los que tengas configurados");
+  });
+
   it("junto al de la IA de la conversación", () => {
     const html = dibujar(true);
 
