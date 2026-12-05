@@ -10,6 +10,8 @@ import { cn } from "@/lib/utils";
 export const opcionesAgenda = z.object({
   connector: z.string(),
   googleMeetPorDefecto: z.boolean(),
+  /** 070 — las sedes activas entre las que se puede agendar. */
+  sedes: z.array(z.object({ id: z.string(), nombre: z.string() })),
 });
 export type OpcionesAgenda = z.infer<typeof opcionesAgenda>;
 
@@ -38,7 +40,7 @@ export function SelectorHorario({
   onCancel?: () => void;
   onDayChange?: () => void;
   onPick: (slot: DaySlot) => void;
-  /** Con la misma lectura de huecos llegan el conector y el Meet por defecto. */
+  /** Con la misma lectura de huecos llegan el conector, el Meet por defecto y las sedes. */
   onOpciones?: (opciones: OpcionesAgenda) => void;
 }) {
   const [slots, setSlots] = useState<DaySlot[] | null>(null);

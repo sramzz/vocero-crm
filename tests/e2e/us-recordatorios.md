@@ -49,3 +49,26 @@ hilo de Ana en **Centro** y el propietario lo toma, para poder agendarle.
 7. Con el conector Google (google-mock), el evento creado lleva el mismo título
    que muestra Citas.
 8. Al salir, el arnés cancela las citas de A, deja el enlace fijo y borra B.
+
+## Sede en Agendar y en Citas (`seccionSedeUI`)
+
+En el navegador, como propietario y con el hilo de Ana en **Centro** y a su
+cargo. El conector queda en Google (google-mock) para ver el título del evento.
+
+1. «Agendar cita» muestra **Sede**, con «Automática (la del chat)» primero y
+   luego cada sede activa; empieza en «Automática».
+2. Al elegir **Norte**, el ejemplo del título pasa a «Cita — Ana Pérez · Norte»;
+   la reserva se envía con esa sede.
+3. Citas muestra «Cita — Ana Pérez · Norte» en semana, día, mes y lista, y el
+   detalle agrega «Sede: Norte». Para eso no pide sedes ni disponibilidad aparte.
+4. El diálogo siguiente vuelve a «Automática»: no se envía sede y la cita toma
+   la del chat (**Centro**).
+5. Con un título escrito a mano («Control») Citas muestra «Control · Norte» y el
+   detalle sigue diciendo con quién es.
+6. Un bloqueo conserva su etiqueta (su nota) y su detalle no habla de sede.
+7. En **B**, con una sola sede, no aparece el selector, el ejemplo del título y
+   la cita en Citas siguen siendo «Cita — nombre».
+8. Al salir, el arnés cancela las citas de A, deja el enlace fijo y borra B.
+
+Con `CAPTURAS_DIR=<carpeta>` el arnés guarda cada pantalla en claro, oscuro y a
+390 px de ancho, para revisarlas a ojo.

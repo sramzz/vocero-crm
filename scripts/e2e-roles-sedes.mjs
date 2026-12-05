@@ -582,7 +582,7 @@ try {
     await pagina.goto(`/bookings?vista=dia&fecha=${fecha}`);
     await pagina.getByRole("button", { name: /María Tramos/ }).click();
     await pagina.getByRole("button", { name: "Cancelar cita", exact: true }).click();
-    await pagina.getByRole("dialog", { name: "Cita: María Tramos" })
+    await pagina.getByRole("dialog", { name: "Cita — María Tramos" })
       .getByText("Cancelada", { exact: true }).waitFor();
     assert.equal((await api(ines, `/api/bookings/${cita}`, 200)).booking.status, "cancelada");
     assert.equal((await listarHilos(propietario)).find((hilo) => hilo.id === centro.id).trabajo.estado, "cola");

@@ -587,22 +587,25 @@ async function main() {
   const idB = resB.json.booking.id;
   ok("la con Meet queda con enlace pendiente y sincronizada", resB.json?.linkPending === true && resB.json?.calendarSyncPending === false);
   const citas = await duenoCtx.newPage();
-  async function abrirFicha(id, nombre) {
-    const fecha = dayIn((await detalle(id)).scheduledAtUtc);
-    await citas.goto(`/bookings?vista=dia&fecha=${fecha}`, { waitUntil: "domcontentloaded", timeout: 90000 });
-    await citas.getByRole("button", { name: new RegExp(nombre) }).first().click({ timeout: 60000 });
-    const panel = citas.getByRole("dialog", { name: `Cita: ${nombre}` });
+  async function abrirFicha(id) {
+    const { scheduledAtUtc, time, tituloMostrado } = await detalle(id);
+    await citas.goto(`/bookings?vista=dia&fecha=${dayIn(scheduledAtUtc)}`, { waitUntil: "domcontentloaded", timeout: 90000 });
+    // 070: Citas nombra cada cita con su título, el escrito o «Cita — nombre».
+    // Con la hora: otra cita puede llamarse «Control Meet».
+    await citas.locator(`button[aria-label^="${tituloMostrado}, ${time} a "]`).first().click({ timeout: 60000 });
+    const panel = citas.getByRole("dialog", { name: tituloMostrado });
     await panel.waitFor();
     return panel;
   }
-  let panel = await abrirFicha(idA, "Detalle sin Meet");
+  let panel = await abrirFicha(idA);
   ok("sin Meet: muestra título, ubicación, descripción y «Sin videollamada»",
-    (await panel.getByText("Control", { exact: true }).count()) === 1 && (await panel.getByText("Consultorio 2", { exact: true }).count()) === 1 &&
+    (await panel.locator('[data-detalle="titulo"]').getByText("Control", { exact: true }).count()) === 1 &&
+      (await panel.getByText("Consultorio 2", { exact: true }).count()) === 1 &&
       (await panel.getByText("Traer documento", { exact: true }).count()) === 1 && (await panel.getByText("Sin videollamada", { exact: true }).count()) === 1);
   ok("sin Meet: ni «Enlace pendiente» ni «Enviar enlace» ni «Falta sincronizar»",
     (await panel.getByText("Enlace pendiente").count()) === 0 && (await panel.getByRole("button", { name: /enlace/i }).count()) === 0 &&
       (await panel.getByText(/falta sincronizar/i).count()) === 0);
-  panel = await abrirFicha(idB, "Detalle con Meet pendiente");
+  panel = await abrirFicha(idB);
   ok("con Meet pendiente: solo esta indica enlace pendiente (y no «Sin videollamada»)",
     (await panel.getByText("Enlace pendiente", { exact: true }).count()) === 1 && (await panel.getByText("Sin videollamada").count()) === 0 &&
       (await panel.getByRole("button", { name: "Reintentar enlace" }).count()) === 1);
@@ -625,7 +628,7 @@ async function main() {
   await gm.config({ lecturasPendientes: 0, fallarAntesDeCrear: 1 });
   const resC = await reservar(convC, await slot(), { location: "Consultorio 3" });
   const idC = resC.json.booking.id;
-  panel = await abrirFicha(idC, "Detalle falta sincronizar");
+  panel = await abrirFicha(idC);
   ok("falla Calendar: la ficha avisa «falta sincronizar Calendar» y no habla de enlace",
     (await panel.getByText(/falta sincronizar Calendar/i).count()) >= 1 && (await panel.getByText("Enlace pendiente").count()) === 0 &&
       (await panel.getByRole("button", { name: /enlace/i }).count()) === 0);

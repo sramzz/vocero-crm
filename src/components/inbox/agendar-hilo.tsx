@@ -36,7 +36,13 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
   const [titulo, setTitulo] = useState("");
   const [ubicacion, setUbicacion] = useState("");
   const [descripcion, setDescripcion] = useState("");
+  // 070: vacío es «Automática»: no se envía y la sede la pone el servidor.
+  const [sedeId, setSedeId] = useState("");
   const [cita, setCita] = useState<(z.infer<typeof confirmacion> & { dia: string }) | null>(null);
+  // Con una sola sede no hay nada que elegir. Si la elegida deja de ofrecerse
+  // al releer la agenda, el selector vuelve a «Automática».
+  const sedes = opciones && opciones.sedes.length > 1 ? opciones.sedes : [];
+  const sedeElegida = sedes.find((sede) => sede.id === sedeId);
 
   function recibirOpciones(recibidas: OpcionesAgenda) {
     setOpciones(recibidas);
@@ -54,6 +60,7 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
     setTitulo("");
     setUbicacion("");
     setDescripcion("");
+    setSedeId("");
     setSeleccion(null);
     setCita(null);
     setError(null);
@@ -72,6 +79,7 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ kind: "session", contactId: hilo.contact.id,
           conversationId: hilo.id, startUtc: seleccion.startUtc,
+          ...(sedeElegida && { sedeId: sedeElegida.id }),
           ...(opciones?.connector === "google" && {
             includeGoogleMeet: meet,
             ...(titulo.trim() && { title: titulo.trim() }),
@@ -118,6 +126,17 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
             elegido={seleccion?.startUtc ?? ""} busy={ocupado} onDayChange={() => setSeleccion(null)} onPick={setSeleccion}
             onOpciones={recibirOpciones} />
         )}
+        {abierto && !cita && sedes.length > 0 && (
+          <div className="space-y-1.5 border-b p-4">
+            <Label htmlFor="agendar-sede">Sede</Label>
+            <select id="agendar-sede" value={sedeElegida?.id ?? ""} disabled={ocupado}
+              onChange={(e) => setSedeId(e.target.value)}
+              className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft disabled:opacity-50">
+              <option value="">Automática (la del chat)</option>
+              {sedes.map((sede) => <option key={sede.id} value={sede.id}>{sede.nombre}</option>)}
+            </select>
+          </div>
+        )}
         {abierto && !cita && opciones?.connector === "google" && (
           <section className="space-y-3 border-b p-4" aria-label="Detalles del evento en Google Calendar">
             <div className="flex items-center justify-between gap-3">
@@ -137,7 +156,7 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
               <Label htmlFor="agendar-titulo">Título del evento</Label>
               <Input id="agendar-titulo" maxLength={200} value={titulo} disabled={ocupado}
                 onChange={(e) => setTitulo(e.target.value)}
-                placeholder={`Cita — ${hilo.contact.name}`} />
+                placeholder={`Cita — ${hilo.contact.name}${sedeElegida ? ` · ${sedeElegida.nombre}` : ""}`} />
               <p className="text-xs text-text-3">Aparece como el título en Calendar. Vacío usa «Cita — nombre».</p>
             </div>
             <div className="space-y-1.5">

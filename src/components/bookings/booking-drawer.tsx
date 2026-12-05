@@ -100,7 +100,7 @@ export function BookingDrawer({
 
       <aside
         role="dialog"
-        aria-label={`${isSession ? "Cita" : "Bloqueo"}: ${bookingTitle(b)}`}
+        aria-label={isSession ? bookingTitle(b) : `Bloqueo: ${bookingTitle(b)}`}
         className="fixed inset-y-0 right-0 z-50 flex w-[min(400px,94vw)] flex-col border-l bg-popover shadow-pop lg:static lg:z-auto lg:w-[360px] lg:shrink-0 lg:shadow-none"
       >
         <header className="flex items-center justify-between border-b px-4 py-3">
@@ -129,6 +129,10 @@ export function BookingDrawer({
                 >
                   {bookingTitle(b)}
                 </p>
+                {/* Un título escrito a mano no dice con quién es la cita. */}
+                {isSession && b.titulo && b.contact && (
+                  <p className="mt-0.5 text-sm font-medium">{b.contact.name}</p>
+                )}
                 {first && last && (
                   <p className="mt-0.5 text-sm text-text-2 first-letter:uppercase">
                     {longDayLabel(first.day)} · {hhmm(first.startMin)} – {hhmm(last.endMin)}
@@ -138,6 +142,9 @@ export function BookingDrawer({
                 <p className="text-xs text-text-3">
                   {b.durationMinutes} min · {timezone}
                 </p>
+                {isSession && b.sede && (
+                  <p className="mt-1 text-sm text-text-2">Sede: {b.sede.nombre}</p>
+                )}
               </div>
             </div>
 

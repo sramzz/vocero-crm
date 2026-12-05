@@ -12,11 +12,15 @@
  *
  * Uso: node --env-file=.env scripts/e2e-recordatorios.mjs
  *      (pnpm test:e2e:recordatorios)
+ * Con CAPTURAS_DIR=<carpeta> guarda capturas de las pantallas (claro, oscuro y
+ * 390 px de ancho) para revisarlas a ojo.
  * Requiere: app local viva con AGENDA=on, WA_MOCK_ENABLED=true,
  * META_GRAPH_BASE_URL → wa-mock, GOOGLE_CAL_BASE_URL y GOOGLE_OAUTH_BASE_URL →
  * google-mock, BD local migrada y Playwright
  * (PLAYWRIGHT_CHROMIUM_EXECUTABLE opcional).
  */
+import { mkdirSync } from "node:fs";
+import path from "node:path";
 import { chromium } from "playwright";
 import postgres from "postgres";
 
@@ -203,8 +207,9 @@ const detalle = async (id, quien = req) => (await api(`/api/bookings/${id}`, {},
  * La organización B de control (patrón de e2e-bajas): una cuenta creada en A y
  * movida por SQL a una organización nueva con una sola sede. Se borra al salir.
  */
-async function crearOrganizacionDeControl() {
-  const email = `bea-070-${CORRIDA}@vocero.test`;
+async function crearOrganizacionDeControl(etiqueta = "api") {
+  const marca = `${etiqueta}_${CORRIDA}`;
+  const email = `bea-070-${etiqueta}-${CORRIDA}@vocero.test`;
   const password = "password-e2e-123";
   const alta = await api("/api/settings/team", {
     method: "POST",
@@ -213,13 +218,13 @@ async function crearOrganizacionDeControl() {
   if (alta.status !== 201) throw new Error(`no se creó la cuenta de B: ${alta.status}`);
   const [miembro] = await sql`
     SELECT m.id, m.user_id FROM member m JOIN "user" u ON u.id = m.user_id WHERE u.email = ${email}`;
-  const b = { orgId: `org_b_070_${CORRIDA}`, sedeId: `sede_b_070_${CORRIDA}`, userId: miembro.user_id, ctx: null };
+  const b = { orgId: `org_b_070_${marca}`, sedeId: `sede_b_070_${marca}`, userId: miembro.user_id, ctx: null };
   try {
-    await sql`INSERT INTO organization (id, name, slug) VALUES (${b.orgId}, 'Control B', ${`control-b-070-${CORRIDA}`})`;
+    await sql`INSERT INTO organization (id, name, slug) VALUES (${b.orgId}, 'Control B', ${`control-b-070-${etiqueta}-${CORRIDA}`})`;
     await sql`INSERT INTO sede (id, organization_id, nombre, predeterminada) VALUES (${b.sedeId}, ${b.orgId}, 'Sur B', true)`;
     await sql`UPDATE member SET organization_id = ${b.orgId} WHERE id = ${miembro.id}`;
     await sql`INSERT INTO pipeline_stage (id, organization_id, name, position, kind)
-      VALUES (${`stage_b_070_${CORRIDA}`}, ${b.orgId}, 'Nuevo', 0, 'open')`;
+      VALUES (${`stage_b_070_${marca}`}, ${b.orgId}, 'Nuevo', 0, 'open')`;
     b.ctx = await nuevaSesion(71);
     const entra = await api("/api/auth/sign-in/email", { method: "POST", body: { email, password } }, b.ctx.request);
     if (entra.status !== 200) throw new Error(`no entró el propietario de B: ${entra.status}`);
@@ -231,6 +236,8 @@ async function crearOrganizacionDeControl() {
 }
 async function borrarOrganizacionDeControl(b) {
   await b.ctx?.close();
+  // El historial de trabajo de sus hilos apunta al miembro sin borrado en cascada.
+  await sql`DELETE FROM evento_trabajo WHERE organization_id = ${b.orgId}`;
   await sql`DELETE FROM organization WHERE id = ${b.orgId}`;
   await sql`DELETE FROM "user" WHERE id = ${b.userId}`;
 }
@@ -254,6 +261,20 @@ async function tomarHiloDeAna() {
   return r;
 }
 
+/** El hilo de Ana puede estar en cualquier sede: aquí se pone en Centro a propósito y el propietario lo toma. */
+async function ponerHiloDeAnaEnCentro() {
+  if ((await hiloDeAna())?.tramo?.sedeId !== sedes.centro) {
+    const traslado = await api(`/api/conversations/${conversationId}/sede`, {
+      method: "POST",
+      body: { tramoId: (await hiloDeAna())?.tramo?.id, sedeId: sedes.centro, nota: "070: Ana se atiende en Centro" },
+    });
+    if (traslado.status !== 200) throw new Error(`no se movió el hilo de Ana: ${traslado.status} ${JSON.stringify(traslado.json)}`);
+  }
+  ok("el hilo de Ana queda en Centro", (await hiloDeAna())?.tramo?.sedeId === sedes.centro);
+  const tomado = (await hiloDeAna())?.trabajo?.propio ? { status: 200 } : await tomarHiloDeAna();
+  ok("el propietario tiene el hilo de Ana a su cargo", tomado.status === 200, `status=${tomado.status} ${JSON.stringify(tomado.json)}`);
+}
+
 async function seccionSede() {
   console.log("== 070: sede en la API y en el título ==");
   /** Citas de A creadas aquí: se cancelan al salir para no gastar la agenda ni dejar recordatorios. */
@@ -268,15 +289,7 @@ async function seccionSede() {
   };
   let b = null;
   try {
-    // El hilo de Ana puede estar en «Sede principal»: aquí se pone en Centro a propósito.
-    const traslado = await api(`/api/conversations/${conversationId}/sede`, {
-      method: "POST",
-      body: { tramoId: (await hiloDeAna())?.tramo?.id, sedeId: sedes.centro, nota: "070: Ana se atiende en Centro" },
-    });
-    ok("el hilo de Ana queda en Centro", traslado.status === 200 && (await hiloDeAna())?.tramo?.sedeId === sedes.centro,
-      `status=${traslado.status} ${JSON.stringify(traslado.json)}`);
-    const tomado = await tomarHiloDeAna();
-    ok("el propietario toma el hilo de Ana", tomado.status === 200, `status=${tomado.status} ${JSON.stringify(tomado.json)}`);
+    await ponerHiloDeAnaEnCentro();
 
     const opciones = (await api("/api/calendar/availability")).json?.opciones;
     const ofrecidas = opciones?.sedes ?? [];
@@ -384,10 +397,260 @@ async function seccionSede() {
   }
 }
 
+/** Carpeta de las capturas de revisión; sin `CAPTURAS_DIR` no se guarda ninguna. */
+const CAPTURAS = process.env.CAPTURAS_DIR ? path.resolve(process.env.CAPTURAS_DIR) : null;
+const ESCRITORIO = { width: 1440, height: 900 };
+const TELEFONO = { width: 390, height: 844 };
+
+/** La pantalla tal como está, en claro, en oscuro y a 390 px de ancho; deja la página como estaba. */
+async function capturar(pagina, nombre) {
+  if (!CAPTURAS) return;
+  mkdirSync(CAPTURAS, { recursive: true });
+  const tema = await pagina.evaluate(() => document.documentElement.getAttribute("data-theme"));
+  // El tema se cambia sobre la página ya pintada: no se pierde el diálogo ni la cita abierta.
+  const pintar = (valor) => pagina.evaluate((t) => document.documentElement.setAttribute("data-theme", t), valor);
+  const foto = async (sufijo) => {
+    await sleep(350);
+    await pagina.screenshot({ path: path.join(CAPTURAS, `${nombre}-${sufijo}.png`), animations: "disabled" });
+  };
+  await pintar("light");
+  await foto("claro");
+  await pintar("dark");
+  await foto("oscuro");
+  await pintar("light");
+  await pagina.setViewportSize(TELEFONO);
+  await foto("390");
+  await pintar("dark");
+  await foto("390-oscuro");
+  await pagina.setViewportSize(ESCRITORIO);
+  await pintar(tema ?? "light");
+}
+
+/** Abre el hilo de un contacto y su diálogo «Agendar cita», ya con la disponibilidad leída. */
+async function abrirDialogoAgendar(pagina, contacto) {
+  await pagina.goto(`${BASE}/inbox?contact=${contacto}`, { waitUntil: "domcontentloaded", timeout: 90000 });
+  const dialogo = pagina.getByRole("dialog", { name: "Agendar cita" });
+  // Antes de hidratar, el clic no abre nada: se repite hasta que el diálogo aparece.
+  const abierto = await until(async () => {
+    if (await dialogo.isVisible()) return true;
+    await pagina.getByRole("button", { name: "Agendar cita", exact: true }).first().click({ timeout: 2000 });
+    return dialogo.isVisible();
+  }, 90000);
+  if (!abierto) throw new Error("no se abrió el diálogo «Agendar cita»");
+  await dialogo.getByRole("group", { name: "Horarios libres" }).waitFor({ timeout: 60000 });
+  return dialogo;
+}
+
+/** Elige el hueco en el diálogo, confirma y devuelve lo que se envió y lo que respondió el servidor. */
+async function confirmarEnDialogo(pagina, dialogo, hueco) {
+  await dialogo.locator(`[data-day="${hueco.dayIso}"]`).click();
+  await dialogo.locator(`[data-start="${hueco.startUtc}"]`).click();
+  const [respuesta] = await Promise.all([
+    pagina.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/bookings",
+      { timeout: 60000 }),
+    dialogo.getByRole("button", { name: "Confirmar cita" }).click(),
+  ]);
+  const enviado = respuesta.request().postDataJSON();
+  const recibido = await respuesta.json().catch(() => null);
+  return { enviado, status: respuesta.status(), id: recibido?.booking?.id ?? null };
+}
+
+/** Abre Citas en la vista pedida, en el día de la cita. */
+async function abrirCitas(pagina, vista, dia) {
+  const url = vista === "lista" ? `vista=lista&desde=${dia}&hasta=${dia}` : `vista=${vista}&fecha=${dia}`;
+  await pagina.goto(`${BASE}/bookings?${url}`, { waitUntil: "domcontentloaded", timeout: 90000 });
+}
+const seVe = (locator, ms = 30000) => locator.first().waitFor({ timeout: ms }).then(() => true, () => false);
+
+async function seccionSedeUI() {
+  console.log("== 070: sede en Agendar y en Citas (UI) ==");
+  const creadas = [];
+  const pagina = await ctx.newPage();
+  let b = null;
+  try {
+    await ponerHiloDeAnaEnCentro();
+    const google = await api("/api/settings/google", {
+      method: "PUT",
+      body: { clientId: "cliente-prueba", clientSecret: "secreto-prueba", refreshToken: "refresco-prueba" },
+    });
+    // Con Google el diálogo tiene el campo del título, cuyo ejemplo nombra la sede elegida.
+    const conGoogle = await api("/api/calendar/settings", { method: "PUT", body: { connector: "google" } });
+    ok("el conector queda en Google para ver el título del evento", google.status === 200 && conGoogle.status === 200,
+      `google=${google.status} ajustes=${conGoogle.status}`);
+    const activas = (await api("/api/calendar/availability")).json?.opciones?.sedes ?? [];
+    const [h1, h2, h3, h4] = await huecos();
+    if (!h4) throw new Error("no hay cuatro huecos libres para la sección de UI de sede");
+
+    console.log("-- Agendar desde el hilo, eligiendo Norte");
+    let dialogo = await abrirDialogoAgendar(pagina, contactId);
+    let selector = dialogo.getByLabel("Sede", { exact: true });
+    ok("con varias sedes aparece el selector «Sede»", await seVe(selector, 10000));
+    const textos = (await selector.locator("option").allTextContents()).map((t) => t.trim());
+    ok("la primera opción es «Automática (la del chat)» y luego va cada sede",
+      textos[0] === "Automática (la del chat)" &&
+        JSON.stringify(textos.slice(1)) === JSON.stringify(activas.map((s) => s.nombre)),
+      JSON.stringify(textos));
+    ok("el selector empieza en «Automática»", (await selector.inputValue()) === "");
+    const titulo = dialogo.getByLabel("Título del evento");
+    ok("sin elegir sede, el ejemplo del título no nombra ninguna",
+      (await titulo.getAttribute("placeholder")) === `Cita — ${ANA.nombre}`, await titulo.getAttribute("placeholder"));
+    await selector.selectOption({ label: "Norte" });
+    ok("con Norte elegida, el ejemplo del título termina en « · Norte»",
+      (await titulo.getAttribute("placeholder")) === `Cita — ${ANA.nombre} · Norte`, await titulo.getAttribute("placeholder"));
+    await dialogo.locator(`[data-day="${h1.dayIso}"]`).click();
+    await dialogo.locator(`[data-start="${h1.startUtc}"]`).click();
+    await selector.scrollIntoViewIfNeeded();
+    await capturar(pagina, "v03-agendar-sede");
+    const enNorte = await confirmarEnDialogo(pagina, dialogo, h1);
+    if (enNorte.id) creadas.push(enNorte.id);
+    ok("la reserva se envía con la sede Norte", enNorte.status === 201 && enNorte.enviado?.sedeId === sedes.norte,
+      `status=${enNorte.status} ${JSON.stringify(enNorte.enviado)}`);
+    await dialogo.getByRole("button", { name: "Cerrar" }).click();
+
+    console.log("-- Citas: grilla, mes, lista y detalle");
+    const tituloNorte = `Cita — ${ANA.nombre} · Norte`;
+    /** Lo que Citas le pide al servidor: la sede llega con las citas, sin llamadas aparte. */
+    const pedidos = [];
+    const anotar = (r) => {
+      const u = new URL(r.url());
+      if (u.pathname.startsWith("/api/")) pedidos.push(u.pathname);
+    };
+    pagina.on("request", anotar);
+    await abrirCitas(pagina, "semana", h1.dayIso);
+    const evento = pagina.locator(`button[aria-label^="${tituloNorte}, ${h1.time} a "]`);
+    ok("la grilla muestra «Cita — Ana Pérez · Norte»",
+      (await seVe(evento)) && (await evento.first().innerText()).includes(tituloNorte));
+    await capturar(pagina, "v03-citas-semana");
+    await evento.first().click();
+    let panel = pagina.getByRole("dialog", { name: tituloNorte });
+    ok("el detalle se titula «Cita — Ana Pérez · Norte»",
+      (await seVe(panel)) && (await panel.getByText(tituloNorte, { exact: true }).count()) === 1);
+    ok("el detalle agrega la línea «Sede: Norte»", (await panel.getByText("Sede: Norte", { exact: true }).count()) === 1);
+    await capturar(pagina, "v03-citas-detalle");
+    for (const vista of ["dia", "mes", "lista"]) {
+      await abrirCitas(pagina, vista, h1.dayIso);
+      const enVista = vista === "dia"
+        ? pagina.locator(`button[aria-label^="${tituloNorte}, "]`)
+        : pagina.getByRole("button").filter({ hasText: tituloNorte });
+      // En el mes caben tres citas por día: si hay más, la de Norte se ve al abrir el día.
+      ok(`la vista ${vista} muestra el título con la sede`, await seVe(enVista));
+      await capturar(pagina, `v03-citas-${vista}`);
+    }
+    pagina.off("request", anotar);
+    ok("Citas no le pide al servidor las sedes ni la disponibilidad",
+      pedidos.includes("/api/bookings") && !pedidos.some((p) => /sede|availability/.test(p)),
+      JSON.stringify([...new Set(pedidos)]));
+
+    console.log("-- Agendar con «Automática»");
+    dialogo = await abrirDialogoAgendar(pagina, contactId);
+    selector = dialogo.getByLabel("Sede", { exact: true });
+    ok("el diálogo vuelve a empezar en «Automática»", (await selector.inputValue()) === "");
+    await selector.selectOption({ label: "Norte" });
+    await selector.selectOption({ label: "Automática (la del chat)" });
+    ok("al volver a «Automática» el ejemplo del título deja de nombrar sede",
+      (await dialogo.getByLabel("Título del evento").getAttribute("placeholder")) === `Cita — ${ANA.nombre}`);
+    const automatica = await confirmarEnDialogo(pagina, dialogo, h2);
+    if (automatica.id) creadas.push(automatica.id);
+    ok("«Automática» no envía sedeId", automatica.status === 201 && !("sedeId" in (automatica.enviado ?? { sedeId: 1 })),
+      `status=${automatica.status} ${JSON.stringify(automatica.enviado)}`);
+    const citaChat = await detalle(automatica.id);
+    ok("y la cita toma la sede del chat (Centro)",
+      citaChat?.sede?.id === sedes.centro && citaChat.tituloMostrado === `Cita — ${ANA.nombre} · Centro`,
+      `${JSON.stringify(citaChat?.sede)} ${citaChat?.tituloMostrado}`);
+    await abrirCitas(pagina, "dia", h2.dayIso);
+    ok("la grilla la muestra con « · Centro»",
+      await seVe(pagina.locator(`button[aria-label^="Cita — ${ANA.nombre} · Centro, ${h2.time} a "]`)));
+
+    console.log("-- Título escrito a mano y bloqueo");
+    const escrita = await api("/api/bookings", {
+      method: "POST",
+      body: { kind: "session", contactId, conversationId, startUtc: h3.startUtc, sedeId: sedes.norte,
+        title: "Control", includeGoogleMeet: false },
+    });
+    if (escrita.json?.booking?.id) creadas.push(escrita.json.booking.id);
+    await abrirCitas(pagina, "dia", h3.dayIso);
+    await pagina.locator(`button[aria-label^="Control · Norte, ${h3.time} a "]`).first().click({ timeout: 30000 });
+    panel = pagina.getByRole("dialog", { name: "Control · Norte" });
+    ok("con título escrito, el detalle sigue diciendo con quién es",
+      (await seVe(panel)) && (await panel.getByText(ANA.nombre, { exact: true }).count()) === 1);
+    await capturar(pagina, "v03-citas-titulo-escrito");
+
+    const nota = `Bloqueo 070 ${CORRIDA}`;
+    const bloqueo = await api("/api/bookings", {
+      method: "POST",
+      body: { kind: "block", startUtc: h4.startUtc, durationMinutes: 30, notes: nota },
+    });
+    if (bloqueo.json?.booking?.id) creadas.push(bloqueo.json.booking.id);
+    await abrirCitas(pagina, "dia", h4.dayIso);
+    const rayado = pagina.locator(`button[aria-label^="${nota}, ${h4.time} a "]`);
+    ok("un bloqueo conserva su etiqueta (su nota)", await seVe(rayado));
+    await rayado.first().click();
+    panel = pagina.getByRole("dialog", { name: `Bloqueo: ${nota}` });
+    ok("y su detalle no habla de sede", (await seVe(panel)) && (await panel.getByText(/^Sede:/).count()) === 0);
+
+    console.log("-- Organización de una sola sede");
+    b = await crearOrganizacionDeControl("ui");
+    const comoB = b.ctx.request;
+    const pnB = `PN-E2E-070-B-${CORRIDA}`;
+    const waB = await api("/api/settings/whatsapp",
+      { method: "PUT", body: { wabaId: `WABA-E2E-070-B-${CORRIDA}`, phoneNumberId: pnB, token: "tok-e2e-b" } }, comoB);
+    const agendaB = await api("/api/calendar/settings", {
+      method: "PUT",
+      body: {
+        timezone: TZ_NEGOCIO,
+        weeklyHours: Object.fromEntries(["mon", "tue", "wed", "thu", "fri"].map((d) => [d, [{ start: "09:00", end: "18:00" }]])),
+        slotMinutes: 30,
+        minNoticeHours: 0,
+        maxDaysAhead: 14,
+        connector: "google",
+      },
+    }, comoB);
+    const googleB = await api("/api/settings/google",
+      { method: "PUT", body: { clientId: "cliente-prueba", clientSecret: "secreto-prueba", refreshToken: "refresco-prueba" } }, comoB);
+    const entrante = await api("/api/dev/wa-mock/inbound", {
+      method: "POST",
+      body: { phoneNumberId: pnB, from: "573000000003", name: "Beto Control", text: "Hola", waMessageId: `wamid.e2e.070.b.${CORRIDA}` },
+    });
+    let hiloB = null;
+    await until(async () => {
+      hiloB = (await api("/api/conversations", {}, comoB)).json?.conversations?.[0] ?? null;
+      return hiloB?.tramo;
+    });
+    const tomadoB = await api(`/api/conversations/${hiloB?.id}/trabajo`,
+      { method: "POST", body: { accion: "asumir", version: hiloB?.trabajo?.version ?? 0 } }, comoB);
+    ok("B tiene un hilo a su cargo",
+      [waB.status, agendaB.status, googleB.status, entrante.status, tomadoB.status].every((s) => s === 200),
+      `wa=${waB.status} agenda=${agendaB.status} google=${googleB.status} entrante=${entrante.status} asumir=${tomadoB.status} ${JSON.stringify(tomadoB.json)}`);
+    const paginaB = await b.ctx.newPage();
+    const [huecoB] = await huecos(comoB);
+    const dialogoB = await abrirDialogoAgendar(paginaB, hiloB?.contact.id);
+    await dialogoB.getByLabel("Título del evento").waitFor({ timeout: 30000 });
+    ok("con una sola sede no aparece el selector", (await dialogoB.getByLabel("Sede", { exact: true }).count()) === 0);
+    ok("y el ejemplo del título no cambia",
+      (await dialogoB.getByLabel("Título del evento").getAttribute("placeholder")) === "Cita — Beto Control");
+    await capturar(paginaB, "v03-agendar-una-sede");
+    const reservaB = await confirmarEnDialogo(paginaB, dialogoB, huecoB);
+    ok("B agenda sin enviar sedeId", reservaB.status === 201 && !("sedeId" in (reservaB.enviado ?? { sedeId: 1 })),
+      `status=${reservaB.status} ${JSON.stringify(reservaB.enviado)}`);
+    await abrirCitas(paginaB, "dia", huecoB.dayIso);
+    const eventoB = paginaB.locator(`button[aria-label^="Cita — Beto Control, ${huecoB.time} a "]`);
+    ok("en Citas de B el título no cambia", await seVe(eventoB));
+  } finally {
+    await pagina.close();
+    for (const id of creadas) {
+      const r = await api(`/api/bookings/${id}`, { method: "PATCH", body: { action: "cancel" } });
+      if (r.status !== 200) ok(`se cancela la cita de prueba ${id}`, false, `status=${r.status}`);
+    }
+    await api("/api/calendar/settings", { method: "PUT", body: { connector: "enlace-fijo" } });
+    if (b) await borrarOrganizacionDeControl(b);
+  }
+}
+
 async function main() {
   if (!(await seccionPreparacion())) return;
   // Cada tarea de la 070 agrega aquí su `await seccionX();`, en orden.
   await seccionSede();
+  await seccionSedeUI();
 }
 
 try {

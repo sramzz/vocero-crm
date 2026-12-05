@@ -17,10 +17,13 @@ export function statusLabel(b: Booking): string {
   return STATUS_LABEL[b.status];
 }
 
-/** Lo que se lee en la rejilla: el contacto o, en un bloqueo, su nota. */
+/**
+ * Lo que se lee en la rejilla. En una cita, el título que arma el servidor
+ * (070: el mismo del evento de Calendar, con su sede); en un bloqueo, su nota.
+ */
 export function bookingTitle(b: Booking): string {
   if (b.kind === "block") return b.notes?.trim() || "Bloqueo";
-  return b.contact?.name.trim() || "Sin contacto";
+  return b.tituloMostrado;
 }
 
 /**

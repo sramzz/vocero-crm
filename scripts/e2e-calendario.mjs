@@ -323,8 +323,8 @@ async function main() {
     if (u.includes("/api/bookings?from=")) conteo.rango++;
   });
   await page.goto(`${BASE}/bookings?vista=semana&fecha=${D}`, { waitUntil: "domcontentloaded", timeout: 60000 });
-  const titulo10 = `Lead calendario, ${s10.time} a `;
-  const evento10 = page.locator(`[aria-label^="${titulo10}"]`);
+  // 070: la cita se nombra con su título; con más de una sede activa lleva « · Sede».
+  const evento10 = page.locator(`[aria-label^="Cita — Lead calendario"][aria-label*=", ${s10.time} a "]`);
   ok("la semana pinta la cita", await until(async () => (await evento10.count()) === 1, 45000), `count=${await evento10.count()}`);
   ok("la URL dice vista y fecha", page.url().includes(`vista=semana&fecha=${D}`), page.url());
 
@@ -376,7 +376,7 @@ async function main() {
   const antesDeAbrir = conteo.availability;
   const antesDeAbrirOk = conteo.availabilityOk;
   await evento10.first().click();
-  const panel = page.getByRole("dialog", { name: "Cita: Lead calendario" });
+  const panel = page.getByRole("dialog", { name: "Cita — Lead calendario" });
   ok("tocar la cita abre su panel", await until(async () => panel.isVisible(), 5000));
   const abrir = panel.getByRole("link", { name: "Abrir conversación" });
   ok("«Abrir conversación» lleva a su hilo", (await abrir.getAttribute("href")) === `/inbox?contact=${conv.contact.id}`, await abrir.getAttribute("href"));
@@ -550,7 +550,7 @@ async function probarEnlaceTardio(page) {
   const fecha = dayIn((await detalle()).json?.booking?.scheduledAtUtc);
   await page.goto(`${BASE}/bookings?vista=dia&fecha=${fecha}`);
   await page.getByRole("button", { name: new RegExp(contacto) }).click();
-  const panel = page.getByRole("dialog", { name: `Cita: ${contacto}` });
+  const panel = page.getByRole("dialog", { name: `Cita — ${contacto}` });
   await panel.getByText("Enlace pendiente", { exact: true }).waitFor();
   ok("la agenda visible indica que solo el responsable puede reintentar",
     (await panel.getByRole("button", { name: "Reintentar enlace" }).count()) === 0 &&
