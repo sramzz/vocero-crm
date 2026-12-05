@@ -126,7 +126,9 @@ Corre antes de la organización B.
    la rechaza. `PUT {nombreRespaldo}` ⇒ 200 y la elección se conserva.
 2. Meta rechaza también `recordatorio_cita`. `PUT {activos: false}` ⇒ 200.
 3. `PUT {activos: true}` ⇒ 422 `plantilla_no_aprobada`.
-4. Elegir como reprogramación una plantilla pendiente ⇒ 422
+4. `cita_reprogramada` pendiente como reprogramación: sin todas sus variables
+   ⇒ 422 `variables_incompletas`; completa ⇒ 200 y queda elegida con su mapeo.
+   Meta la rechaza y se quita; volver a elegirla ⇒ 422
    `plantilla_no_aprobada`.
 5. `recordatorio_cita` vuelve a quedar aprobada.
 
@@ -243,20 +245,25 @@ La tarjeta **«Recordatorios y avisos»**, como propietario. El arnés empieza s
 las tres plantillas sugeridas (ni en la base ni en el wa-mock) y sin ajustes.
 
 1. `GET /api/calendar/recordatorios` trae `negocio`, el nombre que usa la vista
-   previa.
+   previa. Si la primera lectura al abrir llega tarde (en desarrollo React pide
+   dos veces), no pisa lo que ya se está escribiendo.
 2. Recién abierta: apagada, con 1 semana, 1 día y 1 hora; el interruptor no se
    deja encender y debajo dice «Elige la plantilla en Ajustes → Agenda →
-   Recordatorios».
+   Recordatorios». Con WhatsApp desconectado, «Crear plantilla sugerida» dice
+   en su bloque «Conecta tu número de WhatsApp primero» y el resto del
+   formulario sigue como estaba; el guion vuelve a conectar.
 3. «Crear plantilla sugerida» en **Recordatorio**, **Cancelación** y
    **Reprogramación** crea las de plan §7 (utilidad, español, un ejemplo por
    variable) y quedan elegidas, con las variables asignadas y «Pendiente de
    Meta»; la lista dice «(pendiente de Meta)» y la vista previa las llena con
    una cita de ejemplo. Sigue sin dejarse encender: «La plantilla
    «recordatorio_cita» aún no está aprobada por Meta».
-4. Guardar mientras Meta revisa guarda lo demás (el nombre de respaldo) sin
-   tropezar: no manda las pendientes, dice cuáles quedaron sin guardar y las
-   deja elegidas en la pantalla.
-5. Meta las aprueba y «Actualizar estado» las trae aprobadas: ya se deja
+4. Guardar mientras Meta revisa guarda las tres pendientes con su mapeo. Al
+   recargar siguen elegidas, cada bloque dice «Meta aún la revisa. Puedes
+   guardarla ya: no se envía hasta que la apruebe.» y tampoco se deja encender.
+5. Si «Actualizar estado» no puede releer las plantillas, el bloque dice «No se
+   pudieron leer las plantillas: vuelve a intentarlo». Meta las aprueba y
+   «Actualizar estado» las trae aprobadas: el error se va y ya se deja
    encender.
 6. La lista queda en **«2 días, 3 horas»**. Con 5 recordatorios no deja agregar
    el sexto («Máximo 5 recordatorios»).
@@ -266,8 +273,10 @@ las tres plantillas sugeridas (ni en la base ni en el wa-mock) y sin ajustes.
 8. Encender y **Guardar** ⇒ el cliente no manda `vigentesDesde`. Al recargar,
    persisten el interruptor, la lista, las tres plantillas con su mapeo, el
    nombre de respaldo y la dirección. A 390 px nada se sale por los lados.
-9. Quitar la plantilla de reprogramación ofrece **«Usar plantilla sugerida»**,
-   no crearla otra vez. «Fecha anterior» solo se ofrece en la reprogramación.
+9. Encendidos y con la plantilla sana, dejar una variable sin asignar dice
+   solo qué falta, sin «En pausa». Quitar la plantilla de reprogramación ofrece
+   **«Usar plantilla sugerida»**, no crearla otra vez. «Fecha anterior» solo se
+   ofrece en la reprogramación.
 10. Una variable sin asignar ⇒ 422 «Faltan variables por asignar en la
     plantilla «cita_cancelada»», y lo escrito sigue en la pantalla.
 11. Meta rechaza la de recordatorio: la tarjeta dice «En pausa: …» y **apagar se

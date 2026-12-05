@@ -127,12 +127,14 @@ export type TipoEnvio = "recordatorio" | "cancelacion" | "reprogramacion";
 export const CAMPOS_DE_TIPO: Record<TipoEnvio, { plantilla: string; variables: string }>; // campos de AjustesRecordatorios de cada tipo
 export const ELIGE_PLANTILLA: string;
 export type FalloDePlantilla = { code: "plantilla_no_aprobada" | "variables_incompletas" | "variable_invalida"; message: string };
-export function revisarPlantilla(plantilla: { name: string; status: string; body: string }, variables: VariableCita[]): FalloDePlantilla | null;
+export type Exigencia = { admitePendiente?: boolean }; // dejar elegida una plantilla también con Meta revisándola; sin ella, la de enviar
+export function revisarPlantilla(plantilla: { name: string; status: string; body: string }, variables: VariableCita[], exigencia?: Exigencia): FalloDePlantilla | null;
 export function revisarVariables(variables: VariableCita[], tipo: TipoEnvio): FalloDePlantilla | null;
-export function motivoPlantillaNoLista(plantilla: { name: string; status: string; body: string } | undefined, variables: VariableCita[], tipo: TipoEnvio): string | null; // el texto de `plantillaLista`; lo usan servidor y pantalla
+export function motivoPlantillaNoLista(plantilla: { name: string; status: string; body: string } | undefined, variables: VariableCita[], tipo: TipoEnvio, exigencia?: Exigencia): string | null; // sin exigencia, el texto de `plantillaLista`; lo usan servidor y pantalla
 
 // src/lib/recordatorios-formulario.ts — pura, lo de la pantalla de Ajustes: lista editable,
-// plantillas sugeridas (§7), vista previa y `cuerpoDeGuardado` (qué viaja en el PUT)
+// plantillas sugeridas (§7), vista previa, `estadoDelInterruptor` (bloqueo y avisos) y
+// `cuerpoDeGuardado` (qué viaja en el PUT)
 
 // src/server/recordatorios/tipos.ts
 export type { TipoEnvio };                                       // la de `src/lib/recordatorios.ts`
@@ -166,7 +168,7 @@ export function clasificarFalloEnvio(err: unknown): "reintentar" | "fallido" | "
 export type AjustesRecordatorios = { activos: boolean; minutos: number[]; vigentesDesde: Date | null; plantillaRecordatorioId: string | null; variablesRecordatorio: VariableCita[]; plantillaCancelacionId: string | null; variablesCancelacion: VariableCita[]; plantillaReprogramacionId: string | null; variablesReprogramacion: VariableCita[]; nombreRespaldo: string; ubicacionPorDefecto: string | null };
 export class AjustesRecordatoriosError extends Error { code: "minutos_invalidos" | "plantilla_requerida" | "plantilla_no_aprobada" | "variables_incompletas" | "variable_invalida" }
 export async function leerAjustesRecordatorios(organizationId: string): Promise<AjustesRecordatorios>;
-export async function nombreDelNegocio(organizationId: string): Promise<string>;
+export async function nombreDelNegocio(organizationId: string): Promise<string>; // el `{{negocio}}` del envío y de la vista previa
 export async function guardarAjustesRecordatorios(organizationId: string, cambios: Partial<Omit<AjustesRecordatorios, "vigentesDesde">>, ahora?: Date): Promise<AjustesRecordatorios>;
 export async function plantillaLista(organizationId: string, plantillaId: string | null, variables: VariableCita[], tipo: TipoEnvio): Promise<{ ok: true; template: typeof schema.template.$inferSelect } | { ok: false; motivo: string }>;
 
@@ -220,7 +222,7 @@ Reglas de los núcleos:
 - `filasDeEstado`: `minutos` es la lista que la cita espera (`enviosDeCita` pasa `[]` si no es `session`, `agendada` y real). Con los recordatorios encendidos, el detalle anticipa lo que el barrido hará con lo que aún está por salir (sin fila, o en un `reintentar` que todavía se retomaría): `impedimentoDeCita` ⇒ `no_se_enviara` con ese motivo; si no, plantilla no lista ⇒ `en_pausa` con el motivo de `plantillaLista`; si no, `pendiente` (o el `reintentar`). Apagados no se deduce ninguna fila por antelación: solo salen las de `envio_cita` (recordatorios del horario actual y avisos), y un `reintentar` ya no se retoma (`sin_reintento`) porque al encender la lista vuelve a regir desde ese momento. El detalle lo dice una sola vez: «Los recordatorios están apagados». La línea «Los recordatorios están apagados» la pone el componente solo en una cita `agendada`, real y futura.
 - `elegirSede`: `explicita` no vacía ⇒ ella si está en `activas`, si no `"invalida"`. Sin explícita ⇒ la primera de `sedeDelHilo`, `sedeDelContacto` que esté en `activas`; luego `predeterminada`; luego `null`.
 - `verificarCitaParaEnvio`: `cita_cambio` si `isTest`, si `scheduledAt` ≠ `clave.horario` (comparar `getTime()`), o si el estado no es el esperado: `agendada` para `recordatorio` y `reprogramacion`, `cancelada` para `cancelacion`.
-- `validarAjustes(a, plantillas, antes)`: `minutos` con `validarMinutos` ⇒ `minutos_invalidos`, siempre. Apagar (`antes.activos` y `!a.activos`) no revisa ninguna plantilla: apagar nunca falla por una. En los demás guardados, la plantilla de un tipo y su mapeo se revisan solo si el guardado cambia la elegida o el mapeo o, la de recordatorio, si enciende (`activos` de `false` a `true`). Al revisarla: la de recordatorio sin elegir y con `activos` ⇒ `plantilla_requerida`; la elegida debe existir y estar `approved` ⇒ `plantilla_no_aprobada`, y tener tantas variables como `countVariables(body)` ⇒ `variables_incompletas`; `fecha_anterior`/`hora_anterior` fuera de la plantilla de reprogramación ⇒ `variable_invalida`. Lo que el guardado no toca no se vuelve a validar (que Meta rechace después una plantilla elegida no frena otros cambios): el envío ya consulta `plantillaLista`.
+- `validarAjustes(a, plantillas, antes)`: `minutos` con `validarMinutos` ⇒ `minutos_invalidos`, siempre. Apagar (`antes.activos` y `!a.activos`) no revisa ninguna plantilla: apagar nunca falla por una. En los demás guardados, la plantilla de un tipo y su mapeo se revisan solo si el guardado cambia la elegida o el mapeo o, la de recordatorio, si enciende (`activos` de `false` a `true`). Al revisarla: la de recordatorio sin elegir y con `activos` ⇒ `plantilla_requerida`; la elegida debe existir y estar `approved` o `pending` (la que Meta aún revisa se guarda con su mapeo) ⇒ si no, `plantilla_no_aprobada`; encender exige además la de recordatorio `approved` ⇒ si no, `plantilla_no_aprobada`; tiene que tener tantas variables como `countVariables(body)` ⇒ `variables_incompletas`; `fecha_anterior`/`hora_anterior` fuera de la plantilla de reprogramación ⇒ `variable_invalida`. Lo que el guardado no toca no se vuelve a validar (que Meta rechace después una plantilla elegida no frena otros cambios): el envío ya consulta `plantillaLista`, que solo admite `approved`.
 - `nuevoVigentesDesde`: apagado ⇒ conserva el anterior; pasa de apagado a encendido ⇒ `ahora`; encendido y cambia `normalizarMinutos(minutos)` ⇒ `ahora`; si no, conserva.
 - `enviarEnvio`, dentro del candado y después de `verificarCitaParaEnvio`: solo en un recordatorio, `booking.sin_recordatorios` ⇒ `omitido / cita_sin_recordatorios` y si no `contact.sin_recordatorios` ⇒ `omitido / contacto_sin_recordatorios` (los avisos no miran estas bajas); en todo envío, contacto sin teléfono ni BSUID ⇒ `omitido / sin_identidad`, sin llamar a Meta.
 - `disponibilidad`, en este orden: `isTest` ⇒ «Cita del Laboratorio: no se avisa por WhatsApp»; plantilla no lista ⇒ su `motivo`; sin conversación ⇒ «La cita no tiene conversación»; canal ≠ `whatsapp` ⇒ «El paciente no está en WhatsApp»; si no, disponible.
@@ -277,7 +279,7 @@ Los avisos (`cancelacion`, `reprogramacion`) son de una sola vez: si les toca `r
 - `cita_reprogramada`: «Hola {{1}}, tu cita cambió: ahora es a las {{2}} del {{3}}. Si no te sirve, respóndenos por aquí.» ⇒ `["nombre","hora","fecha"]`
 - La hora va antes de la fecha en los tres: «3:00 p. m.» termina en punto, y «p. m.. Si…» se ve roto.
 
-**Pantalla** (Ajustes → Agenda → Recordatorios): la lista de cada bloque ofrece las plantillas aprobadas y la ya elegida; «Crear plantilla sugerida» solo si no hay una con ese nombre en `es`. Al guardar solo viajan las plantillas que se tocaron. Se quedan en la pantalla, sin guardar y con su aviso: una plantilla recién elegida que Meta aún revisa (salvo la de recordatorio al encender) y, al apagar, la lista o el mapeo a medias.
+**Pantalla** (Ajustes → Agenda → Recordatorios): la lista de cada bloque ofrece las plantillas aprobadas y la ya elegida; «Crear plantilla sugerida» solo si no hay una con ese nombre en `es`. Al guardar solo viajan las plantillas que se tocaron, también la que Meta aún revisa: queda elegida con su mapeo, el bloque dice que no se envía hasta que la apruebe y encender sigue esperando la aprobación. Al apagar, la lista o el bloque a medias se quedan en la pantalla, sin guardar y con su aviso. Bajo el interruptor, «En pausa: …» sale de lo guardado, que es lo que mira el barrido; lo que falta en lo que se está escribiendo se dice sin ese prefijo.
 
 ## 8. Lo que no cambia
 

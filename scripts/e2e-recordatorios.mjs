@@ -935,9 +935,18 @@ async function seccionAjustes() {
     rechazado("encender con la de recordatorio rechazada ⇒ 422 plantilla_no_aprobada",
       await guardarAjustes({ activos: true }), "plantilla_no_aprobada");
     const pendienteId = await crearPlantilla(PLANTILLA_REPROGRAMACION);
-    rechazado("cambiar a una plantilla sin aprobar ⇒ 422 plantilla_no_aprobada",
-      await guardarAjustes({ plantillaReprogramacionId: pendienteId, variablesReprogramacion: PLANTILLA_REPROGRAMACION.variables }),
-      "plantilla_no_aprobada");
+    const reprogramacion = { plantillaReprogramacionId: pendienteId, variablesReprogramacion: PLANTILLA_REPROGRAMACION.variables };
+    rechazado("una plantilla que Meta aún revisa, con variables sin asignar ⇒ 422 variables_incompletas",
+      await guardarAjustes({ ...reprogramacion, variablesReprogramacion: ["nombre"] }), "variables_incompletas");
+    const enRevision = await guardarAjustes(reprogramacion);
+    ok("con todas asignadas se puede dejar elegida mientras Meta la revisa ⇒ 200",
+      enRevision.status === 200 && enRevision.json.ajustes.plantillaReprogramacionId === pendienteId &&
+        JSON.stringify(enRevision.json.ajustes.variablesReprogramacion) === JSON.stringify(PLANTILLA_REPROGRAMACION.variables),
+      `status=${enRevision.status} ${JSON.stringify(enRevision.json)}`);
+    ok("Meta rechaza la de reprogramación", await rechazarPlantilla(PLANTILLA_REPROGRAMACION.name));
+    ok("se quita la elegida", (await guardarAjustes({ plantillaReprogramacionId: null, variablesReprogramacion: [] })).status === 200);
+    rechazado("cambiar a una plantilla rechazada ⇒ 422 plantilla_no_aprobada",
+      await guardarAjustes(reprogramacion), "plantilla_no_aprobada");
     ok("la de recordatorio vuelve a quedar aprobada", await aprobarPlantilla(PLANTILLA_RECORDATORIO.name));
 
     console.log("-- Organización B");
@@ -1777,10 +1786,10 @@ async function sinPlantillasSugeridas() {
     WHERE organization_id = (SELECT organization_id FROM conversation WHERE id = ${conversationId})
       AND language = 'es' AND name IN ${sql(SUGERIDAS.map(([, p]) => p.name))}`;
   await api("/api/dev/wa-mock/outbox", { method: "DELETE" });
-  const wa = await api("/api/settings/whatsapp",
-    { method: "PUT", body: { wabaId: "WABA-E2E-070", phoneNumberId: PN, token: "tok-e2e" } });
-  return wa.status === 200;
+  return (await conectarWhatsApp()).status === 200;
 }
+const conectarWhatsApp = () => api("/api/settings/whatsapp",
+  { method: "PUT", body: { wabaId: "WABA-E2E-070", phoneNumberId: PN, token: "tok-e2e" } });
 
 const esDeRecordatorios = (r, metodo) =>
   r.request().method() === metodo && new URL(r.url()).pathname === "/api/calendar/recordatorios";
@@ -1857,14 +1866,52 @@ async function seccionPantallaRecordatorios() {
     const negocio = (await leerAjustes()).json?.negocio;
     ok("GET trae el nombre del negocio para la vista previa", typeof negocio === "string" && negocio.length > 0, String(negocio));
 
-    console.log("-- Recién abierta");
+    console.log("-- Una carga que llega tarde no pisa lo que se está escribiendo");
+    // En desarrollo React pide dos veces al abrir: la primera respuesta se retrasa hasta después de escribir.
+    const losAjustes = (url) => url.pathname === "/api/calendar/recordatorios";
+    let retrasar = true;
+    await pagina.route(losAjustes, async (ruta) => {
+      if (retrasar) {
+        retrasar = false;
+        await sleep(2500);
+      }
+      await ruta.continue();
+    });
     let v = await abrirRecordatorios(pagina);
+    await v.respaldo.fill("a medio escribir");
+    await sleep(3500);
+    ok("lo escrito sigue en la pantalla", (await v.respaldo.inputValue()) === "a medio escribir", await v.respaldo.inputValue());
+    await pagina.unroute(losAjustes);
+
+    console.log("-- Recién abierta");
+    v = await abrirRecordatorios(pagina);
     const inicial = await v.antelaciones();
     ok("apagada, con 1 semana, 1 día y 1 hora",
       (await v.interruptor.getAttribute("aria-checked")) === "false" && inicial === '["1 semana","1 día","1 hora"]', inicial);
     ok("no se deja encender y dice por qué",
       (await v.interruptor.isDisabled()) && (await v.dice("Elige la plantilla en Ajustes → Agenda → Recordatorios")) === 1);
     await capturar(pagina, "r08-inicial", v.tarjeta);
+
+    console.log("-- Crear la sugerida con WhatsApp desconectado");
+    await v.respaldo.fill("vecina");
+    await v.cantidad(3).fill("2");
+    try {
+      ok("se desconecta WhatsApp", (await api("/api/settings/whatsapp", { method: "DELETE" })).status === 200);
+      await v.bloque("Recordatorio").getByRole("button", { name: "Crear plantilla sugerida" }).click();
+      const sinWhatsApp = "Conecta tu número de WhatsApp primero";
+      ok("el bloque dice por qué no se creó",
+        await until(async () =>
+          (await v.bloque("Recordatorio").getByRole("alert").filter({ hasText: sinWhatsApp }).count()) === 1));
+      ok("y el resto del formulario sigue como estaba: lo escrito, nada elegido y sin más errores",
+        (await v.respaldo.inputValue()) === "vecina" && (await v.antelaciones()) === '["1 semana","1 día","2 horas"]' &&
+          (await v.tarjeta.getByRole("alert").count()) === 1 && (await v.elegida("Recordatorio")) === "Sin plantilla" &&
+          (await v.tarjeta.getByRole("button", { name: "Crear plantilla sugerida" }).count()) === 3,
+        `${await v.antelaciones()} ${await v.elegida("Recordatorio")}`);
+      await capturar(pagina, "r08-sin-whatsapp", v.tarjeta);
+    } finally {
+      ok("WhatsApp vuelve a quedar conectado", (await conectarWhatsApp()).status === 200);
+    }
+    await v.cantidad(3).fill("1");
 
     console.log("-- Crear las tres plantillas sugeridas");
     for (const [nombre, plantilla] of SUGERIDAS) {
@@ -1895,21 +1942,48 @@ async function seccionPantallaRecordatorios() {
     await capturar(pagina, "r08-pendiente", v.tarjeta);
 
     console.log("-- Guardar mientras Meta revisa");
-    await v.respaldo.fill("vecina");
     let g = await guardarEnPantalla(pagina, v);
-    ok("no tropieza con las pendientes: guarda lo demás y no las manda",
-      g.status === 200 && g.recibido.ajustes.nombreRespaldo === "vecina" && g.recibido.ajustes.plantillaRecordatorioId === null &&
-        !Object.keys(g.enviado).some((k) => k.startsWith("plantilla") || k.startsWith("variables") || k === "vigentesDesde"),
+    const claves = ["Recordatorio", "Cancelacion", "Reprogramacion"];
+    ok("guarda las tres pendientes con su mapeo, sin encender nada",
+      g.status === 200 && g.recibido.ajustes.activos === false && g.recibido.ajustes.nombreRespaldo === "vecina" &&
+        claves.every((c, i) => g.recibido.ajustes[`plantilla${c}Id`] &&
+          JSON.stringify(g.recibido.ajustes[`variables${c}`]) === JSON.stringify(SUGERIDAS[i][1].variables)),
       guardadoVisto(g));
-    ok("dice qué quedó sin guardar y las deja elegidas en la pantalla",
-      (await v.tarjeta.getByText(/ quedó sin guardar: La plantilla «/).count()) === 3 &&
-        (await v.mapeo("Cancelación")) === JSON.stringify(PLANTILLA_CANCELACION.variables));
+    ok("y no avisa de nada sin guardar",
+      (await v.dice("Guardado")) === 1 && (await v.tarjeta.getByText(/quedó sin guardar/).count()) === 0);
+    v = await abrirRecordatorios(pagina);
+    for (const [nombre, plantilla] of SUGERIDAS) {
+      ok(`${nombre}: al recargar sigue elegida, con su mapeo y «Pendiente de Meta», y dice que aún no se envía`,
+        (await v.elegida(nombre)).startsWith(plantilla.name) && (await v.elegida(nombre)).endsWith("(pendiente de Meta)") &&
+          (await v.mapeo(nombre)) === JSON.stringify(plantilla.variables) &&
+          (await v.bloque(nombre).getByText("Pendiente de Meta", { exact: true }).count()) === 1 &&
+          (await v.bloque(nombre).getByText("Meta aún la revisa. Puedes guardarla ya: no se envía hasta que la apruebe.",
+            { exact: true }).count()) === 1,
+        `${await v.elegida(nombre)} ${await v.mapeo(nombre)}`);
+    }
+    ok("guardada y pendiente, tampoco se deja encender",
+      (await v.interruptor.isDisabled()) && (await v.dice(pendiente)) === 1);
+    await capturar(pagina, "r08-pendiente-guardada", v.tarjeta);
+
+    console.log("-- «Actualizar estado» cuando no se pueden releer las plantillas");
+    const sinLectura = "No se pudieron leer las plantillas: vuelve a intentarlo";
+    const lasPlantillas = (url) => url.pathname === "/api/templates";
+    await pagina.route(lasPlantillas, (ruta) =>
+      ruta.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
+    await v.bloque("Recordatorio").getByRole("button", { name: "Actualizar estado" }).click();
+    ok("lo dice en el bloque y deja todo como estaba",
+      await until(async () =>
+        (await v.bloque("Recordatorio").getByRole("alert").filter({ hasText: sinLectura }).count()) === 1 &&
+          (await v.mapeo("Recordatorio")) === JSON.stringify(PLANTILLA_RECORDATORIO.variables), 10000));
+    await capturar(pagina, "r08-sin-lectura", v.tarjeta);
+    await pagina.unroute(lasPlantillas);
 
     console.log("-- Meta las aprueba");
     for (const [, plantilla] of SUGERIDAS) ok(`Meta aprueba ${plantilla.name}`, await aprobarPlantilla(plantilla.name));
     await v.bloque("Recordatorio").getByRole("button", { name: "Actualizar estado" }).click();
-    ok("«Actualizar estado» las trae aprobadas y ya se deja encender, con lo elegido intacto",
+    ok("«Actualizar estado» las trae aprobadas y ya se deja encender, con lo elegido intacto y sin el error",
       (await until(async () => !(await v.interruptor.isDisabled()) && (await v.dice("Pendiente de Meta")) === 0 &&
+        (await v.tarjeta.getByRole("alert").count()) === 0 &&
         (await v.tarjeta.getByRole("button", { name: "Actualizar estado" }).count()) === 0)) &&
         (await v.mapeo("Recordatorio")) === JSON.stringify(PLANTILLA_RECORDATORIO.variables));
 
@@ -1972,6 +2046,15 @@ async function seccionPantallaRecordatorios() {
     await capturar(pagina, "r08-guardado", v.tarjeta);
     await v.tarjeta.scrollIntoViewIfNeeded();
     await capturar(pagina, "r08-pagina");
+
+    console.log("-- Encendidos y sanos: editar el mapeo no es «En pausa»");
+    const incompletaRecordatorio = "Faltan variables por asignar en la plantilla «recordatorio_cita»";
+    await v.variable("Recordatorio", 2).selectOption("");
+    ok("solo dice qué falta en lo que se está escribiendo",
+      (await v.dice(incompletaRecordatorio)) === 1 && (await v.tarjeta.getByText(/^En pausa:/).count()) === 0,
+      JSON.stringify(await v.tarjeta.getByText(/Faltan variables|En pausa/).allInnerTexts()));
+    await v.variable("Recordatorio", 2).selectOption("negocio");
+    ok("y al volver a asignarla no queda ningún aviso", (await v.dice(incompletaRecordatorio)) === 0);
 
     console.log("-- Quitar una plantilla y volver a la sugerida");
     await v.plantilla("Reprogramación").selectOption("");

@@ -11,6 +11,7 @@ import {
   motivoPlantillaNoLista,
   revisarVariables,
   validarMinutos,
+  type Exigencia,
   type TipoEnvio,
   type Unidad,
   type VariableCita,
@@ -128,10 +129,54 @@ export function asignacionPara(
 
 const asignadas = (bloque: Bloque) => bloque.variables.filter((v) => v !== "");
 
-/** Lo que le falta a lo elegido en un bloque, con el texto de `plantillaLista`. */
-export function motivoDeBloque(bloque: Bloque, plantillas: TemplateDto[], tipo: TipoEnvio): string | null {
+/**
+ * Lo que le falta a lo elegido en un bloque para enviarse (o, con
+ * `admitePendiente`, para dejarlo elegido), con el texto de `plantillaLista`.
+ */
+export function motivoDeBloque(
+  bloque: Bloque,
+  plantillas: TemplateDto[],
+  tipo: TipoEnvio,
+  exigencia?: Exigencia
+): string | null {
   const elegida = plantillas.find((p) => p.id === bloque.plantillaId);
-  return motivoPlantillaNoLista(elegida, asignadas(bloque), tipo);
+  return motivoPlantillaNoLista(elegida, asignadas(bloque), tipo, exigencia);
+}
+
+/* ------------------------------------------------------------ interruptor */
+
+export type EstadoDelInterruptor = {
+  /** Solo se impide ENCENDER: apagar, o deshacer un apagado sin guardar, siempre se puede. */
+  bloqueado: boolean;
+  /** Lo que se explica debajo, una línea por cosa. */
+  avisos: string[];
+};
+
+/**
+ * «En pausa» habla de lo guardado, que es lo que mira el barrido
+ * (`plantillaLista`); lo que falta en la pantalla se dice aparte.
+ */
+export function estadoDelInterruptor(
+  form: Formulario,
+  guardado: AjustesGuardados,
+  plantillas: TemplateDto[]
+): EstadoDelInterruptor {
+  // Encendidos que se van a apagar: no hay nada que explicar.
+  if (guardado.activos && !form.activos) return { bloqueado: false, avisos: [] };
+  const enPantalla = motivoDeBloque(form.bloques.recordatorio, plantillas, "recordatorio");
+  const pausa = guardado.activos
+    ? motivoPlantillaNoLista(
+        plantillas.find((p) => p.id === guardado.plantillaRecordatorioId),
+        guardado.variablesRecordatorio,
+        "recordatorio"
+      )
+    : null;
+  return {
+    bloqueado: !form.activos && enPantalla !== null,
+    avisos: [pausa && `En pausa: ${pausa}`, enPantalla !== pausa && enPantalla].filter(
+      (aviso): aviso is string => Boolean(aviso)
+    ),
+  };
 }
 
 /* ----------------------------------------------------------- vista previa */
@@ -197,15 +242,13 @@ export type Envio = {
 };
 
 /**
- * Qué se manda al guardar. Solo viajan las plantillas que se tocaron, y dos
- * cosas se quedan en la pantalla para no tumbar el guardado entero: una
- * plantilla recién elegida que Meta aún revisa y, al apagar, lo que esté a
- * medias (apagar siempre se puede). Lo demás que no sirva viaja, y el servidor
- * responde por qué.
+ * Qué se manda al guardar. Solo viajan las plantillas que se tocaron, también
+ * las que Meta aún revisa. Al apagar, lo que esté a medias se queda en la
+ * pantalla: apagar siempre se puede, y el servidor no revisa lo que se guarda
+ * apagando. Lo demás que no sirva viaja, y el servidor responde por qué.
  */
 export function cuerpoDeGuardado(form: Formulario, guardado: AjustesGuardados, plantillas: TemplateDto[]): Envio {
   const apaga = guardado.activos && !form.activos;
-  const enciende = !guardado.activos && form.activos;
   const listaSinGuardar = apaga && errorDeLista(form.filas) !== null;
   const cuerpo: Envio["cuerpo"] = {
     activos: form.activos,
@@ -220,13 +263,12 @@ export function cuerpoDeGuardado(form: Formulario, guardado: AjustesGuardados, p
     const bloque = form.bloques[tipo];
     const antes = bloqueGuardado(guardado, tipo, plantillas);
     if (bloque.plantillaId === antes.plantillaId && bloque.variables.join() === antes.variables.join()) continue;
-    const motivo = motivoDeBloque(bloque, plantillas, tipo);
-    const elegida = plantillas.find((p) => p.id === bloque.plantillaId);
-    const esperaAMeta =
-      elegida?.status === "pending" && elegida.id !== antes.plantillaId && !(enciende && tipo === "recordatorio");
-    const aMedias = apaga && bloque.plantillaId !== null;
-    if (motivo && (esperaAMeta || aMedias)) {
-      omitidos.push({ tipo, motivo });
+    const aMedias =
+      apaga && bloque.plantillaId !== null
+        ? motivoDeBloque(bloque, plantillas, tipo, { admitePendiente: true })
+        : null;
+    if (aMedias !== null) {
+      omitidos.push({ tipo, motivo: aMedias });
       continue;
     }
     const campos = CAMPOS_DE_TIPO[tipo];
