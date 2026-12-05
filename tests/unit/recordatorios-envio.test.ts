@@ -22,6 +22,8 @@ type Operacion = {
   where?: unknown;
   candado?: string;
   devuelve?: boolean;
+  /** La condición del `leftJoin`. */
+  union?: unknown;
   conflicto?: {
     tipo: "nada" | "actualizar";
     target?: unknown;
@@ -35,6 +37,8 @@ const base = vi.hoisted(() => ({
   operaciones: [] as unknown[],
   /** Lo que devuelve cada consulta, por `db:accion:tabla`. */
   filas: {} as Record<string, unknown[]>,
+  /** Las consultas que revientan, con la misma llave. */
+  fallos: {} as Record<string, Error>,
   enHilo: false,
   crear: (_db: "base" | "hilo"): unknown => null,
 }));
@@ -51,7 +55,7 @@ vi.mock("@/lib/db", async () => {
       };
       const c: Record<string, unknown> = {
         from: (t: Tabla) => anotar("tabla", getTableName(t)),
-        leftJoin: () => c,
+        leftJoin: (_t: Tabla, en: unknown) => anotar("union", en),
         limit: () => c,
         returning: () => anotar("devuelve", true),
         values: (v: unknown) => anotar("valores", v),
@@ -68,10 +72,12 @@ vi.mock("@/lib/db", async () => {
               .filter(Boolean)
               .join(" ")
           );
+          const llave = `${db}:${op.accion}:${op.tabla}`;
+          const fallo = base.fallos[llave];
+          if (fallo) return Promise.reject(fallo).then(bien, mal);
           // Como la de verdad: una escritura sin `returning()` no devuelve filas.
           const devuelve = op.accion === "select" || op.devuelve;
-          const filas = devuelve ? (base.filas[`${db}:${op.accion}:${op.tabla}`] ?? []) : [];
-          return Promise.resolve(filas).then(bien, mal);
+          return Promise.resolve(devuelve ? (base.filas[llave] ?? []) : []).then(bien, mal);
         },
       };
       return c;
@@ -199,6 +205,7 @@ beforeEach(() => {
   base.bitacora = [];
   base.operaciones = [];
   base.enHilo = false;
+  base.fallos = {};
   base.filas = {
     "base:insert:envio_cita": [{ id: "env_1" }],
     "base:update:envio_cita": [{ id: "env_1" }],
@@ -361,6 +368,13 @@ describe("070 R03 enviarRecordatorio", () => {
     for (const operacion of filtradas) {
       expect(sqlDe(operacion.where).params).toContain("org_1");
     }
+    // El hilo que se une a la cita para saber el canal, también.
+    const [unida, ...otras] = operaciones().filter((o) => o.union);
+    expect(otras).toHaveLength(0);
+    const union = sqlDe(unida!.union);
+    expect(union.sql).toContain('"conversation"."organization_id" = $1');
+    expect(union.sql).toContain('"conversation"."id" = "booking"."conversation_id"');
+    expect(union.params).toEqual(["org_1"]);
   });
 
   it("si otro ya reclamó la clave, no se envía nada", async () => {
@@ -531,6 +545,36 @@ describe("070 R03 enviarRecordatorio", () => {
       envioId: "env_1",
       motivo: "meta_error",
     });
+  });
+
+  it.each([
+    ["la lectura de la cita y su hilo", "base:select:booking"],
+    ["la lectura del negocio", "base:select:organization"],
+  ])("si antes de abrir el hilo falla %s, anota el desenlace y no envía", async (_caso, consulta) => {
+    base.fallos[consulta] = new Error("se cayó la base");
+
+    await expect(enviarRecordatorio(RECORDATORIO)).resolves.toEqual({
+      estado: "incierto",
+      envioId: "env_1",
+      motivo: "error_desconocido",
+    });
+    expect(hilo.escribir).not.toHaveBeenCalled();
+    expect(meta.sendTemplate).not.toHaveBeenCalled();
+    const [cierre] = enEnvios("update");
+    expect(cierre!.set).toMatchObject({ estado: "incierto", motivo: "error_desconocido" });
+    expect(sqlDe(cierre!.where).params).toEqual(["org_1", "env_1", "enviando"]);
+  });
+
+  it("si ni el desenlace se puede escribir, lanza y la fila queda en `enviando`", async () => {
+    meta.sendTemplate.mockRejectedValue(new SendError("meta_unavailable", "x"));
+    base.fallos["base:update:envio_cita"] = new Error("sin base");
+
+    await expect(enviarRecordatorio(RECORDATORIO)).rejects.toThrow("sin base");
+
+    expect(meta.sendTemplate).toHaveBeenCalledTimes(1);
+    // El guardado que falló es lo último: nada más toca la fila reclamada.
+    expect(base.bitacora.slice(-2)).toEqual(["hilo:revierte", "base:update envio_cita incierto"]);
+    expect(enEnvios("update")).toHaveLength(1);
   });
 
   it("si Meta aceptó y luego no se pudo anotar, queda incierto y no se repite", async () => {
