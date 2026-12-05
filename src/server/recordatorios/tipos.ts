@@ -19,7 +19,20 @@ export type MotivoOmision =
   | "sin_conversacion"
   | "sin_whatsapp"
   /** El contacto no tiene teléfono ni BSUID al que mandarle. */
-  | "sin_identidad";
+  | "sin_identidad"
+  /** Solo avisos: al ir a mandarlo, la plantilla de ese tipo no estaba lista. */
+  | "plantilla_no_lista";
+
+/** Lo que `avisos.ts` contesta, además de lo que anota el envío. */
+export type MotivoDeAviso =
+  /** Una cita del Laboratorio: ni se reclama. */
+  | "cita_de_prueba"
+  /** Ya salió un aviso de ese horario. */
+  | "ya_avisado"
+  /** Ya hay un aviso de ese horario que no consta como enviado, y no se repite. */
+  | "aviso_ya_intentado"
+  /** Algo falló fuera del envío. */
+  | "error_desconocido";
 
 /** Lo que hace único un envío: una vez como máximo por esta combinación. */
 export type ClaveEnvio = {

@@ -4,10 +4,11 @@ import { useEffect, useState } from "react";
 import { dayHeading, hora12, wallClock } from "@/lib/time/calendar";
 import { cn } from "@/lib/utils";
 import type { EnviosDeCita, FilaEstadoEnvio } from "@/server/recordatorios/estado";
+import type { MotivoDeAviso, MotivoOmision } from "@/server/recordatorios/tipos";
 import type { Booking } from "./booking-look";
 
 /** 070 — Cómo se le explica al personal cada motivo de un recordatorio o aviso. */
-const MOTIVO_DE_ENVIO: Record<string, string> = {
+export const MOTIVO_DE_ENVIO: Record<string, string> = {
   // Omitido al decidirlo.
   superado: "ya salía uno más cercano a la cita",
   cita_cambio: "la cita cambió antes de enviarlo",
@@ -16,6 +17,11 @@ const MOTIVO_DE_ENVIO: Record<string, string> = {
   sin_conversacion: "la cita no tiene conversación",
   sin_whatsapp: "el paciente no está en WhatsApp",
   sin_identidad: "el contacto no tiene WhatsApp utilizable",
+  plantilla_no_lista: "la plantilla del aviso no está lista (revísala en Ajustes → Agenda)",
+  // El aviso de un cambio, sin llegar a enviarlo.
+  cita_de_prueba: "es una cita del Laboratorio",
+  ya_avisado: "ya se le había avisado de este horario",
+  aviso_ya_intentado: "ya se había intentado uno para este horario",
   // Nunca llegó a intentarse.
   al_agendar: "ya había pasado al agendar",
   antes_de_activar: "ya había pasado al activar los recordatorios",
@@ -28,7 +34,10 @@ const MOTIVO_DE_ENVIO: Record<string, string> = {
   invalid: "la plantilla no está aprobada o le faltan datos",
   not_found: "no se encontró la plantilla o la conversación",
   sandbox_violation: "es una conversación de prueba",
-};
+  meta_unavailable: "Meta no confirmó si llegó",
+  sin_confirmacion: "Meta no confirmó si llegó",
+  error_desconocido: "hubo un error al enviarlo",
+} satisfies Record<MotivoOmision | MotivoDeAviso, string> & Record<string, string>;
 
 const NOMBRE_DEL_AVISO = {
   cancelacion: "Aviso de cancelación",

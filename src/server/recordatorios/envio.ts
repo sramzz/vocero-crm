@@ -51,6 +51,19 @@ function filaPorId(organizationId: string, envioId: string, condicion?: SQL) {
   return scoped(envioCita.organizationId, organizationId, eq(envioCita.id, envioId), condicion);
 }
 
+function filaDeLaClave(organizationId: string, clave: ClaveEnvio, condicion?: SQL) {
+  const { envioCita } = schema;
+  return scoped(
+    envioCita.organizationId,
+    organizationId,
+    eq(envioCita.bookingId, clave.bookingId),
+    eq(envioCita.tipo, clave.tipo),
+    eq(envioCita.minutosAntes, clave.minutosAntes),
+    eq(envioCita.horario, clave.horario),
+    condicion
+  );
+}
+
 /**
  * T1. Devuelve el id de la fila si quedó a cargo de quien llama, o `null` si
  * otro ya la tiene. Es una sola sentencia fuera de la transacción del hilo:
@@ -79,19 +92,19 @@ export async function reclamarEnvio(
   const [retomada] = await getDb()
     .update(envioCita)
     .set({ estado: "enviando", motivo: null, intentos: sql`${envioCita.intentos} + 1`, updatedAt: new Date() })
-    .where(
-      scoped(
-        envioCita.organizationId,
-        organizationId,
-        eq(envioCita.bookingId, clave.bookingId),
-        eq(envioCita.tipo, clave.tipo),
-        eq(envioCita.minutosAntes, clave.minutosAntes),
-        eq(envioCita.horario, clave.horario),
-        eq(envioCita.estado, "reintentar")
-      )
-    )
+    .where(filaDeLaClave(organizationId, clave, eq(envioCita.estado, "reintentar")))
     .returning({ id: envioCita.id });
   return retomada?.id ?? null;
+}
+
+/** La fila que ya tiene esa clave, para contar qué pasó con ella. */
+export async function envioDeLaClave(organizationId: string, clave: ClaveEnvio) {
+  const { envioCita } = schema;
+  const [fila] = await getDb()
+    .select({ id: envioCita.id, estado: envioCita.estado })
+    .from(envioCita)
+    .where(filaDeLaClave(organizationId, clave));
+  return fila ?? null;
 }
 
 /**
@@ -128,7 +141,8 @@ export function verificarCitaParaEnvio(
   return sigueIgual ? null : "cita_cambio";
 }
 
-async function omitir(
+/** Cierra sin enviar una fila que `reclamarEnvio` entregó. */
+export async function omitir(
   organizationId: string,
   envioId: string,
   motivo: MotivoOmision
