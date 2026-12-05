@@ -101,19 +101,32 @@ function revisarVariables(
 }
 
 /**
- * Lo primero que impide guardar estos ajustes, o `null`. Pura: `plantillas` son
- * las de la organización que los ajustes nombran, por id.
+ * ¿Este guardado tiene que revisar la plantilla de ese tipo? Solo si cambia la
+ * elegida o su mapeo o, la de recordatorio, si enciende los recordatorios.
+ */
+function tocaPlantilla(antes: AjustesRecordatorios, a: AjustesRecordatorios, tipo: TipoEnvio): boolean {
+  const { plantilla, variables } = CAMPOS[tipo];
+  const enciende = tipo === "recordatorio" && a.activos && !antes.activos;
+  return enciende || a[plantilla] !== antes[plantilla] || a[variables].join() !== antes[variables].join();
+}
+
+/**
+ * Lo primero que impide guardar `a` sobre lo que había en `antes`, o `null`.
+ * Pura: `plantillas` son las de la organización que `a` nombra, por id.
+ *
+ * Lo que el guardado no toca no se vuelve a revisar, y apagar no revisa
+ * ninguna: que Meta rechace después una plantilla ya elegida no puede impedir
+ * apagar ni cambiar otra cosa. El envío la revisa otra vez (`plantillaLista`).
  */
 export function validarAjustes(
   a: AjustesRecordatorios,
-  plantillas: Map<string, DatosPlantilla>
+  plantillas: Map<string, DatosPlantilla>,
+  antes: AjustesRecordatorios
 ): AjustesRecordatoriosError | null {
   const minutos = validarMinutos(a.minutos);
   if (minutos) return new AjustesRecordatoriosError("minutos_invalidos", minutos);
-  if (a.activos && !a.plantillaRecordatorioId) {
-    return new AjustesRecordatoriosError("plantilla_requerida", ELIGE_PLANTILLA);
-  }
-  for (const tipo of TIPOS) {
+  if (antes.activos && !a.activos) return null;
+  for (const tipo of TIPOS.filter((t) => tocaPlantilla(antes, a, t))) {
     const variables = a[CAMPOS[tipo].variables];
     const id = a[CAMPOS[tipo].plantilla];
     if (id) {
@@ -126,6 +139,8 @@ export function validarAjustes(
       }
       const fallo = revisarPlantilla(plantilla, variables);
       if (fallo) return fallo;
+    } else if (tipo === "recordatorio" && a.activos) {
+      return new AjustesRecordatoriosError("plantilla_requerida", ELIGE_PLANTILLA);
     }
     const fallo = revisarVariables(variables, tipo);
     if (fallo) return fallo;
@@ -225,7 +240,7 @@ export async function guardarAjustesRecordatorios(
     ubicacionPorDefecto: pedidos.ubicacionPorDefecto?.trim() || null,
   };
 
-  const error = validarAjustes(despues, await plantillasElegidas(organizationId, despues));
+  const error = validarAjustes(despues, await plantillasElegidas(organizationId, despues), antes);
   if (error) throw error;
   despues.vigentesDesde = nuevoVigentesDesde(antes, despues, ahora);
 
