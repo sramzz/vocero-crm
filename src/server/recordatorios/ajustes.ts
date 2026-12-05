@@ -118,7 +118,9 @@ export function validarAjustes(
       if (!plantilla) {
         return new AjustesRecordatoriosError("plantilla_no_aprobada", NO_EXISTE);
       }
-      const admitePendiente = !enciende(antes, a, tipo);
+      // Con los recordatorios encendidos, su plantilla tiene que estar aprobada: una
+      // pendiente los dejaría en pausa sin que nadie lo decidiera. Los avisos sí la admiten.
+      const admitePendiente = !(tipo === "recordatorio" && a.activos);
       const fallo = comoError(revisarPlantilla(plantilla, variables, { admitePendiente }));
       if (fallo) return fallo;
     } else if (tipo === "recordatorio" && a.activos) {

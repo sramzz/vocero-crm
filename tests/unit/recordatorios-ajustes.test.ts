@@ -197,9 +197,15 @@ describe("validarAjustes · la plantilla que Meta aún revisa se puede dejar ele
     expect(validar(las3, pendiente)).toBeNull();
   });
 
-  it("encendidos, también se puede cambiar a una pendiente: el envío la espera", () => {
+  it("encendidos, la de recordatorio no se cambia a una pendiente: dejaría de recordar sin avisar", () => {
     const antes = encendido({ plantillaRecordatorioId: "tpl_0" });
-    expect(validar(encendido(), pendiente, antes)).toBeNull();
+    expect(codigo(encendido(), pendiente, antes)).toBe("plantilla_no_aprobada");
+  });
+
+  it("encendidos, un aviso sí se puede cambiar a una pendiente", () => {
+    const antes = encendido({ plantillaCancelacionId: "tpl_0", variablesCancelacion: ["nombre"] });
+    const despues = encendido({ plantillaCancelacionId: "tpl_1", variablesCancelacion: ["nombre", "negocio", "fecha", "hora"] });
+    expect(validar(despues, pendiente, antes)).toBeNull();
   });
 
   it("encender admite los avisos pendientes si la de recordatorio está aprobada", () => {
