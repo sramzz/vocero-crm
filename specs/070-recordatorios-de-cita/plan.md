@@ -237,6 +237,8 @@ El planificador no decide `sin_identidad` (no mira la identidad del contacto): l
 | `SendError("meta_error")`, `TemplateError` `invalid` / `not_found` / `meta_error`, `SendError("sandbox_violation")`, `EscrituraHiloError` | `fallido` | Meta lo rechazó (4xx) o nuestra validación lo frenó: no salió y repetir no ayuda. |
 | `SendError("meta_unavailable")` (red o 5xx) y cualquier otro error | `incierto` | Pudo haber salido. Como máximo una vez: no se repite. |
 
+Los avisos (`cancelacion`, `reprogramacion`) son de una sola vez: si les toca `reintentar`, `enviarEnvio` guarda `fallido` con el mismo motivo (el barrido no relee avisos, y quien lo disparó ve el fallo). `clasificarFalloEnvio` no cambia.
+
 ## 7. Variables de plantilla
 
 | Variable | Valor | Si falta |

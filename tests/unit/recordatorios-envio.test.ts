@@ -548,6 +548,25 @@ describe("070 R03 enviarEnvio con un aviso", () => {
     expect(enEnvios("update")[0]!.set).toMatchObject({ estado: "omitido", motivo: "sin_identidad" });
   });
 
+  // El barrido no relee avisos: uno «por reintentar» se quedaría así para siempre.
+  it.each(
+    AVISOS.flatMap(([caso, tipo, status]) => [
+      [caso, "WhatsApp sin conectar", tipo, status, new TemplateError("not_connected", "x"), "fallido", "not_connected"],
+      [caso, "la credencial vencida", tipo, status, new SendError("reconnect_required", "x"), "fallido", "reconnect_required"],
+      [caso, "la respuesta perdida", tipo, status, new SendError("meta_unavailable", "x"), "incierto", "meta_unavailable"],
+    ] as const)
+  )("el aviso de %s con %s se cierra y no queda por reintentar", async (_c, _f, tipo, status, error, estado, motivo) => {
+    base.filas["hilo:select:booking"] = [{ ...CITA, status }];
+    meta.sendTemplate.mockRejectedValue(error);
+
+    await expect(
+      enviarEnvio({ ...AVISO, clave: { ...CLAVE, tipo, minutosAntes: 0 }, variables: ["nombre"], anteriorAt: null })
+    ).resolves.toEqual({ estado, envioId: "env_aviso", motivo });
+
+    expect(meta.sendTemplate).toHaveBeenCalledTimes(1);
+    expect(enEnvios("update")[0]!.set).toMatchObject({ estado, motivo });
+  });
+
   it("la reprogramación dice el horario nuevo y el anterior", async () => {
     await enviarEnvio({
       ...AVISO,

@@ -6,7 +6,8 @@
  *       pasar a uno solo) y se confirma sola, ANTES de hablar con Meta;
  *   T2  con el hilo y la cita bloqueados se vuelve a comprobar la cita, las
  *       bajas y que haya a quién mandarle; sale la plantilla y se anota;
- *   T3  si T2 falla, se anota el desenlace. Aquí nada se repite.
+ *   T3  si T2 falla, se anota el desenlace. Aquí nada se repite: solo un
+ *       recordatorio puede quedar `reintentar`, para un barrido posterior.
  */
 import { eq, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
@@ -249,7 +250,9 @@ export async function enviarEnvio(input: EnvioReclamado): Promise<ResultadoEnvio
   try {
     return await enviarBajoCandado(input);
   } catch (err) {
-    const estado = clasificarFalloEnvio(err);
+    const clase = clasificarFalloEnvio(err);
+    // Un aviso es de una sola vez: el barrido no relee avisos, y quien lo disparó ve el fallo.
+    const estado = clase === "reintentar" && clave.tipo !== "recordatorio" ? "fallido" : clase;
     const motivo = codigoDeError(err);
     const nombre = err instanceof Error ? err.name : typeof err;
     console.warn(`[recordatorios] envío ${envioId} de la cita ${clave.bookingId}: ${estado} (${nombre}, ${motivo})`);
