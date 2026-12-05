@@ -17,6 +17,8 @@ const bodySchema = z.object({
   /** Reproduce el `errors[]` que Meta adjunta a los `failed`. */
   errorCode: z.number().int().optional(),
   errorMessage: z.string().optional(),
+  /** 070: lo que se mandó con el mensaje; Meta lo repite en sus estados. */
+  biz_opaque_callback_data: z.string().min(1).optional(),
 });
 
 export async function POST(req: Request) {
@@ -28,14 +30,23 @@ export async function POST(req: Request) {
 
   // Resolver el número desde el mensaje (el payload real lleva metadata).
   const db = getDb();
-  const rows = await db
+  let [origen] = await db
     .select({ organizationId: schema.message.organizationId })
     .from(schema.message)
     .where(eq(schema.message.waMessageId, body.data.waMessageId))
     .limit(1);
-  if (!rows[0]) return apiError(404, "not_found", "Mensaje no encontrado");
+  // 070: un envío sin confirmar no dejó mensaje en el hilo; su registro sí.
+  const envioId = body.data.biz_opaque_callback_data;
+  if (!origen && envioId) {
+    [origen] = await db
+      .select({ organizationId: schema.envioCita.organizationId })
+      .from(schema.envioCita)
+      .where(eq(schema.envioCita.id, envioId))
+      .limit(1);
+  }
+  if (!origen) return apiError(404, "not_found", "Mensaje no encontrado");
 
-  const creds = await getCredentialsByOrg(rows[0].organizationId);
+  const creds = await getCredentialsByOrg(origen.organizationId);
   if (!creds) return apiError(409, "not_connected", "Sin número conectado");
 
   const payload = buildStatusPayload({
@@ -45,6 +56,7 @@ export async function POST(req: Request) {
     status: body.data.status,
     errorCode: body.data.errorCode,
     errorMessage: body.data.errorMessage,
+    bizOpaqueCallbackData: envioId,
   });
   const res = await deliverToWebhook(payload);
   return res.ok

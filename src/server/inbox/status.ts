@@ -1,5 +1,6 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
+import { scoped } from "@/lib/db/tenant";
 import { describeSendError } from "@/lib/meta/send-errors";
 import { publish } from "@/server/events/bus";
 import type { WebhookStatus } from "@/server/inbox/webhook";
@@ -20,6 +21,36 @@ export function isUpgrade(current: string, next: string): boolean {
   const n = STATUS_RANK[next];
   if (c === undefined || n === undefined) return false;
   return n > c;
+}
+
+/** 070: los estados que prueban que Meta aceptó el mensaje; `failed` no. */
+const ACEPTADO_POR_META = new Set(["sent", "delivered", "read"]);
+
+/**
+ * 070 (ADR-003) — El id del registro de un recordatorio o aviso (`env_…`) vuelve
+ * en `biz_opaque_callback_data`. Si el envío quedó sin confirmar (`incierto`, o
+ * todavía `enviando`), uno de esos estados lo confirma; ninguna otra fila se toca.
+ * `updatedAt` no se mueve: en una fila enviada es la hora del envío (`estado.ts`).
+ */
+async function conciliarEnvio(organizationId: string, status: WebhookStatus, messageId: string | undefined) {
+  const envioId = status.biz_opaque_callback_data;
+  if (!envioId?.startsWith("env_") || !ACEPTADO_POR_META.has(status.status)) return;
+  const { envioCita } = schema;
+  await getDb()
+    .update(envioCita)
+    .set({
+      estado: "enviado",
+      motivo: null,
+      ...(messageId ? { messageId: sql`coalesce(${envioCita.messageId}, ${messageId})` } : {}),
+    })
+    .where(
+      scoped(
+        envioCita.organizationId,
+        organizationId,
+        eq(envioCita.id, envioId),
+        inArray(envioCita.estado, ["incierto", "enviando"])
+      )
+    );
 }
 
 export async function applyStatusUpdate(
@@ -45,6 +76,8 @@ export async function applyStatusUpdate(
     )
     .limit(1);
   const msg = rows[0];
+  // 070: va aunque el hilo no tenga el mensaje: un envío sin confirmar suele no tenerlo.
+  await conciliarEnvio(organizationId, status, msg?.id);
   if (!msg) return;
   if (!isUpgrade(msg.status, next)) return;
 

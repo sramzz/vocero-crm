@@ -1783,6 +1783,111 @@ async function seccionRecordatoriosEnCita() {
   }
 }
 
+/** El registro de un envío tal como está guardado. */
+const registroDe = async (id) =>
+  (await sql`SELECT estado, motivo, message_id, updated_at::text AS updated_at FROM envio_cita WHERE id = ${id}`)[0] ?? null;
+/**
+ * Meta (el wa-mock) manda un estado de ese mensaje con el id de un envío, y se
+ * espera a que el CRM lo procese: el webhook se atiende después de contestarle.
+ */
+async function estadoDeMeta(waMessageId, status, envioId) {
+  const r = await api("/api/dev/wa-mock/status", {
+    method: "POST",
+    body: { waMessageId, status, biz_opaque_callback_data: envioId },
+  });
+  const entrega = { entry: [{ changes: [{ value: { statuses: [{ id: waMessageId, status, biz_opaque_callback_data: envioId }] } }] }] };
+  const procesado = r.status === 200 && (await until(async () =>
+    (await sql`SELECT 1 FROM webhook_event WHERE status = 'procesado' AND payload @> ${sql.json(entrega)}`).length > 0));
+  return { status: r.status, procesado };
+}
+
+/**
+ * R09: Meta confirma por su webhook un envío que el CRM dio por incierto. La
+ * respuesta perdida se simula a mano: la fila queda `incierto` y el mensaje, que
+ * el fallo habría deshecho, se borra del hilo.
+ */
+async function seccionConciliar() {
+  console.log("== 070: conciliar un envío incierto con el estado de Meta ==");
+  const creadas = [];
+  const marca = `070_conciliar_${CORRIDA}`;
+  /** Un envío incierto de otra organización, escrito a mano. */
+  const ajeno = { org: `org_b_${marca}`, contacto: `ct_b_${marca}`, cita: `bk_b_${marca}`, envio: `env_e2e_070_ajeno_${CORRIDA}` };
+  const pagina = await ctx.newPage();
+  try {
+    await borrarEnviosAMano();
+    await borrarAjustesDeA();
+    await ponerHiloDeAnaEnCentro();
+    await guardarBajaDeAna(false);
+    ok("recordatorios encendidos con recordatorio_cita", (await encenderRecordatorios()).status === 200);
+    const [hueco] = await huecosEnVentana();
+    const cita = await agendarCita(creadas, hueco);
+    const barrido = await barrerYMirar(unDiaAntes(hueco));
+    const [fila] = await filasDeEnvio(cita);
+    const wamid = ((await api("/api/dev/wa-mock/outbox")).json?.outbox ?? [])
+      .find((m) => fila && m.body?.biz_opaque_callback_data === fila.id)?.waMessageId;
+    ok("sale el recordatorio de 1 día", resumio(barrido, { enviados: 1 }) && fila?.estado === "enviado" && Boolean(wamid),
+      `${visto(barrido)} ${JSON.stringify(fila)} wamid=${wamid}`);
+
+    console.log("-- El id de un envío de otra organización");
+    await sql`INSERT INTO organization (id, name, slug) VALUES (${ajeno.org}, 'Control B', ${`control-b-${marca}`})`;
+    await sql`INSERT INTO contact (id, organization_id, wa_identity, phone, name)
+      VALUES (${ajeno.contacto}, ${ajeno.org}, '573009990000', '573009990000', 'Paciente de B')`;
+    await sql`INSERT INTO booking (id, organization_id, source, contact_id, scheduled_at, duration_minutes)
+      VALUES (${ajeno.cita}, ${ajeno.org}, 'ai', ${ajeno.contacto}, ${hueco.startUtc}::timestamp, 30)`;
+    await sql`INSERT INTO envio_cita (id, organization_id, booking_id, tipo, minutos_antes, horario, estado, motivo, intentos)
+      VALUES (${ajeno.envio}, ${ajeno.org}, ${ajeno.cita}, 'recordatorio', 1440, ${hueco.startUtc}::timestamp, 'incierto', 'meta_unavailable', 1)`;
+    const antesAjeno = await registroDe(ajeno.envio);
+    const porAjeno = await estadoDeMeta(wamid, "sent", ajeno.envio);
+    ok("un estado que llega por el número de A con un id de B no toca la fila de B",
+      porAjeno.procesado && JSON.stringify(await registroDe(ajeno.envio)) === JSON.stringify(antesAjeno),
+      `${JSON.stringify(porAjeno)} ${JSON.stringify(await registroDe(ajeno.envio))}`);
+
+    console.log("-- La respuesta de Meta se pierde");
+    await sql`UPDATE envio_cita SET estado = 'incierto', motivo = 'meta_unavailable', message_id = NULL, updated_at = now()
+      WHERE id = ${fila.id}`;
+    await sql`DELETE FROM message WHERE id = ${fila.message_id}`;
+    let vista = await verRecordatorios(pagina, hueco);
+    ok("el detalle lo muestra como incierto", vista.lineas[1] === "1 día antes · Incierto: Meta no confirmó", JSON.stringify(vista.lineas));
+    await capturar(pagina, "r09-detalle-incierto");
+    const incierta = await registroDe(fila.id);
+    const fallido = await estadoDeMeta(wamid, "failed", fila.id);
+    ok("un estado `failed` no la mueve", fallido.procesado && JSON.stringify(await registroDe(fila.id)) === JSON.stringify(incierta),
+      `${JSON.stringify(fallido)} ${JSON.stringify(await registroDe(fila.id))}`);
+    const entregado = await estadoDeMeta(wamid, "delivered", fila.id);
+    const conciliada = await registroDe(fila.id);
+    const enElHilo = await sql`SELECT id FROM message WHERE wa_message_id = ${wamid}`;
+    ok("con `delivered` de su id pasa a enviado, sin motivo, sin mover la hora y sin crear mensajes",
+      entregado.procesado && conciliada?.estado === "enviado" && conciliada.motivo === null &&
+        conciliada.message_id === null && conciliada.updated_at === incierta.updated_at && enElHilo.length === 0,
+      `${JSON.stringify(entregado)} ${JSON.stringify(conciliada)} mensajes=${enElHilo.length}`);
+    const trasConciliar = await enviosDe(cita);
+    vista = await verRecordatorios(pagina, hueco);
+    ok("el detalle ya no lo da por incierto: «Enviado» con su hora",
+      vista.lineas[1] === `1 día antes · Enviado ${momentoDicho(trasConciliar?.[1]?.enviadoAt ?? Date.now())}` &&
+        !vista.lineas.join(" ").includes("Incierto"),
+      JSON.stringify(vista.lineas));
+    await capturar(pagina, "r09-detalle-conciliado");
+    const otroBarrido = await barrerYMirar(unDiaAntes(hueco));
+    ok("y el barrido no lo repite", resumio(otroBarrido) && otroBarrido.nuevas.length === 0, visto(otroBarrido));
+
+    console.log("-- Una ya enviada, y una que sigue enviando");
+    const leido = await estadoDeMeta(wamid, "read", fila.id);
+    ok("otro estado sobre una fila ya enviada no la cambia",
+      leido.procesado && JSON.stringify(await registroDe(fila.id)) === JSON.stringify(conciliada),
+      `${JSON.stringify(leido)} ${JSON.stringify(await registroDe(fila.id))}`);
+    await sql`UPDATE envio_cita SET estado = 'enviando', updated_at = now() WHERE id = ${fila.id}`;
+    const enVuelo = await estadoDeMeta(wamid, "sent", fila.id);
+    ok("una que sigue `enviando` también queda enviada", enVuelo.procesado && (await registroDe(fila.id))?.estado === "enviado",
+      `${JSON.stringify(enVuelo)} ${JSON.stringify(await registroDe(fila.id))}`);
+  } finally {
+    await pagina.close();
+    await sql`DELETE FROM organization WHERE id = ${ajeno.org}`;
+    await borrarEnviosAMano();
+    await borrarAjustesDeA();
+    await limpiarSeccion(creadas, null);
+  }
+}
+
 const SUGERIDAS = [
   ["Recordatorio", PLANTILLA_RECORDATORIO],
   ["Cancelación", PLANTILLA_CANCELACION],
@@ -2725,6 +2830,7 @@ async function main() {
   await seccionRecordatorios();
   await seccionContactoSinRecordatorios();
   await seccionRecordatoriosEnCita();
+  await seccionConciliar();
   await seccionPantallaRecordatorios();
   await seccionAvisos();
   await seccionAvisosUI();

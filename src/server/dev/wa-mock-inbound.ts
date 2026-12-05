@@ -251,6 +251,8 @@ export function buildStatusPayload(input: {
   /** Meta adjunta `errors[]` en los `failed` (ej. 130472 del 2026-08-05). */
   errorCode?: number;
   errorMessage?: string;
+  /** 070: Meta repite aquí el que se mandó con el mensaje. */
+  bizOpaqueCallbackData?: string;
 }) {
   return {
     object: "whatsapp_business_account",
@@ -272,6 +274,9 @@ export function buildStatusPayload(input: {
                   status: input.status,
                   timestamp: String(Math.floor(Date.now() / 1000)),
                   recipient_id: input.recipientId ?? "5215511111111",
+                  ...(input.bizOpaqueCallbackData
+                    ? { biz_opaque_callback_data: input.bizOpaqueCallbackData }
+                    : {}),
                   ...(input.errorCode != null
                     ? {
                         errors: [

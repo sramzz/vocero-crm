@@ -132,6 +132,8 @@ export type WebhookStatus = {
   timestamp: string;
   recipient_id?: string;
   errors?: { code: number; title?: string; message?: string }[];
+  /** El texto propio que el envío mandó con el mensaje; Meta lo repite en sus estados. */
+  biz_opaque_callback_data?: string;
 };
 
 export type WebhookValue = {

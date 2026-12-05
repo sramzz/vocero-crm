@@ -239,6 +239,28 @@ del negocio.
 9. Al salir, el arnés borra las filas escritas a mano, borra los ajustes de A y
    cancela las citas.
 
+## Conciliar un envío incierto (`seccionConciliar`)
+
+El id del registro (`env_…`) vuelve en `biz_opaque_callback_data` de los estados
+de Meta. `POST /api/dev/wa-mock/status {waMessageId, status,
+biz_opaque_callback_data}` lo reenvía al webhook; el webhook se procesa después
+de contestarle, así que el arnés espera a que quede `procesado`.
+
+1. Cita de Ana; barrido un día antes ⇒ sale el recordatorio.
+2. Un estado que llega por el número de A con el id de un envío `incierto` de
+   otra organización (escrita a mano) no toca esa fila.
+3. La respuesta de Meta «se pierde»: por SQL la fila queda
+   `incierto/meta_unavailable` y se borra su mensaje. El detalle dice «1 día
+   antes · Incierto: Meta no confirmó».
+4. Un `failed` no la mueve. Un `delivered` la pasa a `enviado`, sin motivo, sin
+   cambiar su hora y sin crear mensajes; el detalle dice «1 día antes ·
+   Enviado …» y el barrido no lo repite. (`message_id` queda vacío: ningún
+   mensaje del hilo tiene ese id de Meta.)
+5. Otro estado sobre la fila ya enviada no la cambia. Puesta en `enviando`, un
+   `sent` también la deja `enviado`.
+6. Al salir, borra la organización de control, las filas escritas a mano, los
+   ajustes de A y cancela la cita.
+
 ## Ajustes → Agenda → Recordatorios (UI) (`seccionPantallaRecordatorios`)
 
 La tarjeta **«Recordatorios y avisos»**, como propietario. El arnés empieza sin
