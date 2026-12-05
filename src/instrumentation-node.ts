@@ -1,9 +1,11 @@
 export { iniciarReparto } from "@/server/trabajo/worker";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
+import { agendaEnabled } from "@/server/agenda/flag";
 import { mediaDirStatus } from "@/server/media-dir";
 import { leerConfigDespacho } from "@/server/brains/config";
 import { iniciarWorker, tanda } from "@/server/dispatch/worker";
+import { iniciarRecordatorios } from "@/server/recordatorios/worker";
 import { cifrarSecretosEnClaro } from "@/server/zernio/secreto-guardado";
 import { barrido, iniciarBarrido } from "@/server/webhooks/worker";
 
@@ -113,6 +115,16 @@ export function resumeDispatch(): void {
       "[boot] BRAIN_DISPATCH_URL está definida pero falta BOT_API_KEY (mínimo 16 caracteres): el despacho al cerebro queda INACTIVO."
     );
   }
+}
+
+/**
+ * 070 — Arranca el barrido de recordatorios de cita, solo con la agenda
+ * encendida: sin ella el módulo no existe.
+ */
+export function resumeRecordatorios(): void {
+  if (!agendaEnabled()) return;
+  iniciarRecordatorios();
+  console.log("[boot] recordatorios de cita: un barrido cada 5 minutos");
 }
 
 /**
