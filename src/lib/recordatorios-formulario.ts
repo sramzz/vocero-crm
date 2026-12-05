@@ -1,0 +1,249 @@
+/**
+ * 070 — Lo puro de Ajustes → Agenda → Recordatorios: la lista editable, el
+ * mapeo y la vista previa de cada plantilla, y qué se manda al guardar. Las
+ * reglas son las de `recordatorios.ts`, las mismas del servidor.
+ */
+import {
+  aMinutos,
+  CAMPOS_DE_TIPO,
+  deMinutos,
+  ETIQUETA_VARIABLE,
+  motivoPlantillaNoLista,
+  revisarVariables,
+  validarMinutos,
+  type TipoEnvio,
+  type Unidad,
+  type VariableCita,
+} from "@/lib/recordatorios";
+import { countVariables, renderBody } from "@/lib/templates";
+import { hora12 } from "@/lib/time/calendar";
+import type { TemplateDto } from "@/lib/types";
+import type { AjustesRecordatorios } from "@/server/recordatorios/ajustes";
+
+/** Los ajustes como los usa la pantalla: `vigentesDesde` lo decide el servidor. */
+export type AjustesGuardados = Omit<AjustesRecordatorios, "vigentesDesde">;
+
+export const TIPOS_DE_ENVIO = Object.keys(CAMPOS_DE_TIPO) as TipoEnvio[];
+
+/** Un recordatorio de la lista, tal como se está escribiendo. */
+export type Fila = { cantidad: string; unidad: Unidad };
+/** Lo que llena una `{{n}}`; vacío mientras nadie lo haya elegido. */
+export type Asignacion = VariableCita | "";
+export type Bloque = { plantillaId: string | null; variables: Asignacion[] };
+export type Formulario = {
+  activos: boolean;
+  filas: Fila[];
+  bloques: Record<TipoEnvio, Bloque>;
+  nombreRespaldo: string;
+  ubicacionPorDefecto: string;
+};
+
+/* ------------------------------------------------------------------ lista */
+
+export function filaDeMinutos(minutos: number): Fila {
+  const { cantidad, unidad } = deMinutos(minutos);
+  return { cantidad: String(cantidad), unidad };
+}
+
+export function minutosDeFila({ cantidad, unidad }: Fila): number {
+  return cantidad.trim() ? aMinutos(Number(cantidad), unidad) : Number.NaN;
+}
+
+export function errorDeFila(fila: Fila): string | null {
+  const minutos = minutosDeFila(fila);
+  return Number.isNaN(minutos) ? "Escribe una cantidad" : validarMinutos([minutos]);
+}
+
+export function errorDeLista(filas: Fila[]): string | null {
+  return filas.map(errorDeFila).find(Boolean) ?? validarMinutos(filas.map(minutosDeFila));
+}
+
+/** Un día, una hora, una semana, dos días, tres horas. */
+const PROPUESTAS = [1440, 60, 10080, 2880, 180];
+
+/** La primera propuesta que aún no está en la lista. */
+export function filaNueva(filas: Fila[]): Fila {
+  const puestas = new Set(filas.map(minutosDeFila));
+  return filaDeMinutos(PROPUESTAS.find((m) => !puestas.has(m)) ?? 1440);
+}
+
+/* ------------------------------------------------------------- plantillas */
+
+export const IDIOMA_SUGERIDO = "es";
+
+/** plan §7. La hora va antes de la fecha: «p. m.» nunca queda pegada a un punto. */
+export const PLANTILLAS_SUGERIDAS: Record<
+  TipoEnvio,
+  { name: string; body: string; variables: readonly VariableCita[] }
+> = {
+  recordatorio: {
+    name: "recordatorio_cita",
+    body: "Hola {{1}}, te recordamos tu cita en {{2}} a las {{3}} del {{4}}. Si necesitas cambiarla, respóndenos por aquí.",
+    variables: ["nombre", "negocio", "hora", "fecha"],
+  },
+  cancelacion: {
+    name: "cita_cancelada",
+    body: "Hola {{1}}, tu cita de las {{2}} del {{3}} quedó cancelada. Si quieres agendar otra, escríbenos por aquí.",
+    variables: ["nombre", "hora", "fecha"],
+  },
+  reprogramacion: {
+    name: "cita_reprogramada",
+    body: "Hola {{1}}, tu cita cambió: ahora es a las {{2}} del {{3}}. Si no te sirve, respóndenos por aquí.",
+    variables: ["nombre", "hora", "fecha"],
+  },
+};
+
+/** La que ya usa el nombre de la sugerida en su idioma: Meta no admite otra igual. */
+export function sugeridaExistente(plantillas: TemplateDto[], tipo: TipoEnvio): TemplateDto | undefined {
+  const { name } = PLANTILLAS_SUGERIDAS[tipo];
+  return plantillas.find((p) => p.name === name && p.language === IDIOMA_SUGERIDO);
+}
+
+/** Lo que se puede elegir para una `{{n}}` en ese tipo de envío. */
+export function variablesDe(tipo: TipoEnvio): VariableCita[] {
+  return (Object.keys(ETIQUETA_VARIABLE) as VariableCita[]).filter((v) => !revisarVariables([v], tipo));
+}
+
+/**
+ * Cómo llegan asignadas las variables al poner una plantilla en un bloque: la
+ * guardada, con lo guardado; la del texto sugerido, con su mapeo hecho; las
+ * demás, sin asignar.
+ */
+export function asignacionPara(
+  plantilla: TemplateDto | undefined,
+  tipo: TipoEnvio,
+  guardado: AjustesGuardados
+): Asignacion[] {
+  if (!plantilla) return [];
+  const campos = CAMPOS_DE_TIPO[tipo];
+  const sugerida = PLANTILLAS_SUGERIDAS[tipo];
+  const base =
+    plantilla.id === guardado[campos.plantilla]
+      ? guardado[campos.variables]
+      : plantilla.body.trim() === sugerida.body
+        ? sugerida.variables
+        : [];
+  return Array.from({ length: countVariables(plantilla.body) }, (_, i) => base[i] ?? "");
+}
+
+const asignadas = (bloque: Bloque) => bloque.variables.filter((v) => v !== "");
+
+/** Lo que le falta a lo elegido en un bloque, con el texto de `plantillaLista`. */
+export function motivoDeBloque(bloque: Bloque, plantillas: TemplateDto[], tipo: TipoEnvio): string | null {
+  const elegida = plantillas.find((p) => p.id === bloque.plantillaId);
+  return motivoPlantillaNoLista(elegida, asignadas(bloque), tipo);
+}
+
+/* ----------------------------------------------------------- vista previa */
+
+/** La cita de ejemplo con que se pinta cada plantilla. */
+export function valoresDeEjemplo(negocio: string, ubicacionPorDefecto: string): Record<VariableCita, string> {
+  return {
+    nombre: "Ana Pérez",
+    fecha: "viernes 11 de diciembre",
+    hora: hora12(15 * 60),
+    sede: "Centro",
+    ubicacion: ubicacionPorDefecto.trim() || negocio,
+    negocio,
+    fecha_anterior: "jueves 10 de diciembre",
+    hora_anterior: hora12(10 * 60),
+  };
+}
+
+/** El mensaje con la cita de ejemplo; lo que falta asignar se sigue viendo como `{{n}}`. */
+export function vistaPrevia(body: string, variables: Asignacion[], valores: Record<VariableCita, string>): string {
+  return renderBody(
+    body,
+    Array.from({ length: countVariables(body) }, (_, i) => {
+      const variable = variables[i];
+      return variable ? valores[variable] : `{{${i + 1}}}`;
+    })
+  );
+}
+
+/* ---------------------------------------------------------------- guardar */
+
+function bloqueGuardado(guardado: AjustesGuardados, tipo: TipoEnvio, plantillas: TemplateDto[]): Bloque {
+  const campos = CAMPOS_DE_TIPO[tipo];
+  const plantillaId = guardado[campos.plantilla];
+  const elegida = plantillas.find((p) => p.id === plantillaId);
+  return {
+    plantillaId,
+    variables: elegida ? asignacionPara(elegida, tipo, guardado) : [...guardado[campos.variables]],
+  };
+}
+
+export function formularioDe(guardado: AjustesGuardados, plantillas: TemplateDto[]): Formulario {
+  const bloque = (tipo: TipoEnvio) => bloqueGuardado(guardado, tipo, plantillas);
+  return {
+    activos: guardado.activos,
+    filas: guardado.minutos.map(filaDeMinutos),
+    bloques: {
+      recordatorio: bloque("recordatorio"),
+      cancelacion: bloque("cancelacion"),
+      reprogramacion: bloque("reprogramacion"),
+    },
+    nombreRespaldo: guardado.nombreRespaldo,
+    ubicacionPorDefecto: guardado.ubicacionPorDefecto ?? "",
+  };
+}
+
+export type Envio = {
+  /** El cuerpo del `PUT`: lo que no va, el servidor lo deja como está. */
+  cuerpo: Partial<AjustesGuardados>;
+  /** Bloques que se quedan en la pantalla sin guardar, y por qué. */
+  omitidos: { tipo: TipoEnvio; motivo: string }[];
+  listaSinGuardar: boolean;
+};
+
+/**
+ * Qué se manda al guardar. Solo viajan las plantillas que se tocaron, y dos
+ * cosas se quedan en la pantalla para no tumbar el guardado entero: una
+ * plantilla recién elegida que Meta aún revisa y, al apagar, lo que esté a
+ * medias (apagar siempre se puede). Lo demás que no sirva viaja, y el servidor
+ * responde por qué.
+ */
+export function cuerpoDeGuardado(form: Formulario, guardado: AjustesGuardados, plantillas: TemplateDto[]): Envio {
+  const apaga = guardado.activos && !form.activos;
+  const enciende = !guardado.activos && form.activos;
+  const listaSinGuardar = apaga && errorDeLista(form.filas) !== null;
+  const cuerpo: Envio["cuerpo"] = {
+    activos: form.activos,
+    nombreRespaldo: form.nombreRespaldo,
+    ubicacionPorDefecto: form.ubicacionPorDefecto.trim() ? form.ubicacionPorDefecto : null,
+  };
+  // Una fila vacía viaja como 0: que la rechace el servidor, con su mensaje.
+  if (!listaSinGuardar) cuerpo.minutos = form.filas.map((f) => minutosDeFila(f) || 0);
+
+  const omitidos: Envio["omitidos"] = [];
+  for (const tipo of TIPOS_DE_ENVIO) {
+    const bloque = form.bloques[tipo];
+    const antes = bloqueGuardado(guardado, tipo, plantillas);
+    if (bloque.plantillaId === antes.plantillaId && bloque.variables.join() === antes.variables.join()) continue;
+    const motivo = motivoDeBloque(bloque, plantillas, tipo);
+    const elegida = plantillas.find((p) => p.id === bloque.plantillaId);
+    const esperaAMeta =
+      elegida?.status === "pending" && elegida.id !== antes.plantillaId && !(enciende && tipo === "recordatorio");
+    const aMedias = apaga && bloque.plantillaId !== null;
+    if (motivo && (esperaAMeta || aMedias)) {
+      omitidos.push({ tipo, motivo });
+      continue;
+    }
+    const campos = CAMPOS_DE_TIPO[tipo];
+    cuerpo[campos.plantilla] = bloque.plantillaId;
+    cuerpo[campos.variables] = asignadas(bloque);
+  }
+  return { cuerpo, omitidos, listaSinGuardar };
+}
+
+/** El formulario tras un guardado: lo del servidor, y lo que no viajó como se escribió. */
+export function formularioTrasGuardar(
+  form: Formulario,
+  guardado: AjustesGuardados,
+  plantillas: TemplateDto[],
+  envio: Envio
+): Formulario {
+  const nuevo = formularioDe(guardado, plantillas);
+  for (const { tipo } of envio.omitidos) nuevo.bloques[tipo] = form.bloques[tipo];
+  return envio.listaSinGuardar ? { ...nuevo, filas: form.filas } : nuevo;
+}

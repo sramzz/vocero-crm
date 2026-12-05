@@ -8,9 +8,15 @@ import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import {
+  CAMPOS_DE_TIPO as CAMPOS,
+  ELIGE_PLANTILLA,
   MINUTOS_POR_DEFECTO,
+  motivoPlantillaNoLista,
   normalizarMinutos,
+  revisarPlantilla,
+  revisarVariables,
   validarMinutos,
+  type FalloDePlantilla,
   type VariableCita,
 } from "@/lib/recordatorios";
 import { countVariables } from "@/lib/templates";
@@ -54,51 +60,13 @@ export class AjustesRecordatoriosError extends Error {
 }
 
 const NOMBRE_RESPALDO_POR_DEFECTO = "paciente";
-const ELIGE_PLANTILLA = "Elige la plantilla en Ajustes → Agenda → Recordatorios";
-
-/** Dónde guarda cada tipo de envío su plantilla y sus variables. */
-const CAMPOS = {
-  recordatorio: { plantilla: "plantillaRecordatorioId", variables: "variablesRecordatorio" },
-  cancelacion: { plantilla: "plantillaCancelacionId", variables: "variablesCancelacion" },
-  reprogramacion: { plantilla: "plantillaReprogramacionId", variables: "variablesReprogramacion" },
-} as const satisfies Record<TipoEnvio, object>;
 
 const TIPOS = Object.keys(CAMPOS) as TipoEnvio[];
 
 type DatosPlantilla = { name: string; status: string; body: string };
 
-/** Por qué una plantilla elegida no se puede enviar con esas variables. */
-function revisarPlantilla(
-  plantilla: DatosPlantilla,
-  variables: VariableCita[]
-): AjustesRecordatoriosError | null {
-  if (plantilla.status !== "approved") {
-    return new AjustesRecordatoriosError(
-      "plantilla_no_aprobada",
-      `La plantilla «${plantilla.name}» aún no está aprobada por Meta`
-    );
-  }
-  if (variables.length !== countVariables(plantilla.body)) {
-    return new AjustesRecordatoriosError(
-      "variables_incompletas",
-      `Faltan variables por asignar en la plantilla «${plantilla.name}»`
-    );
-  }
-  return null;
-}
-
-/** Solo una cita movida tiene fecha y hora anteriores. */
-function revisarVariables(
-  variables: VariableCita[],
-  tipo: TipoEnvio
-): AjustesRecordatoriosError | null {
-  const usaLasAnteriores = variables.some((v) => v === "fecha_anterior" || v === "hora_anterior");
-  if (!usaLasAnteriores || tipo === "reprogramacion") return null;
-  return new AjustesRecordatoriosError(
-    "variable_invalida",
-    "La fecha y la hora anteriores solo sirven en la plantilla de reprogramación"
-  );
-}
+const comoError = (fallo: FalloDePlantilla | null) =>
+  fallo && new AjustesRecordatoriosError(fallo.code, fallo.message);
 
 const NO_EXISTE = "La plantilla elegida ya no existe: elige otra";
 
@@ -142,12 +110,12 @@ export function validarAjustes(
       if (!plantilla) {
         return new AjustesRecordatoriosError("plantilla_no_aprobada", NO_EXISTE);
       }
-      const fallo = revisarPlantilla(plantilla, variables);
+      const fallo = comoError(revisarPlantilla(plantilla, variables));
       if (fallo) return fallo;
     } else if (tipo === "recordatorio" && a.activos) {
       return new AjustesRecordatoriosError("plantilla_requerida", ELIGE_PLANTILLA);
     }
-    const fallo = revisarVariables(variables, tipo);
+    const fallo = comoError(revisarVariables(variables, tipo));
     if (fallo) return fallo;
   }
   return null;
@@ -266,17 +234,29 @@ export async function plantillaLista(
 ): Promise<
   { ok: true; template: typeof schema.template.$inferSelect } | { ok: false; motivo: string }
 > {
-  const sinElegir = { ok: false as const, motivo: ELIGE_PLANTILLA };
-  if (!plantillaId) return sinElegir;
   const { template } = schema;
+  const [fila] = plantillaId
+    ? await getDb()
+        .select()
+        .from(template)
+        .where(scoped(template.organizationId, organizationId, eq(template.id, plantillaId)))
+        .limit(1)
+    : [];
+  const motivo = motivoPlantillaNoLista(fila, variables, tipo);
+  return fila && motivo === null
+    ? { ok: true, template: fila }
+    : { ok: false, motivo: motivo ?? ELIGE_PLANTILLA };
+}
+
+/** El `{{negocio}}` de las plantillas, para la vista previa de la pantalla. */
+export async function nombreDelNegocio(organizationId: string): Promise<string> {
+  const { organization } = schema;
   const [fila] = await getDb()
-    .select()
-    .from(template)
-    .where(scoped(template.organizationId, organizationId, eq(template.id, plantillaId)))
+    .select({ name: organization.name })
+    .from(organization)
+    .where(scoped(organization.id, organizationId))
     .limit(1);
-  if (!fila) return sinElegir;
-  const fallo = revisarPlantilla(fila, variables) ?? revisarVariables(variables, tipo);
-  return fallo ? { ok: false, motivo: fallo.message } : { ok: true, template: fila };
+  return fila?.name ?? "";
 }
 
 /** Las que se pueden elegir en la pantalla, con cuántas variables pide cada una. */

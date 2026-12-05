@@ -1,6 +1,7 @@
 /** 070 — Vocabulario del registro de recordatorios y avisos (`envio_cita`). */
+import type { TipoEnvio } from "@/lib/recordatorios";
 
-export type TipoEnvio = "recordatorio" | "cancelacion" | "reprogramacion";
+export type { TipoEnvio };
 
 export type EstadoEnvio =
   | "enviando"

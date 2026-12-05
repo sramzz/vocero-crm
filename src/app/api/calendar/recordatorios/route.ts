@@ -8,6 +8,7 @@ import {
   AjustesRecordatoriosError,
   guardarAjustesRecordatorios,
   leerAjustesRecordatorios,
+  nombreDelNegocio,
   plantillasAprobadas,
 } from "@/server/recordatorios/ajustes";
 
@@ -25,12 +26,13 @@ function puerta(session: SessionContext): Response | null {
 export const GET = withAuth(async (session) => {
   const cerrada = puerta(session);
   if (cerrada) return cerrada;
-  const [ajustes, plantillas, sedes] = await Promise.all([
+  const [ajustes, plantillas, sedes, negocio] = await Promise.all([
     leerAjustesRecordatorios(session.organizationId),
     plantillasAprobadas(session.organizationId),
     sedesActivas(session.organizationId),
+    nombreDelNegocio(session.organizationId),
   ]);
-  return Response.json({ ajustes, plantillas, sedesMultiples: sedes.length > 1 });
+  return Response.json({ ajustes, plantillas, sedesMultiples: sedes.length > 1, negocio });
 });
 
 const plantillaId = z.string().min(1).nullable().optional();

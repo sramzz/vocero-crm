@@ -92,7 +92,7 @@ Prefijos nuevos en `src/lib/db/ids.ts`: `ajustesRecordatorios: "arec"`, `envioCi
 
 | Ruta | Cambio | Respuestas |
 |---|---|---|
-| `GET /api/calendar/recordatorios` (nueva) | Lee `AjustesRecordatorios` + plantillas aprobadas `{id,name,language,body,variables}` + `sedesMultiples`. Permiso `politica["negocio.configurar"] === "organizacion"`. | 200 · 403 · 404 con AGENDA apagada |
+| `GET /api/calendar/recordatorios` (nueva) | Lee `AjustesRecordatorios` + plantillas aprobadas `{id,name,language,body,variables}` + `sedesMultiples` + `negocio` (nombre de la organización, para la vista previa). Permiso `politica["negocio.configurar"] === "organizacion"`. | 200 · 403 · 404 con AGENDA apagada |
 | `PUT /api/calendar/recordatorios` (nueva) | Cuerpo parcial de `AjustesRecordatorios` (sin `vigentesDesde`). | 200 con los ajustes guardados · 403 · 422 `minutos_invalidos` · `plantilla_requerida` · `plantilla_no_aprobada` · `variables_incompletas` · `variable_invalida` |
 | `PATCH /api/bookings/{id}` | `cancel` y `reschedule` aceptan `notificar?: boolean`. | 200 `{ ok, label?, aviso?: ResultadoEnvio }`. Un aviso fallido NO cambia el 200. |
 | `GET /api/bookings/{id}` | `booking` gana `sede: {id,nombre}\|null`, `tituloMostrado`, `recordatoriosActivos: boolean`, `envios: FilaEstadoEnvio[]` (apagados: solo lo registrado), `avisos: {cancelacion, reprogramacion}: DisponibilidadAviso`. | sin cambios |
@@ -122,9 +122,20 @@ export function deMinutos(minutos: number): { cantidad: number; unidad: Unidad }
 export function textoAntelacion(minutos: number): string;      // 10080→"1 semana", 2880→"2 días", 60→"1 hora", 90→"90 minutos"
 export function normalizarMinutos(lista: number[]): number[];  // sin repetidos, descendente
 export function validarMinutos(lista: number[]): string | null;// mensaje de error o null
+export function nombreUnidad(unidad: Unidad, cantidad: number): string; // "día"/"días"
+export type TipoEnvio = "recordatorio" | "cancelacion" | "reprogramacion";
+export const CAMPOS_DE_TIPO: Record<TipoEnvio, { plantilla: string; variables: string }>; // campos de AjustesRecordatorios de cada tipo
+export const ELIGE_PLANTILLA: string;
+export type FalloDePlantilla = { code: "plantilla_no_aprobada" | "variables_incompletas" | "variable_invalida"; message: string };
+export function revisarPlantilla(plantilla: { name: string; status: string; body: string }, variables: VariableCita[]): FalloDePlantilla | null;
+export function revisarVariables(variables: VariableCita[], tipo: TipoEnvio): FalloDePlantilla | null;
+export function motivoPlantillaNoLista(plantilla: { name: string; status: string; body: string } | undefined, variables: VariableCita[], tipo: TipoEnvio): string | null; // el texto de `plantillaLista`; lo usan servidor y pantalla
+
+// src/lib/recordatorios-formulario.ts — pura, lo de la pantalla de Ajustes: lista editable,
+// plantillas sugeridas (§7), vista previa y `cuerpoDeGuardado` (qué viaja en el PUT)
 
 // src/server/recordatorios/tipos.ts
-export type TipoEnvio = "recordatorio" | "cancelacion" | "reprogramacion";
+export type { TipoEnvio };                                       // la de `src/lib/recordatorios.ts`
 export type EstadoEnvio = "enviando" | "enviado" | "omitido" | "fallido" | "reintentar" | "incierto";
 export type MotivoOmision = "superado" | "cita_cambio" | "cita_sin_recordatorios" | "contacto_sin_recordatorios" | "sin_conversacion" | "sin_whatsapp" | "sin_identidad";
 export type ClaveEnvio = { bookingId: string; tipo: TipoEnvio; minutosAntes: number; horario: Date };
@@ -155,6 +166,7 @@ export function clasificarFalloEnvio(err: unknown): "reintentar" | "fallido" | "
 export type AjustesRecordatorios = { activos: boolean; minutos: number[]; vigentesDesde: Date | null; plantillaRecordatorioId: string | null; variablesRecordatorio: VariableCita[]; plantillaCancelacionId: string | null; variablesCancelacion: VariableCita[]; plantillaReprogramacionId: string | null; variablesReprogramacion: VariableCita[]; nombreRespaldo: string; ubicacionPorDefecto: string | null };
 export class AjustesRecordatoriosError extends Error { code: "minutos_invalidos" | "plantilla_requerida" | "plantilla_no_aprobada" | "variables_incompletas" | "variable_invalida" }
 export async function leerAjustesRecordatorios(organizationId: string): Promise<AjustesRecordatorios>;
+export async function nombreDelNegocio(organizationId: string): Promise<string>;
 export async function guardarAjustesRecordatorios(organizationId: string, cambios: Partial<Omit<AjustesRecordatorios, "vigentesDesde">>, ahora?: Date): Promise<AjustesRecordatorios>;
 export async function plantillaLista(organizationId: string, plantillaId: string | null, variables: VariableCita[], tipo: TipoEnvio): Promise<{ ok: true; template: typeof schema.template.$inferSelect } | { ok: false; motivo: string }>;
 
@@ -264,6 +276,8 @@ Los avisos (`cancelacion`, `reprogramacion`) son de una sola vez: si les toca `r
 - `cita_cancelada`: «Hola {{1}}, tu cita de las {{2}} del {{3}} quedó cancelada. Si quieres agendar otra, escríbenos por aquí.» ⇒ `["nombre","hora","fecha"]`
 - `cita_reprogramada`: «Hola {{1}}, tu cita cambió: ahora es a las {{2}} del {{3}}. Si no te sirve, respóndenos por aquí.» ⇒ `["nombre","hora","fecha"]`
 - La hora va antes de la fecha en los tres: «3:00 p. m.» termina en punto, y «p. m.. Si…» se ve roto.
+
+**Pantalla** (Ajustes → Agenda → Recordatorios): la lista de cada bloque ofrece las plantillas aprobadas y la ya elegida; «Crear plantilla sugerida» solo si no hay una con ese nombre en `es`. Al guardar solo viajan las plantillas que se tocaron. Se quedan en la pantalla, sin guardar y con su aviso: una plantilla recién elegida que Meta aún revisa (salvo la de recordatorio al encender) y, al apagar, la lista o el mapeo a medias.
 
 ## 8. Lo que no cambia
 

@@ -1,0 +1,290 @@
+import { describe, expect, it } from "vitest";
+import { nombreUnidad, revisarVariables, type TipoEnvio, type VariableCita } from "@/lib/recordatorios";
+import {
+  asignacionPara,
+  cuerpoDeGuardado,
+  errorDeFila,
+  errorDeLista,
+  filaDeMinutos,
+  filaNueva,
+  formularioDe,
+  formularioTrasGuardar,
+  minutosDeFila,
+  motivoDeBloque,
+  PLANTILLAS_SUGERIDAS,
+  sugeridaExistente,
+  valoresDeEjemplo,
+  variablesDe,
+  vistaPrevia,
+  type AjustesGuardados,
+  type Formulario,
+} from "@/lib/recordatorios-formulario";
+import { countVariables } from "@/lib/templates";
+import type { TemplateDto } from "@/lib/types";
+
+/**
+ * 070 R08 — Lo puro de Ajustes → Agenda → Recordatorios: la lista editable, el
+ * mapeo y la vista previa de cada plantilla, y qué se manda al guardar. La
+ * pantalla la prueba el guion E2E (`seccionPantallaRecordatorios`).
+ */
+
+const SIN_NADA: AjustesGuardados = {
+  activos: false,
+  minutos: [10080, 1440, 60],
+  plantillaRecordatorioId: null,
+  variablesRecordatorio: [],
+  plantillaCancelacionId: null,
+  variablesCancelacion: [],
+  plantillaReprogramacionId: null,
+  variablesReprogramacion: [],
+  nombreRespaldo: "paciente",
+  ubicacionPorDefecto: null,
+};
+
+const plantilla = (id: string, tipo: TipoEnvio, status: TemplateDto["status"] = "approved"): TemplateDto => ({
+  id,
+  name: PLANTILLAS_SUGERIDAS[tipo].name,
+  language: "es",
+  category: "UTILITY",
+  body: PLANTILLAS_SUGERIDAS[tipo].body,
+  status,
+  rejectionReason: null,
+});
+
+const RECORDATORIO = plantilla("tpl_r", "recordatorio");
+const MAPEO = [...PLANTILLAS_SUGERIDAS.recordatorio.variables];
+const ENCENDIDOS: AjustesGuardados = {
+  ...SIN_NADA,
+  activos: true,
+  plantillaRecordatorioId: "tpl_r",
+  variablesRecordatorio: MAPEO,
+};
+
+/** El formulario recién cargado, con los cambios que haga la persona. */
+const formulario = (
+  guardado: AjustesGuardados,
+  plantillas: TemplateDto[],
+  cambios: (f: Formulario) => Partial<Formulario> = () => ({})
+): Formulario => {
+  const f = formularioDe(guardado, plantillas);
+  return { ...f, ...cambios(f) };
+};
+const conBloque = (tipo: TipoEnvio, plantillaId: string | null, variables: (VariableCita | "")[]) => (f: Formulario) => ({
+  bloques: { ...f.bloques, [tipo]: { plantillaId, variables } },
+});
+
+describe("la lista editable", () => {
+  it("muestra cada antelación en su unidad más grande y la devuelve en minutos", () => {
+    expect(filaDeMinutos(2880)).toEqual({ cantidad: "2", unidad: "dias" });
+    expect(filaDeMinutos(90)).toEqual({ cantidad: "90", unidad: "minutos" });
+    expect(minutosDeFila({ cantidad: "3", unidad: "horas" })).toBe(180);
+    expect(minutosDeFila({ cantidad: " ", unidad: "horas" })).toBeNaN();
+  });
+
+  it("dice qué le pasa a una fila: vacía o fuera de rango", () => {
+    expect(errorDeFila({ cantidad: "10", unidad: "minutos" })).toBe(
+      "Cada recordatorio va entre 15 minutos y 8 semanas antes"
+    );
+    expect(errorDeFila({ cantidad: "", unidad: "dias" })).toBe("Escribe una cantidad");
+    expect(errorDeFila({ cantidad: "15", unidad: "minutos" })).toBeNull();
+  });
+
+  it("la lista entera: vacía, demasiado larga o con una fila mala", () => {
+    const una = { cantidad: "1", unidad: "horas" as const };
+    expect(errorDeLista([])).toBe("Agrega al menos un recordatorio");
+    expect(errorDeLista(Array(6).fill(una))).toBe("Máximo 5 recordatorios");
+    expect(errorDeLista([una, { cantidad: "9", unidad: "semanas" }])).toBe(
+      "Cada recordatorio va entre 15 minutos y 8 semanas antes"
+    );
+    expect(errorDeLista([una])).toBeNull();
+  });
+
+  it("un recordatorio nuevo propone una antelación que aún no está", () => {
+    expect(filaNueva([])).toEqual({ cantidad: "1", unidad: "dias" });
+    expect(filaNueva([filaDeMinutos(1440), filaDeMinutos(60)])).toEqual({ cantidad: "1", unidad: "semanas" });
+  });
+
+  it("la unidad concuerda con la cantidad", () => {
+    expect(nombreUnidad("dias", 1)).toBe("día");
+    expect(nombreUnidad("dias", 2)).toBe("días");
+    expect(nombreUnidad("semanas", 0)).toBe("semanas");
+  });
+});
+
+describe("las plantillas sugeridas (plan §7)", () => {
+  it.each([
+    ["recordatorio", "recordatorio_cita",
+      "Hola {{1}}, te recordamos tu cita en {{2}} a las {{3}} del {{4}}. Si necesitas cambiarla, respóndenos por aquí.",
+      ["nombre", "negocio", "hora", "fecha"]],
+    ["cancelacion", "cita_cancelada",
+      "Hola {{1}}, tu cita de las {{2}} del {{3}} quedó cancelada. Si quieres agendar otra, escríbenos por aquí.",
+      ["nombre", "hora", "fecha"]],
+    ["reprogramacion", "cita_reprogramada",
+      "Hola {{1}}, tu cita cambió: ahora es a las {{2}} del {{3}}. Si no te sirve, respóndenos por aquí.",
+      ["nombre", "hora", "fecha"]],
+  ] as const)("la de %s es %s, con su texto y su mapeo", (tipo, name, body, variables) => {
+    expect(PLANTILLAS_SUGERIDAS[tipo]).toEqual({ name, body, variables });
+    expect(countVariables(body)).toBe(variables.length);
+    expect(revisarVariables([...variables], tipo)).toBeNull();
+  });
+
+  it("solo la reprogramación ofrece la fecha y la hora anteriores", () => {
+    expect(variablesDe("recordatorio")).toEqual(["nombre", "fecha", "hora", "sede", "ubicacion", "negocio"]);
+    expect(variablesDe("cancelacion")).toEqual(variablesDe("recordatorio"));
+    expect(variablesDe("reprogramacion")).toEqual([...variablesDe("recordatorio"), "fecha_anterior", "hora_anterior"]);
+  });
+
+  it("la reconoce por nombre e idioma, sea cual sea su estado", () => {
+    const enMexico = { ...plantilla("tpl_mx", "cancelacion"), language: "es_MX" };
+    expect(sugeridaExistente([enMexico], "cancelacion")).toBeUndefined();
+    expect(sugeridaExistente([enMexico, plantilla("tpl_c", "cancelacion", "rejected")], "cancelacion")?.id).toBe("tpl_c");
+  });
+});
+
+describe("el mapeo al elegir una plantilla", () => {
+  it("la guardada vuelve con lo guardado", () => {
+    const guardado = { ...ENCENDIDOS, variablesRecordatorio: ["nombre", "sede", "hora", "fecha"] as VariableCita[] };
+    expect(asignacionPara(RECORDATORIO, "recordatorio", guardado)).toEqual(["nombre", "sede", "hora", "fecha"]);
+  });
+
+  it("la que tiene el texto sugerido llega con el mapeo hecho", () => {
+    expect(asignacionPara(RECORDATORIO, "recordatorio", SIN_NADA)).toEqual(MAPEO);
+  });
+
+  it("cualquier otra llega sin asignar, una casilla por variable", () => {
+    const otra = { ...RECORDATORIO, id: "tpl_o", body: "Hola {{1}}, tu cita es el {{2}}." };
+    expect(asignacionPara(otra, "recordatorio", SIN_NADA)).toEqual(["", ""]);
+    expect(asignacionPara(undefined, "recordatorio", SIN_NADA)).toEqual([]);
+  });
+});
+
+describe("por qué no se puede encender", () => {
+  const motivo = (id: string | null, variables: (VariableCita | "")[], plantillas = [RECORDATORIO]) =>
+    motivoDeBloque({ plantillaId: id, variables }, plantillas, "recordatorio");
+
+  it("dice lo mismo que plantillaLista", () => {
+    expect(motivo(null, [])).toBe("Elige la plantilla en Ajustes → Agenda → Recordatorios");
+    expect(motivo("tpl_borrada", [])).toBe("Elige la plantilla en Ajustes → Agenda → Recordatorios");
+    expect(motivo("tpl_r", MAPEO, [plantilla("tpl_r", "recordatorio", "pending")])).toBe(
+      "La plantilla «recordatorio_cita» aún no está aprobada por Meta"
+    );
+    expect(motivo("tpl_r", ["nombre", "", "hora", "fecha"])).toBe(
+      "Faltan variables por asignar en la plantilla «recordatorio_cita»"
+    );
+    expect(motivo("tpl_r", MAPEO)).toBeNull();
+  });
+});
+
+describe("la vista previa", () => {
+  const valores = valoresDeEjemplo("Clínica Sol", "");
+
+  it("llena la plantilla con una cita de ejemplo", () => {
+    expect(vistaPrevia(RECORDATORIO.body, MAPEO, valores)).toBe(
+      "Hola Ana Pérez, te recordamos tu cita en Clínica Sol a las 3:00 p. m. del viernes 11 de diciembre. Si necesitas cambiarla, respóndenos por aquí."
+    );
+  });
+
+  it("lo que falta por asignar se ve como {{n}}", () => {
+    expect(vistaPrevia("A {{1}} B {{2}}", ["hora_anterior", ""], valores)).toBe("A 10:00 a. m. B {{2}}");
+  });
+
+  it("la ubicación usa la dirección por defecto y, si está vacía, el negocio", () => {
+    expect(valoresDeEjemplo("Clínica Sol", "  Calle 10 # 5-20 ").ubicacion).toBe("Calle 10 # 5-20");
+    expect(valoresDeEjemplo("Clínica Sol", "   ").ubicacion).toBe("Clínica Sol");
+  });
+});
+
+describe("lo que se manda al guardar", () => {
+  const enviar = (guardado: AjustesGuardados, plantillas: TemplateDto[], cambios?: (f: Formulario) => Partial<Formulario>) =>
+    cuerpoDeGuardado(formulario(guardado, plantillas, cambios), guardado, plantillas);
+  const BASE = { activos: false, minutos: [10080, 1440, 60], nombreRespaldo: "paciente", ubicacionPorDefecto: null };
+
+  it("sin tocar nada no van plantillas, y nunca va vigentesDesde", () => {
+    expect(enviar(SIN_NADA, [RECORDATORIO])).toEqual({ cuerpo: BASE, omitidos: [], listaSinGuardar: false });
+  });
+
+  it("manda la lista, el interruptor, los textos y la plantilla elegida con su mapeo", () => {
+    const { cuerpo } = enviar(SIN_NADA, [RECORDATORIO], (f) => ({
+      ...conBloque("recordatorio", "tpl_r", MAPEO)(f),
+      activos: true,
+      filas: [filaDeMinutos(2880), filaDeMinutos(180)],
+      nombreRespaldo: "vecina",
+      ubicacionPorDefecto: "Calle 10",
+    }));
+    expect(cuerpo).toEqual({
+      activos: true,
+      minutos: [2880, 180],
+      nombreRespaldo: "vecina",
+      ubicacionPorDefecto: "Calle 10",
+      plantillaRecordatorioId: "tpl_r",
+      variablesRecordatorio: MAPEO,
+    });
+  });
+
+  it("una dirección en blanco viaja como null y una fila vacía como 0, para que responda el servidor", () => {
+    const { cuerpo } = enviar(SIN_NADA, [], () => ({ ubicacionPorDefecto: "  ", filas: [{ cantidad: "", unidad: "dias" }] }));
+    expect(cuerpo).toMatchObject({ ubicacionPorDefecto: null, minutos: [0] });
+  });
+
+  it("una plantilla recién elegida y aún pendiente se queda en la pantalla, sin frenar lo demás", () => {
+    const pendiente = plantilla("tpl_c", "cancelacion", "pending");
+    const resultado = enviar(SIN_NADA, [pendiente], conBloque("cancelacion", "tpl_c", ["nombre", "hora", "fecha"]));
+    expect(resultado.cuerpo).toEqual(BASE);
+    expect(resultado.omitidos).toEqual([
+      { tipo: "cancelacion", motivo: "La plantilla «cita_cancelada» aún no está aprobada por Meta" },
+    ]);
+  });
+
+  it("al encender con la de recordatorio pendiente sí viaja: el servidor dice por qué no", () => {
+    const pendiente = plantilla("tpl_r", "recordatorio", "pending");
+    const { cuerpo, omitidos } = enviar(SIN_NADA, [pendiente], (f) => ({
+      ...conBloque("recordatorio", "tpl_r", MAPEO)(f),
+      activos: true,
+    }));
+    expect(cuerpo).toMatchObject({ activos: true, plantillaRecordatorioId: "tpl_r" });
+    expect(omitidos).toEqual([]);
+  });
+
+  it("un mapeo incompleto viaja sin los huecos, para que el servidor lo rechace", () => {
+    const { cuerpo } = enviar(SIN_NADA, [RECORDATORIO], conBloque("recordatorio", "tpl_r", ["nombre", "", "hora", "fecha"]));
+    expect(cuerpo.variablesRecordatorio).toEqual(["nombre", "hora", "fecha"]);
+  });
+
+  it("apagar siempre se puede: lo que está a medias no viaja ni se guarda", () => {
+    const cancelacion = plantilla("tpl_c", "cancelacion");
+    const resultado = enviar(ENCENDIDOS, [RECORDATORIO, cancelacion], (f) => ({
+      ...conBloque("cancelacion", "tpl_c", ["nombre", "", "fecha"])(f),
+      activos: false,
+      filas: [{ cantidad: "10", unidad: "minutos" }],
+    }));
+    expect(resultado.cuerpo).toEqual({ activos: false, nombreRespaldo: "paciente", ubicacionPorDefecto: null });
+    expect(resultado.listaSinGuardar).toBe(true);
+    expect(resultado.omitidos).toEqual([
+      { tipo: "cancelacion", motivo: "Faltan variables por asignar en la plantilla «cita_cancelada»" },
+    ]);
+  });
+
+  it("apagar con una plantilla guardada que Meta rechazó no la toca", () => {
+    const rechazada = plantilla("tpl_r", "recordatorio", "rejected");
+    expect(enviar(ENCENDIDOS, [rechazada], () => ({ activos: false })).cuerpo).toEqual({ ...BASE });
+  });
+
+  it("tras guardar manda lo del servidor, y lo que no viajó sigue como se escribió", () => {
+    const pendiente = plantilla("tpl_c", "cancelacion", "pending");
+    const escrito = formulario(ENCENDIDOS, [RECORDATORIO, pendiente], (f) => ({
+      ...conBloque("cancelacion", "tpl_c", ["nombre", "hora", "fecha"])(f),
+      activos: false,
+      filas: [{ cantidad: "10", unidad: "minutos" }],
+      nombreRespaldo: "  vecina ",
+    }));
+    const envio = cuerpoDeGuardado(escrito, ENCENDIDOS, [RECORDATORIO, pendiente]);
+    const servidor = { ...ENCENDIDOS, activos: false, nombreRespaldo: "vecina" };
+
+    const despues = formularioTrasGuardar(escrito, servidor, [RECORDATORIO, pendiente], envio);
+
+    expect(despues.nombreRespaldo).toBe("vecina");
+    expect(despues.filas).toEqual([{ cantidad: "10", unidad: "minutos" }]);
+    expect(despues.bloques.cancelacion).toEqual(escrito.bloques.cancelacion);
+    expect(despues.bloques.recordatorio).toEqual({ plantillaId: "tpl_r", variables: MAPEO });
+  });
+});

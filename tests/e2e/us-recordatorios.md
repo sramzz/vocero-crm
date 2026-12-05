@@ -236,3 +236,46 @@ del negocio.
    «Los recordatorios están apagados», sin «En pausa».
 9. Al salir, el arnés borra las filas escritas a mano, borra los ajustes de A y
    cancela las citas.
+
+## Ajustes → Agenda → Recordatorios (UI) (`seccionPantallaRecordatorios`)
+
+La tarjeta **«Recordatorios y avisos»**, como propietario. El arnés empieza sin
+las tres plantillas sugeridas (ni en la base ni en el wa-mock) y sin ajustes.
+
+1. `GET /api/calendar/recordatorios` trae `negocio`, el nombre que usa la vista
+   previa.
+2. Recién abierta: apagada, con 1 semana, 1 día y 1 hora; el interruptor no se
+   deja encender y debajo dice «Elige la plantilla en Ajustes → Agenda →
+   Recordatorios».
+3. «Crear plantilla sugerida» en **Recordatorio**, **Cancelación** y
+   **Reprogramación** crea las de plan §7 (utilidad, español, un ejemplo por
+   variable) y quedan elegidas, con las variables asignadas y «Pendiente de
+   Meta»; la lista dice «(pendiente de Meta)» y la vista previa las llena con
+   una cita de ejemplo. Sigue sin dejarse encender: «La plantilla
+   «recordatorio_cita» aún no está aprobada por Meta».
+4. Guardar mientras Meta revisa guarda lo demás (el nombre de respaldo) sin
+   tropezar: no manda las pendientes, dice cuáles quedaron sin guardar y las
+   deja elegidas en la pantalla.
+5. Meta las aprueba y «Actualizar estado» las trae aprobadas: ya se deja
+   encender.
+6. La lista queda en **«2 días, 3 horas»**. Con 5 recordatorios no deja agregar
+   el sexto («Máximo 5 recordatorios»).
+7. **«10 minutos»** muestra en línea «Cada recordatorio va entre 15 minutos y 8
+   semanas antes»; guardarlo ⇒ 422 con ese mensaje, sin perder lo escrito ni
+   guardar nada.
+8. Encender y **Guardar** ⇒ el cliente no manda `vigentesDesde`. Al recargar,
+   persisten el interruptor, la lista, las tres plantillas con su mapeo, el
+   nombre de respaldo y la dirección. A 390 px nada se sale por los lados.
+9. Quitar la plantilla de reprogramación ofrece **«Usar plantilla sugerida»**,
+   no crearla otra vez. «Fecha anterior» solo se ofrece en la reprogramación.
+10. Una variable sin asignar ⇒ 422 «Faltan variables por asignar en la
+    plantilla «cita_cancelada»», y lo escrito sigue en la pantalla.
+11. Meta rechaza la de recordatorio: la tarjeta dice «En pausa: …» y **apagar se
+    guarda** aun con la lista y un mapeo a medias, que quedan en la pantalla
+    con su aviso. Apagados, no se deja encender.
+12. Un **operador** no tiene Ajustes → Agenda (404) ni la tarjeta.
+13. Al salir, el arnés retira al operador y borra los ajustes de A.
+
+La tarjeta tampoco existe con `AGENDA` apagada: eso lo cubre
+`tests/unit/recordatorios-pantalla.test.ts` (el servidor de desarrollo no
+cambia de bandera en caliente).

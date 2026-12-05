@@ -414,23 +414,29 @@ const CAPTURAS = process.env.CAPTURAS_DIR ? path.resolve(process.env.CAPTURAS_DI
 const ESCRITORIO = { width: 1440, height: 900 };
 const TELEFONO = { width: 390, height: 844 };
 
-/** La pantalla tal como está, en claro, en oscuro y a 390 px de ancho; deja la página como estaba. */
-async function capturar(pagina, nombre) {
+/**
+ * La pantalla tal como está, en claro, en oscuro y a 390 px de ancho; deja la
+ * página como estaba. Con `elemento` sale solo él y entero: la ventana se
+ * alarga para que quepa.
+ */
+async function capturar(pagina, nombre, elemento) {
   if (!CAPTURAS) return;
   mkdirSync(CAPTURAS, { recursive: true });
   const tema = await pagina.evaluate(() => document.documentElement.getAttribute("data-theme"));
   // El tema se cambia sobre la página ya pintada: no se pierde el diálogo ni la cita abierta.
   const pintar = (valor) => pagina.evaluate((t) => document.documentElement.setAttribute("data-theme", t), valor);
+  const medir = (ventana) => pagina.setViewportSize(elemento ? { ...ventana, height: 3600 } : ventana);
   const foto = async (sufijo) => {
     await sleep(350);
-    await pagina.screenshot({ path: path.join(CAPTURAS, `${nombre}-${sufijo}.png`), animations: "disabled" });
+    await (elemento ?? pagina).screenshot({ path: path.join(CAPTURAS, `${nombre}-${sufijo}.png`), animations: "disabled" });
   };
+  if (elemento) await medir(ESCRITORIO);
   await pintar("light");
   await foto("claro");
   await pintar("dark");
   await foto("oscuro");
   await pintar("light");
-  await pagina.setViewportSize(TELEFONO);
+  await medir(TELEFONO);
   await foto("390");
   await pintar("dark");
   await foto("390-oscuro");
@@ -1756,6 +1762,289 @@ async function seccionRecordatoriosEnCita() {
   }
 }
 
+const SUGERIDAS = [
+  ["Recordatorio", PLANTILLA_RECORDATORIO],
+  ["Cancelación", PLANTILLA_CANCELACION],
+  ["Reprogramación", PLANTILLA_REPROGRAMACION],
+];
+
+/**
+ * Deja A sin las tres plantillas sugeridas, ni en la base ni en el «panel» del
+ * wa-mock: vaciarlo reinicia todo su estado, por eso se reconecta WhatsApp.
+ */
+async function sinPlantillasSugeridas() {
+  await sql`DELETE FROM template
+    WHERE organization_id = (SELECT organization_id FROM conversation WHERE id = ${conversationId})
+      AND language = 'es' AND name IN ${sql(SUGERIDAS.map(([, p]) => p.name))}`;
+  await api("/api/dev/wa-mock/outbox", { method: "DELETE" });
+  const wa = await api("/api/settings/whatsapp",
+    { method: "PUT", body: { wabaId: "WABA-E2E-070", phoneNumberId: PN, token: "tok-e2e" } });
+  return wa.status === 200;
+}
+
+const esDeRecordatorios = (r, metodo) =>
+  r.request().method() === metodo && new URL(r.url()).pathname === "/api/calendar/recordatorios";
+
+/** Abre Ajustes → Agenda y devuelve la tarjeta ya leída, con cómo mirarla. */
+async function abrirRecordatorios(pagina) {
+  await Promise.all([
+    pagina.waitForResponse((r) => esDeRecordatorios(r, "GET"), { timeout: 90000 }),
+    pagina.goto(`${BASE}/settings/calendar`, { waitUntil: "domcontentloaded", timeout: 90000 }),
+  ]);
+  const tarjeta = pagina.getByRole("region", { name: "Recordatorios y avisos", exact: true });
+  const interruptor = tarjeta.getByRole("switch", { name: "Enviar recordatorios" });
+  await interruptor.waitFor({ timeout: 60000 });
+  const lista = tarjeta.getByRole("region", { name: "Cuándo salen", exact: true });
+  const bloque = (nombre) => tarjeta.getByRole("region", { name: nombre, exact: true });
+  return {
+    tarjeta,
+    interruptor,
+    lista,
+    bloque,
+    cantidad: (n) => lista.getByLabel(`Cantidad del recordatorio ${n}`, { exact: true }),
+    unidad: (n) => lista.getByLabel(`Unidad del recordatorio ${n}`, { exact: true }),
+    quitar: (n) => lista.getByRole("button", { name: `Quitar el recordatorio ${n}`, exact: true }),
+    agregar: lista.getByRole("button", { name: "Agregar recordatorio" }),
+    /** «2 días», «3 horas»: la lista tal como está escrita. */
+    antelaciones: async () => JSON.stringify(await lista.getByRole("listitem").evaluateAll((filas) =>
+      filas.map((f) => `${f.querySelector("input").value} ${f.querySelector("select").selectedOptions[0].textContent}`))),
+    plantilla: (nombre) => bloque(nombre).getByLabel("Plantilla", { exact: true }),
+    variable: (nombre, n) => bloque(nombre).getByLabel(`Qué llena {{${n}}}`, { exact: true }),
+    mapeo: async (nombre) => JSON.stringify(
+      await bloque(nombre).getByLabel(/^Qué llena/).evaluateAll((s) => s.map((x) => x.value))),
+    elegida: (nombre) => bloque(nombre).getByLabel("Plantilla", { exact: true })
+      .evaluate((s) => s.selectedOptions[0].textContent),
+    vista: (nombre) => bloque(nombre).locator("[data-vista-previa]").innerText(),
+    respaldo: tarjeta.getByLabel("Nombre si el contacto no tiene uno"),
+    direccion: tarjeta.getByLabel("Dirección por defecto"),
+    dice: (texto) => tarjeta.getByText(texto, { exact: true }).count(),
+  };
+}
+
+/** Pulsa «Guardar» de la tarjeta: lo que se envió y lo que respondió el servidor. */
+async function guardarEnPantalla(pagina, v) {
+  const [r] = await Promise.all([
+    pagina.waitForResponse((x) => esDeRecordatorios(x, "PUT"), { timeout: 60000 }),
+    v.tarjeta.getByRole("button", { name: "Guardar", exact: true }).click(),
+  ]);
+  const recibido = await r.json().catch(() => null);
+  // La tarjeta se pone al día después de la respuesta.
+  await until(async () => v.tarjeta.getByRole("button", { name: "Guardar", exact: true }).isEnabled(), 5000);
+  return { status: r.status(), enviado: r.request().postDataJSON(), recibido };
+}
+const guardadoVisto = (g) => `status=${g.status} envió=${JSON.stringify(g.enviado)} recibió=${JSON.stringify(g.recibido)}`;
+/** Nada de la tarjeta se sale por los lados, a lo ancho de un teléfono. */
+async function cabeEnTelefono(pagina, v) {
+  await pagina.setViewportSize(TELEFONO);
+  const sobra = await v.tarjeta.evaluate((el) => {
+    const caja = el.getBoundingClientRect();
+    return [...el.querySelectorAll("input, select, button, p, [data-vista-previa]")]
+      .filter((x) => x.getBoundingClientRect().right > caja.right + 0.5 || x.getBoundingClientRect().left < caja.left - 0.5)
+      .map((x) => x.getAttribute("aria-label") ?? x.textContent).slice(0, 5)
+      .concat(caja.right > window.innerWidth ? ["la tarjeta"] : []);
+  });
+  await pagina.setViewportSize(ESCRITORIO);
+  return sobra;
+}
+
+async function seccionPantallaRecordatorios() {
+  console.log("== 070: Ajustes → Agenda → Recordatorios (UI) ==");
+  const pagina = await ctx.newPage();
+  let operador = null;
+  try {
+    await borrarAjustesDeA();
+    ok("A queda sin las plantillas sugeridas y con WhatsApp conectado", await sinPlantillasSugeridas());
+    const negocio = (await leerAjustes()).json?.negocio;
+    ok("GET trae el nombre del negocio para la vista previa", typeof negocio === "string" && negocio.length > 0, String(negocio));
+
+    console.log("-- Recién abierta");
+    let v = await abrirRecordatorios(pagina);
+    const inicial = await v.antelaciones();
+    ok("apagada, con 1 semana, 1 día y 1 hora",
+      (await v.interruptor.getAttribute("aria-checked")) === "false" && inicial === '["1 semana","1 día","1 hora"]', inicial);
+    ok("no se deja encender y dice por qué",
+      (await v.interruptor.isDisabled()) && (await v.dice("Elige la plantilla en Ajustes → Agenda → Recordatorios")) === 1);
+    await capturar(pagina, "r08-inicial", v.tarjeta);
+
+    console.log("-- Crear las tres plantillas sugeridas");
+    for (const [nombre, plantilla] of SUGERIDAS) {
+      const [r] = await Promise.all([
+        pagina.waitForResponse((x) => x.request().method() === "POST" && new URL(x.url()).pathname === "/api/templates",
+          { timeout: 60000 }),
+        v.bloque(nombre).getByRole("button", { name: "Crear plantilla sugerida" }).click(),
+      ]);
+      const enviado = r.request().postDataJSON();
+      ok(`${nombre}: crea «${plantilla.name}» (utilidad, es) con el texto de plan §7 y un ejemplo por variable`,
+        r.status() === 201 && enviado.name === plantilla.name && enviado.language === "es" && enviado.category === "UTILITY" &&
+          enviado.body === plantilla.body && enviado.examples?.length === plantilla.variables.length &&
+          enviado.examples.every((e) => e.trim()),
+        `status=${r.status()} ${JSON.stringify(enviado)}`);
+      await v.bloque(nombre).getByText("Pendiente de Meta", { exact: true }).waitFor({ timeout: 30000 });
+      ok(`${nombre}: queda elegida, con el mapeo hecho y «Pendiente de Meta», sin ofrecer crearla otra vez`,
+        (await v.elegida(nombre)).startsWith(plantilla.name) && (await v.mapeo(nombre)) === JSON.stringify(plantilla.variables) &&
+          (await v.bloque(nombre).getByRole("button", { name: "Crear plantilla sugerida" }).count()) === 0,
+        `${await v.elegida(nombre)} ${await v.mapeo(nombre)}`);
+    }
+    const ejemplo = `Hola Ana Pérez, te recordamos tu cita en ${negocio} a las 3:00 p. m. del viernes 11 de diciembre. Si necesitas cambiarla, respóndenos por aquí.`;
+    ok("la vista previa la llena con una cita de ejemplo", (await v.vista("Recordatorio")) === ejemplo, await v.vista("Recordatorio"));
+    const pendiente = "La plantilla «recordatorio_cita» aún no está aprobada por Meta";
+    ok("con la plantilla pendiente tampoco se deja encender, y dice por qué",
+      (await v.interruptor.isDisabled()) && (await v.dice(pendiente)) === 1);
+    ok("la lista de plantillas dice «(pendiente de Meta)»",
+      (await v.elegida("Recordatorio")).endsWith("(pendiente de Meta)"), await v.elegida("Recordatorio"));
+    await capturar(pagina, "r08-pendiente", v.tarjeta);
+
+    console.log("-- Guardar mientras Meta revisa");
+    await v.respaldo.fill("vecina");
+    let g = await guardarEnPantalla(pagina, v);
+    ok("no tropieza con las pendientes: guarda lo demás y no las manda",
+      g.status === 200 && g.recibido.ajustes.nombreRespaldo === "vecina" && g.recibido.ajustes.plantillaRecordatorioId === null &&
+        !Object.keys(g.enviado).some((k) => k.startsWith("plantilla") || k.startsWith("variables") || k === "vigentesDesde"),
+      guardadoVisto(g));
+    ok("dice qué quedó sin guardar y las deja elegidas en la pantalla",
+      (await v.tarjeta.getByText(/ quedó sin guardar: La plantilla «/).count()) === 3 &&
+        (await v.mapeo("Cancelación")) === JSON.stringify(PLANTILLA_CANCELACION.variables));
+
+    console.log("-- Meta las aprueba");
+    for (const [, plantilla] of SUGERIDAS) ok(`Meta aprueba ${plantilla.name}`, await aprobarPlantilla(plantilla.name));
+    await v.bloque("Recordatorio").getByRole("button", { name: "Actualizar estado" }).click();
+    ok("«Actualizar estado» las trae aprobadas y ya se deja encender, con lo elegido intacto",
+      (await until(async () => !(await v.interruptor.isDisabled()) && (await v.dice("Pendiente de Meta")) === 0 &&
+        (await v.tarjeta.getByRole("button", { name: "Actualizar estado" }).count()) === 0)) &&
+        (await v.mapeo("Recordatorio")) === JSON.stringify(PLANTILLA_RECORDATORIO.variables));
+
+    console.log("-- La lista");
+    await v.quitar(3).click();
+    await v.cantidad(1).fill("2");
+    await v.unidad(1).selectOption("dias");
+    await v.cantidad(2).fill("3");
+    await v.unidad(2).selectOption("horas");
+    ok("queda «2 días, 3 horas»", (await v.antelaciones()) === '["2 días","3 horas"]', await v.antelaciones());
+    for (let i = 0; i < 3; i++) await v.agregar.click();
+    ok("con 5 recordatorios no deja agregar el sexto y lo dice",
+      (await v.lista.getByRole("listitem").count()) === 5 && (await v.agregar.isDisabled()) &&
+        (await v.dice("Máximo 5 recordatorios")) === 1, await v.antelaciones());
+    await capturar(pagina, "r08-lista-llena", v.tarjeta);
+    for (const n of [5, 4, 3]) await v.quitar(n).click();
+    await v.cantidad(2).fill("10");
+    await v.unidad(2).selectOption("minutos");
+    const fuera = "Cada recordatorio va entre 15 minutos y 8 semanas antes";
+    ok("«10 minutos» muestra el error en línea", (await v.lista.getByText(fuera, { exact: true }).count()) === 1);
+    await capturar(pagina, "r08-diez-minutos", v.tarjeta);
+    g = await guardarEnPantalla(pagina, v);
+    ok("guardarlo ⇒ 422 con su mensaje, sin perder lo escrito ni guardar nada",
+      g.status === 422 && g.recibido.error.code === "minutos_invalidos" &&
+        (await v.tarjeta.getByRole("alert").filter({ hasText: fuera }).count()) === 1 &&
+        (await v.antelaciones()) === '["2 días","10 minutos"]' &&
+        JSON.stringify((await leerAjustes()).json?.ajustes?.minutos) === "[10080,1440,60]",
+      `${guardadoVisto(g)} ${await v.antelaciones()}`);
+
+    console.log("-- Encender, guardar y recargar");
+    await v.cantidad(2).fill("3");
+    await v.unidad(2).selectOption("horas");
+    await v.direccion.fill("Calle 10 # 5-20");
+    await v.interruptor.click();
+    ok("antes de guardar avisa que falta guardar", (await v.dice("Guarda para encenderlos.")) === 1);
+    const antes = Date.now();
+    g = await guardarEnPantalla(pagina, v);
+    ok("encender ⇒ 200; el cliente no manda vigentesDesde, lo pone el servidor",
+      g.status === 200 && g.enviado.activos === true && !("vigentesDesde" in g.enviado) &&
+        Date.parse(g.recibido.ajustes.vigentesDesde) >= antes && (await v.dice("Guardado")) === 1,
+      guardadoVisto(g));
+    v = await abrirRecordatorios(pagina);
+    const persistidas = await v.antelaciones();
+    ok("al recargar sigue encendido, con «2 días, 3 horas», el respaldo y la dirección",
+      (await v.interruptor.getAttribute("aria-checked")) === "true" && persistidas === '["2 días","3 horas"]' &&
+        (await v.respaldo.inputValue()) === "vecina" && (await v.direccion.inputValue()) === "Calle 10 # 5-20",
+      persistidas);
+    for (const [nombre, plantilla] of SUGERIDAS) {
+      ok(`${nombre}: «${plantilla.name}» persiste con su mapeo`,
+        (await v.elegida(nombre)).startsWith(plantilla.name) && (await v.mapeo(nombre)) === JSON.stringify(plantilla.variables),
+        `${await v.elegida(nombre)} ${await v.mapeo(nombre)}`);
+    }
+    const guardados = (await leerAjustes()).json?.ajustes;
+    ok("y es lo que guarda el servidor",
+      guardados?.activos === true && JSON.stringify(guardados.minutos) === "[2880,180]" && guardados.ubicacionPorDefecto === "Calle 10 # 5-20" &&
+        Boolean(guardados.plantillaRecordatorioId && guardados.plantillaCancelacionId && guardados.plantillaReprogramacionId),
+      JSON.stringify(guardados));
+    const sobra = await cabeEnTelefono(pagina, v);
+    ok("a 390 px nada de la tarjeta se sale por los lados", sobra.length === 0, JSON.stringify(sobra));
+    await capturar(pagina, "r08-guardado", v.tarjeta);
+    await v.tarjeta.scrollIntoViewIfNeeded();
+    await capturar(pagina, "r08-pagina");
+
+    console.log("-- Quitar una plantilla y volver a la sugerida");
+    await v.plantilla("Reprogramación").selectOption("");
+    ok("sin plantilla ofrece usar la sugerida que ya existe, no crearla otra vez",
+      (await v.bloque("Reprogramación").getByRole("button", { name: "Crear plantilla sugerida" }).count()) === 0);
+    await v.bloque("Reprogramación").getByRole("button", { name: "Usar plantilla sugerida" }).click();
+    ok("y la deja otra vez con su mapeo",
+      (await v.mapeo("Reprogramación")) === JSON.stringify(PLANTILLA_REPROGRAMACION.variables), await v.mapeo("Reprogramación"));
+    await v.variable("Reprogramación", 3).selectOption("fecha_anterior");
+    ok("la reprogramación ofrece la fecha anterior, y la vista previa la usa",
+      (await v.vista("Reprogramación")).includes("del jueves 10 de diciembre") &&
+        (await v.variable("Cancelación", 3).locator('option[value="fecha_anterior"]').count()) === 0,
+      await v.vista("Reprogramación"));
+
+    console.log("-- Un 422 de plantilla no borra lo escrito");
+    await v.variable("Cancelación", 2).selectOption("");
+    await v.direccion.fill("Carrera 7 # 12-40");
+    g = await guardarEnPantalla(pagina, v);
+    const incompleta = "Faltan variables por asignar en la plantilla «cita_cancelada»";
+    ok("una variable sin asignar ⇒ 422 con su mensaje, y todo sigue como se escribió",
+      g.status === 422 && g.recibido.error.code === "variables_incompletas" &&
+        (await v.tarjeta.getByRole("alert").filter({ hasText: incompleta }).count()) === 1 &&
+        (await v.direccion.inputValue()) === "Carrera 7 # 12-40" && (await v.variable("Cancelación", 2).inputValue()) === "" &&
+        (await leerAjustes()).json?.ajustes?.ubicacionPorDefecto === "Calle 10 # 5-20",
+      guardadoVisto(g));
+
+    console.log("-- Meta rechaza después la de recordatorio: apagar siempre se puede");
+    ok("Meta la rechaza", await rechazarPlantilla(PLANTILLA_RECORDATORIO.name));
+    v = await abrirRecordatorios(pagina);
+    ok("encendida, la tarjeta dice por qué está en pausa y el interruptor deja apagar",
+      (await v.dice(`En pausa: ${pendiente}`)) === 1 && !(await v.interruptor.isDisabled()));
+    await capturar(pagina, "r08-en-pausa", v.tarjeta);
+    await v.cantidad(1).fill("10");
+    await v.unidad(1).selectOption("minutos");
+    await v.variable("Cancelación", 2).selectOption("");
+    await v.interruptor.click();
+    g = await guardarEnPantalla(pagina, v);
+    ok("apagar se guarda aun con la plantilla rechazada, la lista y un mapeo a medias",
+      g.status === 200 && g.recibido.ajustes.activos === false && JSON.stringify(g.recibido.ajustes.minutos) === "[2880,180]" &&
+        JSON.stringify(g.recibido.ajustes.variablesCancelacion) === JSON.stringify(PLANTILLA_CANCELACION.variables),
+      guardadoVisto(g));
+    ok("lo que no se guardó sigue en la pantalla, dicho",
+      (await v.antelaciones()) === '["10 minutos","3 horas"]' && (await v.variable("Cancelación", 2).inputValue()) === "" &&
+        (await v.dice(`La lista quedó sin guardar: ${fuera}`)) === 1 &&
+        (await v.dice(`Cancelación quedó sin guardar: ${incompleta}`)) === 1,
+      await v.antelaciones());
+    ok("apagados, con la de recordatorio rechazada no se deja encender",
+      (await v.interruptor.isDisabled()) && (await v.dice(pendiente)) === 1);
+    await capturar(pagina, "r08-apagados-sin-guardar", v.tarjeta);
+    ok("la de recordatorio vuelve a quedar aprobada", await aprobarPlantilla(PLANTILLA_RECORDATORIO.name));
+
+    console.log("-- Como operador");
+    operador = await crearOperador({ nombre: "Uma", red: 74, sedeIds: [sedes.centro] });
+    const suya = await operador.sesion.newPage();
+    const respuesta = await suya.goto(`${BASE}/settings/calendar`, { waitUntil: "domcontentloaded", timeout: 90000 });
+    await suya.waitForLoadState("load", { timeout: 90000 });
+    await sleep(1500);
+    ok("un operador no tiene Ajustes → Agenda ni la tarjeta",
+      operador.alta === 201 && operador.entra === 200 && respuesta?.status() === 404 &&
+        (await suya.getByText("Recordatorios y avisos").count()) === 0 &&
+        (await suya.getByRole("switch", { name: "Enviar recordatorios" }).count()) === 0,
+      `alta=${operador.alta} entra=${operador.entra} status=${respuesta?.status()}`);
+  } finally {
+    await pagina.close();
+    await operador?.sesion.close();
+    if (operador?.memberId) {
+      const estados = await retirarOperador(operador.memberId);
+      ok("el operador sale del equipo", estados.every((s) => s === 200), estados.join(" "));
+    }
+    await borrarAjustesDeA();
+  }
+}
+
 async function main() {
   if (!(await seccionPreparacion())) return;
   // Cada tarea de la 070 agrega aquí su `await seccionX();`, en orden.
@@ -1767,6 +2056,7 @@ async function main() {
   await seccionRecordatorios();
   await seccionContactoSinRecordatorios();
   await seccionRecordatoriosEnCita();
+  await seccionPantallaRecordatorios();
 }
 
 try {

@@ -1,8 +1,9 @@
 /**
  * 070 — Recordatorios de cita: lo que comparten la pantalla y el servidor.
- * Puro y sin imports de servidor: la UI pinta y valida la lista con las mismas
- * reglas con que el servidor la guarda.
+ * Puro y sin imports de servidor: la UI pinta y valida la lista y las
+ * plantillas con las mismas reglas con que el servidor las guarda.
  */
+import { countVariables } from "@/lib/templates";
 
 /** Dato de la cita que puede llenar una variable `{{n}}` de la plantilla. */
 export type VariableCita =
@@ -16,6 +17,17 @@ export type VariableCita =
   | "hora_anterior";
 
 export type Unidad = "minutos" | "horas" | "dias" | "semanas";
+
+export type TipoEnvio = "recordatorio" | "cancelacion" | "reprogramacion";
+
+/** Dónde guardan los ajustes la plantilla de cada tipo de envío y sus variables. */
+export const CAMPOS_DE_TIPO = {
+  recordatorio: { plantilla: "plantillaRecordatorioId", variables: "variablesRecordatorio" },
+  cancelacion: { plantilla: "plantillaCancelacionId", variables: "variablesCancelacion" },
+  reprogramacion: { plantilla: "plantillaReprogramacionId", variables: "variablesReprogramacion" },
+} as const satisfies Record<TipoEnvio, object>;
+
+export const ELIGE_PLANTILLA = "Elige la plantilla en Ajustes → Agenda → Recordatorios";
 
 /** Una semana, un día y una hora antes. */
 export const MINUTOS_POR_DEFECTO: readonly number[] = [10080, 1440, 60];
@@ -63,11 +75,15 @@ export function deMinutos(minutos: number): { cantidad: number; unidad: Unidad }
   return { cantidad: minutos / MINUTOS_POR_UNIDAD[unidad], unidad };
 }
 
+/** «día» o «días», según la cantidad. */
+export function nombreUnidad(unidad: Unidad, cantidad: number): string {
+  return NOMBRE_UNIDAD[unidad][cantidad === 1 ? "uno" : "varios"];
+}
+
 /** «1 semana», «2 días», «90 minutos». */
 export function textoAntelacion(minutos: number): string {
   const { cantidad, unidad } = deMinutos(minutos);
-  const nombre = NOMBRE_UNIDAD[unidad];
-  return `${cantidad} ${cantidad === 1 ? nombre.uno : nombre.varios}`;
+  return `${cantidad} ${nombreUnidad(unidad, cantidad)}`;
 }
 
 /** Sin repetidos y de la más lejana a la más cercana a la cita. */
@@ -84,4 +100,58 @@ export function validarMinutos(lista: number[]): string | null {
     return "Cada recordatorio va entre 15 minutos y 8 semanas antes";
   }
   return null;
+}
+
+/** Por qué una plantilla elegida no se puede enviar, con su código de la API. */
+export type FalloDePlantilla = {
+  code: "plantilla_no_aprobada" | "variables_incompletas" | "variable_invalida";
+  message: string;
+};
+
+type DatosPlantilla = { name: string; status: string; body: string };
+
+/** Tiene que estar aprobada y tener asignadas tantas variables como pide. */
+export function revisarPlantilla(
+  plantilla: DatosPlantilla,
+  variables: readonly VariableCita[]
+): FalloDePlantilla | null {
+  if (plantilla.status !== "approved") {
+    return {
+      code: "plantilla_no_aprobada",
+      message: `La plantilla «${plantilla.name}» aún no está aprobada por Meta`,
+    };
+  }
+  if (variables.length !== countVariables(plantilla.body)) {
+    return {
+      code: "variables_incompletas",
+      message: `Faltan variables por asignar en la plantilla «${plantilla.name}»`,
+    };
+  }
+  return null;
+}
+
+/** Solo una cita movida tiene fecha y hora anteriores. */
+export function revisarVariables(
+  variables: readonly VariableCita[],
+  tipo: TipoEnvio
+): FalloDePlantilla | null {
+  const usaLasAnteriores = variables.some((v) => v === "fecha_anterior" || v === "hora_anterior");
+  if (!usaLasAnteriores || tipo === "reprogramacion") return null;
+  return {
+    code: "variable_invalida",
+    message: "La fecha y la hora anteriores solo sirven en la plantilla de reprogramación",
+  };
+}
+
+/**
+ * Lo que le falta a la plantilla de un tipo para poder enviarse, o `null` si
+ * está lista. Sin plantilla (o con una que ya no existe), la que falta elegir.
+ */
+export function motivoPlantillaNoLista(
+  plantilla: DatosPlantilla | undefined,
+  variables: readonly VariableCita[],
+  tipo: TipoEnvio
+): string | null {
+  if (!plantilla) return ELIGE_PLANTILLA;
+  return (revisarPlantilla(plantilla, variables) ?? revisarVariables(variables, tipo))?.message ?? null;
 }

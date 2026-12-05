@@ -18,10 +18,11 @@ import {
   type ConnectorId,
 } from "@/lib/agenda-connectors";
 import { ConnectorCredentials } from "@/components/settings/connector-credentials";
+import { RecordatoriosCard } from "@/components/settings/recordatorios-card";
 
 /**
  * 015 — Ajustes → Agenda: cuándo atiende el negocio y cómo se entrega la
- * reunión.
+ * reunión. 070 — y, al final, los recordatorios y avisos de cada cita.
  */
 
 type Interval = { start: string; end: string };
@@ -443,6 +444,8 @@ export function AgendaClient({ esPropietario }: { esPropietario: boolean }) {
           )}
         </CardContent>
       </Card>
+
+      <RecordatoriosCard />
     </div>
   );
 }
