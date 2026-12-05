@@ -300,11 +300,13 @@ pueden leer— la llave **falta**.
 
 > **Para quien escribe un cerebro**: dile al paciente que le llegarán
 > recordatorios por WhatsApp **solo** si `agenda.recordatorios.activos` es
-> `true` y el contexto no trae `contact.sinRecordatorios: true` (el equipo lo
-> dio de baja). Si al oírlo dice que no los quiere, reserva con
-> `recordatoriosAceptados: false`; si lo pide **después** de agendar, pasa la
-> conversación al equipo (handoff): esta superficie no cambia esa marca en una
-> cita ya creada. Dos límites al prometer: solo salen por
+> `true` y el contexto trae `contact.sinRecordatorios: false` (si es `true`, el
+> equipo lo dio de baja; si falta, tampoco los prometas). Si al oírlo dice que
+> no los quiere, reserva con `recordatoriosAceptados: false`; si lo pide
+> **después** de agendar, pasa la conversación al equipo (handoff) sin
+> prometer qué cambiará: el equipo solo puede darlo de baja de los
+> recordatorios de **todas** sus citas («No enviar recordatorios» en su ficha).
+> Dos límites al prometer: solo salen por
 > WhatsApp (en una conversación de otro canal no los ofrezcas), y una
 > antelación cuya hora ya pasó al agendar no se manda (a una cita para mañana
 > en la tarde no le llega la de «1 semana»).
@@ -359,9 +361,10 @@ cita».
   sirve. `cancelledBy` solo en las canceladas, y aquí siempre es `equipo`:
   cancelar no existe por esta superficie, así que solo se cancela desde el
   panel. (La edición cloud, donde el cerebro sí cancela, también usa `agente`.)
-- **070** — con `booking` llega también `contact.sinRecordatorios`: `true` si
-  el equipo marcó «No enviar recordatorios» para esta persona (no le llega
-  ninguno, de ninguna cita).
+- **070** — con la agenda encendida llega también `contact.sinRecordatorios`
+  (aunque las citas no se hayan podido leer): `true` si el equipo marcó «No
+  enviar recordatorios» para esta persona (no le llega ninguno, de ninguna
+  cita).
 - **070** — `next` y `unresolved` dicen además `sede`, el nombre de la sede de
   la cita (`null` si no tiene), y `recordatoriosEnviados`, los recordatorios que
   salieron para **el horario que la cita tiene ahora** (`antes` y `enviadoAt`),

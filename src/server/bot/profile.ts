@@ -56,6 +56,7 @@ export async function agendaParaPerfil(organizationId: string): Promise<BotAgend
     // La misma condición con la que el barrido decide si manda algo.
     const salen =
       ajustes.activos &&
+      ajustes.vigentesDesde !== null &&
       (
         await plantillaLista(
           organizationId,

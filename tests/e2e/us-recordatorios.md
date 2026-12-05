@@ -360,13 +360,17 @@ Con la llave `BOT_API_KEY` contra `/api/bot/*` (organización A) y los
 recordatorios encendidos. El hilo de Ana está en **Centro**.
 
 1. `GET /api/bot/profile` trae `agenda.recordatorios = { activos: true,
-   antes: ["1 semana", "1 día", "1 hora"] }`.
+   antes: ["1 semana", "1 día", "1 hora"] }`. Si Meta rechaza
+   `recordatorio_cita`, el perfil dice `activos: false` con la misma lista (no
+   promete lo que no sale); el arnés la vuelve a aprobar.
 2. El cerebro pide horarios (`GET /api/bot/availability`) y reserva con
    `recordatoriosAceptados: "no"` ⇒ 422 y no agenda.
 3. Reserva con `recordatoriosAceptados: false` ⇒ 201; al barrer a un día de la
    cita no sale nada y queda `omitido/cita_sin_recordatorios`.
 4. Reserva sin el campo ⇒ 201. `GET /api/bot/context` trae en `booking.next`
-   `sede: "Centro"` y `recordatoriosEnviados: []`.
+   `sede: "Centro"` y `recordatoriosEnviados: []`, y `contact.sinRecordatorios:
+   false`. Al marcar «No enviar recordatorios» en la ficha de Ana el contexto
+   dice `true`; el arnés la desmarca.
 5. Al barrer a un día de la cita le sale `recordatorio_cita` a Ana, y el
    contexto lo lista: `{ antes: "1 día", enviadoAt }`.
 6. El cerebro mueve la cita (`PATCH /api/bot/bookings`) ⇒ el contexto ya no

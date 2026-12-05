@@ -194,6 +194,7 @@ describe("070 — GET /api/bot/profile → agenda.recordatorios", () => {
     leerAjustes.mockReset().mockResolvedValue({
       activos: true,
       minutos: [10080, 1440, 60],
+      vigentesDesde: new Date("2026-01-01T00:00:00Z"),
       plantillaRecordatorioId: "tpl_rec",
       variablesRecordatorio: ["nombre", "fecha"],
     });
@@ -215,6 +216,18 @@ describe("070 — GET /api/bot/profile → agenda.recordatorios", () => {
     });
     expect(leerAjustes).toHaveBeenCalledWith("org_1");
     expect(lista).toHaveBeenCalledWith("org_1", "tpl_rec", ["nombre", "fecha"], "recordatorio");
+  });
+
+  it("encendidos sin fecha de vigencia el barrido no manda nada: el perfil tampoco los promete", async () => {
+    leerAjustes.mockResolvedValue({
+      activos: true,
+      minutos: [60],
+      vigentesDesde: null,
+      plantillaRecordatorioId: "tpl_rec",
+      variablesRecordatorio: [],
+    });
+    expect((await perfil()).agenda).toEqual({ recordatorios: { activos: false, antes: ["1 hora"] } });
+    expect(lista).not.toHaveBeenCalled();
   });
 
   it("encendidos pero con la plantilla sin aprobar no salen: el perfil no los promete", async () => {
