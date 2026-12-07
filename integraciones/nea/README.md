@@ -16,6 +16,16 @@ pruebas, no aquí (ver su `CHANGELOG.md`):
 - **Recordatorios de cita** (070, N1 y N2): avisa de los recordatorios al
   proponer la cita y entiende a quien contesta uno. Solo con
   `agenda.recordatorios.activos: true` en el perfil; apagados, no dice nada.
+- **Confirmación de la cita** (2.1.0-fork.2): la línea fija con el día y la
+  hora va primero y es la que manda; lo que el agente añade (dirección, enlace
+  de Google Maps, qué traer) ahora la sigue en vez de perderse. Nada de lo que
+  se conserva puede repetir la confirmación ni nombrar otro día u hora.
+- **Sin horarios inventados** (2.1.0-fork.2): para un día fuera de la ventana
+  de agenda, Nea le pide a la agenda los últimos días que sí tienen horarios y
+  ofrece solo esos, o dice hasta cuándo se puede agendar. Una respuesta que
+  ofrece un día y una hora que la agenda nunca devolvió vuelve al modelo para
+  que la corrija; si insiste, el paciente recibe un «alguien te ayuda» corto y
+  la conversación pasa al equipo.
 
 El trato (tú o usted) y las palabras que el negocio no usa los pone el tono y
 las instrucciones del perfil del agente en el CRM, no la imagen.
