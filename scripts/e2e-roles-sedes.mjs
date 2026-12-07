@@ -794,7 +794,7 @@ try {
     const salientes = async (hilo) => (await api(propietario, "/api/dev/wa-mock/outbox", 200)).outbox
       .filter((m) => m.to === hilo.contact.phone).map((m) => m.body.text?.body);
     assert.deepEqual(await salientes(primero), [
-      `Gracias por tu paciencia. Le dejo tu mensaje al equipo. Podrán retomar la conversación ${desde}`,
+      `Gracias por la paciencia. El equipo ya tiene el mensaje y podrá retomar la conversación ${desde}`,
     ]);
     await hablar({ from: "573000680007", name: "Despedida de Nea", waMessageId: "wamid.068.sur.nea", text: "Necesito hablar con alguien" });
     const conDespedida = await esperarHasta(async () => (await listarHilos(ines)).find((hilo) => hilo.contact.name === "Despedida de Nea"),

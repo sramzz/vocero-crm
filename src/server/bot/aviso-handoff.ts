@@ -31,7 +31,7 @@ export async function avisarFueraDeHorario(
           gte(message.createdAt, lastInboundAt))).orderBy(desc(message.createdAt)).limit(1);
       if (despedida?.text && yaDiceLaApertura(despedida.text, nextOpeningLabel)) return;
 
-      const text = `Gracias por tu paciencia. Le dejo tu mensaje al equipo. Podrán retomar la conversación ${nextOpeningLabel}`
+      const text = `Gracias por la paciencia. El equipo ya tiene el mensaje y podrá retomar la conversación ${nextOpeningLabel}`
         + (nextOpeningLabel.endsWith(".") ? "" : ".");
       await conEscrituraActiva({ tx: puntoDeRetorno, tramo, actor: null, eventos }, () =>
         sendText({ organizationId, conversationId, text, aiGenerated: true }));
