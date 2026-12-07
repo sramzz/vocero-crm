@@ -286,7 +286,10 @@ export async function enviarEnvio(input: EnvioReclamado): Promise<ResultadoEnvio
     const estado = clase === "reintentar" && clave.tipo !== "recordatorio" ? "fallido" : clase;
     const motivo = codigoDeError(err);
     const nombre = err instanceof Error ? err.name : typeof err;
-    console.warn(`[recordatorios] envío ${envioId} de la cita ${clave.bookingId}: ${estado} (${nombre}, ${motivo})`);
+    // El texto de Meta («(#132001) Template name does not exist…») es lo único
+    // que dice por qué no salió: `motivo` solo guarda el código nuestro.
+    const detalle = err instanceof SendError || err instanceof TemplateError ? `: ${err.message}` : "";
+    console.warn(`[recordatorios] envío ${envioId} de la cita ${clave.bookingId}: ${estado} (${nombre}, ${motivo}${detalle})`);
     // T2 dio error; esto se confirma aparte y solo sobre una fila aún abierta.
     const [cerrada] = await getDb()
       .update(schema.envioCita)
