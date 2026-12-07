@@ -1,7 +1,7 @@
 import { desc, eq, gte, ne } from "drizzle-orm";
 import { schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { horarioDeAtencionHumana } from "@/server/bot/horario-handoff";
+import { horarioDeAtencionHumana, yaDiceLaApertura } from "@/server/bot/horario-handoff";
 import { horarioDeRecepcion, horarioDeSede } from "@/server/equipo/horarios";
 import type { TransaccionEquipo } from "@/server/equipo/bloqueo";
 import type { SseEvent } from "@/server/events/bus";
@@ -29,7 +29,7 @@ export async function avisarFueraDeHorario(
         .where(scoped(message.organizationId, organizationId, eq(message.conversationId, conversationId),
           eq(message.direction, "out"), eq(message.aiGenerated, true), ne(message.status, "failed"),
           gte(message.createdAt, lastInboundAt))).orderBy(desc(message.createdAt)).limit(1);
-      if (despedida?.text?.includes(nextOpeningLabel)) return;
+      if (despedida?.text && yaDiceLaApertura(despedida.text, nextOpeningLabel)) return;
 
       const text = `Gracias por tu paciencia. Le dejo tu mensaje al equipo. Podrán retomar la conversación ${nextOpeningLabel}`
         + (nextOpeningLabel.endsWith(".") ? "" : ".");

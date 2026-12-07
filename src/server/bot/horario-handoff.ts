@@ -1,5 +1,20 @@
 import { estaEnHorario, proximaApertura, type ConfiguracionHorario } from "@/server/equipo/horarios";
 
+/** Solo letras, números y «:», en minúsculas y con un espacio entre palabras. */
+function normalizar(texto: string): string {
+  return texto.toLowerCase().replace(/[^\p{L}\p{N}:]+/gu, " ").trim();
+}
+
+/**
+ * ¿La despedida ya dice cuándo vuelve el equipo? El modelo copia la etiqueta
+ * casi siempre, pero a veces sin la coma de Intl («lunes 7 de diciembre») o
+ * con otros espacios; eso no es otra hora y no merece un segundo aviso.
+ */
+export function yaDiceLaApertura(texto: string, etiqueta: string): boolean {
+  const buscada = normalizar(etiqueta).replace(/^el /, "");
+  return buscada !== "" && ` ${normalizar(texto)} `.includes(` ${buscada} `);
+}
+
 export function horarioDeAtencionHumana(ahora: Date, horario: ConfiguracionHorario) {
   if (estaEnHorario(ahora, horario)) {
     return { staffOpen: true, nextOpening: null, nextOpeningLabel: null };

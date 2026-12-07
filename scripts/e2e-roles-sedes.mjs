@@ -805,7 +805,10 @@ try {
     assert.equal(contextoDespedida.routing.staffOpen, false);
     assert.equal(contextoDespedida.routing.nextOpening, reapertura.toISOString());
     assert.equal(contextoDespedida.routing.nextOpeningLabel, desde);
-    const despedida = `Con gusto le dejo tu consulta al equipo. Podrán retomar tu conversación ${desde}`;
+    // Sin la coma de Intl («el lunes 7 de diciembre…»), como la escribió Nea en
+    // Oral 10: sigue siendo la misma hora y no merece un segundo aviso.
+    const despedida = `Con gusto le dejo tu consulta al equipo. Podrán retomar tu conversación ${desde.replace(",", "")}`;
+    assert.notEqual(despedida.includes(desde), true, "La despedida de prueba debe diferir de la etiqueta");
     await bot("/api/bot/messages", 200, { conversationId: conDespedida.id, text: despedida });
     await bot("/api/bot/handoff", 200, { conversationId: conDespedida.id, reason: "cliente" });
     assert.deepEqual(await salientes(conDespedida), [despedida]);
