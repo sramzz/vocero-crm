@@ -515,11 +515,11 @@ function esCuentaPartida(err: unknown): boolean {
   return err instanceof MetaApiError && err.subcode === 2388339;
 }
 
-function sameWebhookPath(url: string, path: string): boolean {
+export function sameWebhookPath(url: string, path: string): boolean {
   return pathOf(url) === path;
 }
 
-function pathOf(url: string): string {
+export function pathOf(url: string): string {
   try {
     return new URL(url).pathname;
   } catch {
@@ -527,7 +527,7 @@ function pathOf(url: string): string {
   }
 }
 
-function hostOf(uri: string): string {
+export function hostOf(uri: string): string {
   try {
     return new URL(uri).host || "host desconocido";
   } catch {
