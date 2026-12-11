@@ -282,20 +282,83 @@ export function importableTemplate(remote: RemoteTemplate): {
   };
 }
 
+/** 073 — El texto de Meta que el CRM puede tomar, o null si no sirve (spec D1). */
+export function cuerpoDeMeta(remote: RemoteTemplate): string | null {
+  const body = (remote.components ?? []).find(
+    (c) => (c.type ?? "").toUpperCase() === "BODY"
+  )?.text;
+  if (!body || validateBodyVariables(body)) return null;
+  return body;
+}
+
+/** 073 — Lo que hay que escribir en una fila que casó con una plantilla de Meta. */
+export type CambioDeSync = {
+  set: {
+    status: TemplateRow["status"];
+    category: string;
+    body: string;
+    waTemplateId: string | null;
+    rejectionReason: string | null;
+  };
+  texto: { variablesAntes: number; variablesAhora: number } | null;
+};
+
+/**
+ * 073 — `null` = nada cambió (spec D3). Pura: no lee la base ni la red.
+ * `body` puede faltar en las filas falsas de las pruebas de la 065: se lee como "".
+ */
+export function cambiosDeSync(
+  local: {
+    status: TemplateRow["status"];
+    category: string;
+    body: string | null | undefined;
+    waTemplateId: string | null;
+    rejectionReason?: string | null;
+  },
+  remote: RemoteTemplate,
+  status: TemplateRow["status"]
+): CambioDeSync | null {
+  const antes = local.body ?? "";
+  // Meta reclasifica la categoría al aprobar (una UTILITY puede volverse
+  // MARKETING, lo que cambia el costo por conversación): es autoridad.
+  const category = remote.category ?? local.category;
+  const body = cuerpoDeMeta(remote) ?? antes;
+  const waTemplateId = remote.id ?? local.waTemplateId ?? null;
+  if (
+    local.status === status &&
+    local.category === category &&
+    antes === body &&
+    (local.waTemplateId ?? null) === waTemplateId
+  ) {
+    return null;
+  }
+  const rejectionReason =
+    remote.rejected_reason ?? (status === "rejected" ? (local.rejectionReason ?? null) : null);
+  return {
+    set: { status, category, body, waTemplateId, rejectionReason },
+    texto:
+      body !== antes
+        ? { variablesAntes: countVariables(antes), variablesAhora: countVariables(body) }
+        : null,
+  };
+}
+
 const TEMPLATE_FIELDS =
   "id,name,language,status,category,rejected_reason,components";
 
+export type ResultadoSync = {
+  updated: number;
+  textos: { name: string; language: string; variablesAntes: number; variablesAhora: number }[];
+};
+
 /**
- * Sincroniza estados desde Graph (`GET {cuenta}/message_templates`). Cubre el
- * modo agencia: los webhooks de plantillas NO siguen el override de callback,
- * así que el pull es la vía universal (DV-VC-04/DV-VC-15).
- *
- * 065: lee la Cuenta de mensajes si se conoce, recorre la paginación y además
- * IMPORTA las plantillas que Vocero no conocía (creadas fuera de Vocero), si
- * se pueden enviar desde aquí. Devuelve cuántas filas cambió: actualizadas +
- * importadas.
+ * 073 — El sync completo (`GET {cuenta}/message_templates`, paginado). Meta
+ * manda también sobre el TEXTO y el ID de la plantilla (spec D1–D3): una fila
+ * que casa toma el cuerpo y el `wa_template_id` de Meta, y se escribe solo si
+ * algo cambió, una vez por pasada. Devuelve cuántas filas cambió y qué textos
+ * cambiaron.
  */
-export async function syncTemplates(organizationId: string): Promise<number> {
+export async function syncTemplatesDetalle(organizationId: string): Promise<ResultadoSync> {
   const creds = await getCredentialsByOrg(organizationId);
   if (!creds) {
     throw new TemplateError("not_connected", "Conecta tu número de WhatsApp primero");
@@ -342,14 +405,16 @@ export async function syncTemplates(organizationId: string): Promise<number> {
     .where(scoped(schema.template.organizationId, organizationId));
 
   let updated = 0;
+  const textos: ResultadoSync["textos"] = [];
+  /** Filas ya escritas en esta pasada: cada una, como mucho una vez (spec D3). */
+  const tocadas = new Set<string>();
   for (const remote of remotes) {
     const status = mapMetaStatus(remote.status);
     if (!status) continue;
-    const match = local.find(
-      (t) =>
-        (remote.id && t.waTemplateId === remote.id) ||
-        (t.name === remote.name && t.language === remote.language)
-    );
+    const match =
+      (remote.id ? local.find((t) => t.waTemplateId === remote.id) : undefined) ??
+      local.find((t) => t.name === remote.name && t.language === remote.language);
+    if (match && tocadas.has(match.id)) continue;
     if (!match) {
       const row = importableTemplate(remote);
       if (!row) continue;
@@ -361,23 +426,36 @@ export async function syncTemplates(organizationId: string): Promise<number> {
       if (nueva.length > 0) updated += 1;
       continue;
     }
-    // Meta reclasifica la categoría al aprobar (una UTILITY puede volverse
-    // MARKETING, lo que cambia el costo por conversación): es autoridad.
-    const category = remote.category ?? match.category;
-    if (match.status === status && match.category === category) continue;
+    tocadas.add(match.id);
+    const cambio = cambiosDeSync(match, remote, status);
+    if (!cambio) continue;
     await db
       .update(schema.template)
-      .set({
-        status,
-        category,
-        rejectionReason: remote.rejected_reason ?? null,
-        waTemplateId: match.waTemplateId ?? remote.id ?? null,
-        updatedAt: new Date(),
-      })
+      .set({ ...cambio.set, updatedAt: new Date() })
       .where(eq(schema.template.id, match.id));
     updated += 1;
+    if (cambio.texto) {
+      textos.push({ name: match.name, language: match.language, ...cambio.texto });
+    }
   }
-  return updated;
+  return { updated, textos };
+}
+
+/**
+ * Sincroniza estados desde Graph (`GET {cuenta}/message_templates`). Cubre el
+ * modo agencia: los webhooks de plantillas NO siguen el override de callback,
+ * así que el pull es la vía universal (DV-VC-04/DV-VC-15).
+ *
+ * 065: lee la Cuenta de mensajes si se conoce, recorre la paginación y además
+ * IMPORTA las plantillas que Vocero no conocía (creadas fuera de Vocero), si
+ * se pueden enviar desde aquí. Devuelve cuántas filas cambió: actualizadas +
+ * importadas.
+ *
+ * 073 — Es un envoltorio de `syncTemplatesDetalle` (que además copia el texto y
+ * el ID de Meta): las pruebas de la 065 esperan un número.
+ */
+export async function syncTemplates(organizationId: string): Promise<number> {
+  return (await syncTemplatesDetalle(organizationId)).updated;
 }
 
 /** Evento webhook `message_template_status_update` (modo directo, FR-050). */
