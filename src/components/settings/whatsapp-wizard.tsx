@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { EmbeddedSignup } from "./embedded-signup";
 import { EntregasCard } from "./entregas-card";
+import { RevisarMetaCard } from "./revisar-meta-card";
 import { WhatsappRouting } from "@/components/settings/whatsapp-routing";
 
 type Connection = {
@@ -164,6 +165,9 @@ export function WhatsappWizard({ puedeConfigurarRecepcion }: { puedeConfigurarRe
           }
         />
       )}
+
+      {/* 074 — Revisar, sin cambiar nada, lo que Meta tiene de esta conexión. */}
+      {connection && webhook && <RevisarMetaCard />}
 
       {/* 047 — Lo que llegó y no pudo entrar a la bandeja. */}
       {connection && <EntregasCard />}
