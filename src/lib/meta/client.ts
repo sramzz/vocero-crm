@@ -51,6 +51,8 @@ export async function graphRequest<T>(
     method?: "GET" | "POST" | "DELETE";
     token: string;
     body?: unknown;
+    /** Tiempo máximo en ms, cabeceras y cuerpo incluidos; sin él, no hay límite (074). */
+    timeoutMs?: number;
   }
 ): Promise<T> {
   const env = getEnv();
@@ -66,6 +68,7 @@ export async function graphRequest<T>(
           : {}),
       },
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      ...(opts.timeoutMs ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}),
     });
   } catch (cause) {
     throw new MetaApiError("No se pudo contactar la API de Meta", {
@@ -74,7 +77,16 @@ export async function graphRequest<T>(
     });
   }
 
-  const text = await res.text();
+  // El cuerpo también puede colgarse: el aborto rompe `res.text()` (074).
+  let text: string;
+  try {
+    text = await res.text();
+  } catch (cause) {
+    throw new MetaApiError("No se pudo contactar la API de Meta", {
+      status: 0,
+      details: cause,
+    });
+  }
   let json: unknown = null;
   try {
     json = text ? JSON.parse(text) : null;
