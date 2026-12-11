@@ -103,7 +103,7 @@ function normalizeName(value: string): string {
 export function TemplatesClient() {
   const [templates, setTemplates] = useState<TemplateDto[] | null>(null);
   const [syncing, setSyncing] = useState(false);
-  const [syncMsg, setSyncMsg] = useState<string | null>(null);
+  const [syncMsg, setSyncMsg] = useState<{ texto: string; avisos: string[] } | null>(null);
   const [creating, setCreating] = useState(false);
 
   const refetch = useCallback(async () => {
@@ -133,13 +133,35 @@ export function TemplatesClient() {
       );
       if (!silent) setSyncing(false);
       if (res?.ok) {
-        const data = (await res.json()) as { updated: number };
+        // `textos` es opcional para tolerar un servidor viejo durante el despliegue.
+        const data = (await res.json()) as {
+          updated: number;
+          textos?: {
+            name: string;
+            language: string;
+            variablesAntes: number;
+            variablesAhora: number;
+          }[];
+        };
         if (!silent) {
-          setSyncMsg(
-            data.updated > 0
-              ? `${data.updated} plantilla(s) actualizada(s)`
-              : "Todo al día"
-          );
+          const textos = data.textos ?? [];
+          const nombres = textos.map((t) => `«${t.name}» (${t.language})`).join(", ");
+          setSyncMsg({
+            texto:
+              data.updated > 0
+                ? `${data.updated} plantilla(s) actualizada(s)${
+                    textos.length > 0 ? ` · Texto nuevo de Meta: ${nombres}` : ""
+                  }`
+                : "Todo al día",
+            // 073 — Si Meta cambió cuántas variables lleva, el envío y los
+            // recordatorios necesitan revisión antes del siguiente aviso.
+            avisos: textos
+              .filter((t) => t.variablesAntes !== t.variablesAhora)
+              .map(
+                (t) =>
+                  `«${t.name}» (${t.language}) pasó de ${t.variablesAntes} a ${t.variablesAhora} variables: revisa Ajustes → Agenda → Recordatorios y avisos`
+              ),
+          });
         }
         if (!silent || data.updated > 0) void refetch();
       } else if (!silent) {
@@ -147,7 +169,7 @@ export function TemplatesClient() {
         const data = (await res?.json().catch(() => null)) as {
           error?: { message?: string };
         } | null;
-        setSyncMsg(data?.error?.message ?? "No se pudo sincronizar");
+        setSyncMsg({ texto: data?.error?.message ?? "No se pudo sincronizar", avisos: [] });
       }
     },
     [refetch]
@@ -174,10 +196,10 @@ export function TemplatesClient() {
               size="sm"
               disabled={syncing}
               onClick={() => void sync()}
-              title="Consulta a Meta el estado de revisión"
+              title="Trae de Meta el estado y el texto de cada plantilla"
             >
               <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
-              Actualizar estado
+              Actualizar desde Meta
             </Button>
             {!creating && (
               <Button size="sm" onClick={() => setCreating(true)}>
@@ -187,7 +209,16 @@ export function TemplatesClient() {
             )}
           </div>
         </div>
-        {syncMsg && <p className="text-xs text-muted-foreground">{syncMsg}</p>}
+        {syncMsg && <p className="text-xs text-muted-foreground">{syncMsg.texto}</p>}
+        {syncMsg?.avisos.map((aviso) => (
+          <p
+            key={aviso}
+            role="status"
+            className="rounded-md border border-warning-soft bg-warning-tint p-3 text-xs text-warning-text"
+          >
+            {aviso}
+          </p>
+        ))}
 
         {creating && (
           <CreateForm
