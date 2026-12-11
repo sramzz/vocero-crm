@@ -9,6 +9,18 @@ imagen `ghcr.io/kevinrivm/vocero-crm:X.Y.Z`.
 
 ### Nuevo
 
+- **Plantillas al día** (spec 073). «Actualizar desde Meta» (antes «Actualizar
+  estado») en Ajustes → Plantillas trae de Meta también el **texto** de cada
+  plantilla y su identificador, no solo el estado y la categoría: si alguien
+  edita una plantilla en el Administrador de WhatsApp, el CRM y la vista previa
+  de Recordatorios y avisos muestran el texto que de verdad reciben los
+  pacientes, sin tocar la base de datos. El mensaje nombra las plantillas con
+  texto nuevo y, si una cambió su número de variables, un aviso pide revisar
+  Ajustes → Agenda → Recordatorios y avisos antes del siguiente envío. Un texto
+  de Meta que Vocero no sabría enviar (variables con saltos, sin cuerpo) no
+  reemplaza al que ya hay. Sin migración ni bandera; `POST /api/templates/sync`
+  solo gana el campo `textos`.
+
 - **Recordatorios de cita por WhatsApp** (spec 070). En Ajustes → Agenda, la
   tarjeta «Recordatorios y avisos» define cuántos salen y con cuánta antelación
   (hasta 5, entre 15 minutos y 8 semanas; por defecto 1 semana, 1 día y 1
