@@ -24,6 +24,8 @@ const bodySchema = z.object({
    * el pull de `POST /api/templates/sync`.
    */
   notify: z.boolean().optional(),
+  /** 073 — Cambia el texto en el panel simulado, como una edición en el Administrador de WhatsApp. */
+  body: z.string().min(1).optional(),
 });
 
 export async function POST(req: Request) {
@@ -41,6 +43,12 @@ export async function POST(req: Request) {
   if (tpl) {
     tpl.status = body.data.event;
     if (body.data.category) tpl.category = body.data.category;
+    if (body.data.body) {
+      tpl.body = body.data.body;
+      const componentes = tpl.components as { type?: string; text?: string }[] | undefined;
+      const cuerpo = componentes?.find((c) => (c.type ?? "").toUpperCase() === "BODY");
+      if (cuerpo) cuerpo.text = body.data.body;
+    }
   }
 
   if (body.data.notify === false) {
