@@ -6,6 +6,7 @@ import {
   TEXTOS,
   clasificarRuta,
   etiquetaNombre,
+  etiquetaPlantillas,
   informeEnTexto,
   leerSalud,
   plantillasFaltantes,
@@ -345,6 +346,20 @@ describe("etiquetaNombre", () => {
   });
   it("un valor desconocido sale tal cual, apagado", () => {
     expect(etiquetaNombre("RARO")).toEqual({ etiqueta: "RARO", tono: "apagado", arreglo: false });
+  });
+});
+
+describe("etiquetaPlantillas", () => {
+  it("nombra hasta diez faltantes y cuenta el resto", () => {
+    const nombres = Array.from({ length: 13 }, (_, i) => `p${i}`);
+    const t = etiquetaPlantillas(lista(nombres));
+    expect(t).toContain("p9 (es)");
+    expect(t).not.toContain("p10 (es)");
+    expect(t).toMatch(/ y 3 más$/);
+  });
+  it("con diez o menos, las nombra todas y no añade «más»", () => {
+    const t = etiquetaPlantillas(lista(["a", "b"]));
+    expect(t).toMatch(/faltan: a \(es\), b \(es\)$/);
   });
 });
 

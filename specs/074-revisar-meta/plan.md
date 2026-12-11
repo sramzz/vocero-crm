@@ -337,7 +337,8 @@ Etiquetas, también exportadas:
 - **Suscripción**: «App «{nombre}» ({id}) → {ruta}». Sin apps: «Ninguna app
   suscrita».
 - **Plantillas de una cuenta**: «{n} aprobadas», más «; faltan: a (es), b (es)»
-  si faltan. `no_guarda`: «No guarda plantillas».
+  si faltan. Nombra como mucho 10 (`MAX_FALTANTES_NOMBRADAS`) y cuenta el
+  resto: «… y 3 más». `no_guarda`: «No guarda plantillas».
 
 ### `informeEnTexto(d: Diagnostico, hora: string): string`
 

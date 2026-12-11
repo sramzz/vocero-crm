@@ -402,11 +402,19 @@ export function etiquetaSuscripciones(apps: AppSuscrita[]): string {
     .join("; ");
 }
 
+/** Cuántas faltantes se nombran; las demás se cuentan («y N más»). */
+export const MAX_FALTANTES_NOMBRADAS = 10;
+
 export function etiquetaPlantillas(p: PlantillasDeCuenta): string {
   if (p.tipo === "no_guarda") return "No guarda plantillas";
   const base = `${p.aprobadas} aprobadas`;
   if (p.faltan.length === 0) return base;
-  return `${base}; faltan: ${p.faltan.map((f) => `${f.name} (${f.language})`).join(", ")}`;
+  const nombradas = p.faltan
+    .slice(0, MAX_FALTANTES_NOMBRADAS)
+    .map((f) => `${f.name} (${f.language})`)
+    .join(", ");
+  const resto = p.faltan.length - MAX_FALTANTES_NOMBRADAS;
+  return `${base}; faltan: ${nombradas}${resto > 0 ? ` y ${resto} más` : ""}`;
 }
 
 // ───────────────────────── Bloques e informe ─────────────────────────
