@@ -47,6 +47,7 @@ producto** — y saberlo antes de leerla ahorra una confusión.
 | [068-roles-sedes-asignacion](068-roles-sedes-asignacion/spec.md) | Ciclo completo | Implementación y ensayos locales. Roles por sede, recepción del número compartido, reparto de oportunidades y traspasos con historial. [Plan](068-roles-sedes-asignacion/plan.md) y [tareas con pruebas de aceptación](068-roles-sedes-asignacion/tasks.md). |
 | [069-citas-bajas-edicion](069-citas-bajas-edicion/spec.md) | Ciclo completo | Opciones de Google Meet al reservar, baja de sedes y miembros inactivos y edición desde Agente. [Plan](069-citas-bajas-edicion/plan.md) y [tareas](069-citas-bajas-edicion/tasks.md). |
 | [073-plantillas-al-dia](073-plantillas-al-dia/spec.md) | Ligero | «Actualizar desde Meta» trae también el texto y el identificador de cada plantilla (antes solo estado y categoría) y avisa si cambió su número de variables; sin migración. [Plan](073-plantillas-al-dia/plan.md) y [tareas](073-plantillas-al-dia/tasks.md). |
+| [074-revisar-meta](074-revisar-meta/spec.md) | Ligero | Tarjeta «Revisar la conexión con Meta» en Ajustes → WhatsApp: por dónde llegan los mensajes, si se puede enviar, plantillas y nombre para mostrar, solo lectura y sin secretos. [Plan](074-revisar-meta/plan.md) y [tareas](074-revisar-meta/tasks.md). |
 
 Los tres carriles —ciclo completo, ligero y exento— están definidos en el
 [Principio VI de la constitución](../.specify/memory/constitution.md). El

@@ -20,6 +20,19 @@ imagen `ghcr.io/kevinrivm/vocero-crm:X.Y.Z`.
   de Meta que Vocero no sabría enviar (variables con saltos, sin cuerpo) no
   reemplaza al que ya hay. Sin migración ni bandera; `POST /api/templates/sync`
   solo gana el campo `textos`.
+- **Revisar la conexión con Meta** (spec 074). En Ajustes → WhatsApp, debajo de
+  «Webhook de WhatsApp», la tarjeta «Revisar la conexión con Meta» le pregunta
+  a Meta, sin cambiar nada, por dónde llegan los mensajes, si se puede enviar,
+  si están las plantillas del CRM y cómo va el nombre para mostrar. Cada uno de
+  los cuatro bloques trae su veredicto en palabras y, si falla, qué pasa y
+  dónde se arregla (por ejemplo, el método de pago en el Administrador de
+  WhatsApp). Un campo opcional, «Otra cuenta», revisa también otra Cuenta de
+  mensajes —la que se quiere quitar— sin que cuente para los veredictos, y
+  «Copiar informe» deja el resultado en texto plano para pegarlo en soporte.
+  Solo revisa al pulsar «Revisar ahora» (seis veces por minuto como máximo),
+  ninguna llamada escribe en Meta, y ni la pantalla ni el informe llevan el
+  token, el verify token ni la URL del webhook. Sin migración ni variables
+  nuevas.
 
 - **Recordatorios de cita por WhatsApp** (spec 070). En Ajustes → Agenda, la
   tarjeta «Recordatorios y avisos» define cuántos salen y con cuánta antelación

@@ -172,6 +172,20 @@ export async function GET(req: Request, ctx: Params) {
   const token = bearerToken(req);
   if (token.endsWith("-invalid")) return invalidTokenResponse();
 
+  // 074 — Fallos y cuelgues sembrados por id (`/api/dev/wa-mock/revisar`).
+  {
+    const sembrado = getWaMockState();
+    if (sembrado.fallan.includes(path[0]!)) {
+      return Response.json(
+        { error: { message: "An unknown error occurred", code: 1, type: "OAuthException" } },
+        { status: 500 }
+      );
+    }
+    if (sembrado.colgadas.includes(path[0]!)) {
+      await new Promise((r) => setTimeout(r, 15_000));
+    }
+  }
+
   // 066 — GET oauth/access_token?client_id&client_secret&code → el canje del
   // Embedded Signup. Como Meta: el secreto tiene que ser el de la app y cada
   // `code` sirve una sola vez. El token sale del código, para que el arnés
@@ -218,15 +232,20 @@ export async function GET(req: Request, ctx: Params) {
   if (path.length === 2 && path[1] === "message_templates") {
     const state = getWaMockState();
     if (state.splitAccounts[path[0]!]) return cuentaSinPlantillasResponse();
+    // 074 — Una cuenta con `plantillasPorCuenta` solo lista esas ("name|language").
+    const soloEstas = state.plantillasPorCuenta[path[0]!];
+    const lista = soloEstas
+      ? state.templates.filter((t) => soloEstas.includes(`${t.name}|${t.language}`))
+      : state.templates;
     const params = new URL(req.url).searchParams;
     // Sin `limit`, todo de una vez: los guiones que leen el «panel» directo
     // no paginan. El CRM siempre manda `limit`.
     const limit = params.has("limit")
       ? Math.min(Math.max(Number(params.get("limit")) || 25, 1), 100)
-      : state.templates.length || 1;
+      : lista.length || 1;
     const after = params.get("after");
     const start = after ? Number(Buffer.from(after, "base64").toString()) || 0 : 0;
-    const page = state.templates.slice(start, start + limit);
+    const page = lista.slice(start, start + limit);
     const end = start + page.length;
     const cursor = (i: number) => Buffer.from(String(i)).toString("base64");
     return Response.json({
@@ -240,7 +259,7 @@ export async function GET(req: Request, ctx: Params) {
       })),
       paging: {
         cursors: { before: cursor(start), after: cursor(end) },
-        ...(end < state.templates.length
+        ...(end < lista.length
           ? { next: `${new URL(req.url).origin}${new URL(req.url).pathname}?after=${cursor(end)}` }
           : {}),
       },
@@ -298,6 +317,43 @@ export async function GET(req: Request, ctx: Params) {
           : { application: "https://app-de-meta.mock/webhook" }),
       },
       id: path[0],
+    });
+  }
+
+  // 074 — salud de un número o una cuenta
+  if (path.length === 1 && fields.includes("health_status")) {
+    const state = getWaMockState();
+    return Response.json({
+      id: path[0],
+      health_status: state.salud[path[0]!] ?? { can_send_message: "AVAILABLE" },
+    });
+  }
+  // 074 — antes que name_status: "new_name_status" también contiene "name_status"
+  if (path.length === 1 && fields.includes("new_name_status")) {
+    const n = getWaMockState().nombres[path[0]!] ?? {};
+    return Response.json({
+      id: path[0],
+      ...(n.new_name_status ? { new_name_status: n.new_name_status } : {}),
+      ...(n.new_display_name ? { new_display_name: n.new_display_name } : {}),
+    });
+  }
+  if (path.length === 1 && fields.includes("name_status")) {
+    const n = getWaMockState().nombres[path[0]!] ?? {};
+    return Response.json({
+      id: path[0],
+      verified_name: n.verified_name ?? "Número de prueba Vocero",
+      name_status: n.name_status ?? "APPROVED",
+      quality_rating: n.quality_rating ?? "GREEN",
+      account_mode: "LIVE",
+    });
+  }
+  // 074 — antes que el manejador genérico de `name` (Facebook Pages), que atraparía `name,currency`
+  if (path.length === 1 && fields.includes("currency")) {
+    const c = getWaMockState().infoCuentas[path[0]!] ?? {};
+    return Response.json({
+      id: path[0],
+      name: c.name ?? "Cuenta de prueba",
+      currency: c.currency ?? "USD",
     });
   }
 

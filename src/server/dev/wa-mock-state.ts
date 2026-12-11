@@ -122,6 +122,27 @@ type WaMockState = {
   registrations: Record<string, string>;
   /** 066 — Los `code` que ya se canjearon (Meta los acepta una vez). */
   usedCodes: string[];
+  /** 074 — Por id (número o cuenta): el valor de `health_status` (lo de dentro: `{ can_send_message, entities }`). Sin entrada: AVAILABLE. */
+  salud: Record<string, unknown>;
+  /** 074 — Por phone_number_id: los campos del nombre para mostrar. */
+  nombres: Record<
+    string,
+    {
+      verified_name?: string;
+      name_status?: string;
+      quality_rating?: string;
+      new_name_status?: string;
+      new_display_name?: string;
+    }
+  >;
+  /** 074 — Por id de cuenta: lo que responde `?fields=name,currency`. */
+  infoCuentas: Record<string, { name?: string; currency?: string }>;
+  /** 074 — Por id de cuenta: solo estas plantillas ("name|language") se listan ahí. Sin entrada: todas. */
+  plantillasPorCuenta: Record<string, string[]>;
+  /** 074 — ids cuyas lecturas responden 500. */
+  fallan: string[];
+  /** 074 — ids cuyas lecturas tardan 15 s en responder. */
+  colgadas: string[];
   counter: number;
 };
 
@@ -139,6 +160,12 @@ function freshState(): WaMockState {
     wabaNumbers: {},
     registrations: {},
     usedCodes: [],
+    salud: {},
+    nombres: {},
+    infoCuentas: {},
+    plantillasPorCuenta: {},
+    fallan: [],
+    colgadas: [],
     // Arranca en la hora, no en 0: los ids del mock (`wamid.mock.N`) no
     // chocan con los de un arranque anterior sobre la misma base, que el CRM
     // descartaría como duplicados (idempotencia por wa_message_id).
@@ -157,6 +184,12 @@ export function getWaMockState(): WaMockState {
   globalForMock.__waMockState.wabaNumbers ??= {};
   globalForMock.__waMockState.registrations ??= {};
   globalForMock.__waMockState.usedCodes ??= [];
+  globalForMock.__waMockState.salud ??= {};
+  globalForMock.__waMockState.nombres ??= {};
+  globalForMock.__waMockState.infoCuentas ??= {};
+  globalForMock.__waMockState.plantillasPorCuenta ??= {};
+  globalForMock.__waMockState.fallan ??= [];
+  globalForMock.__waMockState.colgadas ??= [];
   return globalForMock.__waMockState;
 }
 
