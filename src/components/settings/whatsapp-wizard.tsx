@@ -128,7 +128,7 @@ export function WhatsappWizard({ puedeConfigurarRecepcion }: { puedeConfigurarRe
       )}
 
       {connection && connection.status === "connected" && puedeConfigurarRecepcion && (
-        <WhatsappRouting key={connection.phoneNumberId} phoneNumberId={connection.phoneNumberId} />
+        <WhatsappRouting key={`recepcion-${connection.phoneNumberId}`} phoneNumberId={connection.phoneNumberId} />
       )}
 
       {/* 066 — La conexión oficial con Meta. Sin la app configurada en la
