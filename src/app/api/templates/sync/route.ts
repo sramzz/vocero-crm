@@ -1,6 +1,6 @@
 import { apiError, withAuth } from "@/lib/api";
 import {
-  syncTemplates,
+  syncTemplatesDetalle,
   TemplateError,
   templateErrorStatus,
 } from "@/server/whatsapp/templates";
@@ -17,8 +17,8 @@ export const POST = withAuth(async (session) => {
     return apiError(403, "forbidden", "Solo quien administra la instancia puede sincronizar plantillas de WhatsApp");
   }
   try {
-    const updated = await syncTemplates(session.organizationId);
-    return Response.json({ ok: true, updated });
+    const { updated, textos } = await syncTemplatesDetalle(session.organizationId);
+    return Response.json({ ok: true, updated, textos });
   } catch (err) {
     if (err instanceof TemplateError) {
       return apiError(templateErrorStatus(err), err.code, err.message);
