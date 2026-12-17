@@ -148,3 +148,7 @@ Coolify desplegó `01e7e12` en Oral 10 a las 10:36 de Bogotá. `/api/health` con
 - **Oral 10, 07:57 de Bogotá.** Coolify completó el despliegue de `4200555`. La instancia devolvió HTTP 200 con SHA verificado, Agenda activa y media escribible. En un navegador nuevo, `/register` devolvió 307 a `/login` y el login quedó sin enlace de alta. La recuperación mostró la ayuda del modo sin correo.
 - **Validación viva pendiente.** El equipo puede ejecutar el traspaso de Nea con su contacto de prueba y sus propias sesiones de propietario y Operador 2. La promoción a `main` queda pendiente de esa prueba. Coolify conserva el despliegue anterior de Tejas Trading.
 - **Ampliación de QA local.** El arnés agregó búsqueda de cobertura de un hilo leído, selección del supervisor y contadores en cero, encabezado de Recepción, cupo y fallo de carga del selector, cierre de SSE, exclusión de candidatos, conservación de autoría y crédito, asignación de un hilo nuevo tras reactivar y recuperación con un enlace emitido antes de desactivar la cuenta. Las tres pruebas unitarias nuevas verifican el corte de revocación. La suite completa pasó 1.500 casos.
+
+## Retroalimentación del 16 de diciembre
+
+- [x] Permitir al propietario mover una cita de su organización desde Citas sin tomar el hilo, igual que cancelarla: tomarlo dejaba a Nea en pausa. Sustituye la regla del 3 de diciembre para reprogramar; marcar el resultado y enviar el enlace siguen exigiendo llevar el hilo. Supervisores y operadores conservan su regla, y el error les dice que tomen la conversación.

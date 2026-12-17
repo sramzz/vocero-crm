@@ -345,8 +345,11 @@ y asignadas y los **recordatorios apagados** (avisar no depende de ellos).
 5. Mover con `notificar:false` o sin el campo ⇒ nada sale y no viene `aviso`.
 6. Volver, con notificar, a un horario que ya se avisó ⇒ la cita se mueve y no
    sale un segundo aviso (`ya_reclamado` / `ya_avisado`).
-7. El hilo de Ana pasa a una operadora: el **propietario** cancela con notificar
-   una cita de ese hilo y el aviso sale igual.
+7. El hilo de Ana pasa a una operadora: el **propietario** mueve y luego cancela,
+   con notificar, una cita de ese hilo; los dos avisos salen y el hilo conserva
+   su responsable y el estado de la IA. Cuando el propietario recupera el hilo,
+   la operadora ya no puede mover una cita de Ana: 403, y el error le dice que
+   tome la conversación.
 8. Sin plantilla de cancelación ⇒ el detalle da el motivo «Elige la plantilla
    en Ajustes → Agenda → Recordatorios»; cancelar con notificar ⇒ 200, la cita
    queda cancelada, nada sale y el aviso queda omitido (`plantilla_no_lista`).
@@ -395,6 +398,8 @@ de Ana, con las plantillas de aviso aprobadas.
 9. Como propietario, una cita del **Laboratorio** ⇒ casilla deshabilitada con
    «Cita del Laboratorio: no se avisa por WhatsApp».
 10. «Quitar bloqueo» sigue siendo inmediato: sin diálogo ni aviso.
+11. El propietario mueve una cita del hilo de la operadora sin tomarlo ⇒ sin
+    error, el aviso trae la hora nueva y el hilo sigue con ella.
 
 Con `CAPTURAS_DIR` guarda el diálogo (cancelar, mover, sin plantilla,
 Laboratorio), las dos advertencias y el aviso en el hilo, en claro, oscuro y a

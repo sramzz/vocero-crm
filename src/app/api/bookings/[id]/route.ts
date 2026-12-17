@@ -22,6 +22,9 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ id: string }> };
 
+const SIN_LA_CONVERSACION =
+  "Para cambiar esta cita tienes que llevar la conversación del paciente. Ábrela y pulsa «Tomar conversación», o pídele el cambio a quien la lleva.";
+
 /** 070 — avisarle al paciente por WhatsApp una vez hecho el cambio. */
 const notificar = z.boolean().optional();
 
@@ -59,10 +62,13 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   const { id } = await ctx.params;
   const body = await parseBody(req, patchSchema);
   if (!body.ok) return body.response;
-  const cancelaComoPropietario = body.data.action === "cancel" && session.role === "owner";
-  if (!cancelaComoPropietario && !(await puedeOperarCita(session, id))) {
+  // El propietario cancela y mueve cualquier cita de su organización sin tomar
+  // la conversación: tomarla dejaría a Nea en pausa.
+  const { action } = body.data;
+  const comoPropietario = session.role === "owner" && (action === "cancel" || action === "reschedule");
+  if (!comoPropietario && !(await puedeOperarCita(session, id))) {
     if (await getBookingById(session.organizationId, id, session)) {
-      return apiError(403, "forbidden", "Solo la persona responsable puede operar esta cita");
+      return apiError(403, "forbidden", SIN_LA_CONVERSACION);
     }
     return apiError(404, "not_found", "Cita no encontrada");
   }

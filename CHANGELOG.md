@@ -108,6 +108,10 @@ imagen `ghcr.io/kevinrivm/vocero-crm:X.Y.Z`.
 
 ### Arreglado
 
+- El propietario ya puede **mover** cualquier cita desde Citas sin tomar la
+  conversación del paciente, igual que cancelarla; tomarla dejaba a la IA en
+  pausa. Supervisores y operadores siguen necesitando llevar la conversación, y
+  ahora el error dice cómo: «Ábrela y pulsa «Tomar conversación»…».
 - **`#100/2388339` al suscribir la app en la Cuenta de WhatsApp ya no es
   fatal** si la Cuenta de mensajes quedó suscrita: desde el 28-oct-2026 Meta
   lo responde en las cuentas partidas, y el registro del webhook se cortaba

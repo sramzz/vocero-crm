@@ -2536,19 +2536,35 @@ async function seccionAvisos() {
       vuelta.status === 200 && vuelta.json?.aviso?.estado === "ya_reclamado" && vuelta.json.aviso.motivo === "ya_avisado" &&
         vuelta.nuevas.length === 0 && (await detalle(movida))?.scheduledAtUtc === b.startUtc, avisado(vuelta));
 
-    console.log("-- El propietario cancela una cita de un hilo que no lleva");
-    const [libre] = await huecos();
+    console.log("-- El propietario mueve y cancela una cita de un hilo que no lleva");
+    const [libre, destino] = await huecos();
     const ajena = await agendarCita(creadas, libre);
     operador = await crearOperador({ nombre: "Nora", red: 74, sedeIds: [sedes.centro] });
     await api("/api/presencia", { method: "PUT", body: { sessionId: randomUUID(), accion: "conectar" } }, operador.sesion.request);
     const asignado = await cambiarTrabajoDeAna({ accion: "asignar", memberId: operador.memberId });
     ok("el hilo de Ana pasa a una operadora", asignado.status === 200 && (await hiloDeAna())?.trabajo?.propio === false,
       `status=${asignado.status} ${JSON.stringify((await hiloDeAna())?.trabajo)}`);
+    const atencion = async () => {
+      const hilo = await hiloDeAna();
+      return JSON.stringify([hilo?.aiEnabled, hilo?.handoffAt, hilo?.trabajo]);
+    };
+    const atencionAntes = await atencion();
+    const movidaPorEl = await yMirarAvisos(() => cambiarCita(ajena, { action: "reschedule", startUtc: destino.startUtc, notificar: true }));
+    ok("la mueve y el aviso sale con la hora nueva",
+      movidaPorEl.status === 200 && movidaPorEl.json?.aviso?.estado === "enviado" &&
+        (await detalle(ajena))?.scheduledAtUtc === destino.startUtc &&
+        esAvisoDe(movidaPorEl.nuevas, PLANTILLA_REPROGRAMACION, destino), avisado(movidaPorEl));
     const porElPropietario = await yMirarAvisos(() => cambiarCita(ajena, { action: "cancel", notificar: true }));
-    ok("el aviso sale igual",
+    ok("al cancelarla, el aviso sale igual",
       porElPropietario.status === 200 && porElPropietario.json?.aviso?.estado === "enviado" &&
-        esAvisoDe(porElPropietario.nuevas, PLANTILLA_CANCELACION, libre), avisado(porElPropietario));
+        esAvisoDe(porElPropietario.nuevas, PLANTILLA_CANCELACION, destino), avisado(porElPropietario));
+    ok("ni la IA ni la persona a cargo del hilo cambian", (await atencion()) === atencionAntes, `${atencionAntes} → ${await atencion()}`);
     ok("el propietario recupera el hilo", (await tomarHiloDeAna()).status === 200);
+    const sinElHilo = await yMirarAvisos(() =>
+      cambiarCita(movida, { action: "reschedule", startUtc: libre.startUtc, notificar: true }, operador.sesion.request));
+    ok("quien no lleva el hilo no la mueve, y el error le dice que tome la conversación",
+      sinElHilo.status === 403 && sinElHilo.json?.error?.message?.includes("«Tomar conversación»") &&
+        sinElHilo.nuevas.length === 0 && (await detalle(movida))?.scheduledAtUtc === b.startUtc, avisado(sinElHilo));
 
     console.log("-- Sin plantilla de cancelación");
     ok("se quita", (await guardarAjustes({ plantillaCancelacionId: null, variablesCancelacion: [] })).status === 200);
@@ -2723,14 +2739,15 @@ async function seccionAvisosUI() {
     await ponerHiloDeAnaEnCentro();
     ok("plantillas de aviso aprobadas y asignadas", (await configurarAvisos()).status === 200);
     const libres = await huecos();
-    const [h1, h2, h3, h4, h5, h6, h7] = libres;
-    if (!h7) throw new Error("no hay siete huecos libres para la sección de avisos");
+    const [h1, h2, h3, h4, h5, h6, h7, h8] = libres;
+    if (!h8) throw new Error("no hay ocho huecos libres para la sección de avisos");
     const [c1, c2, c3, c4, c5] = [
       await agendarCita(creadas, h1), await agendarCita(creadas, h2), await agendarCita(creadas, h3),
       await agendarCita(creadas, h4), await agendarCita(creadas, h5),
     ];
     // La que se hará «de ayer»: se agenda aquí, mientras el hilo de Ana aún no es de la operadora.
     const vieja = await agendarCita(creadas, h7);
+    const deUrsula = await agendarCita(creadas, h8);
     operador = await crearOperador({ nombre: "Ursula", red: 75, sedeIds: [sedes.centro] });
     await api("/api/presencia", { method: "PUT", body: { sessionId: randomUUID(), accion: "conectar" } }, operador.sesion.request);
     const asignado = await cambiarTrabajoDeAna({ accion: "asignar", memberId: operador.memberId });
@@ -2924,6 +2941,18 @@ async function seccionAvisosUI() {
       pasada.status === 200 && pasada.enviado?.notificar === false && pasada.nuevas.length === 0 &&
         (await detalle(vieja))?.status === "cancelada", cambio(pasada));
     await pagina.close();
+
+    console.log("-- El propietario mueve una cita del hilo de la operadora, sin tomarlo");
+    const [otraHora] = await huecos();
+    const ajena = await abrirCita(delPropietario, h8);
+    m = await pedirMover(delPropietario, ajena, otraHora);
+    const porElPropietario = await confirmarCambio(delPropietario, m.dialogo, "Mover cita");
+    ok("se mueve y el paciente recibe la hora nueva",
+      porElPropietario.status === 200 && (await detalle(deUrsula))?.scheduledAtUtc === otraHora.startUtc &&
+        esAvisoDe(porElPropietario.nuevas, PLANTILLA_REPROGRAMACION, otraHora), cambio(porElPropietario));
+    ok("el panel no muestra ningún error y el hilo sigue con la operadora",
+      (await ajena.getByRole("alert").count()) === 0 && (await hiloDeAna())?.trabajo?.propio === false,
+      JSON.stringify((await hiloDeAna())?.trabajo));
 
     console.log("-- Una cita del Laboratorio (la ve el propietario)");
     const [deLab] = await huecos();

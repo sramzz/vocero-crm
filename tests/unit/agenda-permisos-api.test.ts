@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({
   puedeOperarContacto: true,
   puedeOperarConversacion: true,
   puedeOperarCita: true,
+  citaVisible: false,
   actor: {
     userId: "usr_1",
     memberId: "mem_1",
@@ -45,7 +46,7 @@ vi.mock("@/server/agenda/queries", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/server/agenda/queries")>();
   return {
     ...original,
-    getBookingById: async () => null,
+    getBookingById: async () => (state.citaVisible ? { id: "bk_1" } : null),
     listBookings: async () => [],
     listBookingsInRange: async () => ({ bookings: [], truncated: false }),
   };
@@ -133,6 +134,7 @@ beforeEach(() => {
   state.puedeOperarContacto = true;
   state.puedeOperarConversacion = true;
   state.puedeOperarCita = true;
+  state.citaVisible = false;
   state.actor = {
     userId: "usr_1",
     memberId: "mem_1",
@@ -198,17 +200,28 @@ describe("autorización de Agenda", () => {
     expect(state.llamadas).toEqual(["autorizar-cita"]);
   });
 
-  it("permite al propietario cancelar sin asumir el hilo", async () => {
+  it("permite al propietario cancelar y mover sin asumir el hilo", async () => {
     state.puedeOperarCita = false;
     expect((await patch({ action: "cancel" })).status).toBe(200);
-    expect(state.llamadas).toEqual(["cancelar"]);
+    expect((await patch({ action: "reschedule", startUtc: "2026-12-03T14:00:00Z" })).status).toBe(200);
+    expect(state.llamadas).toEqual(["cancelar", "mover"]);
   });
 
-  it("sigue exigiendo responsabilidad al propietario para reprogramar o enviar el enlace", async () => {
+  it("sigue exigiendo responsabilidad al propietario para el resultado y el enlace", async () => {
     state.puedeOperarCita = false;
-    expect((await patch({ action: "reschedule", startUtc: "2026-12-03T14:00:00Z" })).status).toBe(404);
+    expect((await patch({ action: "status", status: "realizada" })).status).toBe(404);
     expect((await patch({ action: "send_link" })).status).toBe(404);
     expect(state.llamadas).toEqual(["autorizar-cita", "autorizar-cita"]);
+  });
+
+  it.each(["supervisor", "member"])("a %s que no lleva el hilo le dice cómo poder mover la cita", async (rol) => {
+    state.actor.role = rol;
+    state.puedeOperarCita = false;
+    state.citaVisible = true;
+    const res = await patch({ action: "reschedule", startUtc: "2026-12-03T14:00:00Z" });
+    expect(res.status).toBe(403);
+    expect(res.body.error.message).toContain("«Tomar conversación»");
+    expect(state.llamadas).toEqual(["autorizar-cita"]);
   });
 
   it("mantiene las rutas de Agenda en 404 si la bandera está apagada", async () => {
