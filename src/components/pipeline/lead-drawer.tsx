@@ -10,6 +10,7 @@ import type {
   PriorityValue,
   StageDto,
 } from "@/lib/types";
+import { guardarCambio } from "@/lib/guardar-cambio";
 import { formatMoneyCents, parseMoneyToCents } from "@/lib/money";
 import { cn, formatPhone } from "@/lib/utils";
 import { AnuncioOrigen } from "@/components/anuncio-origen";
@@ -36,6 +37,7 @@ export function LeadDrawer({
   onMoveStage,
   onAmount,
   onPriority,
+  onFallo,
 }: {
   lead: BoardLead;
   stages: StageDto[];
@@ -46,6 +48,8 @@ export function LeadDrawer({
   onMoveStage: (stageId: string) => void;
   onAmount: (cents: number | null) => void;
   onPriority: (value: PriorityValue | null) => void;
+  /** Por qué no se guardó un dato de la ficha; `null` al guardarse. */
+  onFallo: (motivo: string | null) => void;
 }) {
   const [ficha, setFicha] = useState<FichaDto>({});
   // 018: de qué anuncio llegó; null si escribió por su cuenta.
@@ -92,11 +96,7 @@ export function LeadDrawer({
       }
       return next;
     });
-    await fetch(`/api/contacts/${contactId}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ficha: patch }),
-    }).catch(() => null);
+    onFallo(await guardarCambio(`/api/contacts/${contactId}`, { ficha: patch }));
     void cargarFicha();
   }
 

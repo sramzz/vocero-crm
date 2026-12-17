@@ -1627,19 +1627,27 @@ async function seccionContactoSinRecordatorios() {
 
     await bajaSinCarreras(pagina);
 
-    console.log("-- Sin el hilo a cargo no se puede cambiar");
+    console.log("-- El propietario la cambia también sin el hilo a cargo");
     const soltado = await cambiarTrabajoDeAna({ accion: "finalizar" });
     const ajeno = await guardarBajaDeAna(true);
-    ok("quien no lleva el hilo no la cambia ⇒ 403, como la pausa de la IA",
-      soltado.status === 200 && ajeno.status === 403 && (await bajaDeAna()) === false,
+    ok("sin llevar el hilo ⇒ 200 (al operador se le niega: e2e-roles-sedes)",
+      soltado.status === 200 && ajeno.status === 200 && (await bajaDeAna()) === true,
       `finalizar=${soltado.status} patch=${ajeno.status} ${JSON.stringify(ajeno.json)}`);
+    await guardarBajaDeAna(false);
+
+    console.log("-- Un rechazo del servidor");
     interruptor = await abrirBaja(pagina, contactId);
+    await pagina.route(`**/api/contacts/${contactId}`, (ruta) => ruta.request().method() === "PATCH"
+      ? ruta.fulfill({ status: 403, contentType: "application/json",
+        body: JSON.stringify({ error: { code: "forbidden", message: "Motivo de prueba" } }) })
+      : ruta.fallback());
     const rechazado = await tocarBaja(pagina, interruptor);
     ok("en el panel el interruptor vuelve atrás y dice por qué",
       rechazado.status === 403 &&
-        (await seVe(pagina.getByRole("alert").filter({ hasText: "Solo la persona responsable puede editar este contacto" }), 10000)) &&
+        (await seVe(pagina.getByRole("alert").filter({ hasText: "Motivo de prueba" }), 10000)) &&
         (await until(async () => (await interruptor.getAttribute("aria-checked")) === "false", 5000)),
       `status=${rechazado.status} checked=${await interruptor.getAttribute("aria-checked")}`);
+    await pagina.unroute(`**/api/contacts/${contactId}`);
   } finally {
     await pagina.close();
     if (!(await hiloDeAna())?.trabajo?.propio) await tomarHiloDeAna();

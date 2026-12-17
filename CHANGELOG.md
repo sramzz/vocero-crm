@@ -106,12 +106,24 @@ imagen `ghcr.io/kevinrivm/vocero-crm:X.Y.Z`.
   todo queda como antes. Pasos del panel de Meta en
   [docs/embedded-signup.md](docs/embedded-signup.md). Sin migración.
 
+- **«Devolver a la IA»** en la conversación, junto a «Finalizar atención»: sueltas
+  la conversación y la IA vuelve a contestar, en un clic. «Finalizar atención»
+  la suelta con la IA en pausa, como antes.
+- **El propietario y el supervisor editan contactos sin tomar la conversación**:
+  etapa, monto, prioridad, nombre, notas, ficha y recordatorios. El supervisor,
+  los contactos de sus sedes; el operador sigue necesitando llevar la
+  conversación, igual que pausar o reactivar a la IA para cualquier rol.
+
 ### Arreglado
 
 - Fuera de horario, el aviso al paciente dice **«mañana»** u **«hoy»** cuando el
   equipo vuelve al día siguiente o ese mismo día («mañana, jueves 17 de
   diciembre, a partir de las 9:00 a. m.»), en la zona del negocio; más adelante
   sigue la fecha sola. Nea recibe el mismo texto en `routing.nextOpeningLabel`.
+- Un cambio rechazado en el Pipeline, el panel del contacto o Contactos ya **dice
+  por qué**: antes la tarjeta volvía sola a su columna y las notas parecían
+  guardadas. Y pasar a una etapa perdida desde el panel del contacto pide el
+  motivo, igual que en el tablero; antes se deshacía sin avisar.
 - El propietario ya puede **mover** cualquier cita desde Citas sin tomar la
   conversación del paciente, igual que cancelarla; tomarla dejaba a la IA en
   pausa. Supervisores y operadores siguen necesitando llevar la conversación, y

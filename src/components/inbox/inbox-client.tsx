@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CalendarCheck2, ChevronLeft, PanelRight } from "lucide-react";
+import { guardarCambio } from "@/lib/guardar-cambio";
 import { cn, formatPhone } from "@/lib/utils";
 import { ContactAvatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -466,13 +467,10 @@ export function InboxClient({
 
   const patchConversation = useCallback(
     async (patch: { aiEnabled?: boolean; reactivate?: boolean }) => {
-      if (!selectedIdRef.current) return;
-      await fetch(`/api/conversations/${selectedIdRef.current}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(patch),
-      }).catch(() => null);
+      if (!selectedIdRef.current) return null;
+      const motivo = await guardarCambio(`/api/conversations/${selectedIdRef.current}`, patch);
       void refetchConversations();
+      return motivo;
     },
     [refetchConversations]
   );

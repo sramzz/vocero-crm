@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,10 +19,13 @@ import type { FichaDto, FichaValue } from "@/lib/types";
 export function FichaPanel({
   ficha,
   onSave,
+  aviso,
 }: {
   ficha: FichaDto;
   /** Parche: solo lo que cambia. `null` borra la clave. */
   onSave: (patch: Record<string, FichaValue | null>) => Promise<void>;
+  /** Por qué no se guardó el último cambio, al pie de la ficha. */
+  aviso?: ReactNode;
 }) {
   const [editando, setEditando] = useState<string | null>(null);
   const [borrador, setBorrador] = useState("");
@@ -203,6 +206,7 @@ export function FichaPanel({
           </div>
         </div>
       )}
+      {aviso}
     </section>
   );
 }

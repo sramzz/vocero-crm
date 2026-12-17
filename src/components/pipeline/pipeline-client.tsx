@@ -13,8 +13,9 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { MessageSquareText, Settings2, Trophy, XCircle } from "lucide-react";
+import { MessageSquareText, Settings2, Trophy, X, XCircle } from "lucide-react";
 import type { LossReason, PriorityValue, StageDto } from "@/lib/types";
+import { guardarCambio } from "@/lib/guardar-cambio";
 import { formatMoneyCents, sumable } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { ContactAvatar } from "@/components/avatar";
@@ -59,6 +60,8 @@ export function PipelineClient() {
    */
   const [abiertoId, setAbiertoId] = useState<string | null>(null);
   const abierto = leads.find((l) => l.id === abiertoId) ?? null;
+  /** Por qué no se guardó el último cambio: la tarjeta vuelve a su sitio y hay que decirlo. */
+  const [fallo, setFallo] = useState<string | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
@@ -86,6 +89,13 @@ export function PipelineClient() {
     setActiveLead(lead ?? null);
   }
 
+  /** Guarda lo que ya se pintó; si el servidor lo rechaza, el refetch lo deshace y se dice por qué. */
+  async function guardar(leadId: string, cambio: Record<string, unknown>) {
+    setFallo(null);
+    setFallo(await guardarCambio(`/api/pipeline/leads/${leadId}`, cambio));
+    void refetch();
+  }
+
   async function moverLead(
     leadId: string,
     overStage: string,
@@ -96,43 +106,28 @@ export function PipelineClient() {
     setLeads((prev) =>
       prev.map((l) => (l.id === leadId ? { ...l, stageId: overStage, position } : l))
     );
-    await fetch(`/api/pipeline/leads/${leadId}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        stageId: overStage,
-        position,
-        ...(loss
-          ? { lossReason: loss.reason, ...(loss.note ? { lossNote: loss.note } : {}) }
-          : {}),
-      }),
-    }).catch(() => null);
-    void refetch();
+    await guardar(leadId, {
+      stageId: overStage,
+      position,
+      ...(loss
+        ? { lossReason: loss.reason, ...(loss.note ? { lossNote: loss.note } : {}) }
+        : {}),
+    });
   }
 
   async function guardarMonto(leadId: string, cents: number | null) {
     setLeads((prev) =>
       prev.map((l) => (l.id === leadId ? { ...l, amountCents: cents } : l))
     );
-    await fetch(`/api/pipeline/leads/${leadId}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      // Sin `stageId`: esto NO mueve la tarjeta, solo escribe el importe.
-      body: JSON.stringify({ amountCents: cents }),
-    }).catch(() => null);
-    void refetch();
+    // Sin `stageId`: esto NO mueve la tarjeta, solo escribe el importe.
+    await guardar(leadId, { amountCents: cents });
   }
 
   async function guardarPrioridad(leadId: string, priority: PriorityValue | null) {
     setLeads((prev) =>
       prev.map((l) => (l.id === leadId ? { ...l, priority } : l))
     );
-    await fetch(`/api/pipeline/leads/${leadId}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ priority }),
-    }).catch(() => null);
-    void refetch();
+    await guardar(leadId, { priority });
   }
 
   async function onDragEnd(event: DragEndEvent) {
@@ -228,6 +223,7 @@ export function PipelineClient() {
           onMoveStage={(stageId) => moverDesdeCajon(abierto.id, stageId)}
           onAmount={(cents) => void guardarMonto(abierto.id, cents)}
           onPriority={(p) => void guardarPrioridad(abierto.id, p)}
+          onFallo={setFallo}
         />
       )}
 
@@ -260,6 +256,24 @@ export function PipelineClient() {
             void moverLead(leadId, stageId, { reason, note });
           }}
         />
+      )}
+
+      {/* Por encima del cajón y los diálogos: el cambio pudo salir de ahí. */}
+      {fallo && (
+        <div
+          role="alert"
+          className="fixed inset-x-4 bottom-4 z-[60] mx-auto flex max-w-md items-start gap-3 rounded-md border border-danger-soft bg-danger-tint p-3 text-[13px] text-danger-text shadow-pop"
+        >
+          <p className="min-w-0 flex-1">{fallo}</p>
+          <button
+            type="button"
+            onClick={() => setFallo(null)}
+            aria-label="Cerrar el aviso"
+            className="-m-1 shrink-0 rounded p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <X className="h-4 w-4" strokeWidth={1.7} />
+          </button>
+        </div>
       )}
     </div>
   );

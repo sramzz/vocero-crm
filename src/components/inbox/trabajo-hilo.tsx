@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowRightLeft, CircleCheck, Clock3, Play, UserRoundCheck } from "lucide-react";
+import { ArrowRightLeft, CircleCheck, Clock3, Play, Sparkles, UserRoundCheck } from "lucide-react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import type { ConversationDto, MessageDto } from "@/lib/types";
@@ -65,14 +65,15 @@ export function TrabajoHilo({ hilo, mensajes, agendaActiva, enEncabezado, puedeA
   }, [hilo.id, selectorAbierto]);
   if (hilo.soloHistorial) return null;
   const traspaso = hilo.handoffAt;
+  const conIa = hilo.aiEnabled && !traspaso;
   const contexto = traspaso && estado !== "finalizado" ? mensajes.filter((mensaje) =>
     mensaje.conversationId === hilo.id && mensaje.direction === "in" && mensaje.text?.trim()
     && mensaje.createdAt <= traspaso
   ).slice(-3) : [];
   const etiqueta = estado === "cola" ? "En cola humana"
     : estado === "espera" ? "Esperando al cliente" : propio ? "A tu cargo"
-    : estado === "atencion" ? "En atención" : estado === "finalizado" ? "Atención finalizada"
-    : hilo.handoffAt ? "Atención humana" : hilo.aiEnabled ? "En atención con IA" : "IA en pausa";
+    : estado === "atencion" ? "En atención" : estado === "finalizado" && !conIa ? "Atención finalizada"
+    : hilo.handoffAt ? "Atención humana" : conIa ? "En atención con IA" : "IA en pausa";
 
   async function cambiar(accion: string, memberId?: string) {
     setOcupado(true);
@@ -153,8 +154,15 @@ export function TrabajoHilo({ hilo, mensajes, agendaActiva, enEncabezado, puedeA
           </Button>
         )}
         {propio && (
+          <Button type="button" size="sm" variant="outline" className={CONTROL_ATENCION} disabled={ocupado}
+            title="Dejas de llevar la conversación y la IA vuelve a contestar" onClick={() => cambiar("devolver_ia")}>
+            <Sparkles className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
+            Devolver a la IA
+          </Button>
+        )}
+        {propio && (
           <Button type="button" size="sm" variant="outline" className={cn(CONTROL_ATENCION, "border-border text-text-2")}
-            disabled={ocupado} onClick={() => cambiar("finalizar")}>
+            title="Dejas de llevar la conversación y la IA queda en pausa" disabled={ocupado} onClick={() => cambiar("finalizar")}>
             <CircleCheck className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden />
             Finalizar atención
           </Button>

@@ -152,3 +152,9 @@ Coolify desplegó `01e7e12` en Oral 10 a las 10:36 de Bogotá. `/api/health` con
 ## Retroalimentación del 16 de diciembre
 
 - [x] Permitir al propietario mover una cita de su organización desde Citas sin tomar el hilo, igual que cancelarla: tomarlo dejaba a Nea en pausa. Sustituye la regla del 3 de diciembre para reprogramar; marcar el resultado y enviar el enlace siguen exigiendo llevar el hilo. Supervisores y operadores conservan su regla, y el error les dice que tomen la conversación.
+
+## Retroalimentación del 17 de diciembre
+
+- [x] Permitir al propietario y al supervisor cambiar etapa, monto, prioridad, notas y datos del contacto sin tomar el hilo: en la prueba real, la tarjeta del Pipeline volvía sola a su columna. El supervisor, en sus sedes. Responder y pausar o reactivar a la IA siguen exigiendo llevar el hilo, y el operador conserva su regla. Configurar la instancia sigue siendo del propietario.
+- [x] Decir por qué no se guardó un cambio en el Pipeline, el panel del contacto y Contactos, en lugar de deshacerlo en silencio.
+- [x] Agregar «Devolver a la IA» junto a «Finalizar atención»: suelta el hilo con la IA contestando. Antes había que dejar el hilo a cargo de alguien para no pausarla.

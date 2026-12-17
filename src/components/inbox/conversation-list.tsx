@@ -83,9 +83,14 @@ function InboxEmptyState({
   );
 }
 
+/** La lleva la IA: nunca pasó a una persona, o quien la llevaba se la devolvió. */
+function conLaIa(hilo: ConversationDto): boolean {
+  return (!hilo.trabajo || hilo.trabajo.estado === "finalizado") && hilo.aiEnabled && !hilo.handoffAt;
+}
+
 function estaAbierta(hilo: ConversationDto): boolean {
   return Boolean(hilo.tramo && !hilo.soloHistorial &&
-    (hilo.trabajo ? hilo.trabajo.estado !== "finalizado" : hilo.lastMessageAt));
+    (hilo.trabajo && !conLaIa(hilo) ? hilo.trabajo.estado !== "finalizado" : hilo.lastMessageAt));
 }
 
 function sinResponsable(hilo: ConversationDto): boolean {
@@ -559,7 +564,7 @@ export function ConversationList({
                 : c.trabajo?.responsable ? `A cargo de ${c.trabajo.responsable}`
                 : c.trabajo?.estado === "cola" ? "En cola humana"
                 : c.trabajo?.estado === "espera" ? "Esperando al cliente"
-                : !c.trabajo && estaAbierta(c) ? c.aiEnabled && !c.handoffAt ? "En atención con IA" : "Sin responsable"
+                : (!c.trabajo || conLaIa(c)) && estaAbierta(c) ? conLaIa(c) ? "En atención con IA" : "Sin responsable"
                 : null;
               return (
                 <li key={c.id} className="relative border-b border-border">

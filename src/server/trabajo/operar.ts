@@ -21,6 +21,7 @@ export const cambioTrabajoSchema = z.discriminatedUnion("accion", [
   z.object({ accion: z.literal("espera"), version }).strict(),
   z.object({ accion: z.literal("atencion"), version }).strict(),
   z.object({ accion: z.literal("finalizar"), version }).strict(),
+  z.object({ accion: z.literal("devolver_ia"), version }).strict(),
 ]);
 
 async function cargaDeAtencion(db: ReturnType<typeof getDb> | TransaccionEquipo, organizationId: string,
@@ -104,18 +105,23 @@ export async function operarTrabajo(actor: SessionContext, conversationId: strin
     }
 
     const ahora = new Date();
+    // «Finalizar» suelta la conversación con la IA en pausa; «Devolver a la IA»,
+    // con ella contestando: es la misma reactivación del panel del contacto.
+    const devuelve = accion === "devolver_ia";
+    const suelta = devuelve || accion === "finalizar";
     await tx.update(schema.conversation).set({
       updatedAt: ahora,
-      ...(conv.aiEnabled && !conv.handoffAt ? {
-        aiEnabled: false, handoffAt: ahora, handoffReason: "modelo",
-      } : {}),
+      ...(devuelve ? { aiEnabled: true, handoffAt: null, handoffReason: null }
+        : conv.aiEnabled && !conv.handoffAt ? {
+          aiEnabled: false, handoffAt: ahora, handoffReason: "modelo",
+        } : {}),
     }).where(scoped(schema.conversation.organizationId, organizationId, eq(schema.conversation.id, conversationId)));
     const siguiente = await registrarCambioTrabajo(tx, clave, {
-      estado: accion === "finalizar" ? "finalizado"
+      estado: suelta ? "finalizado"
         : accion === "espera" || (accion === "ceder" && trabajo?.estado === "espera") ? "espera" : "atencion",
-      memberId: accion === "finalizar" ? null : responsable, tipo: accion, actorUserId: actor.userId,
+      memberId: suelta ? null : responsable, tipo: accion, actorUserId: actor.userId,
       motivo: accion === "asignar" && datos.porDemora ? "Reasignada por demora" : null,
-      enColaAt: trabajo?.enColaAt ?? ahora, esperaHumanaAt: trabajo?.esperaHumanaAt,
+      enColaAt: trabajo?.enColaAt ?? ahora, esperaHumanaAt: devuelve ? null : trabajo?.esperaHumanaAt,
     });
     if (tramo.sedeId && (accion === "asumir" || accion === "asignar")) {
       await registrarCreditoManual(tx, {

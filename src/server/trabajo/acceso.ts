@@ -25,3 +25,16 @@ export function contactoOperable(actor: SessionContext, contactId: PgColumn | st
   const sinHilo = actor.politica["tramo.leer"] === "organizacion" ? not(exists(hilo)) : undefined;
   return and(contactoVisible(actor, contactId), or(propio, sinHilo)) ?? sql`false`;
 }
+
+export const SIN_PERMISO_DE_EDITAR =
+  "Solo quien lleva la conversación de este contacto puede cambiarlo. Pídele el cambio a esa persona o a un supervisor.";
+
+/**
+ * Quién cambia los datos de un contacto y su oportunidad: etapa, monto,
+ * prioridad, notas, ficha. Con `contacto.editar` (propietario y supervisor),
+ * cualquiera que vea; los demás, solo con la conversación a su cargo. Responder
+ * y pausar o reactivar a la IA siguen siendo de quien la lleva.
+ */
+export function contactoEditable(actor: SessionContext, contactId: PgColumn | string) {
+  return actor.politica["contacto.editar"] ? contactoVisible(actor, contactId) : contactoOperable(actor, contactId);
+}

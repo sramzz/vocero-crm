@@ -92,13 +92,28 @@ Las pruebas unitarias de 068 cubren el catálogo de capacidades, los permisos de
 3. Abrir el hilo propio. Comprobar «A tu cargo», «Agendar cita», «Esperando al cliente», «Finalizar atención» y «Ceder» en el encabezado. Repetir el acceso con un viewport de 390 px de ancho.
 4. Agendar desde ese hilo. «Cita agendada» aparece en el encabezado y la fila muestra solo el icono, con «Cita agendada» como nombre accesible. Cancelar la cita desde otra sesión o desde la API autenticada. Ambos indicadores desaparecen en la misma pestaña.
 
+### Editar el contacto sin tomar la conversación
+
+Pedido en la prueba real de Oral 10 (17 de diciembre de 2026): el propietario movía la tarjeta en el Pipeline y volvía sola a su columna, sin explicación.
+
+1. Con la conversación en la cola o a cargo de otra persona, el propietario y el supervisor de esa sede arrastran la tarjeta en el Pipeline, cambian monto y prioridad, y editan notas, ficha y etapa en el panel del contacto. Todo queda guardado al recargar y la conversación sigue como estaba: nadie la toma y la IA no se pausa.
+2. Un supervisor de otra sede recibe 404. El operador que no la lleva recibe 403 y la pantalla deshace el cambio **y dice por qué**, en el tablero, el cajón del trato, el panel del contacto y Contactos.
+3. Pausar al agente desde el contacto sigue exigiendo llevar la conversación.
+4. En el panel del contacto, pasar a una etapa perdida pide el motivo, igual que en el tablero.
+
+### Devolver a la IA
+
+1. Quien lleva la conversación ve «Devolver a la IA» junto a «Finalizar atención». La primera suelta la conversación y la IA vuelve a contestar; la segunda la suelta con la IA en pausa.
+2. Tras devolverla, el hilo y la lista dicen «En atención con IA» y no queda a cargo de nadie. Si la IA vuelve a pedir una persona, entra a la cola.
+3. Quien no la lleva recibe 403; con una versión vieja, 409.
+
 ### Controles de la bandeja
 
 1. Con una cuenta de una sede, comprobar que su nombre se lee junto a «Bandeja». Con una cuenta de varias sedes, cambiar el ámbito desde el selector y comprobar que la lista y los contadores respetan la sede elegida.
 2. Abrir «Toda la sede», «A mi cargo», «Sin asignar», «Cola humana» y, cuando esté disponible, «Recepción». Cada vista indica su selección. Activar una con teclado y comprobar el foco. «Recepción» muestra su contador y oculta el selector de sede mientras está activa.
 3. Cambiar entre «Todas» y «No leídas» y aplicar «Filtrar» dentro de una vista. Comprobar el total y la lista. Repetir con los controles en el ancho de un teléfono y con los temas claro y oscuro.
 
-Ejecutar el arnés integrado con una base migrada vacía, una segunda base vacía para migración, el mock de WhatsApp y una llave de bot ficticia. Para probar la recuperación por correo, configurar en la app y el arnés `CORREO_RECUPERACION=on`, la URL de un puerto local libre en `127.0.0.1` y el mismo token ficticio. El arnés abre el buzón en ese puerto. Repetir con el correo apagado para comprobar la ayuda del login. Con `next dev`, abrir antes `/settings/team` una vez: si se compila durante la prueba, la recarga del servidor de desarrollo puede cancelar la navegación (`net::ERR_ABORTED`).
+Ejecutar el arnés integrado con una base migrada vacía, una segunda base vacía para migración, el mock de WhatsApp y una llave de bot ficticia. Para probar la recuperación por correo, configurar en la app y el arnés `CORREO_RECUPERACION=on`, la URL de un puerto local libre en `127.0.0.1` y el mismo token ficticio. El arnés abre el buzón en ese puerto. Repetir con el correo apagado para comprobar la ayuda del login. Con `next dev`, abrir antes `/settings/team` una vez: si se compila durante la prueba, la recarga del servidor de desarrollo puede cancelar la navegación (`net::ERR_ABORTED`). En una máquina con poca memoria, arrancar con `next dev --turbopack`: webpack descarta y recompila rutas a mitad de la prueba y los pasos vencen por tiempo.
 
 | Caso | Evidencia observable |
 |---|---|

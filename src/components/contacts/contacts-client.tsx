@@ -14,6 +14,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
+import { guardarCambio } from "@/lib/guardar-cambio";
 import type { ContactDto } from "@/lib/types";
 import { formatPhone } from "@/lib/utils";
 import { ContactAvatar } from "@/components/avatar";
@@ -40,6 +41,8 @@ export function ContactsClient() {
   const [creando, setCreando] = useState(false);
   const [importando, setImportando] = useState(false);
   const [escribiendo, setEscribiendo] = useState<ContactDto | null>(null);
+  /** Por qué no se pudo archivar o desarchivar. */
+  const [fallo, setFallo] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Mismo rescate que en la Bandeja: lo tecleado antes de que hidrate el JS
@@ -82,12 +85,9 @@ export function ContactsClient() {
   }, [refetch]);
 
   async function patch(id: string, body: Record<string, unknown>) {
-    await fetch(`/api/contacts/${id}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    }).catch(() => null);
+    const motivo = await guardarCambio(`/api/contacts/${id}`, body);
     void refetch();
+    return motivo;
   }
 
   return (
@@ -144,6 +144,7 @@ export function ContactsClient() {
       </header>
 
       <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+        {fallo && <p role="alert" className="mb-3 text-sm text-destructive">{fallo}</p>}
         {contacts.length === 0 ? (
           query.trim() || stage !== "all" ? (
             <EmptyState
@@ -240,7 +241,7 @@ export function ContactsClient() {
                     variant="ghost"
                     size="icon"
                     aria-label={c.archivedAt ? "Desarchivar" : "Archivar"}
-                    onClick={() => void patch(c.id, { archived: !c.archivedAt })}
+                    onClick={() => void patch(c.id, { archived: !c.archivedAt }).then(setFallo)}
                   >
                     {c.archivedAt ? (
                       <ArchiveRestore className="h-4 w-4" />
@@ -260,8 +261,9 @@ export function ContactsClient() {
           contact={editing}
           onClose={() => setEditing(null)}
           onSave={async (patchBody) => {
-            await patch(editing.id, patchBody);
-            setEditing(null);
+            const motivo = await patch(editing.id, patchBody);
+            if (!motivo) setEditing(null);
+            return motivo;
           }}
         />
       )}
@@ -327,11 +329,13 @@ function EditDialog({
 }: {
   contact: ContactDto;
   onClose: () => void;
-  onSave: (patch: { name: string; notes: string; aiPaused?: boolean }) => Promise<void>;
+  /** Devuelve por qué no se guardó, o null si se guardó. */
+  onSave: (patch: { name: string; notes: string; aiPaused?: boolean }) => Promise<string | null>;
 }) {
   const [name, setName] = useState(contact.name);
   const [notes, setNotes] = useState(contact.notes ?? "");
   const [aiPaused, setAiPaused] = useState(contact.aiPaused ?? false);
+  const [fallo, setFallo] = useState<string | null>(null);
 
   return (
     <div
@@ -381,6 +385,7 @@ function EditDialog({
             </span>
           </label>
         </div>
+        {fallo && <p role="alert" className="mt-3 text-xs text-destructive">{fallo}</p>}
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
             Cancelar
@@ -394,7 +399,7 @@ function EditDialog({
                 // Solo si cambió: mandarlo siempre reescribiría el interruptor
                 // de la Bandeja cada vez que alguien corrige un nombre.
                 ...(aiPaused !== (contact.aiPaused ?? false) ? { aiPaused } : {}),
-              })
+              }).then(setFallo)
             }
           >
             Guardar

@@ -628,6 +628,90 @@ try {
   assert.deepEqual(await api(propietario, "/api/dev/wa-mock/outbox", 200), outboxInicial);
   console.log("✓ Entrada dedicada, asignación concurrente y traslado Centro→Norte→Centro con adjunto, nota, cita y ficha separados");
 
+  // Sin tomar la conversación (María sigue en la cola de Centro): etapa, monto,
+  // prioridad, notas y ficha son de propietario y supervisor; el operador espera a tenerla.
+  const tablero = await api(propietario, "/api/pipeline/board", 200);
+  const tratoDe = async (contactId) => (await api(propietario, "/api/pipeline/board", 200)).leads
+    .find((lead) => lead.contact.id === contactId);
+  const maria = await tratoDe(centro.contact.id);
+  const etapa = (nombre) => tablero.stages.find((s) => s.name === nombre);
+  const rutaTrato = `/api/pipeline/leads/${maria.id}`;
+  const rutaMaria = `/api/contacts/${centro.contact.id}`;
+  const sinTomar = { id: centro.id, trabajo: (await listarHilos(propietario)).find((hilo) => hilo.id === centro.id).trabajo };
+  assert.deepEqual([sinTomar.trabajo.estado, sinTomar.trabajo.propio, sinTomar.trabajo.responsable], ["cola", false, null]);
+  for (const [ctx, nombre, monto] of [[propietario, "Interesado", 150000], [sol, "En conversación", 90000]]) {
+    const cambio = { stageId: etapa(nombre).id, position: 0, amountCents: monto, priority: "alta" };
+    await api(ctx, rutaTrato, 200, { method: "PATCH", data: cambio });
+    await api(ctx, rutaMaria, 200, { method: "PATCH", data: { notes: `nota de ${nombre}`, ficha: { interes: nombre } } });
+    const trato = await tratoDe(centro.contact.id);
+    assert.deepEqual([trato.stageId, trato.amountCents, trato.priority], [etapa(nombre).id, monto, "alta"]);
+    const { contact } = await api(propietario, rutaMaria, 200);
+    assert.deepEqual([contact.notes, contact.ficha.interes], [`nota de ${nombre}`, nombre]);
+    // Pausar al agente sí es de quien lleva la conversación.
+    await api(ctx, rutaMaria, 403, { method: "PATCH", data: { aiPaused: true } });
+  }
+  for (const [ctx, estado] of [[anna, 403], [ines, 404]]) {
+    await api(ctx, rutaTrato, estado, { method: "PATCH", data: { stageId: etapa("Interesado").id } });
+    await api(ctx, rutaMaria, estado, { method: "PATCH", data: { notes: "nota ajena" } });
+  }
+  assert.equal((await api(propietario, rutaMaria, 200)).contact.notes, "nota de En conversación");
+  assert.deepEqual((await listarHilos(propietario)).find((hilo) => hilo.id === centro.id).trabajo, sinTomar.trabajo,
+    "Editar no toma la conversación");
+
+  const parche = (pag, ruta) => pag.waitForResponse((res) =>
+    res.request().method() === "PATCH" && new URL(res.url()).pathname === ruta);
+  await pagina.goto("/pipeline");
+  const columna = (nombre) => pagina.getByText(nombre, { exact: true }).first();
+  const tarjetaMaria = pagina.getByRole("button", { name: "Abrir el trato de María Tramos" });
+  const origen = await tarjetaMaria.boundingBox();
+  const meta = await columna("Interesado").boundingBox();
+  const arrastre = parche(pagina, rutaTrato);
+  await pagina.mouse.move(origen.x + 40, origen.y + 12);
+  await pagina.mouse.down();
+  await pagina.mouse.move(origen.x + 60, origen.y + 12, { steps: 4 });
+  await pagina.mouse.move(meta.x + 60, meta.y + 60, { steps: 12 });
+  await pagina.mouse.up();
+  assert.equal((await arrastre).status(), 200);
+  assert.equal((await tratoDe(centro.contact.id)).stageId, etapa("Interesado").id);
+  await pagina.reload();
+  await tarjetaMaria.click();
+  const cajon = pagina.getByRole("dialog", { name: "Trato de María Tramos" });
+  assert.equal(await cajon.getByRole("button", { name: "Mover a Interesado" }).getAttribute("aria-pressed"), "true");
+  // Un rechazo del servidor deshace el cambio y se dice, también desde el cajón.
+  await pagina.route(`**${rutaTrato}`, (ruta) => ruta.fulfill({ status: 403, contentType: "application/json",
+    body: JSON.stringify({ error: { code: "forbidden", message: "Motivo de prueba" } }) }));
+  await cajon.getByRole("button", { name: "Mover a Nuevo" }).click();
+  await pagina.getByRole("alert").filter({ hasText: "Motivo de prueba" }).waitFor();
+  await cajon.locator('button[aria-label="Mover a Interesado"][aria-pressed="true"]').waitFor();
+  await pagina.unroute(`**${rutaTrato}`);
+  await pagina.getByRole("button", { name: "Cerrar el aviso" }).click();
+  assert.equal(await pagina.getByRole("alert").filter({ hasText: "Motivo de prueba" }).count(), 0);
+
+  const abrirPanel = async (pag, conversacion) => {
+    await pag.goto(`/inbox?conversation=${conversacion}`);
+    const etapas = pag.getByText("Etapa del pipeline", { exact: true });
+    await Promise.race([etapas.waitFor(), pag.getByRole("button", { name: "Mostrar detalles" }).waitFor()]);
+    if (!await etapas.isVisible()) await pag.getByRole("button", { name: "Mostrar detalles" }).click();
+    await etapas.waitFor();
+  };
+  await abrirPanel(bandejaAna, centro.id);
+  const rechazo = parche(bandejaAna, rutaTrato);
+  await bandejaAna.getByRole("button", { name: "Mover a Nuevo" }).first().click();
+  assert.equal((await rechazo).status(), 403);
+  await bandejaAna.getByRole("alert").filter({ hasText: "Solo quien lleva la conversación de este contacto puede cambiarlo" }).waitFor();
+  const notasAna = parche(bandejaAna, rutaMaria);
+  await bandejaAna.getByRole("button", { name: "Guardar notas del contacto" }).click();
+  assert.equal((await notasAna).status(), 403);
+  await bandejaAna.getByRole("alert").filter({ hasText: "Pídele el cambio a esa persona o a un supervisor" }).waitFor();
+  await abrirPanel(pagina, centro.id);
+  const desdePanel = parche(pagina, rutaTrato);
+  await pagina.getByRole("button", { name: "Mover a En conversación" }).first().click();
+  assert.equal((await desdePanel).status(), 200);
+  assert.equal((await tratoDe(centro.contact.id)).stageId, etapa("En conversación").id);
+  await api(propietario, rutaMaria, 200, { method: "PATCH", data: { notes: null, ficha: { interes: null } } });
+  await api(propietario, rutaTrato, 200, { method: "PATCH", data: { stageId: maria.stageId, amountCents: null, priority: null } });
+  console.log("✓ Propietario y supervisor editan el contacto y su etapa sin tomar la conversación; al operador se le dice por qué no");
+
   await api(propietario, apiRuteo, 200, {
     method: "PUT", data: compartida([{ respuesta: "Cali", sedeId: ids.Norte }, { respuesta: "Bogotá", sedeId: ids.Centro }]),
   });
@@ -840,6 +924,45 @@ try {
     assert.equal((await bot(`/api/bot/context?conversationId=${sinVentana.id}`, 200)).conversation.aiEnabled, false);
     assert.equal((await salientes(sinVentana)).length, 0);
     await api(propietario, `/api/conversations/${sinVentana.id}`, 200, { method: "DELETE" });
+
+    // «Devolver a la IA»: suelta la conversación y la deja contestando, en un clic.
+    await hablar({ from: "573000680010", name: "Vuelve a la IA", waMessageId: "wamid.068.sur.devuelta", text: "Quiero una cita" });
+    const leerDevuelta = async () => (await listarHilos(propietario)).find((hilo) => hilo.contact.name === "Vuelve a la IA");
+    // El hilo se ve antes de entrar a la cola: tomarlo con esa versión daría 409.
+    const devuelta = await esperarHasta(async () => {
+      const hilo = await leerDevuelta();
+      return hilo?.trabajo ? hilo : null;
+    }, "El hilo que se devolverá a la IA debe llegar a la cola");
+    await api(sol, `/api/contacts/${devuelta.contact.id}`, 404, { method: "PATCH", data: { notes: "supervisor de otra sede" } });
+    await cambiarTrabajo(propietario, devuelta.id, 200, { accion: "asumir", version: devuelta.trabajo.version });
+    const tomada = await leerDevuelta();
+    assert(tomada.trabajo.propio && tomada.handoffAt && !tomada.aiEnabled);
+    await cambiarTrabajo(ines, devuelta.id, 403, { accion: "devolver_ia", version: tomada.trabajo.version });
+    await cambiarTrabajo(propietario, devuelta.id, 409, { accion: "devolver_ia", version: tomada.trabajo.version - 1 });
+    await abrirPanel(pagina, devuelta.id);
+    // Perder exige motivo también desde el panel del contacto.
+    const rutaDevuelta = `/api/pipeline/leads/${(await tratoDe(devuelta.contact.id)).id}`;
+    await pagina.getByRole("button", { name: "Mover a Perdido" }).first().click();
+    const motivo = pagina.getByRole("dialog", { name: "Motivo de pérdida" });
+    await motivo.locator("button[aria-pressed]").first().click();
+    const perdida = parche(pagina, rutaDevuelta);
+    await motivo.getByRole("button", { name: "Marcar como perdido" }).click();
+    assert.equal((await perdida).status(), 200);
+    assert.equal((await tratoDe(devuelta.contact.id)).stageId, etapa("Perdido").id);
+    const barraDevuelta = pagina.getByRole("region", { name: "Atención", exact: true });
+    await barraDevuelta.getByRole("button", { name: "Devolver a la IA", exact: true }).click();
+    await barraDevuelta.getByText("En atención con IA", { exact: true }).waitFor();
+    await pagina.getByRole("button", { name: /Vuelve a la IA/ }).getByText("En atención con IA", { exact: true }).waitFor();
+    const conLaIa = await leerDevuelta();
+    assert.deepEqual([conLaIa.aiEnabled, conLaIa.handoffAt, conLaIa.trabajo.estado, conLaIa.trabajo.propio, conLaIa.trabajo.responsable],
+      [true, null, "finalizado", false, null]);
+    assert.equal((await bot(`/api/bot/context?conversationId=${devuelta.id}`, 200)).conversation.aiEnabled, true);
+    // Y cuando la IA vuelve a pedir una persona, entra a la cola como cualquiera.
+    await bot("/api/bot/handoff", 200, { conversationId: devuelta.id, reason: "cliente" });
+    assert.equal((await leerDevuelta()).trabajo.estado, "cola");
+    // Con el contacto: tomarla dejó un crédito comercial en Sur, y abajo se cuentan.
+    await api(propietario, `/api/conversations/${devuelta.id}?contacto=1`, 200, { method: "DELETE" });
+    console.log("✓ «Devolver a la IA» suelta la conversación con la IA contestando y el siguiente traspaso vuelve a la cola");
     await api(propietario, "/api/settings/operacion", 200, { method: "PUT", data: politicaSur(true) });
     const handoffs = pendientes.map(({ id }) => ({ action: "handoff", conversationId: id, operationId: randomUUID() }));
     const resultados = await Promise.all(handoffs.map((data) => bot("/api/bot/routing", 200, data)));

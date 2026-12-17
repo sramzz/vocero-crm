@@ -11,6 +11,11 @@ función `seccionX()` en el script.
 migrada. El navegador del arnés corre en `Asia/Tokyo` y el negocio en
 `America/Bogota`: todo lo que se pinte tiene que salir en la hora del NEGOCIO.
 
+Si antes corrió otro arnés o se recreó la base, **reinicia la app**: el servidor
+recuerda la organización que atiende el cerebro y cuenta las altas de cuentas
+(10 cada 10 minutos). Sin reiniciar, `/api/bot/*` responde 404 y las altas de
+operadores, 422.
+
 ---
 
 ## Preparación (`seccionPreparacion`)
@@ -200,10 +205,9 @@ Con los recordatorios encendidos y el hilo de Ana a cargo del propietario.
    configurados»); las notas y su botón quedan bloqueados, con el aviso «No
    pudimos cargar el contacto…», y lo guardado no se pierde. Con la siguiente
    lectura buena todo se habilita y las notas aparecen como estaban.
-6. El propietario finaliza la atención y deja de llevar el hilo ⇒ cambiarlo da
-   403 (el mismo permiso que la pausa de la IA); en el panel el interruptor
-   vuelve atrás y dice «Solo la persona responsable puede editar este
-   contacto».
+6. El propietario finaliza la atención y deja de llevar el hilo ⇒ lo cambia
+   igual (200); al operador se le niega (`us-roles-sedes.md`). Si el servidor
+   rechaza el cambio, el interruptor vuelve atrás y dice el motivo.
 7. Al salir, el arnés recupera el hilo, deja la casilla apagada, borra los
    ajustes de A y cancela la cita.
 

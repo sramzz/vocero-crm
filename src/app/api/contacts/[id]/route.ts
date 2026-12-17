@@ -11,7 +11,7 @@ import {
 import { upsertFicha } from "@/server/bot/ficha";
 import { pauseConversations } from "@/server/contacts-import";
 import { contactoVisible } from "@/server/inbox/acceso-tramos";
-import { contactoOperable } from "@/server/trabajo/acceso";
+import { contactoEditable, contactoOperable, SIN_PERMISO_DE_EDITAR } from "@/server/trabajo/acceso";
 import { cuentaComoAnuncio } from "@/lib/anuncios";
 import {
   anuncioDelContacto,
@@ -74,8 +74,17 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   if (!await getContactById(session.organizationId, id, contactoVisible(session, id))) {
     return apiError(404, "not_found", "Contacto no encontrado");
   }
-  if (!await getContactById(session.organizationId, id, contactoOperable(session, id))) {
-    return apiError(403, "forbidden", "Solo la persona responsable puede editar este contacto");
+  if (!await getContactById(session.organizationId, id, contactoEditable(session, id))) {
+    return apiError(403, "forbidden", SIN_PERMISO_DE_EDITAR);
+  }
+  // Pausar o reactivar al agente cambia la conversación en curso: es de quien la lleva.
+  if (body.data.aiPaused !== undefined
+    && !await getContactById(session.organizationId, id, contactoOperable(session, id))) {
+    return apiError(
+      403,
+      "forbidden",
+      "Para cambiar si el agente le responde tienes que llevar su conversación. Ábrela y pulsa «Tomar conversación», o pídeselo a quien la lleva."
+    );
   }
 
   // La ficha va por su propia puerta —la MISMA que usa el cerebro externo en
@@ -113,7 +122,7 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
         schema.contact.organizationId,
         session.organizationId,
         eq(schema.contact.id, id),
-        contactoOperable(session, id)
+        (body.data.aiPaused !== undefined ? contactoOperable : contactoEditable)(session, id)
       )
     )
     .returning();

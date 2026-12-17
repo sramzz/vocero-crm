@@ -23,8 +23,10 @@ import type {
   ConversationDto,
   FichaDto,
   FichaValue,
+  LossReason,
   StageDto,
 } from "@/lib/types";
+import { guardarCambio } from "@/lib/guardar-cambio";
 import { cn, formatPhone } from "@/lib/utils";
 import { AnuncioOrigen } from "@/components/anuncio-origen";
 import { ContactAvatar } from "@/components/avatar";
@@ -32,6 +34,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { FichaPanel } from "@/components/ficha-panel";
+import { LossReasonDialog } from "@/components/pipeline/loss-reason-dialog";
 import { DeleteConversationDialog } from "./delete-conversation-dialog";
 import { useBajaDeRecordatorios } from "./use-baja-recordatorios";
 import { useNotasDelContacto } from "./use-notas-contacto";
@@ -53,7 +56,7 @@ export function ContactPanel({
   onPatchConversation: (patch: {
     aiEnabled?: boolean;
     reactivate?: boolean;
-  }) => Promise<void>;
+  }) => Promise<string | null>;
   /** 026 — Ausente = quien mira no puede eliminar: no se le ofrece. */
   onDeleteConversation?: (alsoContact: boolean) => Promise<string | null>;
   onClose: () => void;
@@ -72,6 +75,11 @@ export function ContactPanel({
   // pero apagado, o nadie (bandeja manual). Sin esto, el toggle diría
   // «Respondiendo» cuando no contesta nadie.
   const [brain, setBrain] = useState<BrainStatusDto | null>(null);
+
+  /** Etapa perdida elegida, esperando el motivo: sin él no se guarda. */
+  const [porPerder, setPorPerder] = useState<string | null>(null);
+  /** Por qué no se guardó un cambio, dicho junto a lo que se tocó. */
+  const [fallo, setFallo] = useState<{ donde: "ia" | "etapa" | "ficha" | "notas"; motivo: string } | null>(null);
 
   const contactId = conversation.contact.id;
   /** 070: el contacto a la vista. La lectura de otro que llegue tarde no se aplica. */
@@ -155,6 +163,8 @@ export function ContactPanel({
     setAnuncio(null);
     setLeadId(null);
     setCurrentStageId(null);
+    setPorPerder(null);
+    setFallo(null);
     olvidarBaja();
     olvidarNotas();
     void refetch();
@@ -165,14 +175,29 @@ export function ContactPanel({
     void refreshLive();
   }, [refreshKey, cargaTerminada, refreshLive]);
 
-  async function moveToStage(stageId: string) {
+  /** Hace el cambio y, si no se guardó, deja dicho por qué (salvo que ya se mire a otra persona). */
+  async function decirSiFalla(
+    donde: NonNullable<typeof fallo>["donde"],
+    cambio: Promise<string | null>
+  ) {
+    setFallo(null);
+    const motivo = await cambio;
+    if (motivo && aLaVista.current === contactId) setFallo({ donde, motivo });
+  }
+
+  async function moveToStage(stageId: string, perdida?: { reason: LossReason; note: string }) {
     if (!leadId || stageId === currentStageId) return;
+    // Perder exige motivo, igual que en el tablero: se pregunta antes de mover.
+    if (!perdida && stages.find((s) => s.id === stageId)?.kind === "lost") {
+      setPorPerder(stageId);
+      return;
+    }
     setCurrentStageId(stageId); // optimista
-    await fetch(`/api/pipeline/leads/${leadId}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ stageId, position: 0 }),
-    }).catch(() => null);
+    await decirSiFalla("etapa", guardarCambio(`/api/pipeline/leads/${leadId}`, {
+      stageId,
+      position: 0,
+      ...(perdida && { lossReason: perdida.reason, ...(perdida.note && { lossNote: perdida.note }) }),
+    }));
     void refreshLive();
   }
 
@@ -186,24 +211,23 @@ export function ContactPanel({
       }
       return next; // optimista: el refetch de abajo confirma
     });
-    await fetch(`/api/contacts/${contactId}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ficha: patch }),
-    }).catch(() => null);
+    await decirSiFalla("ficha", guardarCambio(`/api/contacts/${contactId}`, { ficha: patch }));
     void refreshLive();
   }
 
   async function saveNotes() {
     if (notas.texto === null) return;
     setSavingNotes(true);
-    await fetch(`/api/contacts/${contactId}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ notes: notas.texto }),
-    }).catch(() => null);
+    await decirSiFalla("notas", guardarCambio(`/api/contacts/${contactId}`, { notes: notas.texto }));
     setSavingNotes(false);
   }
+
+  const avisoDe = (donde: NonNullable<typeof fallo>["donde"]) =>
+    fallo?.donde === donde && (
+      <p role="alert" className="mt-2 text-[11px] leading-relaxed text-danger-text">
+        {fallo.motivo}
+      </p>
+    );
 
   const currentIndex = stages.findIndex((s) => s.id === currentStageId);
 
@@ -254,7 +278,7 @@ export function ContactPanel({
                 size="sm"
                 variant="outline"
                 className="mt-2 w-full"
-                onClick={() => void onPatchConversation({ reactivate: true })}
+                onClick={() => void decirSiFalla("ia", onPatchConversation({ reactivate: true }))}
               >
                 Reactivar IA
               </Button>
@@ -280,12 +304,13 @@ export function ContactPanel({
                 checked={aiActive}
                 label="IA en esta conversación"
                 onCheckedChange={() => {
-                  void onPatchConversation({
+                  void decirSiFalla("ia", onPatchConversation({
                     aiEnabled: !conversation.aiEnabled,
-                  });
+                  }));
                 }}
               />
             </div>
+            {avisoDe("ia")}
 
             {brain && externalActive ? (
               <p className="mt-2 flex items-center gap-1.5 text-[11px] text-text-3">
@@ -422,12 +447,13 @@ export function ContactPanel({
                 );
               })}
             </ol>
+            {avisoDe("etapa")}
           </section>
         )}
 
         {/* Ficha: lo que se SABE del lead. Va antes de Notas —lo que alguien
             OPINA— porque es lo que se consulta a mitad de una conversación. */}
-        <FichaPanel ficha={ficha} onSave={saveFicha} />
+        <FichaPanel ficha={ficha} onSave={saveFicha} aviso={avisoDe("ficha")} />
 
         {/* Notas */}
         <section className={cn("p-4", onDeleteConversation && "border-b")}>
@@ -453,6 +479,7 @@ export function ContactPanel({
           >
             {savingNotes ? "Guardando…" : "Guardar notas del contacto"}
           </Button>
+          {avisoDe("notas")}
         </section>
 
         {/* 026 — Al fondo y sin color de alarma: está a la mano de quien la
@@ -470,6 +497,17 @@ export function ContactPanel({
           </section>
         )}
       </div>
+
+      {porPerder && (
+        <LossReasonDialog
+          leadName={conversation.contact.name}
+          onCancel={() => setPorPerder(null)}
+          onConfirm={(reason, note) => {
+            setPorPerder(null);
+            void moveToStage(porPerder, { reason, note });
+          }}
+        />
+      )}
 
       {confirmingDelete && onDeleteConversation && (
         <DeleteConversationDialog

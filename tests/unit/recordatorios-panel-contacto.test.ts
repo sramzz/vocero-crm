@@ -23,7 +23,7 @@ const dibujar = (agendaActiva: boolean) =>
     createElement(ContactPanel, {
       conversation: HILO,
       agendaActiva,
-      onPatchConversation: async () => {},
+      onPatchConversation: async () => null,
       onClose: () => {},
     })
   );

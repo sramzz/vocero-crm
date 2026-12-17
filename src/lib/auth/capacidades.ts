@@ -8,6 +8,7 @@ export type Capacidad =
   | "tramo.leer"
   | "tramo.trasladar"
   | "trabajo.asignar"
+  | "contacto.editar"
   | "recepcion.enrutar"
   | "recepcion.editar"
   | "recepcion.leer"
@@ -58,6 +59,7 @@ const catalogo = new Map<string, Politica>([
     "tramo.leer": "organizacion",
     "tramo.trasladar": "organizacion",
     "trabajo.asignar": "organizacion",
+    "contacto.editar": "organizacion",
     "recepcion.enrutar": "organizacion",
     "recepcion.editar": "organizacion",
     "recepcion.leer": "organizacion",
@@ -70,7 +72,9 @@ const catalogo = new Map<string, Politica>([
     "recepcion.leer": "organizacion",
   }],
   ["member", operacion],
-  ["supervisor", { ...operacion, "tramo.trasladar": "sedes", "trabajo.asignar": "sedes" }],
+  ["supervisor", {
+    ...operacion, "tramo.trasladar": "sedes", "trabajo.asignar": "sedes", "contacto.editar": "sedes",
+  }],
 ]);
 
 export function politicaDelRol(rol: string | null | undefined): Politica | undefined {

@@ -37,7 +37,7 @@ function dibujar() {
     createElement(ContactPanel, {
       conversation: HILO,
       agendaActiva: false,
-      onPatchConversation: async () => {},
+      onPatchConversation: async () => null,
       onClose: () => {},
     })
   );

@@ -16,7 +16,8 @@ Una sede puede representar una sucursal, un almacén o un territorio. Cada sede 
 | Buscar y leer hilos y adjuntos | Organización | Sedes autorizadas | Trabajo abierto de su sede y consulta por cliente, incluidas conversaciones de colegas |
 | Ver recepción del número y atender para identificar destino | Sí | Con autorización de recepción | Con autorización de recepción |
 | Asignar trabajo pendiente o tomar un hilo antes de responder | Sí | En sus sedes | Solo puede entregar su propio trabajo a un colega elegible de su sede o devolverlo al finalizar turno |
-| Responder, anotar, editar contacto, mover etapa, ganar o perder una oportunidad | Tras asumir el hilo | Tras asumir el hilo | Como responsable actual |
+| Responder, dejar notas internas en el hilo y pausar o reactivar a la IA | Tras asumir el hilo | Tras asumir el hilo | Como responsable actual |
+| Editar el contacto (nombre, notas, ficha, recordatorios, archivar), su etapa, monto y prioridad; ganar o perder una oportunidad | Organización | Contactos de sus sedes | Como responsable actual |
 | Cancelar o mover una cita | Organización | Como responsable actual | Como responsable actual |
 | Cambiar sede de un cliente ya enrutado | Sí | Requiere acceso a origen y destino | — |
 | Ver Resultados y Equipo | Toda la organización | Operación de sus sedes | Sus clientes atendidos, sus oportunidades por etapa, salud agregada de su cola y nombres/disponibilidad de colegas elegibles |

@@ -31,7 +31,8 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   const updated = await updateConversation(session.organizationId, id, body.data,
     conversacionVisible(session, id, true), modificaAtencion ? trabajoPropio(session, id) : undefined);
   if (!updated) return modificaAtencion
-    ? apiError(403, "forbidden", "Solo la persona responsable puede cambiar la atención")
+    ? apiError(403, "forbidden",
+      "Para pausar o reactivar a la IA tienes que llevar la conversación. Pulsa «Tomar conversación», o pídeselo a quien la lleva.")
     : apiError(404, "not_found", "Conversación no encontrada");
 
   const row = await getConversation(session, id, true);
