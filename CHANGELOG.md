@@ -108,6 +108,10 @@ imagen `ghcr.io/kevinrivm/vocero-crm:X.Y.Z`.
 
 ### Arreglado
 
+- Fuera de horario, el aviso al paciente dice **«mañana»** u **«hoy»** cuando el
+  equipo vuelve al día siguiente o ese mismo día («mañana, jueves 17 de
+  diciembre, a partir de las 9:00 a. m.»), en la zona del negocio; más adelante
+  sigue la fecha sola. Nea recibe el mismo texto en `routing.nextOpeningLabel`.
 - El propietario ya puede **mover** cualquier cita desde Citas sin tomar la
   conversación del paciente, igual que cancelarla; tomarla dejaba a la IA en
   pausa. Supervisores y operadores siguen necesitando llevar la conversación, y

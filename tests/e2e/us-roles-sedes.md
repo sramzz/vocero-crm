@@ -73,7 +73,7 @@ Las pruebas unitarias de 068 cubren el catálogo de capacidades, los permisos de
 
 ### Aviso al traspasar fuera de horario
 
-1. Con la sede cerrada, pedir a Nea que pase el chat al equipo. WhatsApp recibe una despedida contextual con el día y la hora local de la próxima apertura. Las fechas de cierre se saltan. El hilo queda en «Cola humana» aunque haya un operador en línea.
+1. Con la sede cerrada, pedir a Nea que pase el chat al equipo. WhatsApp recibe una despedida contextual con el día y la hora local de la próxima apertura; si es hoy o mañana, lo dice («mañana, jueves 17 de diciembre, a partir de las 9:00 a. m.»). Las fechas de cierre se saltan. El hilo queda en «Cola humana» aunque haya un operador en línea.
 2. Simular un cerebro que omite el horario y repetir la petición de traspaso. El CRM envía un solo aviso de respaldo. Con la ventana del canal vencida, el hilo pasa a la cola aunque el aviso no pueda salir.
 3. Pedir el traspaso con la sede abierta. No aparece aviso de cierre. La asignación sigue la política habitual de la sede.
 
@@ -98,7 +98,7 @@ Las pruebas unitarias de 068 cubren el catálogo de capacidades, los permisos de
 2. Abrir «Toda la sede», «A mi cargo», «Sin asignar», «Cola humana» y, cuando esté disponible, «Recepción». Cada vista indica su selección. Activar una con teclado y comprobar el foco. «Recepción» muestra su contador y oculta el selector de sede mientras está activa.
 3. Cambiar entre «Todas» y «No leídas» y aplicar «Filtrar» dentro de una vista. Comprobar el total y la lista. Repetir con los controles en el ancho de un teléfono y con los temas claro y oscuro.
 
-Ejecutar el arnés integrado con una base migrada vacía, una segunda base vacía para migración, el mock de WhatsApp y una llave de bot ficticia. Para probar la recuperación por correo, configurar en la app y el arnés `CORREO_RECUPERACION=on`, la URL de un puerto local libre en `127.0.0.1` y el mismo token ficticio. El arnés abre el buzón en ese puerto. Repetir con el correo apagado para comprobar la ayuda del login.
+Ejecutar el arnés integrado con una base migrada vacía, una segunda base vacía para migración, el mock de WhatsApp y una llave de bot ficticia. Para probar la recuperación por correo, configurar en la app y el arnés `CORREO_RECUPERACION=on`, la URL de un puerto local libre en `127.0.0.1` y el mismo token ficticio. El arnés abre el buzón en ese puerto. Repetir con el correo apagado para comprobar la ayuda del login. Con `next dev`, abrir antes `/settings/team` una vez: si se compila durante la prueba, la recarga del servidor de desarrollo puede cancelar la navegación (`net::ERR_ABORTED`).
 
 | Caso | Evidencia observable |
 |---|---|

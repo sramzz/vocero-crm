@@ -813,6 +813,23 @@ try {
     await bot("/api/bot/handoff", 200, { conversationId: conDespedida.id, reason: "cliente" });
     assert.deepEqual(await salientes(conDespedida), [despedida]);
     await api(propietario, `/api/conversations/${conDespedida.id}`, 200, { method: "DELETE" });
+    // Si abre al día siguiente, el aviso lo dice: «mañana, jueves 17 de diciembre, a partir de…».
+    await api(propietario, "/api/settings/operacion", 200, { method: "PUT",
+      data: { ...cerrado, horario: { ...cerrado.horario, fechasCerradas: [hoy] } } });
+    await hablar({ from: "573000680008", name: "Abre mañana Sur", waMessageId: "wamid.068.sur.manana", text: "Necesito hablar con alguien" });
+    const abreManana = await esperarHasta(async () => (await listarHilos(ines)).find((hilo) => hilo.contact.name === "Abre mañana Sur"),
+      "El hilo del cierre hasta mañana debe llegar a Sur");
+    await sql`UPDATE conversation SET ai_enabled = true, handoff_at = NULL, handoff_reason = NULL
+      WHERE id = ${abreManana.id} AND organization_id = ${membresia.organization_id}`;
+    await bot("/api/bot/handoff", 200, { conversationId: abreManana.id, reason: "cliente" });
+    const fechaManana = new Intl.DateTimeFormat("es-CO", {
+      timeZone: zona, weekday: "long", day: "numeric", month: "long",
+    }).format(new Date(`${manana}T14:00:00Z`)).replace(",", "");
+    assert.deepEqual(await salientes(abreManana), [
+      `Gracias por la paciencia. El equipo ya tiene el mensaje y podrá retomar la conversación mañana, ${fechaManana}, a partir de las ${horaLocal}`,
+    ]);
+    await api(propietario, `/api/conversations/${abreManana.id}`, 200, { method: "DELETE" });
+    await api(propietario, "/api/settings/operacion", 200, { method: "PUT", data: cerrado });
     await hablar({ from: "573000680006", name: "Ventana cerrada Sur", waMessageId: "wamid.068.sur.ventana", text: "Quiero hablar con el equipo" });
     const sinVentana = await esperarHasta(async () => (await listarHilos(ines)).find((hilo) => hilo.contact.name === "Ventana cerrada Sur"),
       "El hilo para probar la ventana debe llegar a Sur");
@@ -828,7 +845,7 @@ try {
     const resultados = await Promise.all(handoffs.map((data) => bot("/api/bot/routing", 200, data)));
     assert.deepEqual(await bot("/api/bot/routing", 200, handoffs[0]), resultados[0]);
     assert.equal((await salientes(segundo)).length, 0);
-    console.log("✓ Apertura local tras dos cierres, despedida de Nea sin duplicado, aviso de respaldo y cola con ventana cerrada");
+    console.log("✓ Apertura local tras dos cierres y al día siguiente («mañana»), despedida de Nea sin duplicado, aviso de respaldo y cola con ventana cerrada");
     const atendiendo = await esperarHasta(async () => {
       const lista = (await listarHilos(ines)).filter((hilo) => hilo.contact.name.startsWith("Cola Sur"));
       return lista.some((hilo) => hilo.trabajo.propio) ? lista : null;
