@@ -26,6 +26,10 @@ pruebas, no aquí (ver su `CHANGELOG.md`):
   ofrece un día y una hora que la agenda nunca devolvió vuelve al modelo para
   que la corrija; si insiste, el paciente recibe un «alguien te ayuda» corto y
   la conversación pasa al equipo.
+- **La cita que movió el equipo** (2.1.0-fork.3): el día y la hora que manda el
+  CRM valen sobre lo que Nea confirmó antes. Si una respuesta da la cita
+  vigente con otro día u otra hora, también al traspasar, el modelo la corrige
+  una vez; si insiste, esa frase se quita y el resto sale.
 
 El trato (tú o usted) y las palabras que el negocio no usa los pone el tono y
 las instrucciones del perfil del agente en el CRM, no la imagen.
