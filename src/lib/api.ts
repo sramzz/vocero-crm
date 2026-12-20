@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { requireSession, UnauthorizedError, type SessionContext } from "@/lib/auth/session";
+import { esSoloProfesional } from "@/lib/auth/roles";
 
 /** Respuesta de error estándar de la API interna (contrato api.md). */
 export function apiError(
@@ -8,6 +9,20 @@ export function apiError(
   message: string
 ): Response {
   return Response.json({ error: { code, message } }, { status });
+}
+
+/**
+ * 075 — La cuenta del doctor (rol `profesional`) solo toca su agenda. Las
+ * rutas que no son de su agenda empiezan con
+ * `const cerrada = noParaProfesional(session); if (cerrada) return cerrada;`:
+ * su política es vacía, y una ruta que solo exige «alguna política» la
+ * dejaría pasar. Va ANTES de leer cualquier dato; con otro rol devuelve
+ * `null` y la ruta sigue como siempre.
+ */
+export function noParaProfesional(session: Pick<SessionContext, "role">): Response | null {
+  return esSoloProfesional(session.role)
+    ? apiError(403, "forbidden", "No disponible para esta cuenta")
+    : null;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { apiError, parseBody, withAuth } from "@/lib/api";
+import { apiError, parseBody, noParaProfesional, withAuth } from "@/lib/api";
 import { politicaDelRol } from "@/lib/auth/capacidades";
 import { cambiarPresencia, obtenerPresencia } from "@/server/equipo/presencia";
 import { barrerReparto } from "@/server/trabajo/worker";
@@ -12,6 +12,8 @@ const bodySchema = z.object({
 }).strict();
 
 export const GET = withAuth(async (session) => {
+  const cerrada = noParaProfesional(session);
+  if (cerrada) return cerrada;
   if (!politicaDelRol(session.role)) return apiError(403, "forbidden", "El rol no puede gestionar su turno");
   return Response.json(await obtenerPresencia({
     organizationId: session.organizationId,
@@ -20,6 +22,8 @@ export const GET = withAuth(async (session) => {
 });
 
 export const PUT = withAuth(async (session, req: Request) => {
+  const cerrada = noParaProfesional(session);
+  if (cerrada) return cerrada;
   if (!politicaDelRol(session.role)) return apiError(403, "forbidden", "El rol no puede gestionar su turno");
   const body = await parseBody(req, bodySchema);
   if (!body.ok) return body.response;

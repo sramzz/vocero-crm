@@ -1,4 +1,4 @@
-import { apiError, parseBody, withAuth } from "@/lib/api";
+import { apiError, parseBody, noParaProfesional, withAuth } from "@/lib/api";
 import {
   crearRespuesta,
   listarRespuestas,
@@ -10,6 +10,8 @@ export const dynamic = "force-dynamic";
 
 /** 049 — Las respuestas rápidas de la organización: las usa todo el equipo. */
 export const GET = withAuth(async (session) => {
+  const cerrada = noParaProfesional(session);
+  if (cerrada) return cerrada;
   return Response.json({
     respuestas: await listarRespuestas(session.organizationId),
     // El menú vacío ofrece ir a Ajustes solo a quien puede crearlas.
