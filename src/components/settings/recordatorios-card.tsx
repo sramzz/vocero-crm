@@ -90,22 +90,29 @@ export function RecordatoriosCard() {
       return;
     }
     const { ajustes: guardado, negocio } = ajustes.data;
-    setServidor({ guardado, negocio, conProfesionales: conCuartaPlantilla(guardado) });
-    setPlantillas(lista.data.templates);
-    // 075 — con la bandera, los ajustes traen la cuarta plantilla y la tarjeta pinta su bloque.
-    const cuarta = conCuartaPlantilla(guardado);
-    setForm(formularioDe(guardado, lista.data.templates, cuarta));
-    if (cuarta) {
-      const ajustesDeAgenda = await pedir<{ settings: { avisosAutomaticos?: boolean } }>("/api/calendar/settings");
-      if (esta !== carga.current) return;
-      setAutomaticos(
-        ajustesDeAgenda.ok
-          ? { valor: ajustesDeAgenda.data.settings.avisosAutomaticos === true, guardando: false, guardado: false, error: null }
-          : null
+    // 075 — con la bandera, los ajustes traen la cuarta plantilla; la tarjeta solo la pinta (y el
+    // interruptor de avisos) con el modo por profesional encendido: con el modo apagado es la de siempre.
+    let cuarta = false;
+    let automaticosLeidos: Automaticos | null = null;
+    if (conCuartaPlantilla(guardado)) {
+      const ajustesDeAgenda = await pedir<{ settings: { avisosAutomaticos?: boolean; agendarPorProfesional?: boolean } }>(
+        "/api/calendar/settings"
       );
-    } else {
-      setAutomaticos(null);
+      if (esta !== carga.current) return;
+      if (ajustesDeAgenda.ok && ajustesDeAgenda.data.settings.agendarPorProfesional === true) {
+        cuarta = true;
+        automaticosLeidos = {
+          valor: ajustesDeAgenda.data.settings.avisosAutomaticos === true,
+          guardando: false,
+          guardado: false,
+          error: null,
+        };
+      }
     }
+    setServidor({ guardado, negocio, conProfesionales: cuarta });
+    setPlantillas(lista.data.templates);
+    setForm(formularioDe(guardado, lista.data.templates, cuarta));
+    setAutomaticos(automaticosLeidos);
     // En modo agencia el webhook de Meta no llega aquí: lo pendiente se le pregunta.
     if (lista.data.templates.some((t) => t.status === "pending")) {
       await pedir("/api/templates/sync", "POST");

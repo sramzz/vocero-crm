@@ -277,10 +277,18 @@ async function seccionAjustes() {
       );
       await capturar(page, "ajustes-agendar-por-doctor");
 
-      // La cuarta plantilla se elige ANTES de encender el modo: con la bandera y el interruptor apagado ya está.
+      // Con el interruptor apagado la tarjeta de recordatorios es la de siempre: tres bloques, sin la cuarta plantilla ni los avisos automáticos.
+      const cargada = await until(() => page.getByRole("region", { name: "Reprogramación", exact: true }).isVisible(), 60000);
+      await sleep(1500); // si la cuarta plantilla fuera a pintarse, ya habría llegado
+      const bloquesSiempre = await Promise.all(
+        ["Recordatorio", "Cancelación", "Reprogramación"].map((n) => page.getByRole("region", { name: n, exact: true }).count())
+      );
+      const cuartoBloque = await page.getByRole("region", { name: "Misma hora, otro doctor", exact: true }).count();
+      const sinAutomaticos = await page.getByRole("switch", { name: "Enviar los avisos de cambio sin preguntar", exact: true }).count();
       ok(
-        "S6 con el interruptor apagado la plantilla de cambio ya se puede elegir",
-        await until(() => page.getByRole("region", { name: "Misma hora, otro doctor", exact: true }).isVisible(), 60000)
+        "S6 con el interruptor apagado la tarjeta de recordatorios es la de siempre",
+        cargada && bloquesSiempre.every((n) => n === 1) && cuartoBloque === 0 && sinAutomaticos === 0,
+        `cargada=${cargada} bloques=${bloquesSiempre} cuarto=${cuartoBloque} automaticos=${sinAutomaticos}`
       );
 
       // Sin doctores activos: el servidor dice qué falta y el interruptor no se deja encender.
