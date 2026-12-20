@@ -645,7 +645,7 @@ una ausencia de Ruiz `LUN` 16:00–18:00.
 | `A4 la cita cambia de columna en otra pestaña sin recargar` | segunda pestaña en la vista Día; confirmar en la primera | en la segunda, el paciente pasa a la columna de Gómez antes de 10 s, sin `reload` |
 | `A4 Cambiar consultorio no pide aviso` | «Cambiar» en el consultorio | guarda sin paso de aviso |
 | `A3 Reprogramar ofrece primero al mismo doctor` | «Reprogramar» | todas las horas «con Dra. Ruiz» |
-| `M1 un consultorio bloqueado no se ofrece` | «Bloquear horario» → «Aplica a» Consultorio 1, `MIE` 09:00–11:00; con el Consultorio 2 desactivado, `horas` | ninguna hora entre 09:00 y 11:00 |
+| `M1 un consultorio bloqueado no se ofrece` | «Bloquear horario» → «Aplica a» Consultorio 1, `MIE` 09:00–11:00; con el Consultorio 2 desactivado, `horas` | ninguna hora entre 09:00 y 11:00, y el bloqueo quedó guardado en ese consultorio (no en toda la agenda); antes de bloquear sí había horas |
 | `M1 bloquear un consultorio con citas pide moverlas` | bloquear donde hay una cita | se ve «Hay citas en esa sala a esa hora. Muévelas primero.» |
 | `V3 el evento de Google lleva doctor y consultorio` | conector Google (mock); agendar; `/_state` | el `summary` contiene «Dra. Ruiz» y «Consultorio» |
 | `V3 al reasignar el título del evento cambia` | `reassign` a Gómez; `/_state` | el `summary` contiene «Dr. Gómez» |

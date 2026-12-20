@@ -11,6 +11,8 @@
  *   agendar — el diálogo «Agendar cita» del chat con tipo de cita y doctor.
  *   citas   — la pantalla Citas: la vista Día por doctor y por consultorio,
  *             el selector de sede y el filtro por doctor de Semana, Mes y Lista.
+ *   detalle — el panel de la cita: quién, dónde y qué; «Cambiar» doctor o consultorio, «Mover a»
+ *             del mismo doctor, bloquear un consultorio y el título del evento de Google.
  *   ficha   — el doctor habitual en el panel del contacto del chat.
  *
  * Cada sección prepara sus datos por API y usa el navegador solo para lo que
@@ -30,7 +32,9 @@ import {
   CORRIDA,
   DATOS,
   api,
+  aprobar,
   asumir,
+  crearPlantilla,
   cuentaDeEquipo,
   encenderModo,
   guardias,
@@ -50,7 +54,7 @@ import {
 } from "./lib/profesionales-e2e.mjs";
 import { semana, sumarDias, utcDe } from "./lib/profesionales-fechas.mjs";
 
-const SECCIONES = ["ajustes", "horario", "agendar", "citas", "ficha"];
+const SECCIONES = ["ajustes", "horario", "agendar", "citas", "detalle", "ficha"];
 
 const FECHAS = semana(new Date());
 
@@ -1114,6 +1118,386 @@ async function seccionCitas() {
 }
 
 // ---------------------------------------------------------------------------
+// detalle
+// ---------------------------------------------------------------------------
+
+const GOOGLE_DE_PRUEBA = { clientId: "cliente-prueba", clientSecret: "secreto-prueba", refreshToken: "refresco-prueba" };
+
+/** Los eventos que Google (el mock) guarda ahora. */
+const eventosDeGoogle = async () => (await api("/api/dev/google-mock/_state")).json?.events ?? [];
+
+/** Abre el panel de la cita tocándola en la vista Día: se repite el clic hasta que el panel aparece (antes de hidratar no abre nada). */
+async function abrirPanelDeCita(page, citaId) {
+  const panel = page.locator('aside[role="dialog"]');
+  const abierto = await until(async () => {
+    if ((await panel.count()) > 0 && (await panel.isVisible())) return true;
+    await page.locator(`[data-cita="${citaId}"]`).first().click({ timeout: 3000 }).catch(() => {});
+    return (await panel.count()) > 0 && (await panel.isVisible());
+  }, 60000);
+  if (!abierto) throw new Error(`no se abrió el panel de la cita ${citaId}`);
+  return panel;
+}
+
+async function seccionDetalle() {
+  console.log("== detalle ==");
+  await limpiarEstado();
+  await encenderModo();
+  const { LUN, MAR, MIE } = FECHAS;
+  const { srv, prof, salas } = C;
+  const propietario = sesionDelPropietario();
+  const page = await propietario.newPage();
+  const otraPestana = await propietario.newPage();
+  const paginaSupervisor = await cuentas.supervisor.sesion.newPage();
+  const pacientes = [];
+  const citas = [];
+  let googleConectado = false;
+  const pestanas = [page, otraPestana, paginaSupervisor];
+
+  /** Agenda una cita de Valoración con ese doctor y la deja anotada. */
+  async function citaDe(n, dia, hora, doctor) {
+    const paciente = pacientes[n];
+    const r = await api("/api/bookings", {
+      method: "POST",
+      body: {
+        kind: "session", contactId: paciente.contactId, conversationId: paciente.conversationId,
+        startUtc: utcDe(dia, hora), servicioId: srv.valoracion, profesionalId: prof[doctor],
+      },
+    });
+    if (r.status !== 201) throw new Error(`no se agendó a ${nombreDe(n)}: ${r.status} ${JSON.stringify(r.json?.error ?? null)}`);
+    citas[n] = r.json.booking.id;
+    return r.json.booking.id;
+  }
+  const fila = async (id) =>
+    (await sql`SELECT profesional_id, sala_id, scheduled_at, status FROM booking WHERE id = ${id}`)[0] ?? null;
+  const dato = (panel, clave) => panel.locator(`[data-detalle="${clave}"]`);
+  // La fila es «Etiqueta: valor» y puede llevar el botón «Cambiar»: se lee solo `dt` y `dd`.
+  const texto = async (loc) =>
+    (await loc.count()) > 0
+      ? `${(await loc.first().locator("dt").innerText()).trim()} ${(await loc.first().locator("dd").innerText()).trim()}`
+      : "";
+  /** Lo que `GET …/opciones` dice, como lo ve esa sesión. */
+  const opcionesPorApi = async (citaId, sesion) => {
+    const r = await api(`/api/bookings/${citaId}/opciones`, {}, sesion);
+    return { status: r.status, profesionales: (r.json?.profesionales ?? []).map((p) => p.id).sort(), salas: (r.json?.salas ?? []).map((s) => s.id).sort() };
+  };
+  const opcionesEnPantalla = async (dialogo) =>
+    (await dialogo.locator("[data-opcion]").evaluateAll((els) => els.map((el) => el.getAttribute("data-opcion")))).sort();
+  const cambiarProfesional = (panel) => panel.getByRole("button", { name: "Cambiar doctor", exact: true });
+  const cambiarSala = (panel) => panel.getByRole("button", { name: "Cambiar consultorio", exact: true });
+  const dialogoDeCambio = (page2, que) => page2.locator(`[data-detalle="dialogo-cambiar-${que}"]`);
+  /** Abre «Cambiar» y espera a que el diálogo esté (el clic se repite hasta que aparece). */
+  async function abrirCambio(page2, panel, que) {
+    const dialogo = dialogoDeCambio(page2, que);
+    const boton = que === "profesional" ? cambiarProfesional(panel) : cambiarSala(panel);
+    const abierto = await until(async () => {
+      if (await dialogo.isVisible()) return true;
+      await boton.click({ timeout: 3000 }).catch(() => {});
+      return dialogo.isVisible();
+    }, 30000);
+    if (!abierto) throw new Error(`no se abrió «Cambiar ${que}»`);
+    return dialogo;
+  }
+  /** Espera a que el diálogo termine de leer sus opciones (hay al menos una, o el texto de que no hay). */
+  const opcionesListas = (dialogo) =>
+    until(async () => (await dialogo.locator("[data-opcion]").count()) > 0 || (await dialogo.getByText(/Nadie más|No hay otra opción/).count()) > 0, 30000);
+  const alAbrirDia = async (page2, dia) => {
+    await visitar(page2, `/bookings?vista=dia&fecha=${dia}`);
+    await page2.locator("[data-rejilla-recursos]").waitFor({ timeout: 90000 });
+  };
+  const radioDe = (dialogo, nombre) => dialogo.getByRole("radio", { name: nombre, exact: true });
+  const AVISO_CRM = "WhatsApp, lo envía el CRM";
+  const AVISO_RECEPCION = "Recepción habla con el cliente";
+  const AVISO_NINGUNO = "No avisar";
+
+  try {
+    for (let n = 0; n < 4; n++) {
+      const p = await pacienteNuevo(n);
+      const r = await asumir(p.conversationId);
+      if (r.status >= 400) throw new Error(`no se tomó el hilo de ${p.telefono}: ${r.status}`);
+      pacientes.push(p);
+    }
+    // A: la que se lee y se cambia de doctor · B: se le cambia el consultorio · C: se reprograma y se bloquea su consultorio.
+    await citaDe(0, LUN, "09:00", "ruiz");
+    await citaDe(1, LUN, "10:00", "ruiz");
+    await citaDe(2, MAR, "09:00", "ruiz");
+    const [A, B, Cc] = citas;
+
+    // -- V3: el detalle muestra tipo, doctor, consultorio y sede --------------------------
+    await alAbrirDia(page, LUN);
+    const panel = await abrirPanelDeCita(page, A);
+    const sedeDice = await until(async () => (await panel.getByText("Sede: Poblado", { exact: true }).count()) > 0, 15000);
+    const servicioDice = await texto(dato(panel, "servicio"));
+    const doctorDice = await texto(dato(panel, "profesional"));
+    const salaDice = await texto(dato(panel, "sala"));
+    await capturar(page, "detalle-cita");
+    ok(
+      "V3 el detalle muestra tipo, doctor, consultorio y sede",
+      sedeDice && servicioDice === "Tipo de cita: Valoración" && doctorDice === `Doctor: ${DATOS.profesionales.ruiz.nombre}` &&
+        salaDice === `Consultorio: ${DATOS.salas.c1.nombre}`,
+      `sede=${sedeDice} tipo="${servicioDice}" doctor="${doctorDice}" consultorio="${salaDice}"`
+    );
+
+    // -- V3: el título lleva doctor y consultorio ---------------------------------------------
+    const titulo = (await panel.getAttribute("aria-label")) ?? "";
+    ok(
+      "V3 el título lleva doctor y consultorio",
+      titulo.includes(DATOS.profesionales.ruiz.nombre) && titulo.includes("Consultorio"),
+      `aria-label="${titulo}"`
+    );
+    await page.keyboard.press("Escape");
+
+    // -- A4: Cambiar doctor lista solo a quien puede (el supervisor, sin llevar el chat) -------
+    await alAbrirDia(paginaSupervisor, LUN);
+    const panelS = await abrirPanelDeCita(paginaSupervisor, A);
+    const dialogoS = await abrirCambio(paginaSupervisor, panelS, "profesional");
+    const listas = await opcionesListas(dialogoS);
+    const enPantalla = await opcionesEnPantalla(dialogoS);
+    const porApi = await opcionesPorApi(A, cuentas.supervisor.sesion);
+    await capturar(paginaSupervisor, "detalle-cambiar-doctor");
+    ok(
+      "A4 Cambiar doctor lista solo a quien puede",
+      listas && porApi.status === 200 && JSON.stringify(enPantalla) === JSON.stringify(porApi.profesionales) &&
+        enPantalla.includes(prof.gomez) && !enPantalla.includes(prof.ruiz) && !enPantalla.includes(prof.perez),
+      `pantalla=${JSON.stringify(enPantalla)} api=${JSON.stringify(porApi.profesionales)} status=${porApi.status}`
+    );
+
+    // -- A4: elegir doctor pide cómo se avisa ------------------------------------------------------
+    await dialogoS.locator(`[data-opcion="${prof.gomez}"]`).click();
+    const verLasTres = await until(async () => (await dialogoS.getByRole("radio").count()) === 3, 30000);
+    const nombresDeAviso = verLasTres ? await dialogoS.getByRole("radio").evaluateAll((els) => els.map((el) => el.closest("label")?.innerText.trim())) : [];
+    ok(
+      "A4 elegir doctor pide cómo se avisa",
+      verLasTres && JSON.stringify(nombresDeAviso) === JSON.stringify([AVISO_CRM, AVISO_RECEPCION, AVISO_NINGUNO]),
+      `opciones=${JSON.stringify(nombresDeAviso)}`
+    );
+
+    // -- S7: sin avisos automáticos se preelige Recepción ---------------------------------------------
+    const marcadaSin = await until(async () => radioDe(dialogoS, AVISO_RECEPCION).isChecked(), 30000);
+    const crmMarcado = await radioDe(dialogoS, AVISO_CRM).isChecked();
+    ok("S7 sin avisos automáticos se preelige Recepción", marcadaSin && !crmMarcado, `recepción=${marcadaSin} crm=${crmMarcado}`);
+    await paginaSupervisor.keyboard.press("Escape");
+
+    // -- S7: con avisos automáticos se preelige el CRM -----------------------------------------------
+    // «Plantilla lista»: la del cambio de doctor aprobada y elegida; sin ella el CRM no puede avisar.
+    try {
+      const plantilla = await crearPlantilla(
+        "cita_cambio_profesional",
+        "Hola {{1}}, tu cita sigue a las {{2}} del {{3}}. Ahora te atiende {{4}}. Si no te sirve, respóndenos por aquí."
+      );
+      if (!(await aprobar(plantilla.name))) throw new Error(`no se aprobó ${plantilla.name}`);
+      const elegida = await api("/api/calendar/recordatorios", {
+        method: "PUT",
+        body: { plantillaCambioProfesionalId: plantilla.id, variablesCambioProfesional: ["nombre", "hora", "fecha", "profesional"] },
+      });
+      if (elegida.status !== 200) throw new Error(`no se eligió la plantilla de cambio de doctor: ${elegida.status} ${JSON.stringify(elegida.json?.error ?? null)}`);
+      const encender = await ajustarCalendario({ avisosAutomaticos: true });
+      if (encender.status !== 200) throw new Error(`no se encendieron los avisos automáticos: ${encender.status}`);
+      await alAbrirDia(paginaSupervisor, LUN);
+      const panelS2 = await abrirPanelDeCita(paginaSupervisor, A);
+      const dialogoS2 = await abrirCambio(paginaSupervisor, panelS2, "profesional");
+      await opcionesListas(dialogoS2);
+      await dialogoS2.locator(`[data-opcion="${prof.gomez}"]`).click();
+      await dialogoS2.getByRole("radio").first().waitFor({ timeout: 30000 });
+      const crmElegido = await until(async () => radioDe(dialogoS2, AVISO_CRM).isChecked(), 30000);
+      const recepcionElegida = await radioDe(dialogoS2, AVISO_RECEPCION).isChecked();
+      await capturar(paginaSupervisor, "detalle-aviso-crm");
+      ok("S7 con avisos automáticos se preelige el CRM", crmElegido && !recepcionElegida, `crm=${crmElegido} recepción=${recepcionElegida}`);
+    } finally {
+      await ajustarCalendario({ avisosAutomaticos: false });
+      await api("/api/calendar/recordatorios", { method: "PUT", body: { plantillaCambioProfesionalId: null, variablesCambioProfesional: [] } });
+    }
+
+    // -- A4: la cita cambia de columna en otra pestaña sin recargar ----------------------------------
+    await alAbrirDia(paginaSupervisor, LUN);
+    await alAbrirDia(otraPestana, LUN);
+    await otraPestana.evaluate(() => {
+      window.__sinRecargar = true;
+    });
+    const enRuizAntes = await until(async () => (await enColumna(otraPestana, prof.ruiz, nombreDe(0))) === 1, 60000);
+    const panelS3 = await abrirPanelDeCita(paginaSupervisor, A);
+    const dialogoS3 = await abrirCambio(paginaSupervisor, panelS3, "profesional");
+    await opcionesListas(dialogoS3);
+    await dialogoS3.locator(`[data-opcion="${prof.gomez}"]`).click();
+    await radioDe(dialogoS3, AVISO_RECEPCION).waitFor({ timeout: 30000 });
+    const [reasignada] = await Promise.all([
+      paginaSupervisor.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname === `/api/bookings/${A}`, { timeout: 60000 }),
+      dialogoS3.getByRole("button", { name: "Cambiar", exact: true }).click(),
+    ]);
+    const enviado = reasignada.request().postDataJSON();
+    const pasoAGomez = await until(async () => (await enColumna(otraPestana, prof.gomez, nombreDe(0))) === 1 && (await enColumna(otraPestana, prof.ruiz, nombreDe(0))) === 0, 10000);
+    const sinRecargar = await otraPestana.evaluate(() => window.__sinRecargar === true);
+    const guardada = await fila(A);
+    ok(
+      "A4 la cita cambia de columna en otra pestaña sin recargar",
+      enRuizAntes && reasignada.status() === 200 && enviado?.action === "reassign" && enviado?.profesionalId === prof.gomez &&
+        enviado?.aviso === "recepcion" && guardada?.profesional_id === prof.gomez && pasoAGomez && sinRecargar,
+      `antesEnRuiz=${enRuizAntes} status=${reasignada.status()} enviado=${JSON.stringify(enviado)} base=${guardada?.profesional_id} enGómez=${pasoAGomez} sinRecargar=${sinRecargar}`
+    );
+
+    // -- A4: Cambiar consultorio no pide aviso ------------------------------------------------------
+    await alAbrirDia(page, LUN);
+    const panelB = await abrirPanelDeCita(page, B);
+    const dialogoSala = await abrirCambio(page, panelB, "sala");
+    const salasListas = await opcionesListas(dialogoSala);
+    const salasPantalla = await opcionesEnPantalla(dialogoSala);
+    const salasApi = await opcionesPorApi(B, propietario);
+    const [cambioSala] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname === `/api/bookings/${B}`, { timeout: 60000 }),
+      dialogoSala.locator(`[data-opcion="${salas.c2}"]`).click(),
+    ]);
+    const enviadoSala = cambioSala.request().postDataJSON();
+    const pidioAviso = (await dialogoSala.locator('[data-detalle="aviso"]').count()) + (await dialogoSala.getByRole("radio").count());
+    const guardadaSala = await fila(B);
+    const ahoraDice = await until(async () => (await texto(dato(panelB, "sala"))) === `Consultorio: ${DATOS.salas.c2.nombre}`, 30000);
+    ok(
+      "A4 Cambiar consultorio no pide aviso",
+      salasListas && JSON.stringify(salasPantalla) === JSON.stringify(salasApi.salas) && salasPantalla.includes(salas.c2) &&
+        cambioSala.status() === 200 && JSON.stringify(Object.keys(enviadoSala).sort()) === JSON.stringify(["action", "salaId"]) &&
+        pidioAviso === 0 && guardadaSala?.sala_id === salas.c2 && ahoraDice,
+      `opciones=${JSON.stringify(salasPantalla)} api=${JSON.stringify(salasApi.salas)} status=${cambioSala.status()} enviado=${JSON.stringify(enviadoSala)} pasoDeAviso=${pidioAviso} base=${guardadaSala?.sala_id} panel=${ahoraDice}`
+    );
+    await page.keyboard.press("Escape");
+
+    // -- A3: Reprogramar ofrece primero al mismo doctor ---------------------------------------------
+    await alAbrirDia(page, MAR);
+    const panelC = await abrirPanelDeCita(page, Cc);
+    const pedidas = [];
+    const alPedir = (r) => {
+      const u = new URL(r.url());
+      if (u.pathname === "/api/calendar/availability") pedidas.push(u.searchParams);
+    };
+    page.on("request", alPedir);
+    await panelC.getByRole("button", { name: "Reprogramar", exact: true }).click();
+    await until(async () => (await panelC.locator("[data-start]").count()) > 0, 60000);
+    const horasDelMismo = await panelC.locator("[data-start]").allInnerTexts();
+    const primera = pedidas[0];
+    await capturar(page, "detalle-reprogramar");
+    const delMismoDoctor =
+      horasDelMismo.length > 0 && horasDelMismo.every((t) => t.includes(`con ${DATOS.profesionales.ruiz.nombre}`)) &&
+      primera?.get("excludeBookingId") === Cc && primera?.get("profesionalId") === prof.ruiz;
+    // «Ver con cualquier doctor» abre las de los demás, siempre con la misma cita por delante.
+    await panelC.locator('[data-detalle="mover-cualquiera"]').click();
+    const conOtros = await until(async () => {
+      const t = await panelC.locator("[data-start]").allInnerTexts();
+      return t.some((x) => x.includes(`con ${DATOS.profesionales.gomez.nombre}`));
+    }, 30000);
+    page.off("request", alPedir);
+    const ultima = pedidas.at(-1);
+    ok(
+      "A3 Reprogramar ofrece primero al mismo doctor",
+      delMismoDoctor && conOtros && ultima?.get("excludeBookingId") === Cc && ultima?.get("cualquiera") === "1" && !ultima?.get("profesionalId"),
+      `horas=${horasDelMismo.length} todasConRuiz=${horasDelMismo.every((t) => t.includes(DATOS.profesionales.ruiz.nombre))} primera=${primera?.toString()} conOtros=${conOtros} ultima=${ultima?.toString()}`
+    );
+    await page.keyboard.press("Escape");
+
+    // -- M1: un consultorio bloqueado no se ofrece ----------------------------------------------------
+    const dialogoBloqueo = page.getByRole("dialog", { name: "Bloquear horario" });
+    /** Abre «Bloquear horario» y llena día, hora, duración y a qué aplica. */
+    async function llenarBloqueo(dia, hora, minutos, salaId) {
+      const abierto = await until(async () => {
+        if (await dialogoBloqueo.isVisible()) return true;
+        await page.getByRole("button", { name: "Bloquear horario", exact: true }).click({ timeout: 3000 }).catch(() => {});
+        return dialogoBloqueo.isVisible();
+      }, 60000);
+      if (!abierto) throw new Error("no se abrió «Bloquear horario»");
+      await dialogoBloqueo.getByLabel("Día", { exact: true }).fill(dia);
+      await dialogoBloqueo.getByLabel("Hora", { exact: true }).fill(hora);
+      await dialogoBloqueo.getByLabel("Duración", { exact: true }).selectOption(String(minutos));
+      await dialogoBloqueo.getByLabel("Aplica a", { exact: true }).selectOption(salaId);
+    }
+    const alBloquear = (esperado) =>
+      page
+        .waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/bookings" && r.status() === esperado, { timeout: 30000 })
+        .catch(() => null);
+    let cierreDeC2 = false;
+    try {
+      // El consultorio 2 tiene ahora la cita B (se le cambió arriba): una sala con citas no se desactiva.
+      const quitaB = await api(`/api/bookings/${B}`, { method: "PATCH", body: { action: "cancel" } });
+      const desactivar = await api(`/api/agenda/salas/${salas.c2}`, { method: "PATCH", body: { activa: false } });
+      cierreDeC2 = desactivar.status === 200;
+      const entre = (lista) => lista.filter((h) => h.time >= "09:00" && h.time < "11:00").map((h) => h.time);
+      const antes = entre(await horasDe(`from=${MIE}&to=${MIE}&servicioId=${srv.valoracion}`));
+      await alAbrirDia(page, MIE);
+      await llenarBloqueo(MIE, "09:00", 120, salas.c1);
+      const [creado] = await Promise.all([alBloquear(201), dialogoBloqueo.getByRole("button", { name: "Bloquear", exact: true }).click()]);
+      const enviadoBloqueo = creado?.request().postDataJSON();
+      // Que el bloqueo quedó en ESE consultorio (no en toda la agenda): sin esto, bloquear todo también «pasaría».
+      const idDelBloqueo = (await creado?.json().catch(() => null))?.booking?.id;
+      const [delBloqueo] = idDelBloqueo ? await sql`SELECT sala_id FROM booking WHERE id = ${idDelBloqueo}` : [];
+      const despues = entre(await horasDe(`from=${MIE}&to=${MIE}&servicioId=${srv.valoracion}`));
+      const fuera = (await horasDe(`from=${MIE}&to=${MIE}&servicioId=${srv.valoracion}`)).some((h) => h.time >= "11:00");
+      await capturar(page, "detalle-bloqueo");
+      ok(
+        "M1 un consultorio bloqueado no se ofrece",
+        quitaB.status === 200 && cierreDeC2 && antes.length > 0 && creado?.status() === 201 && enviadoBloqueo?.salaId === salas.c1 && delBloqueo?.sala_id === salas.c1 && despues.length === 0 && fuera,
+        `canceló B=${quitaB.status} desactivó=${desactivar.status} antes=${JSON.stringify(antes)} status=${creado?.status()} salaId=${enviadoBloqueo?.salaId} guardadoEn=${delBloqueo?.sala_id ?? "—"} después=${JSON.stringify(despues)} sigueDespuésDeLas11=${fuera}`
+      );
+    } finally {
+      if (cierreDeC2) await api(`/api/agenda/salas/${salas.c2}`, { method: "PATCH", body: { activa: true } });
+    }
+
+    // -- M1: bloquear un consultorio con citas pide moverlas -----------------------------------------
+    await alAbrirDia(page, MAR);
+    await llenarBloqueo(MAR, "09:00", 60, salas.c1);
+    const [choque] = await Promise.all([alBloquear(409), dialogoBloqueo.getByRole("button", { name: "Bloquear", exact: true }).click()]);
+    const mensaje = dialogoBloqueo.getByText("Hay citas en esa sala a esa hora. Muévelas primero.", { exact: true });
+    const seVe = await until(() => mensaje.isVisible(), 15000);
+    const bloqueosDeMar = await sql`SELECT count(*)::int AS n FROM booking
+      WHERE organization_id = ${C.organizationId} AND kind = 'block' AND status = 'agendada' AND sala_id = ${salas.c1}
+        AND scheduled_at = ${utcDe(MAR, "09:00")}::timestamp`;
+    ok(
+      "M1 bloquear un consultorio con citas pide moverlas",
+      choque?.status() === 409 && seVe && bloqueosDeMar[0].n === 0,
+      `status=${choque?.status()} mensaje=${seVe} bloqueosCreados=${bloqueosDeMar[0].n}`
+    );
+    await page.keyboard.press("Escape");
+
+    // -- V3: el evento de Google lleva doctor y consultorio -------------------------------------------
+    const hayGoogleMock =
+      process.env.GOOGLE_CAL_BASE_URL === `${BASE}/api/dev/google-mock` &&
+      process.env.GOOGLE_OAUTH_BASE_URL === `${BASE}/api/dev/google-mock`;
+    if (!hayGoogleMock) {
+      ok("V3 el evento de Google lleva doctor y consultorio", false, "falta GOOGLE_CAL_BASE_URL / GOOGLE_OAUTH_BASE_URL del google-mock");
+      ok("V3 al reasignar el título del evento cambia", false, "falta el google-mock");
+    } else {
+      const conectar = await api("/api/settings/google", { method: "PUT", body: GOOGLE_DE_PRUEBA });
+      googleConectado = conectar.status === 200;
+      const conector = await api("/api/calendar/settings", { method: "PUT", body: { connector: "google" } });
+      const antes = (await eventosDeGoogle()).length;
+      const D = await citaDe(3, LUN, "11:00", "ruiz");
+      const [guardada] = await sql`SELECT external_ref FROM booking WHERE id = ${D}`;
+      const enGoogle = (await eventosDeGoogle()).find((e) => e.id === guardada?.external_ref);
+      ok(
+        "V3 el evento de Google lleva doctor y consultorio",
+        conectar.status === 200 && conector.status === 200 && Boolean(enGoogle) && String(enGoogle.summary).includes(DATOS.profesionales.ruiz.nombre) &&
+          String(enGoogle.summary).includes("Consultorio"),
+        `conectar=${conectar.status} conector=${conector.status} eventos ${antes}→${(await eventosDeGoogle()).length} summary="${enGoogle?.summary ?? "—"}"`
+      );
+
+      // -- V3: al reasignar el título del evento cambia ---------------------------------------------
+      const reasignar = await api(`/api/bookings/${D}`, { method: "PATCH", body: { action: "reassign", profesionalId: prof.gomez, aviso: "ninguno" } });
+      let despues = null;
+      const cambio = await until(async () => {
+        despues = (await eventosDeGoogle()).find((e) => e.id === guardada?.external_ref);
+        return String(despues?.summary ?? "").includes(DATOS.profesionales.gomez.nombre);
+      }, 20000);
+      ok(
+        "V3 al reasignar el título del evento cambia",
+        reasignar.status === 200 && cambio && !String(despues?.summary).includes(DATOS.profesionales.ruiz.nombre),
+        `reasignar=${reasignar.status} summary="${despues?.summary ?? "—"}"`
+      );
+    }
+  } finally {
+    await api("/api/calendar/settings", { method: "PUT", body: { connector: "enlace-fijo", avisosAutomaticos: false } });
+    if (googleConectado) await api("/api/settings/google", { method: "DELETE" });
+    await api(`/api/agenda/salas/${salas.c2}`, { method: "PATCH", body: { activa: true } });
+    for (const p of pacientes) await soltarHilo(p.conversationId);
+    await limpiarEstado();
+    for (const p of pestanas) await p.close();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // ficha
 // ---------------------------------------------------------------------------
 
@@ -1194,7 +1578,7 @@ async function seccionFicha() {
 
 // ---------------------------------------------------------------------------
 
-const SECCION = { ajustes: seccionAjustes, horario: seccionHorario, agendar: seccionAgendar, citas: seccionCitas, ficha: seccionFicha };
+const SECCION = { ajustes: seccionAjustes, horario: seccionHorario, agendar: seccionAgendar, citas: seccionCitas, detalle: seccionDetalle, ficha: seccionFicha };
 
 async function main() {
   await guardias({ profesionales: true });
