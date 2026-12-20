@@ -456,3 +456,24 @@ export function filasDeDetalle(
   if (cita.sala) filas.push({ clave: "sala", etiqueta: v.sala.uno, valor: cita.sala.nombre });
   return filas;
 }
+
+/**
+ * 075 — Las cuentas a las que se puede vincular un profesional: de rol
+ * `profesional`, activas y que ningún otro profesional tenga ya. Al editar a
+ * uno que ya tiene cuenta, la suya sigue en la lista. Por nombre.
+ */
+export function cuentasParaVincular(entrada: {
+  miembros: { id: string; role: string; name: string; activo?: boolean }[];
+  profesionales: { id: string; cuenta: { memberId: string } | null }[];
+  actual: { id: string; memberId: string | null } | null;
+}): { id: string; name: string }[] {
+  const enUso = new Set(
+    entrada.profesionales
+      .filter((p) => p.id !== entrada.actual?.id && p.cuenta !== null)
+      .map((p) => p.cuenta!.memberId)
+  );
+  return entrada.miembros
+    .filter((m) => m.role === "profesional" && m.activo !== false && !enUso.has(m.id))
+    .map(({ id, name }) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name, "es"));
+}

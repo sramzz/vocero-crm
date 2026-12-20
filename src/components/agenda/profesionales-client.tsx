@@ -10,7 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialogo, pedir } from "@/components/agenda/catalogo-ui";
 import { useVocabulario } from "@/components/vocabulario";
-import type { EspecialidadDto, ProfesionalDto } from "@/lib/agenda-profesionales";
+import { cuentasParaVincular, type EspecialidadDto, type ProfesionalDto } from "@/lib/agenda-profesionales";
+import type { MiembroEquipo } from "@/lib/equipo";
 import { enFrase } from "@/lib/vocabulario";
 import { cn } from "@/lib/utils";
 
@@ -29,6 +30,9 @@ function FormularioProfesional({
   profesional,
   existente,
   especialidades,
+  puedeVincular,
+  cuentas,
+  errorCuentas,
   alCrearEspecialidad,
   alGuardar,
   alCancelar,
@@ -36,6 +40,11 @@ function FormularioProfesional({
   profesional: { uno: string };
   existente: ProfesionalDto | null;
   especialidades: EspecialidadDto[];
+  /** Solo el propietario vincula la cuenta (el servidor lo exige: `equipo.editar`). */
+  puedeVincular: boolean;
+  /** Las cuentas de rol profesional que se pueden vincular a este. */
+  cuentas: { id: string; name: string }[];
+  errorCuentas: string | null;
   alCrearEspecialidad: (e: EspecialidadDto) => void;
   alGuardar: () => void;
   alCancelar: () => void;
@@ -45,6 +54,8 @@ function FormularioProfesional({
     () => new Set(existente?.especialidades.map((e) => e.id) ?? [])
   );
   const [orden, setOrden] = useState(existente ? String(existente.orden) : "");
+  const cuentaInicial = existente?.cuenta?.memberId ?? "";
+  const [cuenta, setCuenta] = useState(cuentaInicial);
   const [otra, setOtra] = useState("");
   const [creandoEspecialidad, setCreandoEspecialidad] = useState(false);
   const [guardando, setGuardando] = useState(false);
@@ -88,6 +99,9 @@ function FormularioProfesional({
       nombre: nombre.trim(),
       especialidadIds: [...marcadas],
       ...(orden.trim() !== "" ? { orden: Number(orden) } : {}),
+      // Solo el propietario manda la cuenta, y al editar solo si cambió: un
+      // supervisor que guarda no toca el vínculo (y el servidor le diría 403).
+      ...(puedeVincular && (!existente || cuenta !== cuentaInicial) ? { memberId: cuenta || null } : {}),
     };
     const r = existente
       ? await pedir(`/api/agenda/profesionales/${encodeURIComponent(existente.id)}`, "PATCH", cuerpo, "No se pudo guardar")
@@ -171,6 +185,38 @@ function FormularioProfesional({
         </fieldset>
 
         <div className="space-y-1.5">
+          {puedeVincular ? (
+            <>
+              <Label htmlFor="profesional-cuenta">Cuenta de acceso</Label>
+              <select
+                id="profesional-cuenta"
+                className="block h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                disabled={guardando}
+                value={cuenta}
+                onChange={(e) => setCuenta(e.target.value)}
+              >
+                <option value="">Sin cuenta</option>
+                {cuentas.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+              <p className="text-xs text-text-3">
+                {`Crea la cuenta en Equipo con el rol ${profesional.uno}.`}
+              </p>
+              {errorCuentas && (
+                <p role="alert" className="text-xs text-destructive">{errorCuentas}</p>
+              )}
+            </>
+          ) : (
+            <>
+              <p className="text-sm font-medium">Cuenta de acceso</p>
+              <p className="text-sm">{existente?.cuenta ? existente.cuenta.nombre : "Sin cuenta"}</p>
+              <p className="text-xs text-text-3">La cuenta la vincula el propietario.</p>
+            </>
+          )}
+        </div>
+
+        <div className="space-y-1.5">
           <Label htmlFor="profesional-orden">Orden</Label>
           <Input
             id="profesional-orden"
@@ -206,7 +252,7 @@ function FormularioProfesional({
   );
 }
 
-export function ProfesionalesClient() {
+export function ProfesionalesClient({ puedeVincular = false }: { puedeVincular?: boolean }) {
   const { profesional } = useVocabulario();
   const [lista, setLista] = useState<ProfesionalDto[] | null>(null);
   const [especialidades, setEspecialidades] = useState<EspecialidadDto[]>([]);
@@ -216,6 +262,10 @@ export function ProfesionalesClient() {
   const [cambiando, setCambiando] = useState<string | null>(null);
   const [baja, setBaja] = useState<BajaConCitas | null>(null);
   const [errorBaja, setErrorBaja] = useState<string | null>(null);
+  // Las cuentas de equipo, solo para quien vincula: un supervisor no recibe
+  // las de otras sedes ni las de un profesional (no tiene sedes), así que ni se piden.
+  const [miembros, setMiembros] = useState<MiembroEquipo[]>([]);
+  const [errorCuentas, setErrorCuentas] = useState<string | null>(null);
 
   const cargar = useCallback(async () => {
     const [profesionales, especialidadesR] = await Promise.all([
@@ -227,7 +277,14 @@ export function ProfesionalesClient() {
     setErrorCarga(null);
     setLista(profesionales.json.profesionales);
     setEspecialidades(especialidadesR.json.especialidades);
-  }, [profesional.varios]);
+    if (puedeVincular) {
+      const equipo = await pedir<{ members: MiembroEquipo[] }>(
+        "/api/settings/team", "GET", undefined, "No se pudieron cargar las cuentas del equipo"
+      );
+      setMiembros(equipo.ok ? equipo.json.members : []);
+      setErrorCuentas(equipo.ok ? null : equipo.message);
+    }
+  }, [profesional.varios, puedeVincular]);
 
   useEffect(() => {
     void cargar();
@@ -421,6 +478,15 @@ export function ProfesionalesClient() {
             profesional={profesional}
             existente={formulario.modo === "editar" ? formulario.profesional : null}
             especialidades={especialidades}
+            puedeVincular={puedeVincular}
+            cuentas={cuentasParaVincular({
+              miembros,
+              profesionales: lista ?? [],
+              actual: formulario.modo === "editar"
+                ? { id: formulario.profesional.id, memberId: formulario.profesional.cuenta?.memberId ?? null }
+                : null,
+            })}
+            errorCuentas={errorCuentas}
             alCrearEspecialidad={(e) =>
               setEspecialidades((previas) =>
                 [...previas, e].sort((a, b) => a.nombre.localeCompare(b.nombre, "es"))

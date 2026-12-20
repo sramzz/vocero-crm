@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { ProfesionalesClient } from "@/components/agenda/profesionales-client";
+import { tieneCapacidad } from "@/lib/auth/capacidades";
 import { getSessionOrNull } from "@/lib/auth/session";
 import { puedeConfigurarCatalogo } from "@/server/agenda/profesionales/acceso";
 import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
@@ -13,5 +14,6 @@ export default async function ProfesionalesPage() {
   const session = await getSessionOrNull();
   if (!session) redirect("/login");
   if (!puedeConfigurarCatalogo(session)) redirect("/settings");
-  return <ProfesionalesClient />;
+  // Vincular la cuenta es de quien edita el equipo (el propietario).
+  return <ProfesionalesClient puedeVincular={tieneCapacidad(session.role, "equipo.editar")} />;
 }
