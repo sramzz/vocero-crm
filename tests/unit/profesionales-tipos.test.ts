@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   DIAS,
+  armarConsulta,
   claveEquipamiento,
   consultaAQuery,
   etiquetaDeHora,
   etiquetasDelPaso,
   hayVariasSedes,
   textoCitasFuera,
+  textoServicioDeLista,
+  textoSinHoras,
   textoDelInterruptor,
 } from "@/lib/agenda-profesionales";
 import { VOCABULARIOS } from "@/lib/vocabulario";
@@ -115,5 +118,40 @@ describe("Cada hora dice con quién es (T35a)", () => {
     expect(consultaAQuery({ servicioId: "srv_1", profesionalId: "", contactId: "ct 1" })).toBe(
       "?servicioId=srv_1&contactId=ct+1"
     );
+  });
+});
+
+describe("Agendar desde el chat con tipo de cita y profesional (T35b)", () => {
+  it("075 A1 la consulta lleva el tipo de cita, el paciente y el hilo", () => {
+    expect(armarConsulta({ servicioId: "srv_1", profesionalId: "", contactId: "ct_1", conversationId: "cv_1", sedeId: "" })).toEqual({
+      servicioId: "srv_1",
+      contactId: "ct_1",
+      conversationId: "cv_1",
+    });
+  });
+
+  it("la consulta lleva el profesional y la sede solo si se eligieron", () => {
+    expect(
+      armarConsulta({ servicioId: "srv_2", profesionalId: "prof_1", contactId: "ct_1", conversationId: "cv_1", sedeId: "sede_2" })
+    ).toEqual({ servicioId: "srv_2", profesionalId: "prof_1", contactId: "ct_1", conversationId: "cv_1", sedeId: "sede_2" });
+  });
+
+  it("075 M1 sin horas porque el doctor no atiende el tipo, lo dice con las palabras del negocio", () => {
+    expect(textoSinHoras("profesional_no_apto", "Dra. Ruiz", VOCABULARIOS.clinica)).toBe(
+      "Dra. Ruiz no atiende este tipo de cita."
+    );
+    expect(textoSinHoras("profesional_no_apto", "Ana", VOCABULARIOS.general)).toBe("Ana no atiende este servicio.");
+  });
+
+  it("sin horas y sin un motivo que explicar, el texto es genérico", () => {
+    expect(textoSinHoras(null, "", VOCABULARIOS.clinica)).toBe("No hay horas con esos criterios.");
+    expect(textoSinHoras("servicio_invalido", "Dra. Ruiz", VOCABULARIOS.clinica)).toBe("No hay horas con esos criterios.");
+    // «no atiende» sin saber quién sería una frase rota: cae al genérico.
+    expect(textoSinHoras("profesional_no_apto", "", VOCABULARIOS.clinica)).toBe("No hay horas con esos criterios.");
+  });
+
+  it("cada tipo de cita de la lista dice su duración", () => {
+    expect(textoServicioDeLista({ nombre: "Valoración", duracionMinutos: 30 })).toBe("Valoración · 30 min");
+    expect(textoServicioDeLista({ nombre: "Endodoncia", duracionMinutos: 90 })).toBe("Endodoncia · 90 min");
   });
 });

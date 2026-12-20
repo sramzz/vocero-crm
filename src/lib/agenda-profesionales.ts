@@ -205,3 +205,37 @@ export function consultaAQuery(consulta: Record<string, string> | undefined): st
   const texto = params.toString();
   return texto ? `?${texto}` : "";
 }
+
+/**
+ * Los parámetros con que el diálogo de agendar pide las horas (T35b): el tipo
+ * de cita, el paciente y el hilo siempre; el profesional y la sede, solo si
+ * se eligieron (vacío ⇒ «El que toque» / «Automática»).
+ */
+export function armarConsulta(c: {
+  servicioId: string;
+  profesionalId?: string;
+  contactId: string;
+  conversationId: string;
+  sedeId?: string;
+}): Record<string, string> {
+  return {
+    servicioId: c.servicioId,
+    ...(c.profesionalId ? { profesionalId: c.profesionalId } : {}),
+    contactId: c.contactId,
+    conversationId: c.conversationId,
+    ...(c.sedeId ? { sedeId: c.sedeId } : {}),
+  };
+}
+
+/** Lo que se dice cuando no hay horas que ofrecer con el modo por profesional. */
+export function textoSinHoras(motivoVacio: string | null, profesionalNombre: string, v: Pick<Vocabulario, "servicio">): string {
+  if (motivoVacio === "profesional_no_apto" && profesionalNombre) {
+    return `${profesionalNombre} no atiende este ${enFrase(v.servicio.uno)}.`;
+  }
+  return "No hay horas con esos criterios.";
+}
+
+/** Una opción de la lista de tipos de cita: «Valoración · 30 min». */
+export function textoServicioDeLista(s: { nombre: string; duracionMinutos: number }): string {
+  return `${s.nombre} · ${s.duracionMinutos} min`;
+}
