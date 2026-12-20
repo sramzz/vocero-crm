@@ -435,6 +435,7 @@ Todas: `limpiarEstado()`, `encenderModo()`.
 | `S6 cancelar con notificar sigue avisando con la plantilla de cancelación` | `cancel` con `notificar: true` (el parámetro de 070) | `aviso.estado === "enviado"`; el `outbox` suma una plantilla `cita_cancelada_${CORRIDA}` al teléfono del paciente |
 | `S6 mover con notificar sigue avisando con la plantilla de reprogramación` | `reschedule` con `notificar: true` | igual, con `cita_reprogramada_${CORRIDA}` |
 | `R5 una cita de prueba no dispara avisos` | cita `is_test` (SQL) cancelada con `aviso: "crm"` por API | el `outbox` no crece |
+| `M6 reasignar una cita de prueba no avisa` | cita `is_test` (SQL) reasignada a Gómez con `aviso: "crm"` por API | `200`, la cita cambia de doctor, el `outbox` no crece, sin `envio_cita` ni pendiente |
 
 Las filas `S7 desde el pendiente se envía el aviso` y `S7 ese pendiente no ofrece enviar otra vez` dependen de la acción `avisar` del pendiente (T54) y `S7 el ajuste de avisos automáticos viaja a las pantallas` de `recursos` en `GET /api/bookings` (T44a): hasta entonces el guion las imprime como `SKIP` (con la tarea que las espera) y no cuentan. Cada paciente de la sección lleva su cita del lunes con Ruiz (08:00 a 17:00) y la del recordatorio, el miércoles 15:00; la clave de un aviso es una por cita, tipo y hora, por eso cada fila usa una cita distinta.
 

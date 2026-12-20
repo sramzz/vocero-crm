@@ -674,6 +674,21 @@ async function seccionAvisos() {
       `${visto(rH)} aviso=${JSON.stringify(rH.json?.aviso)} registros=${envioH}`
     );
 
+    // Reasignar de doctor una cita de prueba: el cambio se hace, pero nadie recibe un aviso.
+    const m = await pacienteConCita(8, LUN, "11:30");
+    await sql`UPDATE booking SET is_test = true WHERE id = ${m.citaId}`;
+    const antesM = (await plantillasEnviadas()).length;
+    const rM = await reasignar(m.citaId, { profesionalId: prof.gomez, aviso: "crm" });
+    const fM = await fila(m.citaId);
+    const envioM = (await sql`SELECT count(*)::int AS n FROM envio_cita WHERE organization_id = ${C.organizationId} AND booking_id = ${m.citaId}`)[0].n;
+    const pendientesM = (await sql`SELECT count(*)::int AS n FROM pendiente_agenda WHERE organization_id = ${C.organizationId} AND booking_id = ${m.citaId}`)[0].n;
+    ok(
+      "M6 reasignar una cita de prueba no avisa",
+      rM.status === 200 && fM?.profesional_id === prof.gomez && (await plantillasEnviadas()).length === antesM &&
+        envioM === 0 && pendientesM === 0 && !rM.json?.pendienteId,
+      `${visto(rM)} doctor=${fM?.profesional_id} aviso=${JSON.stringify(rM.json?.aviso)} registros=${envioM} pendientes=${pendientesM}`
+    );
+
     // -- La dirección de la sede en el recordatorio -----------------------------------------
     // Nada más en la agenda: el barrido mira todas las citas de la organización.
     await limpiarEstado();
