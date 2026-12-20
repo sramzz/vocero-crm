@@ -166,14 +166,25 @@ try {
 
     // 3. M3.4 «escribiendo…», antes de tomar el hilo (al tomarlo, la IA se pausa
     // y la ruta contestaría `ai_paused` sin llamar a Meta).
+    const escribiendo = () =>
+      fetch(`${BASE}/api/bot/typing`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-api-key": process.env.BOT_API_KEY },
+        body: JSON.stringify({ conversationId: conv.id }),
+        signal: AbortSignal.timeout(30000),
+      });
+    // Primero con Meta respondiendo: la primera llamada hace que `next dev` compile la
+    // ruta (unos 2 s), y M3.4 debe medir la espera a Meta, no la compilación.
+    const previa = await escribiendo();
+    const jsonPrevio = await previa.json().catch(() => null);
+    ok(
+      "con Meta respondiendo, «escribiendo…» contesta ok:true",
+      previa.status === 200 && jsonPrevio?.ok === true,
+      `status=${previa.status} ${JSON.stringify(jsonPrevio)}`
+    );
     await colgar([PN]);
     const t = Date.now();
-    const res = await fetch(`${BASE}/api/bot/typing`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-api-key": process.env.BOT_API_KEY },
-      body: JSON.stringify({ conversationId: conv.id }),
-      signal: AbortSignal.timeout(30000),
-    });
+    const res = await escribiendo();
     const json = await res.json().catch(() => null);
     const msEscribiendo = Date.now() - t;
     ok(

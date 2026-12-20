@@ -1,6 +1,6 @@
 # Guion E2E — 072: la bandeja cuando Meta no contesta
 
-> Automatizado en `scripts/e2e-meta-lenta.mjs` (14 comprobaciones). Con la app
+> Automatizado en `scripts/e2e-meta-lenta.mjs` (15 comprobaciones). Con la app
 > viva y el wa-mock encendido:
 > `node --env-file=.env.e2e-072 scripts/e2e-meta-lenta.mjs`. Hace falta
 > Chromium (`PLAYWRIGHT_CHROMIUM_EXECUTABLE`). Se puede repetir sobre la misma
@@ -29,6 +29,9 @@ respuesta se perdió».
 
 ## «Escribiendo…» con Meta colgado (M3.4)
 
+0. Antes, con Meta respondiendo, el bot pide `POST /api/bot/typing`.
+   ✅ Responde 200 `{ ok: true }`. Sirve además para que `next dev` compile la
+   ruta: el paso 1 mide la espera a Meta, no la compilación.
 1. Con el número colgado, y antes de tomar el hilo, el bot pide
    `POST /api/bot/typing`.
    ✅ Responde 200 `{ ok: false, reason: "meta_error" }` en menos de 7 s (el
