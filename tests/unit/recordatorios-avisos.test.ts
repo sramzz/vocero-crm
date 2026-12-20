@@ -102,6 +102,14 @@ vi.mock("@/server/agenda/settings", () => ({
   getSettings: async () => ({ timezone: "America/Bogota" }),
 }));
 
+// 075 — la bandera se simula por prueba; por defecto apagada, así lo de 070 se
+// comprueba igual aunque el entorno traiga PROFESIONALES=on.
+const bandera = vi.hoisted(() => ({ profesionales: false }));
+vi.mock("@/server/agenda/profesionales/flag", async (original) => ({
+  ...(await original<typeof import("@/server/agenda/profesionales/flag")>()),
+  profesionalesEnabled: () => bandera.profesionales,
+}));
+
 import { MOTIVO_DE_ENVIO } from "@/components/bookings/recordatorios-de-cita";
 import { avisarCambioDeCita, disponibilidad, disponibilidadDeAvisos } from "@/server/recordatorios/avisos";
 import { TemplateError } from "@/server/whatsapp/templates";
@@ -154,13 +162,16 @@ const MOVER = { ...CANCELAR, tipo: "reprogramacion" as const, anteriorAt: ANTERI
 const ponerCita = (cambios: Partial<Record<keyof typeof CITA, unknown>>) => {
   base.tablas.booking = [{ ...CITA, ...cambios }];
 };
-const ponerAjustes = (cambios: Partial<Record<keyof typeof AJUSTES, unknown>>) => {
+const ponerAjustes = (
+  cambios: Partial<Record<keyof typeof AJUSTES | "plantillaCambioProfesionalId" | "variablesCambioProfesional", unknown>>
+) => {
   base.tablas.ajustes_recordatorios = [{ ...AJUSTES, ...cambios }];
 };
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, "warn").mockImplementation(() => {});
+  bandera.profesionales = false;
   base.envios = [];
   base.fallos = {};
   base.uniones = [];
@@ -392,5 +403,107 @@ describe("070 A01 cómo se le explica al personal", () => {
     "sin_confirmacion",
   ])("el motivo %s tiene su texto", (motivo) => {
     expect(MOTIVO_DE_ENVIO[motivo]).toMatch(/\S/);
+  });
+});
+
+describe("075 S6 aviso de cambio de profesional", () => {
+  const CAMBIAR = { ...CANCELAR, tipo: "cambio_profesional" as const };
+  const PLANTILLA_CAMBIO = { id: "tpl_cambio", name: "cita_cambio_profesional", status: "approved", body: "{{1}} {{2}} {{3}}" };
+  const ELIGE = "Elige la plantilla en Ajustes → Agenda → Recordatorios";
+
+  const conPlantillaDeCambio = () => {
+    ponerAjustes({ plantillaCambioProfesionalId: "tpl_cambio", variablesCambioProfesional: ["nombre", "hora", "fecha"] });
+    base.tablas.template = [...PLANTILLAS, PLANTILLA_CAMBIO];
+  };
+
+  it("con la bandera apagada, la disponibilidad trae las dos llaves de hoy y nada más, tenga lo que tenga la fila", async () => {
+    conPlantillaDeCambio();
+
+    const avisos = await disponibilidadDeAvisos("org_1", "bk_1");
+
+    expect(Object.keys(avisos).sort()).toEqual(["cancelacion", "reprogramacion"]);
+    expect(avisos).toEqual({
+      cancelacion: { disponible: true, motivo: null },
+      reprogramacion: { disponible: true, motivo: null },
+    });
+  });
+
+  it("075 S6 sin plantilla el aviso de cambio de profesional no está disponible", async () => {
+    bandera.profesionales = true;
+
+    const avisos = await disponibilidadDeAvisos("org_1", "bk_1");
+
+    expect(avisos.cambio_profesional).toEqual({ disponible: false, motivo: ELIGE });
+    // Los otros dos no cambian.
+    expect(avisos.cancelacion).toEqual({ disponible: true, motivo: null });
+    expect(avisos.reprogramacion).toEqual({ disponible: true, motivo: null });
+  });
+
+  it("con la bandera encendida y la plantilla lista, el aviso está disponible", async () => {
+    bandera.profesionales = true;
+    conPlantillaDeCambio();
+
+    expect((await disponibilidadDeAvisos("org_1", "bk_1")).cambio_profesional).toEqual({
+      disponible: true,
+      motivo: null,
+    });
+  });
+
+  it.each([
+    ["pendiente de Meta", () => (base.tablas.template = [...PLANTILLAS, { ...PLANTILLA_CAMBIO, status: "pending" }]),
+      "La plantilla «cita_cambio_profesional» aún no está aprobada por Meta"],
+    ["de una cita del Laboratorio", () => ponerCita({ isTest: true }), "Cita del Laboratorio: no se avisa por WhatsApp"],
+    ["sin conversación", () => ponerCita({ conversationId: null }), "La cita no tiene conversación"],
+    ["de Instagram", () => ponerCita({ canal: "instagram" }), "El paciente no está en WhatsApp"],
+  ])("con la plantilla lista pero la cita %s, no está disponible", async (_caso, preparar, motivo) => {
+    bandera.profesionales = true;
+    conPlantillaDeCambio();
+    preparar();
+
+    expect((await disponibilidadDeAvisos("org_1", "bk_1")).cambio_profesional).toEqual({ disponible: false, motivo });
+  });
+
+  it("encendida y con plantilla, el aviso sale como automático, una sola vez por horario", async () => {
+    bandera.profesionales = true;
+    conPlantillaDeCambio();
+    ponerCita({ status: "agendada" });
+
+    const primero = await avisarCambioDeCita(CAMBIAR);
+    const segundo = await avisarCambioDeCita(CAMBIAR);
+
+    expect(primero).toMatchObject({ estado: "enviado", messageId: "msg_1" });
+    expect(segundo).toMatchObject({ estado: "ya_reclamado", motivo: "ya_avisado" });
+    expect(meta.sendTemplate).toHaveBeenCalledOnce();
+    expect(meta.sendTemplate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: "cv_1",
+        templateId: "tpl_cambio",
+        variables: ["Ana Pérez", "10:00 a. m.", "viernes 11 de diciembre"],
+        origin: "automatico",
+      })
+    );
+    expect(base.envios).toEqual([
+      expect.objectContaining({ tipo: "cambio_profesional", minutosAntes: 0, horario: HORARIO, estado: "enviado" }),
+    ]);
+  });
+
+  it("con la bandera apagada no sale: la plantilla ni existe, queda anotado y no llega a Meta", async () => {
+    conPlantillaDeCambio();
+
+    await expect(avisarCambioDeCita(CAMBIAR)).resolves.toMatchObject({
+      estado: "omitido",
+      motivo: "plantilla_no_lista",
+    });
+    expect(meta.sendTemplate).not.toHaveBeenCalled();
+  });
+
+  it("de una cita del Laboratorio ni se reclama, encendida o no", async () => {
+    bandera.profesionales = true;
+    conPlantillaDeCambio();
+    ponerCita({ isTest: true });
+
+    await expect(avisarCambioDeCita(CAMBIAR)).resolves.toMatchObject({ estado: "omitido", motivo: "cita_de_prueba" });
+    expect(base.envios).toEqual([]);
+    expect(meta.sendTemplate).not.toHaveBeenCalled();
   });
 });
