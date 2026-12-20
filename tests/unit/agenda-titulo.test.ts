@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { toListItem } from "@/server/agenda/queries";
 import { sedeDelTitulo, tituloDeCita } from "@/server/agenda/titulo";
 
 /** 070 — El título de la cita, en Citas y en el evento de Calendar. */
@@ -121,5 +122,98 @@ describe("075 — el título lleva servicio, profesional y sala", () => {
 
   it("el título escrito a mano que ya nombra la sede no la repite, y los sufijos nuevos sí van", () => {
     expect(titulo({ ...nuevo, titulo: "Control norte" })).toBe("Control norte · Dra. Ruiz · Consultorio 1");
+  });
+});
+
+/* ───────────────────────── T32b · la cita se lee con sus recursos ───────────────────────── */
+
+type Fila = Parameters<typeof toListItem>[0];
+
+/** Una fila como la deja `baseQuery`: la cita, su contacto y lo que los `leftJoin` encuentren. */
+function fila(over: Partial<Fila> = {}, cita: Record<string, unknown> = {}): Fila {
+  return {
+    booking: {
+      id: "bk_1", organizationId: "org_1", kind: "session", status: "agendada", source: "manual",
+      scheduledAt: new Date("2026-12-21T15:00:00.000Z"), durationMinutes: 60, conversationId: "cv_1",
+      connector: "enlace-fijo", meetingLink: null, linkPending: false, linkNeedsDelivery: false,
+      incluyeGoogleMeet: null, titulo: null, ubicacion: null, calendarSyncPending: false,
+      isTest: false, notes: null, limpiezaMinutos: 0,
+      ...cita,
+    },
+    contactId: "ct_1", contactName: "Marta G.",
+    sede: { id: "sd_poblado", nombre: "Poblado" },
+    envio: null, channel: null, estadoGoogle: null,
+    profesional: null, sala: null, servicio: null,
+    ...over,
+  } as unknown as Fila;
+}
+
+describe("075 T32b — toListItem devuelve profesional, sala, servicio y limpieza", () => {
+  it("una cita con recursos los trae con sus ids y nombres, y el título los lleva", () => {
+    const item = toListItem(
+      fila(
+        {
+          profesional: { id: "pr_ruiz", nombre: "Dra. Ruiz", activo: true },
+          sala: { id: "sl_c1", nombre: "Consultorio 1" },
+          servicio: { id: "sv_val", nombre: "Valoración" },
+        },
+        { limpiezaMinutos: 10 }
+      ),
+      "America/Bogota",
+      false
+    );
+    expect(item.profesional).toEqual({ id: "pr_ruiz", nombre: "Dra. Ruiz", activo: true });
+    expect(item.sala).toEqual({ id: "sl_c1", nombre: "Consultorio 1" });
+    expect(item.servicio).toEqual({ id: "sv_val", nombre: "Valoración" });
+    expect(item.limpiezaMinutos).toBe(10);
+    expect(item.tituloMostrado).toBe("Valoración — Marta G. · Dra. Ruiz · Consultorio 1");
+    // La hora sigue saliendo en la zona del negocio.
+    expect(item).toMatchObject({ date: "21 dic 2026", time: "10:00", durationMinutes: 60 });
+  });
+
+  it("un profesional que ya no atiende sale con activo: false", () => {
+    const item = toListItem(
+      fila({ profesional: { id: "pr_ruiz", nombre: "Dra. Ruiz", activo: false } }),
+      "America/Bogota",
+      false
+    );
+    expect(item.profesional).toEqual({ id: "pr_ruiz", nombre: "Dra. Ruiz", activo: false });
+  });
+
+  it("una cita de antes (sin profesional) se lee igual que antes, con los tres campos en null", () => {
+    const item = toListItem(fila(), "America/Bogota", true);
+    expect(item.profesional).toBeNull();
+    expect(item.sala).toBeNull();
+    expect(item.servicio).toBeNull();
+    expect(item.limpiezaMinutos).toBe(0);
+    expect(item.tituloMostrado).toBe("Cita — Marta G. · Poblado");
+    expect(item.sedeEnTitulo).toBe("Poblado");
+  });
+
+  it("una fila sin las llaves nuevas (consultas viejas) también sale con null", () => {
+    const vieja = fila();
+    delete (vieja as Partial<Fila>).profesional;
+    delete (vieja as Partial<Fila>).sala;
+    delete (vieja as Partial<Fila>).servicio;
+    const item = toListItem(vieja, "America/Bogota", false);
+    expect([item.profesional, item.sala, item.servicio]).toEqual([null, null, null]);
+  });
+
+  it("puedoGestionar sigue en false hasta la T39", () => {
+    expect(toListItem(fila(), "America/Bogota", false).puedoGestionar).toBe(false);
+  });
+
+  it("un bloqueo con profesional (una ausencia) no trae servicio ni nombra al contacto", () => {
+    const item = toListItem(
+      fila(
+        { contactId: null, contactName: null, profesional: { id: "pr_ruiz", nombre: "Dra. Ruiz", activo: true } },
+        { kind: "block", contactId: null, notes: "Congreso" }
+      ),
+      "America/Bogota",
+      false
+    );
+    expect(item.contact).toBeNull();
+    expect(item.servicio).toBeNull();
+    expect(item.profesional?.nombre).toBe("Dra. Ruiz");
   });
 });

@@ -831,24 +831,41 @@ async function deliverMeeting(
   }
 }
 
-/** 070 — El evento se llama igual que la cita en Citas, con la sede de la cita. */
+/**
+ * 070 — El evento se llama igual que la cita en Citas, con la sede de la cita.
+ * 075 — y con su servicio, su profesional y su sala (cada uno solo si la cita
+ * lo tiene: las de antes y las del modo apagado salen como siempre).
+ */
 async function tituloDelEvento(booking: BookingRow, contactName: string): Promise<string> {
-  const { sede } = schema;
-  const [activas, [propia]] = await Promise.all([
-    sedesActivas(booking.organizationId),
-    booking.sedeId
-      ? getDb()
-          .select({ nombre: sede.nombre })
-          .from(sede)
-          .where(scoped(sede.organizationId, booking.organizationId, eq(sede.id, booking.sedeId)))
-          .limit(1)
-      : [],
+  const { sede, profesional, sala, servicio } = schema;
+  const org = booking.organizationId;
+  const nombreDe = async (
+    id: string | null,
+    tabla: typeof sede | typeof profesional | typeof sala | typeof servicio
+  ): Promise<string | null> => {
+    if (!id) return null;
+    const [fila] = await getDb()
+      .select({ nombre: tabla.nombre })
+      .from(tabla)
+      .where(scoped(tabla.organizationId, org, eq(tabla.id, id)))
+      .limit(1);
+    return fila?.nombre ?? null;
+  };
+  const [activas, sedeNombre, profesionalNombre, salaNombre, servicioNombre] = await Promise.all([
+    sedesActivas(org),
+    nombreDe(booking.sedeId, sede),
+    nombreDe(booking.profesionalId ?? null, profesional),
+    nombreDe(booking.salaId ?? null, sala),
+    nombreDe(booking.servicioId ?? null, servicio),
   ]);
   return tituloDeCita({
     titulo: booking.titulo,
     contactName,
-    sedeNombre: propia?.nombre ?? null,
+    sedeNombre,
     mostrarSede: activas.length > 1,
+    servicioNombre,
+    profesionalNombre,
+    salaNombre,
   });
 }
 

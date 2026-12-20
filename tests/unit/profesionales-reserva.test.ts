@@ -24,6 +24,8 @@ const h = vi.hoisted(() => ({
   huecoDeHoy: null as unknown,
   llamadasHoy: { findSlot: 0, computeAvailability: 0 },
   creaciones: 0,
+  /** El título (`topic`) con que se creó cada evento en el conector. */
+  temas: [] as string[],
   /** Los valores que cada `where` de la base simulada comparó (para saber QUÉ id se consultó). */
   consultados: [] as unknown[],
 }));
@@ -71,8 +73,9 @@ vi.mock("@/server/agenda/availability", () => ({
 }));
 vi.mock("@/server/agenda/connectors", () => ({
   bindConnector: async () => ({
-    createMeeting: async () => {
+    createMeeting: async (datos: { topic: string }) => {
       h.creaciones++;
+      h.temas.push(datos.topic);
       return { externalId: null, joinUrl: null };
     },
   }),
@@ -171,6 +174,7 @@ beforeEach(() => {
   h.huecoDeHoy = { startUtc: SLOT, endUtc: "2026-12-21T15:30:00.000Z", label: "lun 21 dic, 10:00" };
   h.llamadasHoy = { findSlot: 0, computeAvailability: 0 };
   h.creaciones = 0;
+  h.temas = [];
   h.consultados = [];
   falsa.con(schema.servicio, [servicioValoracion]);
   falsa.con(schema.sala, [{ limpiezaMinutos: null }]);
@@ -500,6 +504,21 @@ describe("createSessionBooking — el modo por profesional", () => {
   it("una cita real sí llega al conector, con la misma fila", async () => {
     await agendar();
     expect(h.creaciones).toBe(1);
+  });
+
+  it("el evento del conector se llama como la cita: servicio, profesional y sala", async () => {
+    falsa.con(schema.profesional, [{ id: "pr_ruiz", nombre: "Dra. Ruiz", orden: 1, activo: true }]);
+    falsa.con(schema.sala, [{ nombre: "Consultorio 1", limpiezaMinutos: null }]);
+    falsa.con(schema.servicio, [{ ...servicioValoracion }]);
+    falsa.con(schema.sede, [{ nombre: "Poblado" }]);
+    await agendar();
+    expect(h.temas).toEqual(["Valoración — Ana · Dra. Ruiz · Consultorio 1"]);
+  });
+
+  it("con el modo apagado el evento se llama «Cita — nombre», como siempre", async () => {
+    h.ajustes = { ...ajustes, agendarPorProfesional: false };
+    await agendar();
+    expect(h.temas).toEqual(["Cita — Ana"]);
   });
 });
 

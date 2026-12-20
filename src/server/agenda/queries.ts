@@ -47,6 +47,14 @@ export type BookingListItem = {
   sedeEnTitulo: string | null;
   /** 070 — hay más de una sede activa: solo entonces tiene sentido nombrarla. */
   variasSedes: boolean;
+  /** 075 — `activo: false` ⇒ ya no atiende: la cita espera a que la pasen o la cancelen. */
+  profesional: { id: string; nombre: string; activo: boolean } | null;
+  sala: { id: string; nombre: string } | null;
+  servicio: { id: string; nombre: string } | null;
+  /** 075 — minutos de limpieza de la sala tras la cita (0 en una cita de antes). */
+  limpiezaMinutos: number;
+  /** 075 — el actor puede mover, reasignar y cancelar esta cita (llega con la T39: por ahora `false`). */
+  puedoGestionar: boolean;
   linkDelivery?: {
     messageId: string | null;
     author: string | null;
@@ -82,6 +90,10 @@ type Row = {
   contactId: string | null;
   contactName: string | null;
   sede: { id: string; nombre: string } | null;
+  /** 075 — lo que el `leftJoin` encuentra; las filas de antes no lo traen. */
+  profesional?: { id: string; nombre: string; activo: boolean } | null;
+  sala?: { id: string; nombre: string } | null;
+  servicio?: { id: string; nombre: string } | null;
   envio: {
     id: string | null;
     status: typeof schema.message.$inferSelect["status"] | null;
@@ -93,7 +105,7 @@ type Row = {
 };
 
 function baseQuery(actor: SessionContext) {
-  const { booking, contact, conversation, message, user, googleCredentials, sede } = schema;
+  const { booking, contact, conversation, message, user, googleCredentials, sede, profesional, sala, servicio } = schema;
   const mensajeVisible = actor.politica["tramo.leer"] === "organizacion"
     ? sql`true` : tramoVisible(actor, message.tramoId);
   return getDb()
@@ -102,6 +114,9 @@ function baseQuery(actor: SessionContext) {
       contactId: contact.id,
       contactName: contact.name,
       sede: { id: sede.id, nombre: sede.nombre },
+      profesional: { id: profesional.id, nombre: profesional.nombre, activo: profesional.activo },
+      sala: { id: sala.id, nombre: sala.nombre },
+      servicio: { id: servicio.id, nombre: servicio.nombre },
       envio: {
         id: sql<string | null>`case when ${mensajeVisible} then ${message.id} end`,
         status: message.status,
@@ -115,6 +130,9 @@ function baseQuery(actor: SessionContext) {
     .from(booking)
     .leftJoin(contact, and(eq(booking.contactId, contact.id), eq(booking.organizationId, contact.organizationId)))
     .leftJoin(sede, and(eq(booking.sedeId, sede.id), eq(booking.organizationId, sede.organizationId)))
+    .leftJoin(profesional, and(eq(booking.profesionalId, profesional.id), eq(booking.organizationId, profesional.organizationId)))
+    .leftJoin(sala, and(eq(booking.salaId, sala.id), eq(booking.organizationId, sala.organizationId)))
+    .leftJoin(servicio, and(eq(booking.servicioId, servicio.id), eq(booking.organizationId, servicio.organizationId)))
     .leftJoin(conversation, and(eq(booking.conversationId, conversation.id), eq(booking.organizationId, conversation.organizationId)))
     .leftJoin(message, and(eq(booking.linkMessageId, message.id), eq(booking.organizationId, message.organizationId),
       eq(booking.conversationId, message.conversationId)))
@@ -217,7 +235,7 @@ export async function listBookingsInRange(
   };
 }
 
-function toListItem(r: Row, timezone: string, mostrarSede: boolean): BookingListItem {
+export function toListItem(r: Row, timezone: string, mostrarSede: boolean): BookingListItem {
   const scheduledAtUtc = r.booking.scheduledAt.toISOString();
   const parts = partsInTz(scheduledAtUtc, timezone);
   const titulo = {
@@ -225,6 +243,9 @@ function toListItem(r: Row, timezone: string, mostrarSede: boolean): BookingList
     contactName: r.contactName,
     sedeNombre: r.sede?.nombre ?? null,
     mostrarSede,
+    servicioNombre: r.servicio?.nombre ?? null,
+    profesionalNombre: r.profesional?.nombre ?? null,
+    salaNombre: r.sala?.nombre ?? null,
   };
   return {
     id: r.booking.id,
@@ -250,6 +271,11 @@ function toListItem(r: Row, timezone: string, mostrarSede: boolean): BookingList
     tituloMostrado: tituloDeCita(titulo),
     sedeEnTitulo: sedeDelTitulo(titulo),
     variasSedes: mostrarSede,
+    profesional: r.profesional ?? null,
+    sala: r.sala ?? null,
+    servicio: r.servicio ?? null,
+    limpiezaMinutos: r.booking.limpiezaMinutos ?? 0,
+    puedoGestionar: false,
     linkDelivery: r.envio?.status ? { messageId: r.envio.id, author: r.envio.author, status: r.envio.status,
       hasReceipts: r.channel ? capabilitiesFor(r.channel).deliveryReceipts : true } : null,
     reconnectGoogle: r.booking.connector === "google" &&
