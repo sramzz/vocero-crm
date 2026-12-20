@@ -1129,7 +1129,40 @@ cargados por los guiones con `prepararBase()` y compañía
 
 ## Fase 3 · Disponibilidad del doctor [D1–D4, S1–S3] — hito H2
 
-- [ ] **T18** [D1, D2, D4] · Franjas: reglas puras. *Necesita: T02*
+> **Construido el 20 de diciembre (T18–T21). Lo que deben saber las tareas
+> siguientes (T22, T53, T54, T62, T68, T69):**
+>
+> - **`src/server/agenda/profesionales/horario-http.ts`** (nuevo, compartido
+>   por las rutas de franjas y de ausencias): busca al profesional, valida
+>   sedes y servicios y traduce `ResultadoPropuesta` a HTTP.
+> - **`solicitudes.ts` exporta además** `simularCambio` (lo usa `?simular=1`)
+>   y `resumenDePropuesta`; `crearPendiente` acepta un `tx` opcional y
+>   `pendientes.ts` exporta `avisarPendientes`, para guardar la solicitud y
+>   sus pendientes en una sola transacción y publicar al confirmar.
+> - **`PUT …/franjas` devuelve en el 200 `{ estado, fueraDelHorarioDelNegocio }`**
+>   (lo pide la fila D4 de e2e.md).
+> - **Límites elegidos, cada uno con su prueba**: dos bloques pegados
+>   (08–12 y 12–14) no se cruzan; una cita «cabe» si la franja la contiene
+>   entera, con los dos extremos incluidos; una ausencia que termina justo
+>   cuando empieza la cita no la afecta; una ausencia dura como mucho 31
+>   días y no puede haber pasado entera; `{día}` va en minúscula.
+> - **Quién ve los pendientes**: uno sin sede, solo quien alcanza toda la
+>   organización; uno que el actor no ve responde «no encontrado». El evento
+>   `agenda.pendientes` se decide por política (`sedes.leer` o
+>   `agenda.operar`), antes del atajo de `tramo.leer`.
+> - **Provisional hasta T53/T54**: `solicitudPendienteDe` devuelve
+>   `puedoAprobar` y `puedoRetirar` en `false`; `avisoDisponible`,
+>   `citasSinProfesional` y `citasDeInactivos` valen `false` / `0`;
+>   `PATCH avisar` en pendientes responde 422 `invalid_body`.
+> - **Orden real de los commits de T20**: T20b, T20a, T20c (el tipo del
+>   evento tenía que existir antes que quien lo publica).
+> - **Guiones viejos reparados**: esta rama ya trae, unidos desde
+>   `072-robustez-post-070`, los arreglos de `e2e-selftest`, `e2e-bajas`,
+>   `e2e-imagenes` y `e2e-arrastrar-imagen`. La línea base de `selftest` y
+>   `bajas` que tomó Q01 (con fallos) ya no vale: ahora los dos salen en
+>   verde (`298/298` y `166/166`).
+
+- [x] **T18** [D1, D2, D4] · Franjas: reglas puras. *Necesita: T02*
   - **Entrega** · archivos: `src/server/agenda/profesionales/franjas.ts`, `tests/unit/profesionales-franjas.test.ts` · commit `feat(075): reglas puras de las franjas`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 D1 dos franjas del mismo día no se cruzan` (T18, `tests/unit/profesionales-franjas.test.ts`); `075 D2 la intersección de servicios descarta la franja vacía` (T18, `tests/unit/profesionales-franjas.test.ts`); `075 S3 con solicitud solo se ofrece lo que queda en las dos` (T18, `tests/unit/profesionales-franjas.test.ts`).
   - **Qué hacer**: en `src/server/agenda/profesionales/franjas.ts`:
@@ -1153,7 +1186,7 @@ cargados por los guiones con `prepararBase()` y compañía
     descarta; `fueraDelHorario` con negocio 08–18 y franja 07–09 → 07–08.
   - **Hecho cuando**: ninguna función toca la base.
 
-- [ ] **T19** [S2] · Citas afectadas por un cambio (pura). *Necesita: T02*
+- [x] **T19** [S2] · Citas afectadas por un cambio (pura). *Necesita: T02*
   - **Entrega** · archivos: `src/server/agenda/profesionales/solicitudes.ts`, `tests/unit/profesionales-afectadas.test.ts` · commit `feat(075): citas afectadas por un cambio de horario`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 S2 una cita fuera de la franja propuesta queda afectada` (T19, `tests/unit/profesionales-afectadas.test.ts`).
   - **Qué hacer**: en `src/server/agenda/profesionales/solicitudes.ts`, el
@@ -1172,11 +1205,11 @@ cargados por los guiones con `prepararBase()` y compañía
     → no.
   - **Hecho cuando**: la función no usa `new Date()` sin argumento.
 
-- [ ] **T20** [S5] · Pendientes: servidor, evento y rutas. *Necesita: T06*
+- [x] **T20** [S5] · Pendientes: servidor, evento y rutas. *Necesita: T06*
   - **Entrega**, en 3 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T20a** · paso 1 · `src/server/agenda/profesionales/pendientes.ts`, `src/lib/agenda-profesionales.ts`, `tests/unit/profesionales-pendientes.test.ts` · prueba: quién ve qué (operador, supervisor, `profesional`); `resolverPendiente` → `no_resoluble` · commit `feat(075): pendientes de la agenda, servidor`
-    - [ ] **T20b** · pasos 2–4 · `src/server/events/bus.ts`, `src/server/events/visibilidad.ts`, `src/components/use-events.ts` · prueba: en `tests/unit/profesionales-pendientes.test.ts`, `eventoVisible` con el tipo nuevo (cuarto archivo tocado: es una prueba) · commit `feat(075): evento agenda.pendientes`
-    - [ ] **T20c** · paso 5 · `src/app/api/agenda/pendientes/route.ts`, `src/app/api/agenda/pendientes/cuenta/route.ts`, `src/app/api/agenda/pendientes/[id]/route.ts` · prueba: en `tests/unit/profesionales-pendientes.test.ts`: `PATCH { accion: "resolver" }` sobre un `solicitud_cambio` → 422; `avisar` → 422 (hasta T54) · commit `feat(075): rutas de pendientes`
+    - [x] **T20a** · paso 1 · `src/server/agenda/profesionales/pendientes.ts`, `src/lib/agenda-profesionales.ts`, `tests/unit/profesionales-pendientes.test.ts` · prueba: quién ve qué (operador, supervisor, `profesional`); `resolverPendiente` → `no_resoluble` · commit `feat(075): pendientes de la agenda, servidor`
+    - [x] **T20b** · pasos 2–4 · `src/server/events/bus.ts`, `src/server/events/visibilidad.ts`, `src/components/use-events.ts` · prueba: en `tests/unit/profesionales-pendientes.test.ts`, `eventoVisible` con el tipo nuevo (cuarto archivo tocado: es una prueba) · commit `feat(075): evento agenda.pendientes`
+    - [x] **T20c** · paso 5 · `src/app/api/agenda/pendientes/route.ts`, `src/app/api/agenda/pendientes/cuenta/route.ts`, `src/app/api/agenda/pendientes/[id]/route.ts` · prueba: en `tests/unit/profesionales-pendientes.test.ts`: `PATCH { accion: "resolver" }` sobre un `solicitud_cambio` → 422; `avisar` → 422 (hasta T54) · commit `feat(075): rutas de pendientes`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 S5 el operador ve solo los avisos de su sede` (T20a, `tests/unit/profesionales-pendientes.test.ts`).
   - **Qué hacer**
     1. `src/server/agenda/profesionales/pendientes.ts`: `crearPendiente`,
@@ -1210,12 +1243,12 @@ cargados por los guiones con `prepararBase()` y compañía
     `null` para `profesional`.
   - **Hecho cuando**: cada escritura publica `agenda.pendientes`.
 
-- [ ] **T21** [D1–D3, S1–S3] · Proponer un cambio; rutas de horario y ausencias. *Necesita: T18, T19, T20*
+- [x] **T21** [D1–D3, S1–S3] · Proponer un cambio; rutas de horario y ausencias. *Necesita: T18, T19, T20*
   - **Entrega**, en 4 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T21a** · pasos 1 y 2 · `src/server/agenda/profesionales/franjas.ts`, `src/server/agenda/service.ts`, `tests/unit/profesionales-proponer.test.ts` · prueba: `createBlock` con `profesionalId` escribe la fila; `23P01` → `slot_taken` (`isExclusionViolation`) · commit `feat(075): leer y reemplazar franjas; ausencias como bloqueos`
-    - [ ] **T21b** · paso 3 · `src/server/agenda/profesionales/solicitudes.ts`, `src/lib/agenda-profesionales.ts`, `tests/unit/profesionales-proponer.test.ts` · prueba: `resumenDePropuesta` (tres casos); `aplicado`; `pendiente` con su pendiente; `ya_hay_solicitud`; `cambio_aplicado` como `"propio"` · commit `feat(075): proponer un cambio de horario`
-    - [ ] **T21c** · pasos 4 y 5, ruta de franjas · `src/app/api/agenda/profesionales/[id]/franjas/route.ts`, `tests/unit/profesionales-proponer.test.ts` · prueba: `?simular=1` no escribe; `sedeId` inactiva → 422 `franjas_invalidas` · commit `feat(075): rutas del horario de un profesional`
-    - [ ] **T21d** · paso 4, rutas de ausencias · `src/app/api/agenda/ausencias/route.ts`, `src/app/api/agenda/ausencias/[id]/route.ts`, `tests/unit/profesionales-proponer.test.ts` · prueba: `hastaUtc <= desdeUtc` → 422 `rango_invalido`; `DELETE` de una cita que no es `block` → 404 · commit `feat(075): rutas de ausencias`
+    - [x] **T21a** · pasos 1 y 2 · `src/server/agenda/profesionales/franjas.ts`, `src/server/agenda/service.ts`, `tests/unit/profesionales-proponer.test.ts` · prueba: `createBlock` con `profesionalId` escribe la fila; `23P01` → `slot_taken` (`isExclusionViolation`) · commit `feat(075): leer y reemplazar franjas; ausencias como bloqueos`
+    - [x] **T21b** · paso 3 · `src/server/agenda/profesionales/solicitudes.ts`, `src/lib/agenda-profesionales.ts`, `tests/unit/profesionales-proponer.test.ts` · prueba: `resumenDePropuesta` (tres casos); `aplicado`; `pendiente` con su pendiente; `ya_hay_solicitud`; `cambio_aplicado` como `"propio"` · commit `feat(075): proponer un cambio de horario`
+    - [x] **T21c** · pasos 4 y 5, ruta de franjas · `src/app/api/agenda/profesionales/[id]/franjas/route.ts`, `tests/unit/profesionales-proponer.test.ts` · prueba: `?simular=1` no escribe; `sedeId` inactiva → 422 `franjas_invalidas` · commit `feat(075): rutas del horario de un profesional`
+    - [x] **T21d** · paso 4, rutas de ausencias · `src/app/api/agenda/ausencias/route.ts`, `src/app/api/agenda/ausencias/[id]/route.ts`, `tests/unit/profesionales-proponer.test.ts` · prueba: `hastaUtc <= desdeUtc` → 422 `rango_invalido`; `DELETE` de una cita que no es `block` → 404 · commit `feat(075): rutas de ausencias`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 S1 un cambio propio sin citas crea cambio_aplicado` (T21b, `tests/unit/profesionales-proponer.test.ts`); `075 S2 un cambio con citas afectadas queda pendiente` (T21b, `tests/unit/profesionales-proponer.test.ts`); `075 AO4 una propuesta con afectadas no cambia las franjas` (T21b, `tests/unit/profesionales-proponer.test.ts`).
   - **Qué hacer**
     1. En `franjas.ts`: `leerFranjas(organizationId, profesionalId): Promise<FranjaDto[]>`
