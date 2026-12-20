@@ -22,6 +22,9 @@ import { cn } from "@/lib/utils";
 
 type Formulario = { modo: "crear" } | { modo: "editar"; profesional: ProfesionalDto } | null;
 
+/** Una baja que el servidor frenó porque quedan citas por venir (`409 con_citas`). */
+type BajaConCitas = { profesional: ProfesionalDto; citas: number };
+
 function FormularioProfesional({
   profesional,
   existente,
@@ -209,6 +212,10 @@ export function ProfesionalesClient() {
   const [especialidades, setEspecialidades] = useState<EspecialidadDto[]>([]);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [formulario, setFormulario] = useState<Formulario>(null);
+  const [errorAccion, setErrorAccion] = useState<string | null>(null);
+  const [cambiando, setCambiando] = useState<string | null>(null);
+  const [baja, setBaja] = useState<BajaConCitas | null>(null);
+  const [errorBaja, setErrorBaja] = useState<string | null>(null);
 
   const cargar = useCallback(async () => {
     const [profesionales, especialidadesR] = await Promise.all([
@@ -225,6 +232,33 @@ export function ProfesionalesClient() {
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  /** Desactiva o activa. `confirmar` repite la baja que pidió confirmación. */
+  async function cambiarEstado(p: ProfesionalDto, activo: boolean, confirmar = false) {
+    setCambiando(p.id);
+    setErrorAccion(null);
+    setErrorBaja(null);
+    const r = await pedir(
+      `/api/agenda/profesionales/${encodeURIComponent(p.id)}`,
+      "PATCH",
+      { activo, ...(confirmar ? { confirmarConCitas: true } : {}) },
+      activo ? "No se pudo activar" : "No se pudo desactivar"
+    );
+    setCambiando(null);
+    if (r.ok) {
+      setBaja(null);
+      await cargar();
+      return;
+    }
+    if (!activo && !confirmar && r.status === 409 && r.code === "con_citas") {
+      const citas = Number(r.json?.citas);
+      setBaja({ profesional: p, citas: Number.isFinite(citas) ? citas : 0 });
+      return;
+    }
+    // Con el diálogo abierto el error se ve ahí; si no, sobre la lista.
+    if (confirmar) setErrorBaja(r.message);
+    else setErrorAccion(r.message);
+  }
 
   const botonAgregar = (
     <Button type="button" onClick={() => setFormulario({ modo: "crear" })}>
@@ -303,6 +337,15 @@ export function ProfesionalesClient() {
                     >
                       Horario
                     </Link>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={cambiando === p.id}
+                      onClick={() => void cambiarEstado(p, !p.activo)}
+                    >
+                      {p.activo ? "Desactivar" : "Activar"}
+                    </Button>
                   </span>
                 </td>
               </tr>
@@ -324,7 +367,44 @@ export function ProfesionalesClient() {
           {errorCarga}
         </p>
       )}
+      {errorAccion && (
+        <p role="alert" className="text-sm text-destructive">
+          {errorAccion}
+        </p>
+      )}
       {cuerpo()}
+
+      <Dialogo
+        abierto={baja !== null}
+        nombre={baja ? `Desactivar ${baja.profesional.nombre}` : "Desactivar"}
+        onCerrar={() => setBaja(null)}
+      >
+        {baja && (
+          <div className="space-y-4">
+            <p className="text-sm">
+              {`${baja.profesional.nombre} tiene ${baja.citas} ${baja.citas === 1 ? "cita" : "citas"} por venir. Deja de ofrecerse desde ya. Sus citas siguen en pie hasta que las pases a otro ${enFrase(profesional.uno)} o las canceles: las verás en Citas → Pendientes.`}
+            </p>
+            {errorBaja && (
+              <p role="alert" className="text-sm text-destructive">
+                {errorBaja}
+              </p>
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="ghost" disabled={cambiando !== null} onClick={() => setBaja(null)}>
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={cambiando !== null}
+                onClick={() => void cambiarEstado(baja.profesional, false, true)}
+              >
+                {cambiando !== null ? "Desactivando…" : "Desactivar de todos modos"}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialogo>
 
       <Dialogo
         abierto={formulario !== null}
