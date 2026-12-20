@@ -6,7 +6,9 @@ import { listBookings, listBookingsInRange } from "@/server/agenda/queries";
 import { getSettings } from "@/server/agenda/settings";
 import { recursosParaCalendario } from "@/server/agenda/profesionales/contexto";
 import { modoProfesional } from "@/server/agenda/profesionales/modo";
-import { createBlock, createSessionBooking } from "@/server/agenda/service";
+import { puedeConfigurarSede } from "@/server/agenda/profesionales/acceso";
+import { obtenerSala } from "@/server/agenda/profesionales/salas";
+import { BookingError, createBlock, createSessionBooking } from "@/server/agenda/service";
 import { camposCitaShape } from "@/server/agenda/modalidad";
 import { bookingErrorResponse, bookingPayload } from "@/server/agenda/http";
 import {
@@ -83,6 +85,11 @@ const postSchema = z.discriminatedUnion("kind", [
     startUtc: z.string().min(1),
     durationMinutes: z.number().int().min(5).max(600),
     notes: z.string().nullish(),
+    /**
+     * 075 — sala fuera de servicio. Solo cuenta con el modo por profesional
+     * encendido (la bandera Y el interruptor); si no, se ignora.
+     */
+    salaId: z.string().min(1).nullish(),
   }),
 ]);
 
@@ -103,6 +110,35 @@ export const POST = withAuth(async (session, req: Request) => {
 
   try {
     if (body.data.kind === "block") {
+      const salaId = body.data.salaId ?? null;
+      // 075: con `salaId` el permiso es el de la sede de esa sala (el
+      // supervisor bloquea la suya); sin él —o con el modo apagado, que lo
+      // ignora— sigue siendo solo el propietario, como siempre.
+      if (salaId && (await modoProfesional(session.organizationId))) {
+        const sala = await obtenerSala(session.organizationId, salaId);
+        if (!sala) return apiError(404, "not_found", "La sala no existe");
+        if (!(await puedeConfigurarSede(session, sala.sedeId))) {
+          return apiError(403, "forbidden", "No puedes bloquear una sala de otra sede");
+        }
+        if (!sala.activa) return apiError(422, "invalid_body", "Esa sala ya no está activa.");
+        try {
+          const block = await createBlock({
+            organizationId: session.organizationId,
+            startUtc: body.data.startUtc,
+            durationMinutes: body.data.durationMinutes,
+            notes: body.data.notes ?? null,
+            salaId,
+          });
+          return Response.json({ booking: { id: block.id } }, { status: 201 });
+        } catch (err) {
+          if (err instanceof BookingError && err.code === "slot_taken") {
+            return bookingErrorResponse(
+              new BookingError("slot_taken", "Hay citas en esa sala a esa hora. Muévelas primero.")
+            );
+          }
+          throw err;
+        }
+      }
       if (session.role !== "owner") {
         return apiError(403, "forbidden", "Solo el propietario puede crear bloqueos globales");
       }

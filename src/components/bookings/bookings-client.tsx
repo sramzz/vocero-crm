@@ -102,6 +102,10 @@ export function BookingsClient({
   weeklyHours: WeeklyHours;
   /** 075 — el modo por profesional corre (la bandera y el interruptor): Citas abre en Día. */
   modoProfesional?: boolean;
+  /** 075 — quien bloquea «Toda la agenda» (T48b). */
+  esPropietario?: boolean;
+  /** 075 — las sedes donde puede bloquear una sala (T48b); solo se calcula con el modo encendido. */
+  sedesQueConfigura?: "todas" | string[];
 }) {
   const vocabulario = useVocabulario();
   // La vista se resuelve al montar (URL › última usada › tamaño de pantalla):

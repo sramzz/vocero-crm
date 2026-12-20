@@ -4,6 +4,7 @@ import { getSessionOrNull } from "@/lib/auth/session";
 import { clampListTo, isCalendarView, isIsoDate } from "@/lib/time/calendar";
 import { todayInTz } from "@/lib/time/slots";
 import { agendaEnabled } from "@/server/agenda/flag";
+import { sedesConCapacidad } from "@/server/agenda/profesionales/acceso";
 import { modoProfesional } from "@/server/agenda/profesionales/modo";
 import { getSettings } from "@/server/agenda/settings";
 
@@ -40,6 +41,13 @@ export default async function BookingsPage({
         ? params.fecha
         : todayInTz(new Date(), settings.timezone);
 
+  // 075 — quién puede bloquear qué: solo se consulta con el modo encendido; con
+  // el modo apagado, «Bloquear horario» es el de siempre (el servidor responde).
+  const porProfesional = await modoProfesional(session.organizationId, settings);
+  const sedesQueConfigura = porProfesional
+    ? await sedesConCapacidad(session, "agenda.configurar")
+    : [];
+
   return (
     <BookingsClient
       initialView={view}
@@ -51,7 +59,9 @@ export default async function BookingsPage({
       }
       timezone={settings.timezone}
       weeklyHours={settings.weeklyHours}
-      modoProfesional={await modoProfesional(session.organizationId, settings)}
+      modoProfesional={porProfesional}
+      esPropietario={session.role === "owner"}
+      sedesQueConfigura={sedesQueConfigura}
     />
   );
 }
