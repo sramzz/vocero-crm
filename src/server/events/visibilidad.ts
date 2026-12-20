@@ -28,6 +28,12 @@ export async function eventoVisible(actor: SessionContext, evento: SseEvent): Pr
   if (evento.type === "access.changed") {
     return evento.memberId === actor.memberId ? evento : null;
   }
+  // 075 — los pendientes de la agenda los ve quien lee sedes o puede operar la
+  // agenda (cualquier alcance). Va antes del atajo de abajo: leer todos los
+  // tramos no es motivo para enterarse de ellos.
+  if (evento.type === "agenda.pendientes") {
+    return actor.politica["sedes.leer"] || actor.politica["agenda.operar"] ? evento : null;
+  }
   if (actor.politica["tramo.leer"] === "organizacion") return evento;
   const db = getDb();
   const { message, conversationNote, conversation, booking } = schema;

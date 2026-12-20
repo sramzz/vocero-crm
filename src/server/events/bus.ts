@@ -39,6 +39,8 @@ export type SseEvent =
   | { type: "access.changed"; memberId: string; data: Record<string, never> }
   /** 015 — algo cambió en la agenda: la pantalla de Citas se refresca sola. */
   | { type: "booking.updated"; data: { bookingId: string } }
+  /** 075 — la lista de pendientes de la agenda cambió: cada pantalla pide su cuenta. */
+  | { type: "agenda.pendientes"; data: Record<string, never> }
   | {
       type: "lab.run";
       data: {

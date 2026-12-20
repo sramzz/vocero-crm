@@ -39,6 +39,8 @@ export type EventHandlers = {
   onNoteDeleted?: (data: { conversationId: string; noteId: string }) => void;
   /** 015 — Algo cambió en la agenda (también cuando agenda la IA). */
   onBookingUpdated?: (data: { bookingId: string }) => void;
+  /** 075 — Cambió la lista de pendientes de la agenda: pide de nuevo tu cuenta. */
+  onAgendaPendientes?: () => void;
   /** Se llama tras RECONECTAR (no en la conexión inicial): catch-up con refetch. */
   onReconnect?: () => void;
 };
@@ -103,6 +105,8 @@ export function useEvents(handlers: EventHandlers): void {
       listen(es, "booking.updated", (d) =>
         handlersRef.current.onBookingUpdated?.(d as never)
       );
+
+      listen(es, "agenda.pendientes", () => handlersRef.current.onAgendaPendientes?.());
 
       es.onerror = () => {
         if (es !== source) return;
