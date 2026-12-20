@@ -68,3 +68,58 @@ describe("070 — sedeDelTitulo: la sede que se le agrega al título", () => {
     expect(sedeDelTitulo({ ...base, titulo: "Control norte" })).toBeNull();
   });
 });
+
+describe("075 — el título lleva servicio, profesional y sala", () => {
+  const nuevo = {
+    servicioNombre: "Valoración",
+    profesionalNombre: "Dra. Ruiz",
+    salaNombre: "Consultorio 1",
+  };
+
+  it("075 V3 el título lleva servicio, profesional y sala", () => {
+    // Con servicio, profesional y sala (una sola sede: no se nombra).
+    expect(titulo({ ...nuevo, contactName: "Marta G.", mostrarSede: false })).toBe(
+      "Valoración — Marta G. · Dra. Ruiz · Consultorio 1"
+    );
+    // Un título escrito a mano gana al del servicio y conserva los sufijos.
+    expect(titulo({ ...nuevo, titulo: "Control", mostrarSede: false })).toBe(
+      "Control · Dra. Ruiz · Consultorio 1"
+    );
+    // Sin nada nuevo: exactamente el título de hoy.
+    expect(titulo({ mostrarSede: false })).toBe("Cita — Ana");
+    expect(titulo()).toBe("Cita — Ana · Norte");
+  });
+
+  it("la sede, si se muestra, va al final del todo", () => {
+    expect(titulo({ ...nuevo, contactName: "Marta G." })).toBe(
+      "Valoración — Marta G. · Dra. Ruiz · Consultorio 1 · Norte"
+    );
+  });
+
+  it("cada sufijo aparece solo si existe, en orden: profesional, sala, sede", () => {
+    expect(titulo({ profesionalNombre: "Dra. Ruiz", mostrarSede: false })).toBe("Cita — Ana · Dra. Ruiz");
+    expect(titulo({ salaNombre: "Consultorio 1", mostrarSede: false })).toBe("Cita — Ana · Consultorio 1");
+    expect(titulo({ profesionalNombre: "Dra. Ruiz" })).toBe("Cita — Ana · Dra. Ruiz · Norte");
+    expect(titulo({ servicioNombre: "Valoración", mostrarSede: false })).toBe("Valoración — Ana");
+  });
+
+  it("un nombre nuevo vacío, en blanco o null cuenta como ausente", () => {
+    expect(titulo({ servicioNombre: "  ", profesionalNombre: "", salaNombre: null, mostrarSede: false })).toBe("Cita — Ana");
+    expect(titulo({ servicioNombre: null, profesionalNombre: null, salaNombre: null })).toBe("Cita — Ana · Norte");
+  });
+
+  it("con servicio y sin contacto, el título es el servicio (sin guion colgando)", () => {
+    expect(titulo({ servicioNombre: "Valoración", contactName: null, mostrarSede: false })).toBe("Valoración");
+    expect(titulo({ servicioNombre: "Valoración", contactName: null, profesionalNombre: "Dra. Ruiz", mostrarSede: false })).toBe(
+      "Valoración · Dra. Ruiz"
+    );
+  });
+
+  it("un título en blanco con servicio usa el del servicio", () => {
+    expect(titulo({ ...nuevo, titulo: "   ", mostrarSede: false })).toBe("Valoración — Ana · Dra. Ruiz · Consultorio 1");
+  });
+
+  it("el título escrito a mano que ya nombra la sede no la repite, y los sufijos nuevos sí van", () => {
+    expect(titulo({ ...nuevo, titulo: "Control norte" })).toBe("Control norte · Dra. Ruiz · Consultorio 1");
+  });
+});
