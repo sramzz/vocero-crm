@@ -284,7 +284,7 @@
           "meetingLink": { "type": ["string", "null"] },
           "linkPending": { "type": "boolean" },
           "sede": { "type": ["string", "null"], "description": "070 — Opcional. Nombre de la sede de la cita; `null` si no tiene." },
-          "recordatoriosEnviados": { "type": "array", "description": "070 — Opcional. Los recordatorios que ya salieron para el horario que la cita tiene ahora, en el orden en que salieron; vacía si ninguno. Si la cita se mueve, los del horario anterior dejan de listarse. Quien contesta a un recordatorio habla de esta cita.", "items": { "type": "object", "required": ["antes", "enviadoAt"], "properties": { "antes": { "type": "string", "examples": ["1 día"] }, "enviadoAt": { "type": "string", "format": "date-time" } } } }
+          "recordatoriosEnviados": { "type": "array", "description": "070 — Opcional. Los recordatorios que ya salieron para el horario que la cita tiene ahora, en el orden en que salieron; vacía si ninguno. Si la cita se mueve, los del horario anterior dejan de listarse. Quien contesta a un recordatorio habla de esta cita. 072 — Se omite si el CRM no pudo leerlos: no significa que no haya salido ninguno.", "items": { "type": "object", "required": ["antes", "enviadoAt"], "properties": { "antes": { "type": "string", "examples": ["1 día"] }, "enviadoAt": { "type": "string", "format": "date-time" } } } }
         },
         "examples": [{ "id": "bk_prueba", "status": "agendada", "startUtc": "2026-09-15T15:00:00.000Z", "endUtc": "2026-09-15T15:30:00.000Z", "label": "mañana martes, 15 de septiembre, 10:00", "meetingLink": null, "linkPending": false, "sede": "Norte", "recordatoriosEnviados": [{ "antes": "1 día", "enviadoAt": "2026-09-14T15:00:04.000Z" }] }]
       },

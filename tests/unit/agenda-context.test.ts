@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   citasEnContexto,
@@ -257,15 +258,33 @@ describe("citasParaContexto", () => {
     vi.unstubAllEnvs();
   });
 
-  it("070 — si no se sabe qué recordatorios salieron, no hay bloque: una lista vacía diría que ninguno", async () => {
+  it("072 — si no se sabe qué recordatorios salieron, la cita sigue, sin la clave: una lista vacía diría que ninguno", async () => {
     vi.stubEnv("AGENDA", "on");
     getDb.mockReturnValue(baseCon([cita({ scheduledAt: new Date("2026-09-16T15:00:00.000Z") })]));
     recordatoriosEnviados.mockRejectedValue(new Error("conexión perdida"));
     const consola = vi.spyOn(console, "error").mockImplementation(() => {});
-    await expect(citasParaContexto("org_1", "ct_1", LUNES_1704)).resolves.toBeNull();
-    expect(consola).toHaveBeenCalled();
+    const r = await citasParaContexto("org_1", "ct_1", LUNES_1704);
+    expect(r?.next).not.toBeNull();
+    expect(r?.next?.id).toBe("bk_1");
+    expect(r?.next).not.toHaveProperty("recordatoriosEnviados");
+    expect(consola).toHaveBeenCalledWith(expect.stringMatching(/bk_1.*Error/));
     consola.mockRestore();
     vi.unstubAllEnvs();
+  });
+
+  it("072 — si no salió ninguno, la clave está y vale []", async () => {
+    vi.stubEnv("AGENDA", "on");
+    getDb.mockReturnValue(baseCon([cita({ scheduledAt: new Date("2026-09-16T15:00:00.000Z") })]));
+    const r = await citasParaContexto("org_1", "ct_1", LUNES_1704);
+    expect(r?.next?.recordatoriosEnviados).toEqual([]);
+    vi.unstubAllEnvs();
+  });
+
+  it("072 — el contrato dice que puede faltar", () => {
+    const openapi = JSON.parse(readFileSync("docs/openapi.json", "utf8"));
+    expect(openapi.components.schemas.CitaEnContexto.properties.recordatoriosEnviados.description).toContain(
+      "072 — Se omite si el CRM no pudo leerlos"
+    );
   });
 
   it("con la agenda APAGADA no hay bloque, y ni se toca la base", async () => {
