@@ -340,8 +340,9 @@ lleva su chat (`asumir`).
 
 ### 4.3 `scripts/e2e-profesionales-cerebro.mjs` — la superficie del cerebro
 
-Sección única `cerebro`, más `carrera-cerebro`. `limpiarEstado()`,
-`encenderModo()`; tres pacientes (`pacienteNuevo`).
+Secciones `cerebro` y `carrera-cerebro`. `limpiarEstado()`,
+`encenderModo()`; cuatro pacientes (`pacienteNuevo`) y contactos sueltos que
+ocupan horas desde el panel.
 
 | Etiqueta | Cómo | Esperado |
 |---|---|---|
@@ -367,7 +368,9 @@ Sección única `cerebro`, más `carrera-cerebro`. `limpiarEstado()`,
 | `M2 cualquierProfesional abre a los demás` | `&cualquierProfesional=true` | algún slot de otro |
 | `N3 la próxima cita del contexto trae doctor y lugar` | contexto del paciente con cita | `next.agenda`, `next.servicio`, `next.lugar` |
 | `R3 con el interruptor apagado el contexto no trae las llaves nuevas` | `PUT { agendarPorProfesional: false }`; contexto | sin `agendas`, `servicios` ni `agendaHabitual` (ni `null`) |
-| `R3 con el interruptor apagado las horas son las de la 015` | horas | sin `agenda`, sin `lugar`, `query` sin `servicio` |
+| `R3 con el interruptor apagado las horas son las de la 015` | horas con `servicioId` y `agendaId` (se ignoran); reservar una hora no ofrecida | sin `agenda`, sin `lugar`, `query` sin `servicio`, `agendaPreferida` ni `motivoVacio`; el `409 slot_not_offered` trae sus horas solo con `startUtc` y `label` |
+| `O1 con date la primera hora ofrecida se reserva, también la de otra sede` | cuarto paciente: horas de **un día** (`date=MIE`), reserva la primera; luego horas de `date=MAR&agendaId=Gómez` (Laureles) y reserva la primera | las dos `201`; la segunda con `lugar.name` «Laureles», `sede_id` de Laureles y `profesional_id` de Gómez (toda hora que se ofrece se puede reservar, también con `date`, también en otra sede y con una cita anterior en Poblado) |
+| `A2 entradas hostiles al cerebro nunca dan 500 y responden el código del contrato` | 27 llamadas: fecha imposible/con letras/pasada/lejana, `servicioId` y `agendaId` vacíos, de 5 000 caracteres, con comilla, inactivos o de otra organización, servicio de recepción, límites basura, `conversationId` vacío o larguísimo, reservar y mover con hora basura, vacía o imposible | ninguna da 5xx ni queda sin respuesta; cada una el código del contrato (`422`, `404`, `409`, o `200` con `slots: []` y su `motivoVacio`) |
 
 **`carrera-cerebro`** — Consultorio 2 desactivado; 5 rondas: dos
 conversaciones piden horas de `MIE` (las dos tienen `S` ofrecida) y reservan a
