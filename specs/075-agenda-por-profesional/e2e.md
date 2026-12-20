@@ -192,6 +192,7 @@ Datos de antes: `organization` `org_m`; un `contact`; tres `booking`
 | `M6 una cita de prueba encima de otra entra` | `is_test = true`, mismo profesional y sala | entra |
 | `AO7 la cita de prueba no ocupa la sala real` | `select count(*)` de citas reales de esa sala a esa hora | 1 |
 | `M5 una cita cancelada no ocupa` | cancela una y mete otra encima | entra |
+| `M5 una cita realizada sigue reteniendo a su profesional y su sala` | dos grupos aparte (cada uno prueba una restricción): una cita `realizada` de un profesional (sin sala) 10:00 y otra `agendada` suyas 10:30; una `realizada` de una sala (sin profesional, `limpieza_minutos = 10`) 10:00 y otra `agendada` en esa sala 11:00 | las dos segundas lanzan `23P01` |
 
 Al final borra `org_m` y sus filas.
 
@@ -285,6 +286,7 @@ En el `finally`: borra `org_otra_…` y sus filas.
 | `M2 con la regla menos citas gana quien tiene menos ese día` | `PUT { reglaProfesional: "menos_citas" }`; `MIE` una cita de Ruiz a las 08:00 (Diseño de sonrisa); Diseño de sonrisa `MIE` | a las 10:00 (los dos pueden) sale Gómez, `motivo: "menos_citas"`; después vuelve a `orden` |
 | `D4 nunca sale una hora fuera del horario del negocio` | la franja de 07:00 de Pérez (`PUT` como en `horario`); Ortodoncia `SAB` | primer slot 08:00; después `prepararHorarios()` |
 | `D3 la ausencia quita esas horas` | ausencia de Ruiz `VIE` 08:00–12:00; Valoración `VIE` | ningún slot de Ruiz antes de 12:00 |
+| `M3 una cita que empezó antes de la ventana pedida sigue ocupando` | una ausencia de Ruiz de `LUN` 00:00 a `VIE` 12:00 (`ausentar`; se quita en el `finally`: un bloqueo con doctor, la única «cita» que empieza cuatro días antes de la ventana con los horarios del catálogo; una cita de 60 min que empiece a las 23:30 no alcanza el horario del negocio, 08:00–18:00); `horas(from=VIE&to=VIE&servicioId=Valoración&profesionalId=Ruiz)` | ninguna hora de Ruiz el viernes antes de las 14:00 y sí la de las 14:00 (el motor lee las citas por solapamiento con `[from − 1 día, to + 2 días)`, no por su fecha de inicio) |
 | `O1 sin horas en Poblado se ofrecen las de Laureles` | ausencia de Ruiz `LUN`–`VIE` y de Gómez `LUN`, `MIE`, `VIE`; Valoración con `sedeId=Poblado&from=LUN&to=VIE` | slots no vacíos, todos en Laureles y en `MAR` |
 | `O1 cada hora dice su sede` | mismo | `sede.nombre === "Laureles"` en todos |
 | `O1 con horas en Poblado no se ofrece Laureles` | sin ausencias; Valoración `sedeId=Poblado`, `LUN` | ninguno en Laureles |

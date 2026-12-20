@@ -5,8 +5,10 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  calcularHuecos,
   estaLibre,
   iniciosAlineados,
+  type EntradaMotor,
   profesionalesAptos,
   ventanasDelDia,
   type FranjaMotor,
@@ -368,5 +370,51 @@ describe("estaLibre", () => {
     ];
     expect(estaLibre(varios, ms(LUNES, "09:00"), ms(LUNES, "14:00"))).toBe(true);
     expect(estaLibre(varios, ms(LUNES, "09:00"), ms(LUNES, "14:01"))).toBe(false);
+  });
+});
+
+describe("calcularHuecos — de qué medianoche se cuentan los inicios", () => {
+  const SALA = { id: "sa_c1", sedeId: "sd_poblado", orden: 1, equipamiento: [], limpiezaMinutos: 0 };
+  /** Un solo doctor, un solo día (el lunes), turno partido 08–12 y 14–18, con un paso y una zona dados. */
+  function unLunes(timezone: string, pasoMinutos: number): EntradaMotor {
+    return {
+      servicio: valoracion,
+      profesionales: [ruiz],
+      franjas: [
+        franja({ dia: "mon", inicio: "08:00", fin: "12:00" }),
+        franja({ dia: "mon", inicio: "14:00", fin: "18:00" }),
+      ],
+      salas: [SALA],
+      ocupadoProfesional: {}, ocupadoSala: {}, cierres: [],
+      horarioNegocio: { mon: [{ start: "08:00", end: "18:00" }] },
+      timezone, pasoMinutos,
+      desdeISO: LUNES, hastaISO: LUNES, minInicioMs: 0,
+      regla: "orden", citasPorDia: {},
+      preferidoId: null, motivoPreferido: null, soloPreferido: false, sedePreferidaId: null,
+    };
+  }
+  const localesEn = (zona: string, huecos: { startUtc: string }[]) =>
+    huecos.map((h) =>
+      new Intl.DateTimeFormat("en-GB", { timeZone: zona, hour: "2-digit", minute: "2-digit", hour12: false }).format(Date.parse(h.startUtc))
+    );
+
+  it("075 M4 los inicios se cuentan desde la medianoche local, no la de UTC", () => {
+    // Paso 120: contado desde la medianoche de Bogotá caen las horas pares; desde la de UTC (19:00 locales
+    // del día anterior) caerían las impares (09:00, 11:00…).
+    const cada2h = calcularHuecos(unLunes(TZ, 120));
+    expect(localesEn(TZ, cada2h)).toEqual(["08:00", "10:00", "14:00", "16:00"]);
+  });
+
+  it("075 M4 los inicios se cuentan desde la medianoche local con un paso de 45 minutos", () => {
+    // 08:15 es el primer múltiplo de 45 desde la medianoche local; desde la de UTC sería 08:30.
+    const huecos = calcularHuecos(unLunes(TZ, 45));
+    expect(localesEn(TZ, huecos).slice(0, 3)).toEqual(["08:15", "09:00", "09:45"]);
+  });
+
+  it("075 M4 los inicios se cuentan desde la medianoche local en una zona de media hora (Asia/Kolkata)", () => {
+    // Kolkata es UTC+5:30: su medianoche cae a las 18:30 UTC. Paso 60: horas en punto locales
+    // (con la medianoche de UTC saldrían a y media).
+    const kolkata = calcularHuecos(unLunes("Asia/Kolkata", 60));
+    expect(localesEn("Asia/Kolkata", kolkata)).toEqual(["08:00", "09:00", "10:00", "11:00", "14:00", "15:00", "16:00", "17:00"]);
   });
 });

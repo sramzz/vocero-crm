@@ -501,7 +501,7 @@ describe("createSessionBooking — el modo por profesional", () => {
 
   it("075 M5 tras dos reintentos fallidos responde slot_taken con alternativas", async () => {
     h.alternativas = [alternativa(30), alternativa(60)];
-    for (let i = 0; i < 4; i++) falsa.fallos.insert.push(choque(i % 2 ? "23P01" : "40P01"));
+    for (let i = 0; i < 3; i++) falsa.fallos.insert.push(choque(i % 2 ? "23P01" : "40P01"));
 
     const error = await falla(agendar());
 

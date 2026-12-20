@@ -10,8 +10,8 @@
  *  - que `btree_gist` y las dos restricciones existen;
  *  - que el índice único de las citas sin profesional sigue chocando (23505);
  *  - que dos citas del mismo profesional, o de la misma sala con su limpieza,
- *    no se cruzan (23P01), que una pegada sí entra, y que una cita de prueba
- *    o cancelada no ocupa.
+ *    no se cruzan (23P01), que una pegada sí entra, que una cita realizada
+ *    sigue reteniendo y que una cita de prueba o cancelada no ocupa.
  * Cada fila de la tabla del diseño es UNA llamada a `ok(`; las etiquetas no se
  * cambian sin cambiar la tabla.
  *
@@ -156,10 +156,10 @@ async function main() {
 
     // 6) Datos de catálogo para los grupos siguientes. Cada grupo prueba UNA restricción.
     await sql`INSERT INTO sede (id, organization_id, nombre, predeterminada) VALUES ('sd_m', ${ORG}, 'Sede M', true)`;
-    for (const p of ["pr_m1", "pr_m2", "pr_m3"]) {
+    for (const p of ["pr_m1", "pr_m2", "pr_m3", "pr_m4"]) {
       await sql`INSERT INTO profesional (id, organization_id, nombre) VALUES (${p}, ${ORG}, ${`Profesional ${p}`})`;
     }
-    for (const s of ["sl_m1", "sl_m2"]) {
+    for (const s of ["sl_m1", "sl_m2", "sl_m4"]) {
       await sql`INSERT INTO sala (id, organization_id, sede_id, nombre) VALUES (${s}, ${ORG}, 'sd_m', ${`Sala ${s}`})`;
     }
 
@@ -194,6 +194,18 @@ async function main() {
     await sql`UPDATE booking SET status = 'cancelada' WHERE id = 'bk_c_1'`;
     const sobreCancelada = await codigoDe(insertarCita({ id: "bk_c_2", profesional: "pr_m3", cuando: hora(DIA, "10:00") }));
     ok("M5 una cita cancelada no ocupa", sobreCancelada === null, `código ${sobreCancelada}`);
+
+    // 11) Una cita REALIZADA sigue reteniendo (la restricción vale para `agendada` y `realizada`).
+    //     El profesional y la sala van en grupos separados: cada uno prueba una sola restricción.
+    await insertarCita({ id: "bk_r_prof", status: "realizada", profesional: "pr_m4", cuando: hora(DIA, "10:00") });
+    const sobreRealizadaProf = await codigoDe(insertarCita({ id: "bk_r_prof_2", profesional: "pr_m4", cuando: hora(DIA, "10:30") }));
+    await insertarCita({ id: "bk_r_sala", status: "realizada", sala: "sl_m4", limpieza: 10, cuando: hora(DIA, "10:00") });
+    const sobreRealizadaSala = await codigoDe(insertarCita({ id: "bk_r_sala_2", sala: "sl_m4", cuando: hora(DIA, "11:00") }));
+    ok(
+      "M5 una cita realizada sigue reteniendo a su profesional y su sala",
+      sobreRealizadaProf === "23P01" && sobreRealizadaSala === "23P01",
+      `profesional ${sobreRealizadaProf}; sala ${sobreRealizadaSala}`
+    );
   } finally {
     // Al final borra la organización de prueba y todo lo suyo (las llaves cascada).
     await sql`DELETE FROM organization WHERE id = ${ORG}`.catch((e) => console.log(`  (no se pudo borrar ${ORG}: ${e.message})`));

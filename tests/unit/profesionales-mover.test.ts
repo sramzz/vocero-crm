@@ -376,7 +376,7 @@ describe("rescheduleBooking — la cita con profesional", () => {
   });
 
   it("075 M5 al mover, tras dos reintentos fallidos responde slot_taken", async () => {
-    for (let i = 0; i < 4; i++) falsa.fallos.update.push(choque(i % 2 ? "23P01" : "40P01"));
+    for (let i = 0; i < 3; i++) falsa.fallos.update.push(choque(i % 2 ? "23P01" : "40P01"));
     const error = await falla(mover());
     expect(error).toMatchObject({ code: "slot_taken", message: "Ese horario acaba de ocuparse" });
     expect(updatesDeCita()).toHaveLength(3);

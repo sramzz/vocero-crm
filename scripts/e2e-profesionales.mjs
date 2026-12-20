@@ -726,6 +726,26 @@ async function seccionMotor() {
       await quitarAusencias();
     }
 
+    // -- Una cita que empezó antes de la ventana pedida sigue ocupando (M3) ---
+    // Con los horarios de la clínica una cita de 60 minutos no cruza la medianoche
+    // (el negocio abre a las 08:00 y cierra a las 18:00); lo que sí empieza mucho
+    // antes de la ventana es una ausencia (un bloqueo con doctor) de varios días.
+    // El motor lee de «un día antes» a «dos días después» de lo pedido y por
+    // SOLAPAMIENTO: una ausencia del lunes al viernes a mediodía, que empezó cuatro
+    // días antes del viernes, tiene que ocupar a Ruiz el viernes por la mañana.
+    try {
+      await ausentar("ruiz", utcDe(LUN, "00:00"), utcDe(VIE, "12:00"));
+      const viernesDeRuiz = await consultar(`${unDia(VIE)}&servicioId=${srv.valoracion}&profesionalId=${prof.ruiz}`);
+      const horasDeRuiz = viernesDeRuiz.slots.map((h) => h.time);
+      ok(
+        "M3 una cita que empezó antes de la ventana pedida sigue ocupando",
+        horasDeRuiz.length > 0 && horasDeRuiz.every((hora) => hora >= "14:00") && horasDeRuiz.includes("14:00"),
+        `horas de Ruiz el viernes con una ausencia que empezó el lunes: ${horasDeRuiz.join(" ") || "ninguna"}`
+      );
+    } finally {
+      await quitarAusencias();
+    }
+
     // -- Otra sede solo cuando la pedida no tiene horas (O1) ------------------
     try {
       for (const dia of [LUN, MAR, MIE, JUE, VIE]) await ausentarElDia("ruiz", dia);
