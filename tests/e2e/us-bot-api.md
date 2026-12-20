@@ -23,14 +23,19 @@ trae agente.
 5. `GET /api/dev/wa-mock/outbox` → el conteo NO cambió: marcar leído y el
    indicador no son mensajes salientes y no contaminan la bandeja.
 6. Pausar la IA de esa conversación (toggle del panel, o
-   `PATCH /api/conversations/{id} {aiEnabled:false}`) y repetir typing →
+   `PATCH /api/conversations/{id} {aiEnabled:false}`; antes hay que llevar la
+   conversación —«Tomar conversación», o `POST /api/conversations/{id}/trabajo`
+   con `{accion:"asumir", version}`—: sin eso, **403**) y repetir typing →
    **200** `{ok:false, reason:"ai_paused"}` y Meta ni se toca: con un humano
    atendiendo, "escribiendo…" le mentiría al cliente.
 7. Conversación del Laboratorio (`is_test`) → `{ok:false, reason:"sandbox"}`.
 
 ## Media proxy
 
-8. `GET /api/bot/media/media123` con la key → **200**, `content-type: image/*`
+8. Primero un cliente manda esa imagen (`POST /api/dev/wa-mock/inbound` con
+   `type:"image"` y `mediaId:"media123"`): el proxy solo sirve adjuntos de un
+   mensaje entrante de la organización (un `mediaId` que nadie mandó → **404**).
+   Luego `GET /api/bot/media/media123` con la key → **200**, `content-type: image/*`
    y cuerpo no vacío. El token de WhatsApp nunca viajó al bot.
 9. `GET /api/bot/media/media-inexistente` cuando Graph responde 404 → **404**
    `media_meta_failed` (no 500).
