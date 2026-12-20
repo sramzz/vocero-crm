@@ -1968,3 +1968,72 @@ export const envioCita = pgTable(
     index("envio_cita_estado_idx").on(t.organizationId, t.estado),
   ]
 );
+
+/* ============================================================
+ * 076 — Banco de imágenes
+ * ============================================================ */
+
+/** 076 — Un grupo de imágenes que el agente puede enviar (por servicio o tema). */
+export const albumImagenes = pgTable("album_imagenes", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  nombre: text("nombre").notNull(),
+  /** «Cuándo enviarlas»: texto para el agente. */
+  cuando: text("cuando"),
+  activo: boolean("activo").notNull().default(true),
+  orden: integer("orden").notNull().default(0),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("album_imagenes_org_id_uq").on(t.organizationId, t.id),
+  uniqueIndex("album_imagenes_org_nombre_uq").on(t.organizationId, sql`lower(${t.nombre})`),
+]);
+
+/**
+ * 076 — Una imagen del banco. Su `id` es también la llave del archivo en el
+ * almacén de adjuntos (`saveMediaFile(organizationId, id, …)`).
+ */
+export const imagenBanco = pgTable("imagen_banco", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  albumId: text("album_id").notNull(),
+  /** El texto que el cliente lee bajo la imagen. */
+  pie: text("pie"),
+  mimeType: text("mime_type", { enum: ["image/jpeg", "image/png", "image/webp"] }).notNull(),
+  fileSize: integer("file_size").notNull(),
+  orden: integer("orden").notNull().default(0),
+  /** Quién marcó «tengo permiso para compartirlas» al subirla. */
+  autorizadaPorUserId: text("autorizada_por_user_id")
+    .references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("imagen_banco_org_id_uq").on(t.organizationId, t.id),
+  index("imagen_banco_org_album_idx").on(t.organizationId, t.albumId, t.orden),
+  foreignKey({
+    columns: [t.organizationId, t.albumId],
+    foreignColumns: [albumImagenes.organizationId, albumImagenes.id],
+    name: "imagen_banco_album_fk",
+  }).onDelete("cascade"),
+]);
+
+/** 076 — Qué imagen se envió a qué conversación (para no repetir y para el tope). */
+export const imagenEnvio = pgTable("imagen_envio", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  conversationId: text("conversation_id").notNull()
+    .references(() => conversation.id, { onDelete: "cascade" }),
+  imagenId: text("imagen_id").notNull(),
+  /** El mensaje del hilo (o la línea de texto, en una conversación de prueba). */
+  messageId: text("message_id"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  index("imagen_envio_org_conv_idx").on(t.organizationId, t.conversationId, t.createdAt),
+  foreignKey({
+    columns: [t.organizationId, t.imagenId],
+    foreignColumns: [imagenBanco.organizationId, imagenBanco.id],
+    name: "imagen_envio_imagen_fk",
+  }).onDelete("cascade"),
+]);

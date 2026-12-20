@@ -47,6 +47,10 @@ const prefixes = {
   // 070 — recordatorios de cita y avisos
   ajustesRecordatorios: "arec",
   envioCita: "env",
+  // 076 — banco de imágenes
+  albumImagenes: "alb",
+  imagenBanco: "img",
+  imagenEnvio: "ienv",
 } as const;
 
 export type IdKind = keyof typeof prefixes;
