@@ -347,6 +347,30 @@ async function seccionHorario() {
     const invertida = await api("/api/agenda/ausencias", { method: "POST", body: { profesionalId: C.prof.ruiz, desdeUtc: hastaUtc, hastaUtc: desdeUtc } });
     ok("D3 una ausencia al revés se rechaza", es(invertida, 422, "rango_invalido"), visto(invertida));
 
+    // Una ausencia puede empezar en el pasado: si choca con una cita que ya empezó
+    // o ya se realizó, el rechazo dice que es una cita (no «otra ausencia»).
+    const contactoM6 = `ct_075_aus_${CORRIDA}`;
+    const citaM6 = `bk_075_aus_${CORRIDA}`;
+    await sql`INSERT INTO contact (id, organization_id, wa_identity, name)
+      VALUES (${contactoM6}, ${C.organizationId}, ${`57365${CORRIDA}7`}, 'Ausencia con cita')`;
+    try {
+      const hace = (min) => new Date(Date.now() - min * 60_000).toISOString();
+      await sql`INSERT INTO booking (id, organization_id, kind, status, source, contact_id, scheduled_at, duration_minutes, is_test, profesional_id)
+        VALUES (${citaM6}, ${C.organizationId}, 'session', 'realizada', 'manual', ${contactoM6}, ${hace(90)}::timestamp, 60, false, ${C.prof.ruiz})`;
+      const sobreCita = await api("/api/agenda/ausencias", {
+        method: "POST",
+        body: { profesionalId: C.prof.ruiz, desdeUtc: hace(180), hastaUtc: new Date(Date.now() + 180 * 60_000).toISOString() },
+      });
+      ok(
+        "M6 una ausencia que choca con una cita ya realizada dice que es una cita",
+        es(sobreCita, 422, "rango_invalido") && /cita/i.test(sobreCita.json?.error?.message ?? ""),
+        `${visto(sobreCita)} ${JSON.stringify(sobreCita.json)}`
+      );
+    } finally {
+      await sql`DELETE FROM booking WHERE id = ${citaM6}`;
+      await sql`DELETE FROM contact WHERE id = ${contactoM6}`;
+    }
+
     // -- El supervisor y el horario de otros -----------------------------------
     const mismoHorarioDeRuiz = (await franjasDe(C.prof.ruiz))?.franjas ?? [];
     const delSupervisor = await api(

@@ -245,6 +245,7 @@ En el `finally`: borra `org_otra_…` y sus filas.
 | `D3 una ausencia sin citas se aplica` | `POST /api/agenda/ausencias { profesionalId: Ruiz, desdeUtc: utcDe(LUN,"10:00"), hastaUtc: utcDe(LUN,"12:00") }` | `200 { estado: "aplicado" }` y aparece en `ausencias` del `GET` |
 | `D3 quitar la ausencia la borra de la lista` | `DELETE /api/agenda/ausencias/{id}` | `200` y ya no está |
 | `D3 una ausencia al revés se rechaza` | `hastaUtc < desdeUtc` | `422 rango_invalido` |
+| `M6 una ausencia que choca con una cita ya realizada dice que es una cita` | una cita `realizada` de Ruiz que empezó hace 90 min (60 min, por SQL); `POST /api/agenda/ausencias` de hace 3 h a dentro de 3 h | `422 rango_invalido` con el mensaje «Tiene una cita en esas horas.» (no «Ya tiene una ausencia…»); la cita y el contacto se borran en el `finally` |
 | `D1 el supervisor edita el horario de quien solo atiende en su sede` | `PUT` de Ruiz como supervisor (mismo horario) | `200` |
 | `D1 el supervisor no edita a quien atiende en otra sede` | `PUT` de Gómez como supervisor | `403` |
 | `S2 simular un cambio que deja una cita fuera la lista` | cita de Ruiz (SQL, `LUN` 15:00, Valoración, Poblado); `PUT …/franjas?simular=1` con el lunes solo 08:00–12:00 | `200`, `afectadas.length === 1` |

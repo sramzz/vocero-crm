@@ -13,6 +13,8 @@ export type Escritura = {
 
 export const falsa = {
   filas: new Map<unknown, unknown[]>(),
+  /** Respuestas por consulta, en orden, para una tabla leída varias veces (se consumen; luego vale `filas`). */
+  enOrden: new Map<unknown, unknown[][]>(),
   escrituras: [] as Escritura[],
   /** Errores a lanzar en la próxima escritura de ese tipo (se consumen). */
   fallos: { insert: [] as unknown[], update: [] as unknown[], delete: [] as unknown[] },
@@ -20,6 +22,7 @@ export const falsa = {
   retornosUpdate: [] as unknown[][],
   reset() {
     this.filas.clear();
+    this.enOrden.clear();
     this.escrituras = [];
     this.fallos = { insert: [], update: [], delete: [] };
     this.retornosUpdate = [];
@@ -27,6 +30,10 @@ export const falsa = {
   /** Filas que devolverá cualquier `select ... from <tabla>`. */
   con(tabla: unknown, filas: unknown[]) {
     this.filas.set(tabla, filas);
+  },
+  /** Cada `select` de esa tabla recibe la siguiente lista; agotadas, vuelve a `con`. */
+  conEnOrden(tabla: unknown, listas: unknown[][]) {
+    this.enOrden.set(tabla, [...listas]);
   },
   de(tabla: unknown, op?: Escritura["op"]) {
     return this.escrituras.filter((e) => e.tabla === tabla && (!op || e.op === op));
@@ -44,7 +51,7 @@ function selectFalso() {
     c[paso] = () => c;
   }
   c.then = (resuelve: (v: unknown[]) => unknown, rechaza?: (e: unknown) => unknown) =>
-    Promise.resolve(falsa.filas.get(tabla) ?? []).then(resuelve, rechaza);
+    Promise.resolve(falsa.enOrden.get(tabla)?.shift() ?? falsa.filas.get(tabla) ?? []).then(resuelve, rechaza);
   return c;
 }
 

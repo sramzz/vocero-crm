@@ -5,7 +5,7 @@
  * `simularCambio` leen y escriben; aprobar, rechazar y retirar llegan con la
  * T53.
  */
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import {
   DIAS,
   ETIQUETA_DIA,
@@ -245,6 +245,28 @@ async function citasFuturas(organizationId: string, profesionalId: string, ahora
   return filas.map((f) => ({ ...f, contactoNombre: f.contactoNombre ?? "Sin nombre" }));
 }
 
+/** ¿Tiene el profesional una cita agendada o realizada que se cruce con ese rango? */
+async function hayCitaEnElRango(
+  organizationId: string,
+  profesionalId: string,
+  desdeUtc: string,
+  hastaUtc: string
+): Promise<boolean> {
+  const { booking } = schema;
+  const desde = new Date(desdeUtc);
+  const hasta = new Date(hastaUtc);
+  const filas = await getDb()
+    .select({ id: booking.id, scheduledAt: booking.scheduledAt, durationMinutes: booking.durationMinutes })
+    .from(booking)
+    .where(scoped(booking.organizationId, organizationId,
+      eq(booking.profesionalId, profesionalId), eq(booking.kind, "session"),
+      inArray(booking.status, ["agendada", "realizada"]), eq(booking.isTest, false),
+      lt(booking.scheduledAt, hasta),
+      sql`${booking.scheduledAt} + make_interval(mins => ${booking.durationMinutes}) > ${desde.toISOString()}::timestamptz`))
+    .limit(1);
+  return filas.length > 0;
+}
+
 async function nombresDeSedes(organizationId: string): Promise<NombresParaResumen> {
   const { sede } = schema;
   const filas = await getDb().select({ id: sede.id, nombre: sede.nombre }).from(sede)
@@ -418,7 +440,10 @@ export async function proponerCambio(
     });
   } catch (err) {
     if (err instanceof BookingError && err.code === "slot_taken") {
-      return rechazar("rango_invalido", "Ya tiene una ausencia en esas horas");
+      // Una ausencia puede empezar en el pasado: puede chocar con una cita que ya
+      // empezó o ya se realizó, que `citasFuturas` no cuenta. Que el mensaje lo diga.
+      const hayCita = await hayCitaEnElRango(organizationId, profesionalId, propuesta.desdeUtc, propuesta.hastaUtc);
+      return rechazar("rango_invalido", hayCita ? "Tiene una cita en esas horas." : "Ya tiene una ausencia en esas horas");
     }
     throw err;
   }

@@ -555,7 +555,21 @@ describe("proponerCambio · validación", () => {
     escenario();
     falsa.fallos.insert.push(Object.assign(new Error("exclusion"), { code: "23P01" }));
     const r = await proponerCambio(actor, "prof_1", ausenciaDe("14:00", "17:00"), AHORA);
-    expect(r).toMatchObject({ estado: "rechazado", codigo: "rango_invalido" });
+    expect(r).toMatchObject({ estado: "rechazado", codigo: "rango_invalido", mensaje: "Ya tiene una ausencia en esas horas" });
+  });
+
+  it("075 M6 una ausencia que choca con una cita ya empezada lo dice", async () => {
+    escenario();
+    const empezada = { id: "bk_9", scheduledAt: bogota("2026-12-20", "09:00"), durationMinutes: 60 };
+    // 1ª lectura (citas futuras): ninguna; 2ª (¿qué choca?): la cita que ya empezó.
+    falsa.conEnOrden(schema.booking, [[], [empezada]]);
+    falsa.fallos.insert.push(Object.assign(new Error("exclusion"), { code: "23P01" }));
+    const r = await proponerCambio(
+      actor, "prof_1",
+      { tipo: "ausencia", desdeUtc: bogota("2026-12-20", "08:00").toISOString(), hastaUtc: bogota("2026-12-20", "18:00").toISOString(), motivo: null },
+      AHORA
+    );
+    expect(r).toMatchObject({ estado: "rechazado", codigo: "rango_invalido", mensaje: "Tiene una cita en esas horas." });
   });
 });
 
