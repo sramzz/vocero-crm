@@ -695,6 +695,7 @@ function ControlesDeRecursos({
             <label className="flex items-center gap-2 text-sm text-text-2">
               Sede
               <select
+                aria-label="Sede"
                 value={sedeVigente(sedeId, recursos) ?? ""}
                 onChange={(e) => onSede(e.target.value || null)}
                 className={SELECT_CLASS}
@@ -712,7 +713,12 @@ function ControlesDeRecursos({
       ) : (
         <label className="flex items-center gap-2 text-sm text-text-2">
           {vocabulario.profesional.uno}
-          <select value={filtro} onChange={(e) => onFiltro(e.target.value)} className={SELECT_CLASS}>
+          <select
+            aria-label={vocabulario.profesional.uno}
+            value={filtro}
+            onChange={(e) => onFiltro(e.target.value)}
+            className={SELECT_CLASS}
+          >
             {opciones.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
