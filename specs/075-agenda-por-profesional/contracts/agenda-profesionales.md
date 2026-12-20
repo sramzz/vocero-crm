@@ -556,6 +556,12 @@ encendida:
 cómo se avisa y quien no es propietario no puede leer
 `GET /api/calendar/settings`.
 
+El detalle (`GET /api/bookings/{id}`) trae `avisos: { cancelacion,
+reprogramacion }` como siempre. La llave `avisos.cambio_profesional` (con la
+misma forma `{ disponible, motivo }`) aparece **solo con el modo por
+profesional encendido** (la bandera y el interruptor); con cualquiera de los
+dos apagado, `avisos` tiene exactamente las dos llaves de hoy.
+
 **Para el rol `profesional`**: solo recibe sus citas, con
 `conversationId: null`, `linkDelivery: null`, `canManageLink: false`,
 `reconnectGoogle: false` y `puedoGestionar: false`; `contact` queda en

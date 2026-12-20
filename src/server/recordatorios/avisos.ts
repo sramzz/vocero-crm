@@ -10,7 +10,7 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { CAMPOS_DE_TIPO } from "@/lib/recordatorios";
-import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
+import { modoProfesional } from "@/server/agenda/profesionales/modo";
 import { leerAjustesRecordatorios, plantillaLista, type AjustesRecordatorios } from "./ajustes";
 import { enviarEnvio, envioDeLaClave, omitir, reclamarEnvio } from "./envio";
 import type { ClaveEnvio, MotivoDeAviso, ResultadoEnvio, TipoEnvio } from "./tipos";
@@ -61,8 +61,10 @@ function plantillaDelAviso(organizationId: string, ajustes: AjustesRecordatorios
 
 /**
  * Lo que la pantalla ofrece antes de cancelar o mover. La llave
- * `cambio_profesional` (075) solo existe con la bandera `PROFESIONALES`:
- * apagada, la respuesta es la de siempre, con sus dos llaves.
+ * `cambio_profesional` (075) solo existe con el modo por profesional encendido
+ * (la bandera `PROFESIONALES` y el interruptor de la organización): con
+ * cualquiera de los dos apagado, la respuesta es la de siempre, con sus dos
+ * llaves.
  */
 export async function disponibilidadDeAvisos(
   organizationId: string,
@@ -84,7 +86,7 @@ export async function disponibilidadDeAvisos(
       isTest: cita?.isTest ?? false,
     });
   const [cancelacion, reprogramacion] = await Promise.all([de("cancelacion"), de("reprogramacion")]);
-  if (!profesionalesEnabled()) return { cancelacion, reprogramacion };
+  if (!(await modoProfesional(organizationId))) return { cancelacion, reprogramacion };
   return { cancelacion, reprogramacion, cambio_profesional: await de("cambio_profesional") };
 }
 

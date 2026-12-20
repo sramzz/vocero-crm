@@ -98,13 +98,13 @@ vi.mock("@/server/whatsapp/templates", async (original) => ({
   sendTemplate: meta.sendTemplate,
 }));
 
+// 075 — la bandera y el interruptor «Agendar por profesional» se simulan por
+// prueba; por defecto apagados, así lo de 070 se comprueba igual aunque el
+// entorno traiga PROFESIONALES=on.
+const bandera = vi.hoisted(() => ({ profesionales: false, modo: false }));
 vi.mock("@/server/agenda/settings", () => ({
-  getSettings: async () => ({ timezone: "America/Bogota" }),
+  getSettings: async () => ({ timezone: "America/Bogota", agendarPorProfesional: bandera.modo }),
 }));
-
-// 075 — la bandera se simula por prueba; por defecto apagada, así lo de 070 se
-// comprueba igual aunque el entorno traiga PROFESIONALES=on.
-const bandera = vi.hoisted(() => ({ profesionales: false }));
 vi.mock("@/server/agenda/profesionales/flag", async (original) => ({
   ...(await original<typeof import("@/server/agenda/profesionales/flag")>()),
   profesionalesEnabled: () => bandera.profesionales,
@@ -172,6 +172,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, "warn").mockImplementation(() => {});
   bandera.profesionales = false;
+  bandera.modo = false;
   base.envios = [];
   base.fallos = {};
   base.uniones = [];
@@ -410,6 +411,11 @@ describe("075 S6 aviso de cambio de profesional", () => {
   const CAMBIAR = { ...CANCELAR, tipo: "cambio_profesional" as const };
   const PLANTILLA_CAMBIO = { id: "tpl_cambio", name: "cita_cambio_profesional", status: "approved", body: "{{1}} {{2}} {{3}}" };
   const ELIGE = "Elige la plantilla en Ajustes → Agenda → Recordatorios";
+  /** El modo por profesional: la bandera de despliegue y el interruptor de la organización. */
+  const encenderModo = () => {
+    bandera.profesionales = true;
+    bandera.modo = true;
+  };
 
   const conPlantillaDeCambio = () => {
     ponerAjustes({ plantillaCambioProfesionalId: "tpl_cambio", variablesCambioProfesional: ["nombre", "hora", "fecha"] });
@@ -429,7 +435,7 @@ describe("075 S6 aviso de cambio de profesional", () => {
   });
 
   it("075 S6 sin plantilla el aviso de cambio de profesional no está disponible", async () => {
-    bandera.profesionales = true;
+    encenderModo();
 
     const avisos = await disponibilidadDeAvisos("org_1", "bk_1");
 
@@ -439,8 +445,22 @@ describe("075 S6 aviso de cambio de profesional", () => {
     expect(avisos.reprogramacion).toEqual({ disponible: true, motivo: null });
   });
 
-  it("con la bandera encendida y la plantilla lista, el aviso está disponible", async () => {
+  it("075 R3 con el interruptor apagado el detalle no trae el aviso de cambio de profesional", async () => {
+    // La bandera encendida y la plantilla elegida, pero el modo apagado: el detalle es el de hoy.
     bandera.profesionales = true;
+    conPlantillaDeCambio();
+
+    const avisos = await disponibilidadDeAvisos("org_1", "bk_1");
+
+    expect(Object.keys(avisos).sort()).toEqual(["cancelacion", "reprogramacion"]);
+    expect(avisos).toEqual({
+      cancelacion: { disponible: true, motivo: null },
+      reprogramacion: { disponible: true, motivo: null },
+    });
+  });
+
+  it("con la bandera encendida y la plantilla lista, el aviso está disponible", async () => {
+    encenderModo();
     conPlantillaDeCambio();
 
     expect((await disponibilidadDeAvisos("org_1", "bk_1")).cambio_profesional).toEqual({
@@ -456,7 +476,7 @@ describe("075 S6 aviso de cambio de profesional", () => {
     ["sin conversación", () => ponerCita({ conversationId: null }), "La cita no tiene conversación"],
     ["de Instagram", () => ponerCita({ canal: "instagram" }), "El paciente no está en WhatsApp"],
   ])("con la plantilla lista pero la cita %s, no está disponible", async (_caso, preparar, motivo) => {
-    bandera.profesionales = true;
+    encenderModo();
     conPlantillaDeCambio();
     preparar();
 
@@ -464,7 +484,7 @@ describe("075 S6 aviso de cambio de profesional", () => {
   });
 
   it("encendida y con plantilla, el aviso sale como automático, una sola vez por horario", async () => {
-    bandera.profesionales = true;
+    encenderModo();
     conPlantillaDeCambio();
     ponerCita({ status: "agendada" });
 
@@ -498,7 +518,7 @@ describe("075 S6 aviso de cambio de profesional", () => {
   });
 
   it("de una cita del Laboratorio ni se reclama, encendida o no", async () => {
-    bandera.profesionales = true;
+    encenderModo();
     conPlantillaDeCambio();
     ponerCita({ isTest: true });
 
