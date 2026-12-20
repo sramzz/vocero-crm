@@ -27,6 +27,14 @@ vi.mock("@/server/agenda/flag", () => ({
   agendaDisabledResponse: () => Response.json({ error: { code: "not_found" } }, { status: 404 }),
 }));
 
+// 075 — esta prueba fija la agenda de hoy: la bandera `PROFESIONALES` se simula
+// apagada, así pasa igual aunque el entorno la traiga encendida. Con la bandera
+// encendida, la ruta se prueba en `profesionales-patch-cita.test.ts`.
+vi.mock("@/server/agenda/profesionales/flag", () => ({
+  profesionalesEnabled: () => false,
+  profesionalesDisabledResponse: () => new Response(null, { status: 404 }),
+}));
+
 vi.mock("@/server/agenda/settings", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/server/agenda/settings")>();
   return { ...original, getSettings: async () => ({ timezone: "America/Bogota" }) };
