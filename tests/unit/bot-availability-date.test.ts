@@ -346,6 +346,18 @@ describe("075 ajustes de la agenda: los tres campos nuevos y el paso mínimo", (
     expect(h.guardado[0]).toMatchObject({ slotMinutes: 5 });
   });
 
+  it("075 M4 un paso con decimales se guarda entero", async () => {
+    h.convRows = [fila()];
+    // Se redondea a entero y después se recorta al rango [5, 240].
+    for (const [pedido, esperado] of [[7.5, 8], [7.4, 7], [4.5, 5], [4.4, 5], [240.4, 240], [239.6, 240], [30.0000001, 30]] as const) {
+      h.guardado.length = 0;
+      const guardados = await real.upsertSettings("org_1", { slotMinutes: pedido });
+      expect(guardados.slotMinutes, String(pedido)).toBe(esperado);
+      expect(Number.isInteger(guardados.slotMinutes)).toBe(true);
+      expect(h.guardado[0]).toMatchObject({ slotMinutes: esperado });
+    }
+  });
+
   it("slotMinutes: 240 se guarda y 241 se recorta a 240 (el máximo no cambia)", async () => {
     h.convRows = [fila()];
     expect((await real.upsertSettings("org_1", { slotMinutes: 240 })).slotMinutes).toBe(240);
