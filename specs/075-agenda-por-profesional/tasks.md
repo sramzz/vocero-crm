@@ -240,7 +240,7 @@ cargados por los guiones con `prepararBase()` y compañía
 
 ## Fase 0 · Entorno y preparación
 
-- [ ] **Q01** · Entorno de verificación y línea base. *Necesita: —*
+- [x] **Q01** · Entorno de verificación y línea base. *Necesita: —*
   1. `git branch --show-current` → `075-agenda-por-profesional`.
      `git status --short` → vacío.
   2. `test -d node_modules || pnpm install --frozen-lockfile` → sale 0.
@@ -626,7 +626,7 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Prueba**: `node --check scripts/e2e-profesionales-migracion.mjs` y
     `pnpm lint`; lo corre Q02.
 
-- [ ] **Q02** · Bandera, tipos, migración y restricciones. *Necesita: T01–T05, T63, T64*
+- [x] **Q02** · Bandera, tipos, migración y restricciones. *Necesita: T01–T05, T63, T64*
   1. `sh scratch/commits-075.sh T01 T02 T03 T04 T05 T63 T64` → nada.
   2. Con la app parada: `pnpm typecheck && pnpm lint && pnpm test; echo "exit=$?"`
      → `exit=0`. `AGENDA=on PROFESIONALES=on pnpm test > /dev/null 2>&1; echo "exit=$?"`
@@ -1088,7 +1088,7 @@ cargados por los guiones con `prepararBase()` y compañía
        solo toca filas de la organización del propietario.
   - **Hecho cuando**: ningún guion de la 075 necesita copiar estas piezas.
 
-- [ ] **T66** · Guion `e2e-profesionales.mjs`: sección `catalogo`. *Necesita: T65, T08–T13*
+- [x] **T66** · Guion `e2e-profesionales.mjs`: sección `catalogo`. *Necesita: T65, T08–T13*
   - **Entrega** · archivos: `scripts/e2e-profesionales.mjs`, `package.json` · commit `test(075): guion E2E del catálogo`
   - **Qué hacer**
     1. El guion importa de `scripts/lib/profesionales-e2e.mjs` y declara sus
@@ -1100,7 +1100,7 @@ cargados por los guiones con `prepararBase()` y compañía
        `"test:e2e:profesionales": "node --env-file=.env scripts/e2e-profesionales.mjs"`.
   - **Prueba**: `node --check` y `pnpm lint`; lo corre Q03.
 
-- [ ] **T67** · Guion `e2e-profesionales-pantallas.mjs`: sección `ajustes`. *Necesita: T65, T14–T17, T12*
+- [x] **T67** · Guion `e2e-profesionales-pantallas.mjs`: sección `ajustes`. *Necesita: T65, T14–T17, T12*
   - **Entrega** · archivos: `scripts/e2e-profesionales-pantallas.mjs`, `package.json` · commit `test(075): guion E2E de las pantallas del catálogo`
   - **Qué hacer**
     1. Esqueleto con las secciones de [e2e.md § 4.6](e2e.md#46-scriptse2e-profesionales-pantallasmjs--playwright);
@@ -1108,12 +1108,12 @@ cargados por los guiones con `prepararBase()` y compañía
        con T73 y T76: su código aún no existe).
     2. Ayudantes propios del guion: `ancho(page)` (de
        `scripts/e2e-calendario.mjs`), `visitar(page, ruta)` (`goto` +
-       `networkidle`, regla 4) y `capturar(page, nombre)` (solo con
+       `load`, nunca `networkidle`: regla 4) y `capturar(page, nombre)` (solo con
        `CAPTURAS_DIR`, como en `scripts/e2e-recordatorios.mjs`).
     3. `package.json`: `"test:e2e:profesionales-pantallas": "node --env-file=.env scripts/e2e-profesionales-pantallas.mjs"`.
   - **Prueba**: `node --check` y `pnpm lint`; lo corre Q03.
 
-- [ ] **Q03** · Catálogo por API y en pantalla — hito H1. *Necesita: T06–T17, T65–T67*
+- [x] **Q03** · Catálogo por API y en pantalla — hito H1. *Necesita: T06–T17, T65–T67*
   1. `sh scratch/commits-075.sh T06 T07 T08 T09 T10 T11 T12 T13 T14 T15 T16 T17 T65 T66 T67` → nada.
   2. `pnpm typecheck && pnpm lint && pnpm test; echo "exit=$?"` → `exit=0`.
   3. `pnpm test tests/unit/profesionales-acceso.test.ts tests/unit/profesionales-validacion.test.ts tests/unit/profesionales-especialidades-api.test.ts tests/unit/profesionales-catalogo-api.test.ts tests/unit/profesionales-salas-api.test.ts tests/unit/profesionales-servicios.test.ts tests/unit/sedes-editar-api.test.ts tests/unit/vocabulario.test.ts tests/unit/nav.test.ts`
@@ -1156,6 +1156,22 @@ cargados por los guiones con `prepararBase()` y compañía
 >   `PATCH avisar` en pendientes responde 422 `invalid_body`.
 > - **Orden real de los commits de T20**: T20b, T20a, T20c (el tipo del
 >   evento tenía que existir antes que quien lo publica).
+> - **Primeras corridas en vivo (20 de diciembre)**: `catalogo` 23/23,
+>   `horario` 18/18 y `ajustes` 13/13 (las 17 filas de su tabla menos las 4
+>   que llegan con T73 y T76), dos veces seguidas sobre la misma base, sin
+>   ningún arreglo de producto. La regresión (`calendario`, `citas-meet`,
+>   `recordatorios`, `bajas`, `selftest`) salió entera en verde y esa es
+>   ahora la línea base (`scratch/q01-*.fallos`, vacíos).
+> - **`cuentaDeEquipo` mira antes si la cuenta existe** (`GET
+>   /api/settings/team`): cada alta, también la que choca por duplicada,
+>   cuenta para el límite de 10 altas en 10 minutos, y a la quinta corrida
+>   seguida la app respondía 422. Un guion que cree cuentas nuevas en cada
+>   corrida debe reiniciar la app entre corridas.
+> - **Pendiente de producto, para la T50**: cuando ese límite se agota, el
+>   alta de un miembro responde `422 «No se pudo crear la cuenta»` (el
+>   código que convierte cualquier error del registro en `cuenta_invalida`).
+>   Un propietario que dé de alta a más de 10 personas en 10 minutos (una
+>   clínica cargando sus doctores) lee un mensaje que no dice qué pasa.
 > - **Guiones viejos reparados**: esta rama ya trae, unidos desde
 >   `072-robustez-post-070`, los arreglos de `e2e-selftest`, `e2e-bajas`,
 >   `e2e-imagenes` y `e2e-arrastrar-imagen`. La línea base de `selftest` y
@@ -1354,7 +1370,7 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Prueba**: `textoCitasFuera` en `tests/unit/profesionales-tipos.test.ts`; el resto lo cubren los guiones (ver la entrega).
   - **Hecho cuando**: se puede cargar un turno partido en dos sedes.
 
-- [ ] **T68** · Guion `e2e-profesionales.mjs`: sección `horario`. *Necesita: T66, T21*
+- [x] **T68** · Guion `e2e-profesionales.mjs`: sección `horario`. *Necesita: T66, T21*
   - **Entrega** · archivos: `scripts/e2e-profesionales.mjs`, `scripts/lib/profesionales-e2e.mjs` (solo si falta algo en `prepararHorarios`) · commit `test(075): guion E2E del horario y las solicitudes`
   - **Qué hacer**: la sección `horario` de [e2e.md § 4.2](e2e.md#42-scriptse2e-profesionalesmjs--catálogo-horario-modo-motor),
     18 filas. Las citas de Ruiz las inserta por SQL (aún no hay motor): copia

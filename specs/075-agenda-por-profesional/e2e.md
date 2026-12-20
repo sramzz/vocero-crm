@@ -50,8 +50,14 @@ plantillas del wa-mock, citas de Laboratorio por SQL).
    que se pide (hasta 20 s). Antes de cualquier comprobación con tiempo
    (`until` con plazo corto, carreras con `Promise.all`), pide la ruta una vez
    y descarta la respuesta. En Playwright, la primera visita a cada página se
-   hace con `page.goto(url, { waitUntil: "networkidle" })` antes de mirar
-   nada.
+   hace con `visitar(page, ruta)`: `goto` con `domcontentloaded` más
+   `waitForLoadState("load")`, y después cada comprobación espera su propio
+   elemento con plazo largo. **Nunca `networkidle`**: toda página con sesión
+   mantiene abierta `/api/events` (SSE) y `networkidle` no llega nunca
+   (medido el 20 de diciembre: agota los 90 s). Una lista pintada por el
+   servidor puede no responder a un clic antes de hidratar: el clic que abre
+   un diálogo se repite hasta que el diálogo aparece (como
+   `abrirDialogoAgendar` en `scripts/e2e-recordatorios.mjs`).
 5. **Escucha después de navegar.** `page.waitForResponse(...)` se registra
    **después** de `page.goto(...)` y **antes** del clic que dispara la
    petición: `const r = page.waitForResponse(fn); await boton.click(); await r;`.
@@ -524,8 +530,8 @@ Secciones: `ajustes`, `horario`, `agendar`, `citas`, `detalle`, `ficha`,
 el navegador para lo que se ve. Selectores: por rol y texto (`getByRole`,
 `getByText`); los textos son los del diseño (plan § 12 y las tareas de
 pantalla). Si un texto no existe, el guion falla: **se corrige la pantalla o
-la tarea, nunca se relaja la etiqueta**. Cada página se visita una vez en
-`networkidle` antes de comprobar (regla 4). Con `CAPTURAS_DIR` guarda una
+la tarea, nunca se relaja la etiqueta**. Cada página se visita una vez con
+`visitar` antes de comprobar (regla 4). Con `CAPTURAS_DIR` guarda una
 captura por sección (opcional, para el dueño).
 
 Comprobación común `ancho(page)`: `document.documentElement.scrollWidth <= window.innerWidth + 1`
