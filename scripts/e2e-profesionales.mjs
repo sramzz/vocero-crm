@@ -6,6 +6,8 @@
  * Secciones (en este orden; `SECCIONES=a,b` corre solo esas):
  *   catalogo — especialidades, doctores, consultorios, tipos de cita, sedes,
  *              vocabulario, permisos y baja con citas.
+ *   horario  — franjas de cada doctor, ausencias, y los cambios que dejan
+ *              citas fuera (solicitud y pendientes del supervisor).
  *
  * Cada fila de la tabla del diseño es UNA llamada a `ok(`; las etiquetas no se
  * cambian sin cambiar la tabla. Se puede repetir: lo que crea lleva nombres
@@ -28,13 +30,14 @@ import {
   ok,
   prepararBase,
   prepararCatalogo,
+  prepararHorarios,
   resumen,
   secciones,
   sql,
 } from "./lib/profesionales-e2e.mjs";
 import { semana, utcDe } from "./lib/profesionales-fechas.mjs";
 
-const SECCIONES = ["catalogo"];
+const SECCIONES = ["catalogo", "horario"];
 const FECHAS = semana(new Date());
 
 /** Las cuentas que usan las secciones; las crea `main` una sola vez. */
@@ -235,8 +238,178 @@ async function seccionCatalogo() {
 }
 
 // ---------------------------------------------------------------------------
+// horario
+// ---------------------------------------------------------------------------
 
-const SECCION = { catalogo: seccionCatalogo };
+/** Las franjas de un doctor tal como las guarda hoy la clínica de prueba. */
+const franjasDe = async (profesionalId, sesion) => (await api(`/api/agenda/profesionales/${profesionalId}/franjas`, {}, sesion)).json;
+
+/** `[inicio–fin]` de un día, para comparar. */
+const delDia = (franjas, dia) => (franjas ?? []).filter((f) => f.dia === dia).map((f) => `${f.inicio}-${f.fin}`).sort();
+
+async function seccionHorario() {
+  console.log("== horario ==");
+  await limpiarEstado();
+  await prepararHorarios();
+  const { supervisor, operador } = cuentas;
+  const contacto = `ct_075_hor_${CORRIDA}`;
+  const cita = `bk_075_hor_${CORRIDA}`;
+
+  try {
+    // -- Lo que guarda el horario ---------------------------------------------
+    const deRuiz = await franjasDe(C.prof.ruiz);
+    const lunesRuiz = (deRuiz?.franjas ?? []).filter((f) => f.dia === "mon").sort((a, b) => a.inicio.localeCompare(b.inicio));
+    ok(
+      "D1 el turno partido de la Dra. Ruiz se guarda",
+      JSON.stringify(lunesRuiz.map((f) => `${f.inicio}-${f.fin}`)) === JSON.stringify(["08:00-12:00", "14:00-18:00"]) &&
+        lunesRuiz.every((f) => f.sedeId === C.sedes.poblado),
+      JSON.stringify(lunesRuiz)
+    );
+    const deGomez = await franjasDe(C.prof.gomez);
+    const lunesGomez = (deGomez?.franjas ?? []).filter((f) => f.dia === "mon");
+    const martesGomez = (deGomez?.franjas ?? []).filter((f) => f.dia === "tue");
+    ok(
+      "D1 el Dr. Gómez atiende en dos sedes",
+      lunesGomez.length > 0 && lunesGomez.every((f) => f.sedeId === C.sedes.poblado) &&
+        martesGomez.length > 0 && martesGomez.every((f) => f.sedeId === C.sedes.laureles),
+      JSON.stringify({ lunesGomez, martesGomez })
+    );
+
+    const franja = (dia, inicio, fin, sedeId = C.sedes.poblado, servicioIds = null) => ({ dia, inicio, fin, sedeId, servicioIds });
+    const cruzadas = await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`, {
+      method: "PUT",
+      body: { franjas: [franja("mon", "08:00", "12:00"), franja("mon", "11:00", "13:00")] },
+    });
+    ok("D1 dos franjas cruzadas se rechazan", es(cruzadas, 422, "franjas_invalidas"), visto(cruzadas));
+    const alReves = await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`, {
+      method: "PUT",
+      body: { franjas: [franja("mon", "12:00", "08:00")] },
+    });
+    ok("D1 una franja que acaba antes de empezar se rechaza", es(alReves, 422, "franjas_invalidas"), visto(alReves));
+
+    const juevesGomez = (deGomez?.franjas ?? []).filter((f) => f.dia === "thu");
+    ok(
+      "D2 el jueves de Gómez solo admite Endodoncia",
+      juevesGomez.length > 0 && juevesGomez.every((f) => JSON.stringify(f.servicioIds) === JSON.stringify([C.srv.endodoncia])),
+      JSON.stringify(juevesGomez)
+    );
+
+    // -- Una franja que se sale del horario del negocio (D4) -------------------
+    const franjasDePerez = [franja("sat", "07:00", "12:00")];
+    try {
+      const fuera = await api(`/api/agenda/profesionales/${C.prof.perez}/franjas`, { method: "PUT", body: { franjas: franjasDePerez } });
+      ok(
+        "D4 una franja de 07:00 se guarda y avisa lo que queda fuera",
+        es(fuera, 200) && JSON.stringify(fuera.json?.fueraDelHorarioDelNegocio) === JSON.stringify([{ dia: "sat", inicio: "07:00", fin: "08:00" }]),
+        `${visto(fuera)} ${JSON.stringify(fuera.json)}`
+      );
+    } finally {
+      await prepararHorarios();
+    }
+
+    // -- Ausencias (D3) --------------------------------------------------------
+    const desdeUtc = utcDe(FECHAS.LUN, "10:00");
+    const hastaUtc = utcDe(FECHAS.LUN, "12:00");
+    const ausencia = await api("/api/agenda/ausencias", { method: "POST", body: { profesionalId: C.prof.ruiz, desdeUtc, hastaUtc } });
+    const trasAusencia = await franjasDe(C.prof.ruiz);
+    const enLista = (trasAusencia?.ausencias ?? []).find((a) => a.desdeUtc === desdeUtc && a.hastaUtc === hastaUtc);
+    ok(
+      "D3 una ausencia sin citas se aplica",
+      es(ausencia, 200) && ausencia.json?.estado === "aplicado" && Boolean(enLista),
+      `${visto(ausencia)} ${JSON.stringify(ausencia.json)} enLista=${Boolean(enLista)}`
+    );
+    const quitada = enLista ? await api(`/api/agenda/ausencias/${enLista.id}`, { method: "DELETE" }) : null;
+    const trasQuitar = await franjasDe(C.prof.ruiz);
+    ok(
+      "D3 quitar la ausencia la borra de la lista",
+      quitada?.status === 200 && !(trasQuitar?.ausencias ?? []).some((a) => a.id === enLista.id),
+      `${quitada ? visto(quitada) : "no había ausencia que quitar"}`
+    );
+    const invertida = await api("/api/agenda/ausencias", { method: "POST", body: { profesionalId: C.prof.ruiz, desdeUtc: hastaUtc, hastaUtc: desdeUtc } });
+    ok("D3 una ausencia al revés se rechaza", es(invertida, 422, "rango_invalido"), visto(invertida));
+
+    // -- El supervisor y el horario de otros -----------------------------------
+    const mismoHorarioDeRuiz = (await franjasDe(C.prof.ruiz))?.franjas ?? [];
+    const delSupervisor = await api(
+      `/api/agenda/profesionales/${C.prof.ruiz}/franjas`,
+      { method: "PUT", body: { franjas: mismoHorarioDeRuiz } },
+      supervisor.sesion
+    );
+    ok("D1 el supervisor edita el horario de quien solo atiende en su sede", es(delSupervisor, 200), visto(delSupervisor));
+    const deOtraSede = await api(
+      `/api/agenda/profesionales/${C.prof.gomez}/franjas`,
+      { method: "PUT", body: { franjas: deGomez?.franjas ?? [] } },
+      supervisor.sesion
+    );
+    ok("D1 el supervisor no edita a quien atiende en otra sede", es(deOtraSede, 403), visto(deOtraSede));
+
+    // -- Un cambio que deja una cita fuera (S2) --------------------------------
+    await sql`INSERT INTO contact (id, organization_id, wa_identity, name)
+      VALUES (${contacto}, ${C.organizationId}, ${`57300${CORRIDA}8`}, ${`Paciente hor ${CORRIDA}`})`;
+    await sql`INSERT INTO booking (id, organization_id, kind, status, source, contact_id, scheduled_at, duration_minutes,
+                                   profesional_id, servicio_id, sede_id)
+      VALUES (${cita}, ${C.organizationId}, 'session', 'agendada', 'manual', ${contacto},
+              ${utcDe(FECHAS.LUN, "15:00")}::timestamp, 30, ${C.prof.ruiz}, ${C.srv.valoracion}, ${C.sedes.poblado})`;
+    const sinLaTardeDelLunes = [
+      ...mismoHorarioDeRuiz.filter((f) => f.dia !== "mon"),
+      franja("mon", "08:00", "12:00"),
+    ];
+    const simulado = await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas?simular=1`, {
+      method: "PUT",
+      body: { franjas: sinLaTardeDelLunes },
+    });
+    ok(
+      "S2 simular un cambio que deja una cita fuera la lista",
+      es(simulado, 200) && simulado.json?.afectadas?.length === 1,
+      `${visto(simulado)} ${JSON.stringify(simulado.json)}`
+    );
+    const propuesto = await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`, { method: "PUT", body: { franjas: sinLaTardeDelLunes } });
+    ok(
+      "S2 el cambio que deja una cita fuera queda pendiente",
+      es(propuesto, 202) && propuesto.json?.estado === "pendiente" && propuesto.json?.afectadas === 1,
+      `${visto(propuesto)} ${JSON.stringify(propuesto.json)}`
+    );
+    const intacto = await franjasDe(C.prof.ruiz);
+    ok(
+      "S2 el horario no cambió",
+      JSON.stringify(delDia(intacto?.franjas, "mon")) === JSON.stringify(["08:00-12:00", "14:00-18:00"]) &&
+        intacto?.solicitud?.estado === "pendiente",
+      `${JSON.stringify(delDia(intacto?.franjas, "mon"))} solicitud=${intacto?.solicitud?.estado}`
+    );
+    const abiertos = await sql`SELECT tipo, estado, sede_id FROM pendiente_agenda
+      WHERE organization_id = ${C.organizationId} AND profesional_id = ${C.prof.ruiz}
+        AND solicitud_id = ${propuesto.json?.solicitudId ?? ""}`;
+    ok(
+      "S2 la solicitud abrió un pendiente de su sede",
+      abiertos.length === 1 && abiertos[0].tipo === "solicitud_cambio" && abiertos[0].estado === "abierto" && abiertos[0].sede_id === C.sedes.poblado,
+      JSON.stringify(abiertos)
+    );
+    const segundo = await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`, {
+      method: "PUT",
+      body: { franjas: [...sinLaTardeDelLunes, franja("sat", "08:00", "10:00")] },
+    });
+    ok("S2 un segundo cambio espera al primero", es(segundo, 409, "ya_hay_solicitud"), visto(segundo));
+
+    // -- Quién ve la solicitud (S5) --------------------------------------------
+    const delSup = (await api("/api/agenda/pendientes", {}, supervisor.sesion)).json?.pendientes ?? [];
+    ok(
+      "S5 el supervisor de Poblado ve la solicitud",
+      delSup.some((p) => p.tipo === "solicitud_cambio" && p.profesional?.id === C.prof.ruiz),
+      delSup.map((p) => `${p.tipo}:${p.profesional?.nombre}`).join(" | ")
+    );
+    const delOp = (await api("/api/agenda/pendientes", {}, operador.sesion)).json?.pendientes ?? [];
+    ok("S5 el operador no ve solicitudes", !delOp.some((p) => p.tipo === "solicitud_cambio"), delOp.map((p) => p.tipo).join(" | "));
+  } finally {
+    // La cita, la solicitud y los pendientes no deben quedar: el horario de Ruiz vuelve al de siempre.
+    await sql`DELETE FROM contact WHERE id = ${contacto}`;
+    await sql`DELETE FROM booking WHERE id = ${cita}`;
+    await limpiarEstado();
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+const SECCION = { catalogo: seccionCatalogo, horario: seccionHorario };
 
 async function main() {
   await guardias({ profesionales: true });
