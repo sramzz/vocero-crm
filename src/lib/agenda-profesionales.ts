@@ -217,6 +217,8 @@ export function armarConsulta(c: {
   contactId: string;
   conversationId: string;
   sedeId?: string;
+  /** «Ver con cualquiera»: no darle prioridad al profesional habitual. */
+  cualquiera?: boolean;
 }): Record<string, string> {
   return {
     servicioId: c.servicioId,
@@ -224,6 +226,7 @@ export function armarConsulta(c: {
     contactId: c.contactId,
     conversationId: c.conversationId,
     ...(c.sedeId ? { sedeId: c.sedeId } : {}),
+    ...(c.cualquiera ? { cualquiera: "1" } : {}),
   };
 }
 
@@ -238,4 +241,47 @@ export function textoSinHoras(motivoVacio: string | null, profesionalNombre: str
 /** Una opción de la lista de tipos de cita: «Valoración · 30 min». */
 export function textoServicioDeLista(s: { nombre: string; duracionMinutos: number }): string {
   return `${s.nombre} · ${s.duracionMinutos} min`;
+}
+
+/**
+ * La línea de «habitual primero» (T35c): solo con motivo `habitual` y mientras
+ * no se haya pedido ver con cualquiera (el profesional elegido a mano ya la
+ * calla porque el servidor deja de mandar `preferido`).
+ */
+export function textoHabitual(
+  preferido: { id: string; nombre: string; motivo: string } | null | undefined,
+  cualquiera: boolean
+): string | null {
+  if (!preferido || preferido.motivo !== "habitual" || cualquiera) return null;
+  return `Se ofrece primero a ${preferido.nombre}, que le atendió la última vez.`;
+}
+
+/**
+ * Lo que `POST /api/bookings` gana en el modo por profesional (T35c): el tipo
+ * de cita y el profesional **de la hora que se eligió** (no el del selector),
+ * para reservar con quien se mostró. Con el modo apagado, nada.
+ */
+export function recursosDelPost(
+  modoProfesional: boolean,
+  servicioId: string | undefined,
+  hora: { profesional?: { id: string } | null }
+): { servicioId?: string; profesionalId?: string } {
+  if (!modoProfesional || !servicioId) return {};
+  return { servicioId, ...(hora.profesional ? { profesionalId: hora.profesional.id } : {}) };
+}
+
+/**
+ * Lo que dice el diálogo de agendar cuando el servidor rechaza la cita. Igual
+ * que siempre, salvo un `409 slot_taken` con el modo por profesional
+ * encendido: ahí la hora se ocupó mientras se decidía.
+ */
+export function mensajeDeAgendar(r: {
+  status: number;
+  codigo?: string;
+  mensaje?: string;
+  modoProfesional: boolean;
+}): string {
+  if (r.modoProfesional && r.status === 409 && r.codigo === "slot_taken") return "Ese horario acaba de ocuparse.";
+  if (r.status === 404) return "La conversación ya no está a tu cargo.";
+  return r.mensaje ?? "No se pudo agendar la cita.";
 }

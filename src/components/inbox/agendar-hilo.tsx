@@ -11,7 +11,14 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useVocabulario } from "@/components/vocabulario";
-import { armarConsulta, textoServicioDeLista, textoSinHoras } from "@/lib/agenda-profesionales";
+import {
+  armarConsulta,
+  mensajeDeAgendar,
+  recursosDelPost,
+  textoHabitual,
+  textoServicioDeLista,
+  textoSinHoras,
+} from "@/lib/agenda-profesionales";
 import type { DaySlot } from "@/lib/time/calendar";
 import type { ConversationDto } from "@/lib/types";
 
@@ -20,7 +27,7 @@ const confirmacion = z.object({
   linkPending: z.boolean(),
   calendarSyncPending: z.boolean().optional(),
 });
-const fallo = z.object({ error: z.object({ message: z.string() }) });
+const fallo = z.object({ error: z.object({ message: z.string(), code: z.string().optional() }) });
 const SIN_LECTURA: LecturaProfesional = { preferido: null, motivoVacio: null };
 const CLASE_SELECT =
   "flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft disabled:opacity-50";
@@ -50,6 +57,8 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
   const [servicioId, setServicioId] = useState("");
   const [profesionalId, setProfesionalId] = useState("");
   const [lectura, setLectura] = useState<LecturaProfesional>(SIN_LECTURA);
+  // «Ver con cualquiera»: dejar de ofrecer primero al profesional habitual.
+  const [cualquiera, setCualquiera] = useState(false);
   // Con una sola sede no hay nada que elegir. Si la elegida deja de ofrecerse
   // al releer la agenda, el selector vuelve a «Automática».
   const sedes = opciones && opciones.sedes.length > 1 ? opciones.sedes : [];
@@ -67,8 +76,10 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
         contactId: hilo.contact.id,
         conversationId: hilo.id,
         sedeId: sedeElegida?.id,
+        cualquiera,
       })
     : undefined;
+  const habitual = !profesionalElegido ? textoHabitual(lectura.preferido, cualquiera) : null;
 
   function recibirOpciones(recibidas: OpcionesAgenda, leida: LecturaProfesional) {
     setOpciones(recibidas);
@@ -91,6 +102,7 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
     setServicioId("");
     setProfesionalId("");
     setLectura(SIN_LECTURA);
+    setCualquiera(false);
     setSeleccion(null);
     setCita(null);
     setError(null);
@@ -117,6 +129,8 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
         body: JSON.stringify({ kind: "session", contactId: hilo.contact.id,
           conversationId: hilo.id, startUtc: seleccion.startUtc,
           ...(sedeElegida && { sedeId: sedeElegida.id }),
+          // Con el modo por profesional, la cita se reserva con quien se mostró en esa hora.
+          ...recursosDelPost(modoProfesional, servicioElegido?.id, seleccion),
           ...(opciones?.connector === "google" && {
             includeGoogleMeet: meet,
             ...(titulo.trim() && { title: titulo.trim() }),
@@ -127,8 +141,12 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
       const datos: unknown = await respuesta.json().catch(() => null);
       if (!respuesta.ok) {
         const detalle = fallo.safeParse(datos);
-        setError(respuesta.status === 404 ? "La conversación ya no está a tu cargo."
-          : detalle.success ? detalle.data.error.message : "No se pudo agendar la cita.");
+        setError(mensajeDeAgendar({
+          status: respuesta.status,
+          codigo: detalle.success ? detalle.data.error.code : undefined,
+          mensaje: detalle.success ? detalle.data.error.message : undefined,
+          modoProfesional,
+        }));
         if (respuesta.status === 409) {
           setSeleccion(null);
           setRevision((actual) => actual + 1);
@@ -163,19 +181,28 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
             <div className="space-y-1.5">
               <Label htmlFor="agendar-servicio">{vocabulario.servicio.uno}</Label>
               <select id="agendar-servicio" value={servicioElegido?.id ?? ""} disabled={ocupado}
-                onChange={(e) => cambiarElegido(setServicioId, e.target.value)} className={CLASE_SELECT}>
+                onChange={(e) => { setCualquiera(false); cambiarElegido(setServicioId, e.target.value); }} className={CLASE_SELECT}>
                 {servicios.map((s) => <option key={s.id} value={s.id}>{textoServicioDeLista(s)}</option>)}
               </select>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="agendar-profesional">{vocabulario.profesional.uno}</Label>
               <select id="agendar-profesional" value={profesionalElegido?.id ?? ""} disabled={ocupado}
-                onChange={(e) => cambiarElegido(setProfesionalId, e.target.value)} className={CLASE_SELECT}>
+                onChange={(e) => { setCualquiera(false); cambiarElegido(setProfesionalId, e.target.value); }} className={CLASE_SELECT}>
                 <option value="">El que toque</option>
                 {profesionales.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
               </select>
             </div>
           </div>
+        )}
+        {abierto && !cita && habitual && (
+          <p className="border-b px-4 py-2 text-sm text-text-2">
+            {habitual}{" "}
+            <button type="button" disabled={ocupado} onClick={() => { setCualquiera(true); setSeleccion(null); }}
+              className="font-medium text-brand-ink underline disabled:opacity-50">
+              Ver con cualquiera
+            </button>
+          </p>
         )}
         {abierto && !cita && (
           <SelectorHorario key={revision} titulo="Elige un horario"

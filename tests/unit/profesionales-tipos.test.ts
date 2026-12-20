@@ -7,7 +7,10 @@ import {
   etiquetaDeHora,
   etiquetasDelPaso,
   hayVariasSedes,
+  mensajeDeAgendar,
+  recursosDelPost,
   textoCitasFuera,
+  textoHabitual,
   textoServicioDeLista,
   textoSinHoras,
   textoDelInterruptor,
@@ -153,5 +156,63 @@ describe("Agendar desde el chat con tipo de cita y profesional (T35b)", () => {
   it("cada tipo de cita de la lista dice su duración", () => {
     expect(textoServicioDeLista({ nombre: "Valoración", duracionMinutos: 30 })).toBe("Valoración · 30 min");
     expect(textoServicioDeLista({ nombre: "Endodoncia", duracionMinutos: 90 })).toBe("Endodoncia · 90 min");
+  });
+});
+
+describe("Habitual primero y hora ocupada al confirmar (T35c)", () => {
+  const ruiz = { id: "prof_1", nombre: "Dra. Ruiz" };
+  const gomez = { id: "prof_2", nombre: "Dr. Gómez" };
+
+  it("075 M2 con habitual y sin doctor elegido, la línea dice a quién se ofrece primero", () => {
+    expect(textoHabitual({ id: "prof_1", nombre: "Dra. Ruiz", motivo: "habitual" }, false)).toBe(
+      "Se ofrece primero a Dra. Ruiz, que le atendió la última vez."
+    );
+  });
+
+  it("la línea del habitual no sale si se pidió ver con cualquiera, si no es habitual o si no hay preferido", () => {
+    expect(textoHabitual({ id: "p", nombre: "Dra. Ruiz", motivo: "habitual" }, true)).toBeNull();
+    expect(textoHabitual({ id: "p", nombre: "Dra. Ruiz", motivo: "orden" }, false)).toBeNull();
+    expect(textoHabitual(null, false)).toBeNull();
+  });
+
+  it("armarConsulta con cualquiera añade cualquiera=1 y sin él no", () => {
+    const base = { servicioId: "srv_1", contactId: "ct_1", conversationId: "cv_1" };
+    expect(armarConsulta({ ...base, cualquiera: true })).toEqual({ ...base, cualquiera: "1" });
+    expect(armarConsulta({ ...base, cualquiera: false })).toEqual(base);
+  });
+
+  it("075 M5 la reserva lleva el tipo de cita y el profesional de la hora elegida, no el del selector", () => {
+    // El selector pedía a Gómez, pero la hora que se eligió es de Ruiz.
+    expect(recursosDelPost(true, "srv_1", { profesional: ruiz })).toEqual({ servicioId: "srv_1", profesionalId: "prof_1" });
+    expect(recursosDelPost(true, "srv_1", { profesional: gomez })).toEqual({ servicioId: "srv_1", profesionalId: "prof_2" });
+  });
+
+  it("con el modo apagado, o sin tipo de cita, el cuerpo no gana nada", () => {
+    expect(recursosDelPost(false, "srv_1", { profesional: ruiz })).toEqual({});
+    expect(recursosDelPost(true, undefined, { profesional: ruiz })).toEqual({});
+    // Una hora sin profesional manda el tipo de cita y deja que el servidor decida.
+    expect(recursosDelPost(true, "srv_1", {})).toEqual({ servicioId: "srv_1" });
+  });
+
+  it("075 M5 un 409 slot_taken con el modo encendido dice que el horario se ocupó", () => {
+    expect(mensajeDeAgendar({ status: 409, codigo: "slot_taken", mensaje: "Otro texto", modoProfesional: true })).toBe(
+      "Ese horario acaba de ocuparse."
+    );
+  });
+
+  it("los demás errores se dicen como hoy, con el modo apagado y encendido", () => {
+    for (const modoProfesional of [false, true]) {
+      expect(mensajeDeAgendar({ status: 404, codigo: "not_found", mensaje: "x", modoProfesional })).toBe(
+        "La conversación ya no está a tu cargo."
+      );
+      expect(mensajeDeAgendar({ status: 422, codigo: "invalid_body", mensaje: "Ese profesional no hace ese servicio.", modoProfesional })).toBe(
+        "Ese profesional no hace ese servicio."
+      );
+      expect(mensajeDeAgendar({ status: 500, modoProfesional })).toBe("No se pudo agendar la cita.");
+    }
+    // Con el modo apagado un 409 conserva el mensaje del servidor.
+    expect(mensajeDeAgendar({ status: 409, codigo: "slot_taken", mensaje: "Ese horario ya no está libre", modoProfesional: false })).toBe(
+      "Ese horario ya no está libre"
+    );
   });
 });
