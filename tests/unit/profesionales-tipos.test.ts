@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   DIAS,
   claveEquipamiento,
+  consultaAQuery,
+  etiquetaDeHora,
   etiquetasDelPaso,
+  hayVariasSedes,
   textoCitasFuera,
   textoDelInterruptor,
 } from "@/lib/agenda-profesionales";
@@ -77,5 +80,40 @@ describe("Ajustes → Agenda con el modo por profesional (T34)", () => {
     expect(t.ayuda).toBe("Cada cita lleva doctor, consultorio y tipo de cita.");
     expect(textoDelInterruptor(VOCABULARIOS.general).titulo).toBe("Agendar por profesional");
     expect(etiquetasDelPaso(true, VOCABULARIOS.general).pasoAyuda).toBe("La duración sale de cada servicio.");
+  });
+});
+
+describe("Cada hora dice con quién es (T35a)", () => {
+  const ruiz = { id: "prof_1", nombre: "Dra. Ruiz" };
+  const poblado = { id: "sede_1", nombre: "Poblado" };
+  const laureles = { id: "sede_2", nombre: "Laureles" };
+
+  it("075 A1 la hora dice con quién es y, con varias sedes, dónde", () => {
+    expect(etiquetaDeHora({ profesional: ruiz, sede: poblado }, false)).toBe("con Dra. Ruiz");
+    expect(etiquetaDeHora({ profesional: ruiz, sede: poblado }, true)).toBe("con Dra. Ruiz · Poblado");
+  });
+
+  it("una hora sin profesional (el modo de hoy) no lleva etiqueta", () => {
+    expect(etiquetaDeHora({}, false)).toBeNull();
+    expect(etiquetaDeHora({ sede: poblado }, true)).toBeNull();
+  });
+
+  it("una hora con profesional y sin sede no inventa el punto medio", () => {
+    expect(etiquetaDeHora({ profesional: ruiz }, true)).toBe("con Dra. Ruiz");
+  });
+
+  it("hayVariasSedes: solo cuando las horas no son todas de la misma sede", () => {
+    expect(hayVariasSedes([])).toBe(false);
+    expect(hayVariasSedes([{}, {}])).toBe(false);
+    expect(hayVariasSedes([{ sede: poblado }, { sede: poblado }])).toBe(false);
+    expect(hayVariasSedes([{ sede: poblado }, { sede: laureles }])).toBe(true);
+  });
+
+  it("consultaAQuery: sin consulta no añade nada; con ella, parámetros codificados y sin vacíos", () => {
+    expect(consultaAQuery(undefined)).toBe("");
+    expect(consultaAQuery({})).toBe("");
+    expect(consultaAQuery({ servicioId: "srv_1", profesionalId: "", contactId: "ct 1" })).toBe(
+      "?servicioId=srv_1&contactId=ct+1"
+    );
   });
 });

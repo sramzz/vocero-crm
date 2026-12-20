@@ -173,3 +173,35 @@ export function textoDelInterruptor(v: Vocabulario): { titulo: string; ayuda: st
     ayuda: `Cada cita lleva ${enFrase(v.profesional.uno)}, ${enFrase(v.sala.uno)} y ${enFrase(v.servicio.uno)}.`,
   };
 }
+
+/** Lo que una hora del selector sabe de quién y dónde (modo por profesional). */
+type HoraConLugar = {
+  profesional?: { id: string; nombre: string } | null;
+  sede?: { id: string; nombre: string } | null;
+};
+
+/** Las horas no son todas de la misma sede: solo entonces conviene decir cuál. */
+export function hayVariasSedes(horas: readonly HoraConLugar[]): boolean {
+  return new Set(horas.flatMap((h) => (h.sede ? [h.sede.id] : []))).size > 1;
+}
+
+/**
+ * La línea bajo cada hora (T35a): «con Dra. Ruiz», y «con Dra. Ruiz · Poblado»
+ * cuando las horas vienen de más de una sede. Sin profesional (el modo de
+ * hoy) no hay línea.
+ */
+export function etiquetaDeHora(hora: HoraConLugar, variasSedes: boolean): string | null {
+  if (!hora.profesional) return null;
+  const quien = `con ${hora.profesional.nombre}`;
+  return variasSedes && hora.sede ? `${quien} · ${hora.sede.nombre}` : quien;
+}
+
+/** `?a=1&b=2` para la consulta de horas; los valores vacíos no viajan y sin consulta no hay query. */
+export function consultaAQuery(consulta: Record<string, string> | undefined): string {
+  const params = new URLSearchParams();
+  for (const [clave, valor] of Object.entries(consulta ?? {})) {
+    if (valor !== "") params.set(clave, valor);
+  }
+  const texto = params.toString();
+  return texto ? `?${texto}` : "";
+}
