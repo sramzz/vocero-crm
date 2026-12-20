@@ -190,15 +190,33 @@ const seccion = () => pagina.getByRole("region", { name: "Imágenes", exact: tru
 const album = (nombre) => pagina.getByRole("region", { name: `Álbum ${nombre}`, exact: true });
 const rejilla = (nombre) => album(nombre).getByRole("list", { name: "Imágenes del álbum" }).getByRole("listitem");
 const pie = (nombre, n) => album(nombre).getByLabel(`Pie de la imagen ${n}`, { exact: true });
-/** Responde la próxima confirmación (`window.confirm`) y guarda su texto; se llama ANTES del clic. */
-function confirmar(aceptar) {
+/**
+ * Responde la próxima confirmación (`window.confirm`) y guarda su texto; se llama ANTES del clic y,
+ * tras el clic, `await esperar()` espera la confirmación como mucho `ms`: si no sale ninguna, quita su
+ * escucha (para que no atrape la de otro paso) y `texto()` se queda en «» — la comprobación falla con
+ * su línea FAIL normal en vez de tumbar el guion.
+ */
+function confirmar(aceptar, ms = 5000) {
   let texto = "";
-  pagina.once("dialog", async (dialogo) => {
+  let terminar;
+  const visto = new Promise((resolver) => (terminar = resolver));
+  const manejador = async (dialogo) => {
+    clearTimeout(reloj);
     texto = dialogo.message();
-    if (aceptar) await dialogo.accept();
-    else await dialogo.dismiss();
-  });
-  return { texto: () => texto };
+    try {
+      if (aceptar) await dialogo.accept();
+      else await dialogo.dismiss();
+    } catch {
+      /* ya la había resuelto otra escucha */
+    }
+    terminar(true);
+  };
+  const reloj = setTimeout(() => {
+    pagina.off("dialog", manejador);
+    terminar(false);
+  }, ms);
+  pagina.once("dialog", manejador);
+  return { texto: () => texto, esperar: () => visto };
 }
 /** Espera la respuesta de esa ruta mientras hace la acción (como P2.2 de la 072). */
 const conRespuesta = (metodo, prefijo, accion) =>
@@ -375,6 +393,7 @@ try {
   await album("Para borrar").waitFor({ state: "visible", timeout: 60000 });
   const noBorrar = confirmar(false);
   await album("Para borrar").getByRole("button", { name: "Borrar álbum" }).click();
+  await noBorrar.esperar();
   ok(
     "B6.3 al cancelar la confirmación, el álbum sigue",
     noBorrar.texto() === "Se borran sus 2 imágenes. Las ya enviadas siguen en sus chats." &&
@@ -386,6 +405,7 @@ try {
   await conRespuesta("DELETE", "/api/agent/imagenes/albumes/", () =>
     album("Para borrar").getByRole("button", { name: "Borrar álbum" }).click(),
   );
+  await siBorrar.esperar();
   ok(
     "B6.3 al confirmar, el álbum y sus imágenes desaparecen",
     siBorrar.texto() === "Se borran sus 2 imágenes. Las ya enviadas siguen en sus chats." &&
@@ -557,16 +577,18 @@ try {
   // 5. Borrar una imagen, con su confirmación.
   const noBorrarImagen = confirmar(false);
   await rejilla(A.nombre).last().getByRole("button", { name: "Borrar imagen" }).click();
+  await noBorrarImagen.esperar();
   ok(
     "B6.2 al cancelar, la imagen sigue",
     noBorrarImagen.texto() === "Se borra del banco. Las ya enviadas siguen en sus chats." &&
       (await album(A.nombre).getByText("4 imágenes", { exact: true }).isVisible()),
     noBorrarImagen.texto(),
   );
-  confirmar(true);
+  const siBorrarImagen = confirmar(true);
   await conRespuesta("DELETE", "/api/agent/imagenes/img_", () =>
     rejilla(A.nombre).last().getByRole("button", { name: "Borrar imagen" }).click(),
   );
+  await siBorrarImagen.esperar();
   ok(
     "B6.2 al confirmar, la imagen se borra",
     (await album(A.nombre).getByText("3 imágenes", { exact: true }).waitFor({ state: "visible", timeout: 15000 }).then(() => true, () => false)) &&
