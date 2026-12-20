@@ -2720,6 +2720,40 @@ cargados por los guiones con `prepararBase()` y compañía
 >   pruebas con la bandera apagada y encendida; `pnpm build` en 0; pantallas
 >   49/49, API 92/92, gestión 33/33 y cerebro 28/28, dos veces cada uno;
 >   ningún 500 en el registro; regresión igual que la línea base.
+>
+> **Segundo bloque, construido el 20 de diciembre (T46, T48, T61, T78a).
+> Hito H5 cerrado (Q08). Lo que deben saber las fases 8–10:**
+>
+> - **Archivos nuevos**: `src/components/bookings/cambiar-recurso.tsx`
+>   (el «Cambiar» de profesional y de sala del cajón) y
+>   `sincronizarTituloDeCita` en `src/server/agenda/service.ts`.
+>   `updateMeeting` de los conectores acepta el título.
+> - **Decisiones tomadas (las confirma el dueño)**: cancelar una cita que
+>   ya pasó propone «No avisar»; una cita antigua sin profesional conserva
+>   el «Mover a» de hoy; «Aplica a» no se muestra cuando la única opción es
+>   «Toda la agenda»; elegir otra sala guarda sin pedir aviso (al paciente
+>   no le cambia nada); en «Mover a», las horas del mismo profesional van
+>   primero.
+> - **Los dos huecos del bloque anterior quedaron cerrados**: el supervisor
+>   ve las ausencias de los doctores de sus sedes (la lectura mira
+>   `bloqueosLargos`) y hay fila en vivo para `recursos` de otra sede.
+> - **Queda pendiente** (entra en la fase 8 o 9, no bloquea el hito):
+>   (1) `rescheduleBooking` con cambio de profesional no cambia el título
+>   del evento de calendario (`reasignarCita` sí); (2) al supervisor las
+>   ausencias no le llegan en vivo por SSE: las ve al recargar.
+> - **Sin comprobar**: que el habitual cambie en pantalla al marcar
+>   «Asistió» (solo por API); la ficha en 390 px.
+> - **Guiones**: pantallas `ajustes,horario,agendar,citas,detalle,ficha`
+>   63 filas, sin `SKIP`; gestión `permisos,avisos` 35 con 2 `SKIP`
+>   (esperan la T54). El guion de pantallas se corre **reiniciando la app
+>   entre corridas**: `next dev` se reinicia solo por memoria en corridas
+>   largas (`correr-075.sh` no lo hace; ver `scratch/orq-q08.sh`).
+> - **Corrida del orquestador (Q08) sobre bases nuevas**: 221 archivos y
+>   3.516 pruebas con la bandera apagada y encendida; `pnpm build` en 0;
+>   las 6 unitarias del hito, 100 pruebas; API 92/92 (0 `SKIP`), pantallas
+>   63/63, gestión 35/35 y cerebro 28/28, dos veces cada uno; ningún 500 en
+>   los registros; regresión igual que la línea base (75/75, 98/98,
+>   438/438, bajas en verde, 298/298).
 
 - [x] **T44** [V1] · Vista Día por recurso: datos y rejilla. *Necesita: T39, T36, T14*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
@@ -2797,11 +2831,11 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Prueba**: sección `citas`: `V1 la vista Día viene por doctor`, `V1 con dos sedes hay selector de sede`, `V2 el filtro de doctor vale en Semana, Mes y Lista`.
   - **Hecho cuando**: cambiar de vista o de filtro no vuelve a pedir datos.
 
-- [ ] **T46** [V3, A3, A4, S7] · Detalle de la cita: quién, dónde, y cambiar. *Necesita: T42, T45, T33, T35*
+- [x] **T46** [V3, A3, A4, S7] · Detalle de la cita: quién, dónde, y cambiar. *Necesita: T42, T45, T33, T35*
   - **Entrega**, en 3 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T46a** · pasos 1 y 2 · `src/components/bookings/booking-drawer.tsx` · prueba: sección `detalle`: `V3 el detalle muestra tipo, doctor, consultorio y sede`, `V3 el título lleva doctor y consultorio` · commit `feat(075): el detalle dice quién, dónde y qué`
-    - [ ] **T46b** · pasos 3 y 4 (Cambiar) · `src/components/bookings/booking-drawer.tsx`, `tests/unit/recordatorios-dialogo.test.ts` · prueba: `avisoDeEntrada` (tres casos); sección `detalle`: `A4 Cambiar doctor lista solo a quien puede`, `A4 elegir doctor pide cómo se avisa` · commit `feat(075): cambiar profesional o sala desde el detalle`
-    - [ ] **T46c** · paso 5 (Reprogramar) · `src/components/bookings/booking-drawer.tsx` · prueba: sección `detalle`: `A3 Reprogramar ofrece primero al mismo doctor` · commit `feat(075): reprogramar ofrece primero al mismo profesional`
+    - [x] **T46a** · pasos 1 y 2 · `src/components/bookings/booking-drawer.tsx` · prueba: sección `detalle`: `V3 el detalle muestra tipo, doctor, consultorio y sede`, `V3 el título lleva doctor y consultorio` · commit `feat(075): el detalle dice quién, dónde y qué`
+    - [x] **T46b** · pasos 3 y 4 (Cambiar) · `src/components/bookings/booking-drawer.tsx`, `tests/unit/recordatorios-dialogo.test.ts` · prueba: `avisoDeEntrada` (tres casos); sección `detalle`: `A4 Cambiar doctor lista solo a quien puede`, `A4 elegir doctor pide cómo se avisa` · commit `feat(075): cambiar profesional o sala desde el detalle`
+    - [x] **T46c** · paso 5 (Reprogramar) · `src/components/bookings/booking-drawer.tsx` · prueba: sección `detalle`: `A3 Reprogramar ofrece primero al mismo doctor` · commit `feat(075): reprogramar ofrece primero al mismo profesional`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 S7 con avisos automáticos se preelige el CRM` (T46b, `tests/unit/recordatorios-dialogo.test.ts`).
   - **Qué hacer**
     1. `src/components/bookings/booking-drawer.tsx`: bajo la fecha, tres
@@ -2859,10 +2893,10 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: el valor se actualiza solo al marcar «Asistió» (llega
     por el refresco de la ficha).
 
-- [ ] **T48** [M1] · Consultorio fuera de servicio. *Necesita: T21, T45, T01*
+- [x] **T48** [M1] · Consultorio fuera de servicio. *Necesita: T21, T45, T01*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T48a** · pasos 1 y 2 · `src/app/api/bookings/route.ts`, `src/app/(app)/bookings/page.tsx`, `tests/unit/profesionales-bloqueo-sala.test.ts` · prueba: los cuatro casos de la Prueba · commit `feat(075): bloquear una sala`
-    - [ ] **T48b** · paso 3 · `src/components/bookings/block-dialog.tsx` · prueba: sección `detalle`: `M1 un consultorio bloqueado no se ofrece`, `M1 bloquear un consultorio con citas pide moverlas` · commit `feat(075): el diálogo de bloqueo elige a qué aplica`
+    - [x] **T48a** · pasos 1 y 2 · `src/app/api/bookings/route.ts`, `src/app/(app)/bookings/page.tsx`, `tests/unit/profesionales-bloqueo-sala.test.ts` · prueba: los cuatro casos de la Prueba · commit `feat(075): bloquear una sala`
+    - [x] **T48b** · paso 3 · `src/components/bookings/block-dialog.tsx` · prueba: sección `detalle`: `M1 un consultorio bloqueado no se ofrece`, `M1 bloquear un consultorio con citas pide moverlas` · commit `feat(075): el diálogo de bloqueo elige a qué aplica`
   - **Qué hacer**
     1. `src/app/api/bookings/route.ts`: el objeto `kind: "block"` acepta
        `salaId: z.string().min(1).nullish()`. Con `salaId`: el permiso es
@@ -2888,10 +2922,10 @@ cargados por los guiones con `prepararBase()` y compañía
     `salaId` se ignora.
   - **Hecho cuando**: una sala bloqueada deja de ofrecerse en ese rango.
 
-- [ ] **T61** [V3] · El evento de calendario cambia de título al reasignar. *Necesita: T41*
+- [x] **T61** [V3] · El evento de calendario cambia de título al reasignar. *Necesita: T41*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T61a** · paso 1 · `src/server/agenda/connectors/types.ts`, `src/server/agenda/connectors/google.ts`, `src/server/agenda/connectors/zoom.ts` · prueba: `pnpm typecheck`; `enlace-fijo.ts` ya cumple el tipo (si no, es el cuarto archivo: nómbralo) · commit `feat(075): updateMeeting acepta el título`
-    - [ ] **T61b** · pasos 2–4 · `src/server/agenda/profesionales/reserva.ts`, `tests/unit/profesionales-titulo-evento.test.ts`, `tests/unit/agenda-sandbox.test.ts` · prueba: los tres casos de la Prueba; `agenda-sandbox.test.ts` con el caso `isTest` · commit `feat(075): el evento de calendario cambia de título al reasignar`
+    - [x] **T61a** · paso 1 · `src/server/agenda/connectors/types.ts`, `src/server/agenda/connectors/google.ts`, `src/server/agenda/connectors/zoom.ts` · prueba: `pnpm typecheck`; `enlace-fijo.ts` ya cumple el tipo (si no, es el cuarto archivo: nómbralo) · commit `feat(075): updateMeeting acepta el título`
+    - [x] **T61b** · pasos 2–4 · `src/server/agenda/profesionales/reserva.ts`, `tests/unit/profesionales-titulo-evento.test.ts`, `tests/unit/agenda-sandbox.test.ts` · prueba: los tres casos de la Prueba; `agenda-sandbox.test.ts` con el caso `isTest` · commit `feat(075): el evento de calendario cambia de título al reasignar`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 M6 una cita de prueba no llama al conector` (T61b, `tests/unit/profesionales-titulo-evento.test.ts`); `075 V3 reasignar cambia el título del evento` (T61b, `tests/unit/profesionales-titulo-evento.test.ts`); `075 R5 una cita de prueba no actualiza el evento` (T61b, `tests/unit/agenda-sandbox.test.ts`).
   - **Contexto**: hoy el título del evento solo se escribe al **crear**
     (`tituloDelEvento`, privado en `service.ts`). Al mover, el conector
@@ -2932,9 +2966,9 @@ cargados por los guiones con `prepararBase()` y compañía
     sobre la columna, nunca con `sleep`.
   - **Prueba**: `node --check` y `pnpm lint`; lo corre Q08.
 
-- [ ] **T78** · Guion de pantallas: secciones `detalle` y `ficha`. *Necesita: T77, T46, T47, T48, T61*
+- [x] **T78** · Guion de pantallas: secciones `detalle` y `ficha`. *Necesita: T77, T46, T47, T48, T61*
   - **Entrega**, en 2 commits:
-    - [ ] **T78a** · `detalle` · `scripts/e2e-profesionales-pantallas.mjs` · commit `test(075): guion E2E del detalle de la cita`
+    - [x] **T78a** · `detalle` · `scripts/e2e-profesionales-pantallas.mjs` · commit `test(075): guion E2E del detalle de la cita`
     - [x] **T78b** · `ficha`, y quita los `omitir` de la T72 · `scripts/e2e-profesionales-pantallas.mjs`, `scripts/e2e-profesionales.mjs` · commit `test(075): guion E2E del doctor habitual`
   - **Qué hacer**: `detalle` (13 filas) y `ficha` (3 filas) de
     [e2e.md § 4.6](e2e.md#46-scriptse2e-profesionales-pantallasmjs--playwright);
@@ -2942,7 +2976,7 @@ cargados por los guiones con `prepararBase()` y compañía
     comprobarse de verdad.
   - **Prueba**: `node --check` y `pnpm lint`; lo corre Q08.
 
-- [ ] **Q08** · Citas en pantalla — hito H5. *Necesita: T44–T48, T61, T77, T78*
+- [x] **Q08** · Citas en pantalla — hito H5. *Necesita: T44–T48, T61, T77, T78*
   1. `sh scratch/commits-075.sh T44 T45 T46 T47 T48 T61 T77 T78` → nada.
   2. `pnpm typecheck && pnpm lint && pnpm test; echo "exit=$?"` → `exit=0`.
   3. `pnpm test tests/unit/profesionales-rejilla.test.ts tests/unit/recordatorios-dialogo.test.ts tests/unit/profesionales-habitual-api.test.ts tests/unit/profesionales-bloqueo-sala.test.ts tests/unit/profesionales-titulo-evento.test.ts tests/unit/agenda-sandbox.test.ts`
