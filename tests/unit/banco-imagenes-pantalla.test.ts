@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { AlbumCard, DialogoAlbum } from "@/components/agent/album-card";
+import { AlbumCard, DialogoAlbum, rechazoEnNavegador } from "@/components/agent/album-card";
 import { avisoHerramienta, ImagenesSection } from "@/components/agent/imagenes-section";
 import type { AlbumDto } from "@/lib/banco-imagenes";
 
@@ -108,5 +108,51 @@ describe("076 pantalla: la sección «Imágenes»", () => {
     const fuente = readFileSync("src/components/agent/agent-client.tsx", "utf8");
     expect(fuente).toContain('herramientaEncendida={profile.tools.includes("imagenes")}');
     expect(fuente.indexOf("<ImagenesSection")).toBeGreaterThan(fuente.indexOf("<KbSection"));
+  });
+});
+
+/** Cada `<button …>…</button>` del marcado: su etiqueta de apertura y lo de dentro. */
+function botones(html: string): { abre: string; dentro: string }[] {
+  return [...html.matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].map((m) => ({
+    abre: m[1] ?? "",
+    dentro: m[2] ?? "",
+  }));
+}
+// Las clases de `Button` traen `disabled:opacity-50`: se busca el atributo, no la palabra.
+const deshabilitado = (abre: string) => /\sdisabled=""/.test(abre);
+
+describe("076 pantalla: subir imágenes", () => {
+  it("076 AlbumCard: casilla de permiso y «Subir imágenes» deshabilitado sin ella", () => {
+    const html = tarjeta(album(2));
+    expect(html).toContain('type="checkbox"');
+    expect(html).toContain("Tengo permiso para compartir estas imágenes con clientes");
+    const subir = botones(html).find((b) => b.dentro.includes("Subir imágenes"));
+    expect(subir).toBeDefined();
+    expect(deshabilitado(subir!.abre)).toBe(true);
+    const archivo = html.match(/<input[^>]*type="file"[^>]*>/)?.[0] ?? "";
+    expect(archivo).toContain('multiple=""');
+    expect(archivo).toContain('accept="image/jpeg,image/png,image/webp"');
+    expect(archivo).toContain("sr-only");
+  });
+
+  it("076 AlbumCard: con 30 imágenes dice «Llegaste a 30»", () => {
+    const lleno = tarjeta(album(30));
+    expect(lleno).toContain("Llegaste a 30");
+    // El botón conserva su nombre: el guion lo busca por él.
+    expect(botones(lleno).some((b) => b.dentro.includes("Subir imágenes"))).toBe(true);
+    // El aviso es un texto aparte, no parte del botón.
+    expect(botones(lleno).some((b) => b.dentro.includes("Llegaste a 30"))).toBe(false);
+    expect(tarjeta(album(29))).not.toContain("Llegaste a 30");
+  });
+
+  it("076 AlbumCard: la ayuda de formatos", () => {
+    expect(tarjeta(album(1))).toContain("JPEG, PNG o WebP, hasta 5 MB. Mejor si pesan menos de 500 KB.");
+  });
+
+  it("076 rechazoEnNavegador: tamaño y formato como el servidor", () => {
+    const max = 5242880;
+    expect(rechazoEnNavegador({ type: "image/heic", size: 10 }, max)).toBe("Formato no admitido. Usa JPEG, PNG o WebP");
+    expect(rechazoEnNavegador({ type: "image/png", size: 5242881 }, max)).toBe("La imagen pasa del límite de 5 MB de WhatsApp");
+    expect(rechazoEnNavegador({ type: "image/png", size: 100 }, max)).toBeNull();
   });
 });

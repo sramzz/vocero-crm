@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Pencil, Trash2 } from "lucide-react";
+import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { Pencil, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { LIMITES_BANCO, type AlbumDto } from "@/lib/banco-imagenes";
+import { IMAGEN_ADJUNTA } from "@/lib/imagen-adjunta";
 
 /**
  * 076 — Un álbum del banco de imágenes: cabecera (nombre, contador, «Enviar»,
@@ -27,6 +28,19 @@ export async function mensajeDeError(res: Response | null, reserva: string): Pro
 }
 
 const claseTexto = "text-sm text-muted-foreground";
+
+/**
+ * El motivo por el que una imagen ni se intenta subir, o `null` si pasa. La
+ * regla de `IMAGEN_ADJUNTA` y los mismos textos que el servidor; así no se
+ * sube lo que se va a rechazar.
+ */
+export function rechazoEnNavegador(file: { type: string; size: number }, maxBytes: number): string | null {
+  if (!IMAGEN_ADJUNTA.mimes.test(file.type)) return "Formato no admitido. Usa JPEG, PNG o WebP";
+  if (file.size > maxBytes) return `La imagen pasa del límite de ${maxBytes / 1024 / 1024} MB de WhatsApp`;
+  return null;
+}
+
+type Rechazo = { nombre: string; mensaje: string };
 
 /**
  * Crear o editar un álbum. Es un `<dialog>` nativo: `showModal()` cuando
@@ -158,9 +172,13 @@ export function DialogoAlbum({
   );
 }
 
-/** Un álbum: su cabecera con el interruptor «Enviar», «Editar» y «Borrar álbum». */
+/**
+ * Un álbum: su cabecera con el interruptor «Enviar», «Editar» y «Borrar
+ * álbum», y la subida de imágenes (con el permiso marcado, una por una).
+ */
 export function AlbumCard({
   album,
+  limites,
   onChanged,
 }: {
   album: AlbumDto;
@@ -170,7 +188,17 @@ export function AlbumCard({
   const [editando, setEditando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [permiso, setPermiso] = useState(false);
+  const [subiendo, setSubiendo] = useState<{ i: number; n: number } | null>(null);
+  const [rechazos, setRechazos] = useState<Rechazo[]>([]);
+  const [avisoPermiso, setAvisoPermiso] = useState(false);
+  const [arrastrando, setArrastrando] = useState(false);
+  const entrada = useRef<HTMLInputElement>(null);
+  const subiendoYa = useRef(false);
+  const profundidad = useRef(0);
   const n = album.imagenes.length;
+  const lleno = n >= limites.imagenesPorAlbum;
+  const sinSubida = !permiso || lleno || subiendo !== null;
 
   async function cambiar(init: RequestInit, reserva: string) {
     setOcupado(true);
@@ -197,8 +225,72 @@ export function AlbumCard({
     void cambiar({ method: "DELETE" }, "No se pudo borrar el álbum");
   }
 
+  /** Una por una, en serie: la que el navegador o el servidor rechaza queda en la lista de rechazos. */
+  async function subir(archivos: File[]) {
+    if (archivos.length === 0 || subiendoYa.current) return;
+    subiendoYa.current = true;
+    setRechazos([]);
+    const fallos: Rechazo[] = [];
+    try {
+      for (const [indice, archivo] of archivos.entries()) {
+        setSubiendo({ i: indice + 1, n: archivos.length });
+        const motivo = rechazoEnNavegador(archivo, limites.maxBytes);
+        if (motivo) {
+          fallos.push({ nombre: archivo.name, mensaje: motivo });
+          continue;
+        }
+        const res = await fetch(`/api/agent/imagenes/albumes/${album.id}/imagenes?autorizo=1`, {
+          method: "POST",
+          headers: { "content-type": archivo.type || "application/octet-stream" },
+          body: archivo,
+        }).catch(() => null);
+        if (!res?.ok) {
+          fallos.push({ nombre: archivo.name, mensaje: await mensajeDeError(res, "No se pudo subir la imagen") });
+        }
+      }
+    } finally {
+      subiendoYa.current = false;
+      setSubiendo(null);
+      setRechazos(fallos);
+      onChanged();
+    }
+  }
+
+  const esArchivos = (e: DragEvent<HTMLElement>) => Array.from(e.dataTransfer.types).includes("Files");
+
   return (
-    <section aria-label={`Álbum ${album.nombre}`} className="space-y-3 rounded-md border p-3">
+    <section
+      aria-label={`Álbum ${album.nombre}`}
+      className={`space-y-3 rounded-md border p-3 ${arrastrando ? "border-brand bg-brand-tint" : ""}`}
+      onDragEnter={(e) => {
+        if (!esArchivos(e)) return;
+        e.preventDefault();
+        profundidad.current++;
+        if (!editando) setArrastrando(true);
+      }}
+      onDragOver={(e) => {
+        if (!esArchivos(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      }}
+      onDragLeave={(e) => {
+        if (!esArchivos(e)) return;
+        profundidad.current = Math.max(0, profundidad.current - 1);
+        if (profundidad.current === 0) setArrastrando(false);
+      }}
+      onDrop={(e) => {
+        if (!esArchivos(e)) return;
+        e.preventDefault();
+        profundidad.current = 0;
+        setArrastrando(false);
+        if (editando) return;
+        if (!permiso) {
+          setAvisoPermiso(true);
+          return;
+        }
+        void subir(Array.from(e.dataTransfer.files));
+      }}
+    >
       <div className="flex flex-wrap items-start gap-2">
         <div className="min-w-0 flex-1">
           <p className="break-words font-medium">{album.nombre}</p>
@@ -223,6 +315,70 @@ export function AlbumCard({
           {error}
         </p>
       )}
+
+      <div className="space-y-2">
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={permiso}
+            onChange={(e) => {
+              setPermiso(e.target.checked);
+              if (e.target.checked) setAvisoPermiso(false);
+            }}
+          />
+          Tengo permiso para compartir estas imágenes con clientes
+        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={sinSubida}
+            onClick={() => entrada.current?.click()}
+          >
+            <Upload className="h-4 w-4" /> Subir imágenes
+          </Button>
+          {lleno && <p className={claseTexto}>Llegaste a 30</p>}
+          {subiendo && (
+            <p role="status" className={claseTexto}>
+              Subiendo {subiendo.i} de {subiendo.n}…
+            </p>
+          )}
+          <input
+            ref={entrada}
+            type="file"
+            multiple
+            accept="image/jpeg,image/png,image/webp"
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden="true"
+            disabled={sinSubida}
+            onChange={(e) => {
+              const archivos = Array.from(e.target.files ?? []);
+              e.target.value = "";
+              void subir(archivos);
+            }}
+          />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          JPEG, PNG o WebP, hasta 5 MB. Mejor si pesan menos de 500 KB.
+        </p>
+        {avisoPermiso && (
+          <p role="alert" className="text-sm text-destructive">
+            Marca primero que tienes permiso para compartirlas.
+          </p>
+        )}
+        {rechazos.length > 0 && (
+          <ul aria-label="Imágenes rechazadas" className="space-y-1 text-sm text-destructive">
+            {rechazos.map((r, indice) => (
+              <li key={`${indice}-${r.nombre}`}>
+                {r.nombre} — {r.mensaje}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
       <DialogoAlbum
         modo="editar"
         album={album}
