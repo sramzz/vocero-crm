@@ -2,9 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { pedir } from "@/components/agenda/catalogo-ui";
+import { Dialogo, pedir } from "@/components/agenda/catalogo-ui";
 import { useVocabulario } from "@/components/vocabulario";
-import { DIAS, ETIQUETA_DIA, type FranjaDto, type SolicitudDto } from "@/lib/agenda-profesionales";
+import {
+  DIAS,
+  ETIQUETA_DIA,
+  textoCitasFuera,
+  type AfectadaDto,
+  type FranjaDto,
+  type SolicitudDto,
+} from "@/lib/agenda-profesionales";
 import { enFrase } from "@/lib/vocabulario";
 import { cn } from "@/lib/utils";
 
@@ -29,6 +36,9 @@ type Horario = {
   timezone: string;
   puedo: "directo" | "propio";
 };
+
+/** Lo que el cambio deja sin horario, a la espera de que quien edita confirme. */
+type Confirmacion = { afectadas: AfectadaDto[]; franjas: FranjaDto[] };
 
 /** Una franja en pantalla: lleva una clave propia para que quitar una no mueva los campos de las demás. */
 type FilaFranja = FranjaDto & { clave: number };
@@ -61,16 +71,21 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
   const [servicios, setServicios] = useState<Servicio[]>([]);
   const [filas, setFilas] = useState<FilaFranja[]>([]);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  const [errorGuardar, setErrorGuardar] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [confirmacion, setConfirmacion] = useState<Confirmacion | null>(null);
+  const [errorConfirmar, setErrorConfirmar] = useState<string | null>(null);
   const clave = useRef(0);
+  const rutaFranjas = `/api/agenda/profesionales/${encodeURIComponent(profesionalId)}/franjas`;
 
   const conClaves = useCallback((franjas: FranjaDto[]): FilaFranja[] => {
     return ordenar(franjas).map((f) => ({ ...f, clave: clave.current++ }));
   }, []);
 
   const cargar = useCallback(async () => {
-    const base = `/api/agenda/profesionales/${encodeURIComponent(profesionalId)}/franjas`;
     const [h, s, sv] = await Promise.all([
-      pedir<Horario>(base, "GET", undefined, "No se pudo cargar el horario"),
+      pedir<Horario>(rutaFranjas, "GET", undefined, "No se pudo cargar el horario"),
       pedir<{ sedes: Sede[] }>("/api/settings/sedes", "GET", undefined, "No se pudieron cargar las sedes"),
       pedir<{ servicios: Servicio[] }>("/api/agenda/servicios", "GET", undefined, `No se pudieron cargar los ${enFrase(servicio.varios)}`),
     ]);
@@ -91,7 +106,7 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
         }))
       )
     );
-  }, [profesionalId, servicio.varios, conClaves]);
+  }, [rutaFranjas, servicio.varios, conClaves]);
 
   useEffect(() => {
     void cargar();
@@ -134,6 +149,69 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
     );
   }
 
+  /** Las franjas en pantalla como las espera el servidor, o la frase de lo que falta. */
+  function franjasParaEnviar(): { franjas: FranjaDto[] } | { error: string } {
+    for (const dia of DIAS) {
+      const delDia = filas.filter((f) => f.dia === dia);
+      for (const [i, f] of delDia.entries()) {
+        if (f.servicioIds !== null && f.servicioIds.length === 0) {
+          return {
+            error: `Elige al menos un ${enFrase(servicio.uno)} en ${enFrase(ETIQUETA_DIA[dia])}, franja ${i + 1}, o deja «Todo».`,
+          };
+        }
+      }
+    }
+    return { franjas: ordenar(filas.map(({ clave: _clave, ...franja }) => franja)) };
+  }
+
+  /** «Guardar»: primero se mira qué citas deja fuera; si ninguna, se guarda. */
+  async function guardar() {
+    setErrorGuardar(null);
+    setAviso(null);
+    const preparado = franjasParaEnviar();
+    if ("error" in preparado) return setErrorGuardar(preparado.error);
+    setGuardando(true);
+    const simulado = await pedir<{ afectadas: AfectadaDto[] }>(
+      `${rutaFranjas}?simular=1`,
+      "PUT",
+      { franjas: preparado.franjas },
+      "No se pudo revisar el horario"
+    );
+    if (!simulado.ok) {
+      setGuardando(false);
+      return setErrorGuardar(simulado.message);
+    }
+    if (simulado.json.afectadas.length > 0) {
+      setGuardando(false);
+      setErrorConfirmar(null);
+      return setConfirmacion({ afectadas: simulado.json.afectadas, franjas: preparado.franjas });
+    }
+    await enviar(preparado.franjas, false);
+  }
+
+  /** El `PUT` de verdad: 200 aplica el horario; 202 lo deja como solicitud. */
+  async function enviar(franjas: FranjaDto[], desdeConfirmacion: boolean) {
+    setGuardando(true);
+    const r = await pedir(rutaFranjas, "PUT", { franjas }, "No se pudo guardar el horario");
+    if (!r.ok) {
+      setGuardando(false);
+      if (desdeConfirmacion) return setErrorConfirmar(r.message);
+      return setErrorGuardar(r.message);
+    }
+    setConfirmacion(null);
+    if (r.status === 202) {
+      setAviso(
+        horario?.puedo === "directo"
+          ? "Quedó en Pendientes: resuelve las citas para aplicar el cambio."
+          : "Se envió al supervisor: el horario cambia cuando resuelva las citas."
+      );
+    } else {
+      setAviso("Horario guardado.");
+    }
+    await cargar();
+    setGuardando(false);
+  }
+
   if (errorCarga && !horario) {
     return (
       <div role="alert" className="space-y-3 rounded-lg border bg-card p-4 text-sm">
@@ -147,6 +225,8 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
   if (!horario) return <p className="text-sm text-text-3">Cargando…</p>;
 
   // Con una sola sede el campo sobra; si una franja ya está en otra que quien edita no ve, se muestra.
+  const solicitud = horario.solicitud;
+  const soloLectura = solicitud !== null;
   const mostrarSede = sedes.length > 1 || filas.some((f) => !sedes.some((s) => s.id === f.sedeId));
 
   return (
@@ -155,6 +235,16 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
         <p role="alert" className="text-sm text-destructive">
           {errorCarga}
         </p>
+      )}
+
+      {solicitud && (
+        <div role="status" className="space-y-2 rounded-lg border border-brand-soft bg-brand-tint p-3 text-sm text-brand-text">
+          <p className="font-medium">Cambio pendiente del supervisor</p>
+          <p>{solicitud.resumen}</p>
+          <Button type="button" size="sm" variant="outline" disabled title="Disponible pronto">
+            Retirar solicitud
+          </Button>
+        </div>
       )}
 
       {horario.fueraDelHorarioDelNegocio.length > 0 && (
@@ -170,9 +260,13 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
         </div>
       )}
 
-      <section aria-labelledby="horario-semana" className="space-y-1 rounded-lg border bg-card p-4">
+      <section className="space-y-1 rounded-lg border bg-card p-4">
         <h4 id="horario-semana" className="mb-2 text-sm font-semibold">Horario de la semana</h4>
-        <div className="divide-y">
+        <fieldset
+          aria-labelledby="horario-semana"
+          disabled={soloLectura || guardando}
+          className="m-0 min-w-0 divide-y border-0 p-0"
+        >
           {DIAS.map((dia) => {
             const delDia = filas.filter((f) => f.dia === dia);
             return (
@@ -277,8 +371,62 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
               </div>
             );
           })}
-        </div>
+        </fieldset>
       </section>
+
+      {errorGuardar && (
+        <p role="alert" className="text-sm text-destructive">
+          {errorGuardar}
+        </p>
+      )}
+      {aviso && (
+        <p role="status" className="text-sm text-text-2">
+          {aviso}
+        </p>
+      )}
+      <div className="flex justify-end">
+        <Button type="button" disabled={soloLectura || guardando} onClick={() => void guardar()}>
+          {guardando && !confirmacion ? "Guardando…" : "Guardar"}
+        </Button>
+      </div>
+
+      <Dialogo
+        abierto={confirmacion !== null}
+        nombre={confirmacion ? textoCitasFuera(confirmacion.afectadas.length) : "Citas fuera del nuevo horario"}
+        onCerrar={() => setConfirmacion(null)}
+      >
+        {confirmacion && (
+          <div className="space-y-4">
+            <h4 className="font-semibold">{textoCitasFuera(confirmacion.afectadas.length)}</h4>
+            <ul className="max-h-60 space-y-1.5 overflow-y-auto text-sm">
+              {confirmacion.afectadas.map((a) => (
+                <li key={a.bookingId} className="rounded-md border px-3 py-2">
+                  <span className="font-medium">{a.label}</span>
+                  <span className="text-text-2">{` · ${a.contactoNombre}${a.servicioNombre ? ` · ${a.servicioNombre}` : ""}`}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="text-sm text-text-2">
+              {horario.puedo === "directo"
+                ? "Si continúas, el cambio queda en Pendientes hasta que resuelvas cada cita."
+                : "Si lo envías, el supervisor decide qué hacer con cada cita."}
+            </p>
+            {errorConfirmar && (
+              <p role="alert" className="text-sm text-destructive">
+                {errorConfirmar}
+              </p>
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="ghost" disabled={guardando} onClick={() => setConfirmacion(null)}>
+                Cancelar
+              </Button>
+              <Button type="button" disabled={guardando} onClick={() => void enviar(confirmacion.franjas, true)}>
+                {guardando ? "Enviando…" : horario.puedo === "directo" ? "Continuar" : "Enviar al supervisor"}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialogo>
     </div>
   );
 }

@@ -129,6 +129,11 @@ export type SolicitudDto = {
   puedoRetirar: boolean;
 };
 
+/** El aviso del editor de horario: cuántas citas deja fuera el cambio (singular con 1). */
+export function textoCitasFuera(n: number): string {
+  return n === 1 ? "1 cita queda fuera del nuevo horario" : `${n} citas quedan fuera del nuevo horario`;
+}
+
 /** Normaliza una etiqueta de equipamiento para compararla. */
 export function claveEquipamiento(texto: string): string {
   return texto.trim().replace(/\s+/g, " ").toLocaleLowerCase("es");

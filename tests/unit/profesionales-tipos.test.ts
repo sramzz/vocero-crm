@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DIAS, claveEquipamiento } from "@/lib/agenda-profesionales";
+import { DIAS, claveEquipamiento, textoCitasFuera } from "@/lib/agenda-profesionales";
 import { newId } from "@/lib/db/ids";
 
 /**
@@ -36,5 +36,13 @@ describe("prefijos de id", () => {
     expect(newId("franjaProfesional").startsWith("fr_")).toBe(true);
     expect(newId("solicitudCambio").startsWith("sol_")).toBe(true);
     expect(newId("pendienteAgenda").startsWith("pend_")).toBe(true);
+  });
+});
+
+describe("textoCitasFuera", () => {
+  it("075 S2 el aviso dice 1 cita o n citas", () => {
+    expect(textoCitasFuera(1)).toBe("1 cita queda fuera del nuevo horario");
+    expect(textoCitasFuera(2)).toBe("2 citas quedan fuera del nuevo horario");
+    expect(textoCitasFuera(14)).toBe("14 citas quedan fuera del nuevo horario");
   });
 });
