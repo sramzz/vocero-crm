@@ -1,165 +1,136 @@
-# 076 — Entorno de prueba
+# 076 — Entorno de prueba y datos
 
-Para las tareas `Q` de [tasks.md](tasks.md). Todo es local: nada de esto toca
-WhatsApp real ni Oral 10.
+Para las tareas de [tasks.md](tasks.md). Todo es local: nada de esto toca
+WhatsApp real ni Oral 10. **La verificación la hacen los guiones**; este
+archivo dice cómo se monta el entorno, qué datos usan y cómo mirar algo a
+mano cuando un guion falla. Nada de lo de abajo sustituye a una `Q`.
 
-## 1. Entorno local
+## 1. El entorno
 
-Parte de la configuración estándar de los guiones, escrita arriba de
-`scripts/lib/cerebro-falso.mjs`. Cópiala en un archivo **`.env.e2e-076`** y haz
-estos cambios (el puerto de la app **no** se cambia: sigue en 3260, porque los
-mocks y el inicio de sesión dependen de él):
+Lo monta **Q01** ([tasks.md, fase 0](tasks.md#fase-0--entorno)), con comandos
+y su salida esperada. En resumen:
 
-1. En `DATABASE_URL`, la base se llama **`vocero_076_e2e`**. Créala vacía:
-   `PGPASSWORD=postgres createdb -h localhost -p 5433 -U postgres vocero_076_e2e`
-2. **Secretos nuevos, nunca copiados de `.env`.** Genera cada uno:
+| Qué | Valor |
+|---|---|
+| Postgres | el de Homebrew en `127.0.0.1:5432` (datos en `tmp/vocero-postgres` del checkout principal) |
+| Rol propio | `vocero_e2e_076`, con `CREATEDB` y clave nueva (nunca la de `.env`) |
+| Bases | `vocero_076_e2e` (guiones de la 076 y regresiones) y `vocero_076_kb` (`e2e-kb-editar`, que pide una base sin organización) |
+| Archivos de entorno | `.env.e2e-076` y `.env.e2e-076-kb` (23 variables, secretos generados al crearlos; ignorados por git) |
+| App | `http://localhost:3260`, con `WA_MOCK_ENABLED=true` y los mocks de Meta y de la IA |
+| Adjuntos | `MEDIA_DIR=./.dev-media/e2e-076` (ignorado por git) |
+| Navegador | `PLAYWRIGHT_CHROMIUM_EXECUTABLE` del Chromium en caché (Q01, paso 10) |
 
-```bash
-echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)"
-echo "ENCRYPTION_KEY=$(openssl rand -base64 32)"
-echo "META_WEBHOOK_VERIFY_TOKEN=$(openssl rand -hex 16)"
-echo "BOT_API_KEY=$(openssl rand -hex 16)"
-```
+Los tres comandos que se repiten (en Q01, con su salida esperada):
 
-3. `MEDIA_DIR=./.dev-media/e2e-076` (dentro de `.dev-media/`, que Git ya
-   ignora), para poder mirar qué archivos se crean.
+- **Base nueva** (Q01, paso 6): borra y crea **solo** una base
+  `vocero_076_*` y aplica las migraciones. Con la app parada.
+- **Arrancar la app** (Q01, paso 8): solo si el puerto 3260 está libre. Si
+  no lo está, otra tarea o agente lo usa: no lo mates.
+- **Parar la app** (Q01, paso 9).
 
 Esta feature **no tiene bandera**: no hay que añadir ninguna variable.
 
-Como usa el mismo puerto que el entorno de la 075, no se pueden tener las dos
-apps arrancadas a la vez en la misma máquina.
-
-Migra y arranca. `pnpm db:migrate` lee `.env`, así que pásale la base a mano:
-
-```bash
-DATABASE_URL=postgresql://postgres:postgres@localhost:5433/vocero_076_e2e pnpm db:migrate
-node --env-file=.env.e2e-076 node_modules/next/dist/bin/next dev -p 3260
-```
-
-Comprueba que las tablas existen:
-
-```bash
-export PGPASSWORD=postgres
-psql -h localhost -p 5433 -U postgres vocero_076_e2e -Atc \
-  "select table_name from information_schema.tables where table_name in ('album_imagenes','imagen_banco','imagen_envio') order by 1"
-# → album_imagenes
-# → imagen_banco
-# → imagen_envio
-```
-
 Las columnas de fecha guardan la hora en UTC, sin zona. Si escribes una fecha
-con `psql`, usa `(now() at time zone 'utc')`, no `now()`.
+a mano, usa `(now() at time zone 'utc')`, no `now()` (los guiones abren su
+conexión con `TimeZone: "UTC"`).
 
-Los guiones con navegador necesitan `PLAYWRIGHT_CHROMIUM_EXECUTABLE` apuntando
-al Chromium en caché (pregunta al equipo la ruta en tu máquina).
+El Postgres de esta máquina usa el locale `C`: `lower('DISEÑO')` da
+`diseÑo`. Por eso las pruebas de nombres repetidos solo cambian letras sin
+acento (plan § 6, «Pendiente del dueño», punto 4).
 
-## 2. Datos de prueba (los mismos para todos)
+## 2. Los datos de los guiones
 
-Regístrate en `http://localhost:3260`: es la única organización, **«Clínica
-Prueba»**. Conecta WhatsApp en Ajustes → WhatsApp con la cuenta (WABA)
-`WABA-076`, el número `PN-076-1` y el token `tok-076`. El wa-mock guarda su
-estado en memoria: **tras reiniciar la app, vuelve a guardar la conexión**.
+Los definen [plan § 12](plan.md#12-guiones-e2e) y los guiones mismos. No hay
+que cargar nada a mano: cada guion entra, conecta el wa-mock, crea lo suyo y
+lo limpia.
 
-| Qué | Valores |
+| Qué | Valor |
 |---|---|
-| Álbum 1 | **Diseño de sonrisa** · Cuándo: «Cuando pregunten por resultados o por el antes y después» · 4 imágenes, con pies «Caso 1», «Caso 2», «Caso 3» y la cuarta sin pie |
-| Álbum 2 | **La clínica** · sin «Cuándo» · 1 imagen, pie «Recepción» |
-| Álbum 3 | **Ortodoncia** · vacío |
-| Cuentas | propietario (la del registro) · `operador076@prueba.test` (Operador): créala en Ajustes → Equipo → «Crear cuenta de equipo», con una sede (un operador necesita exactamente una) |
-| Teléfonos de clientes | `573000007601` a `573000007609` |
+| Propietario | `e2e@vocero.test` (la cuenta de `e2e-meta-lenta`; se registra en una base sin organización, o entra si ya existe) |
+| Operador | `operador076@vocero.test`, contraseña `password-e2e-076` (lo crea el guion de la pantalla con `POST /api/settings/team`; un 409 quiere decir que ya existía) |
+| WhatsApp (wa-mock) | WABA `WABA-076-BANCO`, número `PN-076-BANCO`, token `tok-076-banco` |
+| Clientes | un teléfono por persona y por corrida: `57300` + 5 dígitos de la corrida + 2 de la persona |
+| Álbumes del guion por API | «Diseño de sonrisa» (4 imágenes: «Caso 1», «Caso 2», «Caso 3» y una sin pie), «La clínica» (1, «Recepción»), «Ortodoncia» (vacío), «Muchas» (10) |
+| Imágenes | el PNG de 1×1 (70 bytes) de abajo, cabeceras mínimas de JPEG y WebP, un HTML que dice ser PNG y un PNG de 5 MB + 1 byte |
 
-Imágenes de ejemplo. Cuatro archivos válidos y dos que deben rechazarse:
+El PNG de 1×1, en base64:
 
-```bash
-mkdir -p /tmp/img076 && cd /tmp/img076
-# PNG válido de 1×1 (70 bytes); cópialo con cuatro nombres
-echo 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==' | base64 -d > caso1.png
-cp caso1.png caso2.png; cp caso1.png caso3.png; cp caso1.png caso4.png
-# No es una imagen, aunque se llame .png
-echo '<html><script>alert(1)</script></html>' > falsa.png
-# Más de 5 MB (empieza como PNG para que falle por tamaño, no por formato)
-(head -c 8 caso1.png; head -c 5300000 /dev/zero) > grande.png
+```text
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==
 ```
 
-Para la revisión visual (Q04) hacen falta además dos o tres fotos reales tuyas
-en JPEG: una miniatura de 1×1 no dice nada del diseño. Van en un álbum aparte
-(«Revisión visual») que se borra al terminar.
+## 3. Correr los guiones
 
-## 3. Con sesión, por `curl`
-
-Inicia sesión y guarda la cookie **fuera del repositorio**:
+Con la app arrancada sobre `vocero_076_e2e`:
 
 ```bash
-B=http://localhost:3260
-C=/tmp/cookies076.txt
-curl -s -c $C -H "origin: $B" -H 'content-type: application/json' \
-  -d '{"email":"<tu correo>","password":"<tu contraseña>"}' \
-  $B/api/auth/sign-in/email > /dev/null
-
-# Crear un álbum
-curl -s -b $C -H 'content-type: application/json' \
-  -d '{"nombre":"Diseño de sonrisa","cuando":"Cuando pregunten por resultados o por el antes y después"}' \
-  $B/api/agent/imagenes/albumes | jq .
-ALB=<el id alb_… de la respuesta>
-
-# Subir una imagen (cuerpo crudo)
-curl -s -b $C -H 'content-type: image/png' \
-  --data-binary @/tmp/img076/caso1.png \
-  "$B/api/agent/imagenes/albumes/$ALB/imagenes?autorizo=1" | jq .
-
-# Listar
-curl -s -b $C $B/api/agent/imagenes | jq '.albumes[] | {nombre, n: (.imagenes | length)}'
+export PLAYWRIGHT_CHROMIUM_EXECUTABLE=$HOME/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell
+node --env-file=.env.e2e-076 scripts/e2e-banco-imagenes.mjs
+node --env-file=.env.e2e-076 scripts/e2e-banco-imagenes-pantalla.mjs
 ```
 
-Los archivos quedan en `MEDIA_DIR/<id de la organización>/<id de la imagen>`.
+Cada uno termina con `N/N comprobaciones OK` y sale con 0, o imprime cada
+`FAIL` con su detalle y sale con 1. Se pueden correr dos veces seguidas
+sobre la misma base. Q07, Q08 y Q09 dicen qué debe salir exactamente.
 
-## 4. Como el cerebro, a mano
+Los `pnpm test:e2e:banco-imagenes*` (T31) usan `.env`, no `.env.e2e-076`:
+son para quien tenga su `.env` apuntando a una app local con los mocks.
 
-Hace falta una conversación con la IA activa. Deja entrar un WhatsApp por el
-wa-mock (mira cómo lo hace `scripts/e2e-etapa.mjs` con
-`POST /api/dev/wa-mock/inbound`) y enciende en Agente el interruptor «Enviar
-imágenes». **No tomes esa conversación** desde la bandeja: tomarla pausa la IA
-y el envío respondería `ai_paused`.
+## 4. Mirar a mano cuando un guion falla
+
+Para depurar, nunca para verificar. Ninguno de estos comandos imprime la
+llave del cerebro ni otro secreto.
+
+Lo que ve el cerebro:
 
 ```bash
-K=<tu BOT_API_KEY>
-B=http://localhost:3260
-CV=$(psql -h localhost -p 5433 -U postgres vocero_076_e2e -Atc "select id from conversation where is_test = false and ai_enabled and handoff_at is null order by created_at desc limit 1")
-
-# Lo que ve el cerebro
-curl -s -H "X-API-Key: $K" $B/api/bot/profile | jq '{tools: .profile.tools, imagenes}'
-
-# Pedir dos imágenes
-curl -s -H "X-API-Key: $K" -H 'content-type: application/json' \
-  -d "{\"conversationId\":\"$CV\",\"albumId\":\"$ALB\",\"cantidad\":2}" \
-  $B/api/bot/images | jq .
-
-# Lo que salió hacia «WhatsApp» (el wa-mock)
-curl -s $B/api/dev/wa-mock/outbox | jq '.outbox[-2:]'
+node --env-file=.env.e2e-076 -e '
+fetch(process.env.APP_BASE_URL + "/api/bot/profile", { headers: { "x-api-key": process.env.BOT_API_KEY } })
+  .then((r) => r.json())
+  .then((j) => console.log(JSON.stringify({ tools: j.profile?.tools, imagenes: j.imagenes ?? null }, null, 2)))'
 ```
 
-## 5. Los guiones
-
-Los guiones automáticos **no** se corren contra la base de las pruebas a mano:
-inician sesión con su propia cuenta (`e2e@vocero.test`), que solo pueden crear
-en una base sin organización, y guardan su propia conexión de WhatsApp. Cada
-uno va contra una base recién migrada:
+Pedir imágenes como el cerebro (cambia `CV` y `ALB` por ids reales; las
+conversaciones y los álbumes salen de las consultas de abajo):
 
 ```bash
-export PGPASSWORD=postgres
-U=postgresql://postgres:postgres@localhost:5433
-
-# Base para el guion de esta feature y dos regresiones que comparten cuenta
-createdb -h localhost -p 5433 -U postgres vocero_076_guiones
-DATABASE_URL=$U/vocero_076_guiones pnpm db:migrate
-# Detén la app y arráncala contra esa base (una variable ya definida gana al archivo)
-DATABASE_URL=$U/vocero_076_guiones node --env-file=.env.e2e-076 node_modules/next/dist/bin/next dev -p 3260
-
-# En otra terminal
-DATABASE_URL=$U/vocero_076_guiones node --env-file=.env.e2e-076 scripts/e2e-banco-imagenes.mjs
-DATABASE_URL=$U/vocero_076_guiones node --env-file=.env.e2e-076 scripts/e2e-etapa.mjs
-DATABASE_URL=$U/vocero_076_guiones node --env-file=.env.e2e-076 scripts/e2e-imagenes.mjs
+CV=cv_… ALB=alb_… node --env-file=.env.e2e-076 -e '
+fetch(process.env.APP_BASE_URL + "/api/bot/images", {
+  method: "POST",
+  headers: { "x-api-key": process.env.BOT_API_KEY, "content-type": "application/json" },
+  body: JSON.stringify({ conversationId: process.env.CV, albumId: process.env.ALB, cantidad: 1 }),
+}).then(async (r) => console.log(r.status, JSON.stringify(await r.json())))'
 ```
 
-`scripts/e2e-kb-editar.mjs` usa otra cuenta y pide una base sin organización:
-repite lo mismo con una base `vocero_076_kb`.
+Lo que salió hacia «WhatsApp» y lo que se subió:
+
+```bash
+curl -s http://localhost:3260/api/dev/wa-mock/outbox | node -e '
+let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
+  const { outbox, uploads } = JSON.parse(s);
+  console.log(outbox.filter((m) => m.type === "image").slice(-5).map((m) => ({ to: m.to, pie: m.body?.image?.caption ?? null })));
+  console.log(uploads.slice(-5));
+});'
+```
+
+Álbumes, conversaciones y envíos en la base:
+
+```bash
+node --env-file=.env.e2e-076 --input-type=module -e '
+import postgres from "postgres";
+const sql = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
+console.table(await sql`SELECT id, nombre, activo, (SELECT count(*)::int FROM imagen_banco i WHERE i.album_id = a.id) AS imagenes FROM album_imagenes a ORDER BY orden`);
+console.table(await sql`SELECT c.id, ct.name, c.ai_enabled, c.handoff_at IS NOT NULL AS tomada, c.is_test FROM conversation c JOIN contact ct ON ct.id = c.contact_id ORDER BY c.created_at DESC LIMIT 5`);
+console.table(await sql`SELECT conversation_id, imagen_id, created_at FROM imagen_envio ORDER BY created_at DESC LIMIT 10`);
+await sql.end();'
+```
+
+Los archivos del banco y las copias de cada envío quedan en
+`.dev-media/e2e-076/<id de la organización>/<id>`. El registro de la app,
+en `scratch/app-076.log` (busca `[076]`).
+
+## 5. Limpiar
+
+La «base nueva» de Q01 (paso 6) deja la base como recién migrada. Los
+archivos de `.dev-media/e2e-076/` y los registros de `scratch/` no estorban
+a ninguna corrida y git los ignora.

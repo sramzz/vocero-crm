@@ -105,6 +105,27 @@ Errores:
 El `message` de cada error está escrito para que un modelo lo entienda y se
 corrija en el mismo turno.
 
+**Cuando Meta no contesta** (comprobado el 20 de diciembre contra el código
+de la 072; [plan § 6](../plan.md#cuando-meta-no-contesta-072)). Cada imagen
+espera hasta 60 s la subida a Meta y hasta 15 s el envío:
+
+| Dónde | Respuesta si es la primera imagen | Si ya salió alguna |
+|---|---|---|
+| La subida no termina | 502 `upload_failed` («No se pudo subir el adjunto a WhatsApp») | 200, `fallidas` + 1 |
+| El envío no contesta | 502 `meta_unavailable`, `message` «Meta no respondió a tiempo. Pudo haber salido: revisa la conversación antes de reenviar.» | 200, `fallidas` + 1 |
+
+> **Pendiente del dueño** (no cambia lo que se construye):
+> 1. Con `meta_unavailable` por tiempo agotado, la imagen **pudo haber
+>    llegado** y no queda anotada como enviada: no cuenta para el tope ni
+>    para «no repetir». La fila «WhatsApp no aceptó la primera imagen» de la
+>    tabla no describe bien ese caso. Propuesta mínima: anotarla igual y
+>    decir aquí que ese 502 significa «pudo haber salido: no la vuelvas a
+>    pedir en este turno».
+> 2. Lo normal es que la ruta conteste en menos de un segundo; en el peor
+>    caso (tres imágenes lentas pero aceptadas) pasa de tres minutos.
+> 3. Si una persona toma la conversación entre dos imágenes, la respuesta es
+>    409 `ai_paused` aunque la primera ya haya salido.
+
 ## 2. Rutas de sesión (`/api/agent/imagenes`)
 
 Todas exigen sesión (`withAuth`: sin sesión, 401) y

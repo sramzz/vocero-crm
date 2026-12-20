@@ -46,6 +46,24 @@ Nea no ve las imágenes ni recibe enlaces: solo nombres, textos y pies.
    «tratamientos» en el código o en los prompts de Nea: los nombres vienen del
    CRM.
 
+## Tiempos y respuestas dudosas
+
+Comprobado en el CRM el 20 de diciembre ([contrato](contracts/banco-imagenes.md#12-post-apibotimages),
+«Cuando Meta no contesta»). Son hechos del CRM de hoy; los puntos marcados
+siguen pendientes de una decisión del dueño, y pueden cambiar:
+
+1. **La llamada puede tardar.** Lo normal es menos de un segundo. Si Meta va
+   lenta, cada imagen puede esperar hasta 75 s, y con tres imágenes la
+   respuesta puede pasar de tres minutos. Usa un tiempo límite de cliente
+   holgado para esta llamada (cuatro minutos). Si Nea corta antes, no sabe
+   qué salió: que no vuelva a pedir imágenes en ese turno.
+2. **Un 502 `meta_unavailable` puede querer decir que la imagen sí llegó**
+   (pendiente del dueño). Que Nea no la vuelva a pedir en el mismo turno y
+   siga con texto, sin afirmar que llegó ni que no.
+3. **Un 409 `ai_paused` puede llegar después de que una imagen ya salió**
+   (una persona tomó la conversación entre dos). Que Nea no insista: la
+   conversación ya es de una persona.
+
 ## Lo que no cambia
 
 - Nea no descarga, no sube y no genera imágenes.

@@ -1,7 +1,9 @@
 # 076 — Banco de imágenes
 
-**Estado**: diseño, sin implementar · **Ciclo**: completo (spec → plan → tareas)
-· **Rama**: `076-banco-de-imagenes`, desde `codex/coolify-deploy`
+**Estado**: diseño, sin implementar; verificación sin manos (20 de diciembre)
+· **Ciclo**: completo (spec → plan → tareas)
+· **Rama**: `076-banco-de-imagenes`, que debe incluir la 072 (la crea la tarea
+Q01; `codex/coolify-deploy` aún no tiene la 072: ver O01)
 · **Sale con el piloto de Oral 10**, junto con la [075](../075-agenda-por-profesional/spec.md).
 No depende de ella: se puede construir en paralelo.
 
@@ -132,7 +134,9 @@ envía por WhatsApp; el agente nunca toca el archivo ni el token.
 
 ## Para el constructor
 
-[plan.md](plan.md) (arquitectura, modelo de datos y firmas),
+[plan.md](plan.md) (arquitectura, modelo de datos, firmas y guiones E2E),
 [contracts/banco-imagenes.md](contracts/banco-imagenes.md) (API),
-[quickstart.md](quickstart.md) (entorno de prueba), [tasks.md](tasks.md)
-(tareas pareadas T/Q/O) y [nea.md](nea.md) (el encargo para el proyecto Nea).
+[quickstart.md](quickstart.md) (entorno y datos de prueba), [tasks.md](tasks.md)
+(tareas T/Q/O: las `T` y las `Q` las hacen agentes, con pruebas que se
+comprueban solas; las `O` son del dueño) y [nea.md](nea.md) (el encargo para
+el proyecto Nea).
