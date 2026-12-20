@@ -73,6 +73,21 @@ export type PropuestaCambio =
   | { tipo: "horario"; franjas: FranjaDto[] }
   | { tipo: "ausencia"; desdeUtc: string; hastaUtc: string; motivo: string | null };
 
+/**
+ * 075 — Lo que la vista Día por recurso lee junto a las citas (contrato § 3.5,
+ * `recursos` de `GET /api/bookings`). Solo viaja con el modo por profesional
+ * encendido: `modoProfesional` es siempre `true`.
+ */
+export type RecursosCalendario = {
+  modoProfesional: true;
+  /** Los activos, con sus especialidades en un texto («Endodoncia, Diseño de sonrisa»). */
+  profesionales: { id: string; nombre: string; especialidades: string }[];
+  salas: { id: string; nombre: string; sedeId: string; sedeNombre: string }[];
+  franjas: { profesionalId: string; sedeId: string; dia: WeekdayKey; inicio: string; fin: string }[];
+  /** Los avisos de cambio salen solos (ajuste de la organización): las pantallas preeligen con él. */
+  avisosAutomaticos: boolean;
+};
+
 export type TipoAvisoCambio = "cancelacion" | "reprogramacion" | "cambio_profesional";
 
 export type DetallePendiente =

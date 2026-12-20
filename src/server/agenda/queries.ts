@@ -86,6 +86,13 @@ export const RANGE_LIMIT = 3000;
  */
 const LOOKBACK_MS = 24 * 3_600_000;
 
+/**
+ * 075 — Una ausencia («No atiende») dura hasta 31 días: con el modo por
+ * profesional, un bloqueo que empezó hasta 31 días antes del rango puede
+ * seguir ocupándolo. Solo los bloqueos; las citas siguen mirando 24 horas.
+ */
+const LOOKBACK_BLOQUEOS_MS = 31 * 24 * 3_600_000;
+
 type Row = {
   booking: typeof schema.booking.$inferSelect;
   contactId: string | null;
@@ -211,7 +218,8 @@ export async function listBookingsInRange(
   organizationId: string,
   range: DateRange,
   actor: SessionContext,
-  settings?: CalendarSettings
+  settings?: CalendarSettings,
+  opciones: { bloqueosLargos?: boolean } = {}
 ): Promise<{ bookings: BookingListItem[]; truncated: boolean }> {
   const resolved = settings ?? (await getSettings(organizationId));
   const tz = resolved.timezone;
@@ -225,7 +233,15 @@ export async function listBookingsInRange(
       scoped(
         schema.booking.organizationId,
         organizationId,
-        gte(schema.booking.scheduledAt, new Date(start.getTime() - LOOKBACK_MS)),
+        opciones.bloqueosLargos
+          ? or(
+              gte(schema.booking.scheduledAt, new Date(start.getTime() - LOOKBACK_MS)),
+              and(
+                eq(schema.booking.kind, "block"),
+                gte(schema.booking.scheduledAt, new Date(start.getTime() - LOOKBACK_BLOQUEOS_MS))
+              )
+            )
+          : gte(schema.booking.scheduledAt, new Date(start.getTime() - LOOKBACK_MS)),
         lt(schema.booking.scheduledAt, end),
         filtro
       )

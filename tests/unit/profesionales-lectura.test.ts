@@ -633,3 +633,50 @@ describe("perfilDelActor (el real) — quién cuenta como «el profesional de la
     expect(await (await real())(actor("profesional"))).toBeNull();
   });
 });
+
+/* ───────── T44a: una ausencia larga sigue ocupando el rango ───────── */
+
+describe("listBookingsInRange — los bloqueos largos (ausencias de hasta 31 días)", () => {
+  const RANGO = { from: "2026-12-21", to: "2026-12-21" };
+  // Medianoche de Bogotá del 21 de dic = 05:00 UTC.
+  const INICIO = Date.parse("2026-12-21T05:00:00.000Z");
+  const hace = (ms: number) => new Date(INICIO - ms).toISOString();
+  const fechas = (params: unknown[]) =>
+    params.filter((p): p is string => typeof p === "string" && /^\d{4}-\d\d-\d\dT/.test(p));
+
+  beforeEach(() => {
+    h.conFilas = true;
+    h.sedes = "todas";
+  });
+
+  it("sin la opción, mira 24 horas hacia atrás y nada de «block» entra en la condición (lo de hoy)", async () => {
+    await listBookingsInRange("org_a", RANGO, actor("owner"), AJUSTES);
+    const donde = h.consultas[0]!;
+    expect(donde.sql).not.toContain('"booking"."kind" =');
+    expect(donde.params).not.toContain("block");
+    expect(fechas(donde.params)).toContain(hace(24 * 3_600_000));
+    expect(fechas(donde.params).some((f) => f === hace(31 * 24 * 3_600_000))).toBe(false);
+  });
+
+  it("075 D3 con bloqueosLargos, los bloqueos miran 31 días atrás y las citas siguen mirando 24 horas", async () => {
+    await listBookingsInRange("org_a", RANGO, actor("owner"), AJUSTES, { bloqueosLargos: true });
+    const donde = h.consultas[0]!;
+    expect(donde.sql).toContain('"booking"."kind" = $');
+    expect(donde.params).toContain("block");
+    expect(fechas(donde.params)).toEqual(expect.arrayContaining([hace(24 * 3_600_000), hace(31 * 24 * 3_600_000)]));
+    expect(donde.params).toContain("org_a");
+  });
+
+  it("de lo que empezó antes, solo se queda lo que sigue ocupando el rango", async () => {
+    const bloque = (id: string, inicio: string, minutos: number) => ({
+      booking: { ...cita(id, null).booking, kind: "block", scheduledAt: new Date(inicio), durationMinutes: minutos },
+      contactId: null, contactName: null, sede: null, envio: null, channel: null, estadoGoogle: null,
+    });
+    h.filas = [
+      bloque("bk_larga", "2026-12-10T13:00:00.000Z", 20 * 24 * 60),
+      bloque("bk_corta", "2026-12-10T13:00:00.000Z", 60),
+    ];
+    const r = await listBookingsInRange("org_a", RANGO, actor("owner"), AJUSTES, { bloqueosLargos: true });
+    expect(r.bookings.map((b) => b.id)).toEqual(["bk_larga"]);
+  });
+});

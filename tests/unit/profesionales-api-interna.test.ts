@@ -39,6 +39,10 @@ const state = vi.hoisted(() => ({
   creaciones: [] as Record<string, unknown>[],
   resultadoCreacion: null as unknown,
   errorCreacion: null as unknown,
+  /** T44a: lo que recibe `listBookingsInRange` y lo que devuelve `recursosParaCalendario`. */
+  llamadasRango: [] as unknown[][],
+  recursos: { modoProfesional: true, profesionales: [], salas: [], franjas: [], avisosAutomaticos: false } as unknown,
+  llamadasRecursos: [] as unknown[][],
 }));
 
 vi.mock("@/lib/auth/session", () => ({
@@ -108,7 +112,17 @@ vi.mock("@/server/agenda/queries", () => ({
     return state.cita;
   },
   listBookings: async () => [],
-  listBookingsInRange: async () => ({ bookings: [], truncated: false }),
+  listBookingsInRange: async (...args: unknown[]) => {
+    state.llamadasRango.push(args);
+    return { bookings: [], truncated: false };
+  },
+}));
+vi.mock("@/server/agenda/profesionales/contexto", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/agenda/profesionales/contexto")>()),
+  recursosParaCalendario: async (...args: unknown[]) => {
+    state.llamadasRecursos.push(args);
+    return state.recursos;
+  },
 }));
 vi.mock("@/server/agenda/service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/agenda/service")>()),
@@ -162,6 +176,8 @@ beforeEach(() => {
   state.creaciones = [];
   state.resultadoCreacion = null;
   state.errorCreacion = null;
+  state.llamadasRango = [];
+  state.llamadasRecursos = [];
 });
 
 describe("GET /api/calendar/availability — con el modo apagado es la agenda de hoy", () => {
@@ -459,5 +475,62 @@ describe("POST /api/bookings — servicio y profesional", () => {
     expect(cuerpo.slots).toHaveLength(1);
     state.errorCreacion = null;
     (state as { resultadoCreacion: unknown }).resultadoCreacion = original;
+  });
+});
+
+describe("GET /api/bookings con rango — recursos (T44a)", () => {
+  const listado = (consulta = "?from=2026-12-21&to=2026-12-21") =>
+    reservas.GET(new Request(`http://localhost/api/bookings${consulta}`));
+
+  it("075 V1 con la bandera y el modo encendidos, la respuesta trae recursos", async () => {
+    const res = await listado();
+    expect(res.status).toBe(200);
+    const cuerpo = await res.json();
+    expect(cuerpo.recursos).toEqual(state.recursos);
+    expect(cuerpo.recursos.modoProfesional).toBe(true);
+    expect(state.llamadasRecursos).toHaveLength(1);
+    expect(state.llamadasRecursos[0]![0]).toBe("org_a");
+    expect(state.llamadasRecursos[0]![1]).toBe(state.actor);
+  });
+
+  it("sin bandera no hay recursos y las llaves son exactamente las de hoy", async () => {
+    state.bandera = false;
+    const cuerpo = await (await listado()).json();
+    // (`weeklyHours` no sale: el ajuste simulado de este archivo no lo trae.)
+    expect(Object.keys(cuerpo)).toEqual(["bookings", "timezone", "range", "truncated"]);
+    expect(state.llamadasRecursos).toHaveLength(0);
+  });
+
+  it("075 R3 con la bandera encendida y el interruptor apagado tampoco: las llaves son las de hoy y no se consulta el catálogo", async () => {
+    state.bandera = true;
+    state.modo = false;
+    const cuerpo = await (await listado()).json();
+    expect(Object.keys(cuerpo)).toEqual(["bookings", "timezone", "range", "truncated"]);
+    expect(state.llamadasRecursos).toHaveLength(0);
+  });
+
+  it("sin rango responde lo de siempre ({ bookings }) y no pide recursos", async () => {
+    const cuerpo = await (await listado("")).json();
+    expect(Object.keys(cuerpo)).toEqual(["bookings"]);
+    expect(state.llamadasRecursos).toHaveLength(0);
+  });
+
+  it("los bloqueos largos (ausencias) solo se piden con el modo encendido", async () => {
+    await listado();
+    expect(state.llamadasRango[0]![4]).toEqual({ bloqueosLargos: true });
+    state.modo = false;
+    await listado();
+    expect(state.llamadasRango[1]![4]).toBeUndefined();
+    state.modo = true;
+    state.bandera = false;
+    await listado();
+    expect(state.llamadasRango[2]![4]).toBeUndefined();
+  });
+
+  it("sin sesión es 401", async () => {
+    const actor = state.actor;
+    (state as { actor: unknown }).actor = null;
+    expect((await listado()).status).toBe(401);
+    (state as { actor: unknown }).actor = actor;
   });
 });

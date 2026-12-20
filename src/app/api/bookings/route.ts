@@ -4,6 +4,8 @@ import { parseRangeQuery } from "@/lib/time/calendar";
 import { agendaDisabledResponse, agendaEnabled } from "@/server/agenda/flag";
 import { listBookings, listBookingsInRange } from "@/server/agenda/queries";
 import { getSettings } from "@/server/agenda/settings";
+import { recursosParaCalendario } from "@/server/agenda/profesionales/contexto";
+import { modoProfesional } from "@/server/agenda/profesionales/modo";
 import { createBlock, createSessionBooking } from "@/server/agenda/service";
 import { camposCitaShape } from "@/server/agenda/modalidad";
 import { bookingErrorResponse, bookingPayload } from "@/server/agenda/http";
@@ -19,6 +21,11 @@ export const dynamic = "force-dynamic";
  * máximo 92), TODAS las citas de ese rango para el calendario, en orden, más
  * lo que la pantalla necesita para pintarlas: `timezone`, `weeklyHours`,
  * `range` y `truncated` (tope de seguridad de 3 000).
+ *
+ * 075 — Con el modo por profesional encendido (la bandera Y el interruptor),
+ * la respuesta con rango gana `recursos` (contrato § 3.5) y la consulta mira
+ * 31 días atrás por las ausencias largas. Con cualquiera de los dos apagados
+ * trae exactamente las mismas llaves de siempre.
  *
  * Sin parámetros responde EXACTAMENTE lo de siempre (`{ bookings }`, las
  * últimas 200): es lo que leen los guiones E2E de 015. Un rango que no cuadra
@@ -36,11 +43,13 @@ export const GET = withAuth(async (session, req: Request) => {
   }
 
   const settings = await getSettings(session.organizationId);
+  const porProfesional = await modoProfesional(session.organizationId, settings);
   const { bookings, truncated } = await listBookingsInRange(
     session.organizationId,
     query.range,
     session,
-    settings
+    settings,
+    porProfesional ? { bloqueosLargos: true } : undefined
   );
   return Response.json({
     bookings,
@@ -48,6 +57,9 @@ export const GET = withAuth(async (session, req: Request) => {
     weeklyHours: settings.weeklyHours,
     range: query.range,
     truncated,
+    ...(porProfesional
+      ? { recursos: await recursosParaCalendario(session.organizationId, session, settings) }
+      : {}),
   });
 });
 
