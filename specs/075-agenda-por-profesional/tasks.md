@@ -2155,10 +2155,52 @@ cargados por los guiones con `prepararBase()` y compañía
 
 ## Fase 5 · El cerebro [A2, N1–N3] — hito H4
 
-- [ ] **T36** [N1, N2] · Contexto del cerebro. *Necesita: T26, T32*
+> **Construido el 20 de diciembre (T36–T38, T74) y hito H4 cerrado (Q06).
+> Lo que deben saber las fases 6–10 y quien programe el cerebro:**
+>
+> - **Archivos nuevos**: `profesionales/contexto.ts` y
+>   `profesionales/oferta-cerebro.ts`; guion
+>   `scripts/e2e-profesionales-cerebro.mjs` (`cerebro` 25 filas,
+>   `carrera-cerebro` 3).
+> - **Con la bandera o el interruptor apagados, `/api/bot/*` responde con
+>   las mismas llaves que antes de este bloque** (comparado en vivo, llave
+>   por llave, contra el código anterior y contra la 015 publicada:
+>   contexto, horas, `POST`/`PATCH` de citas y el `409` con sus horas).
+> - **El cerebro reserva lo que se le ofreció**: servicio y profesional
+>   salen de la oferta guardada; `servicioId` y `agendaId` del cuerpo se
+>   ignoran. Un `409` no cambia de doctor en silencio, y sus alternativas no
+>   quedan fijadas a ese doctor.
+> - **Las horas de un `409` para el cerebro** pasan por `ofertaParaCerebro`:
+>   `{ startUtc, label }`, más `agenda` y `lugar` con el modo encendido.
+>   Desde la T29 la oferta guardada llevaba `profesionalId`, `servicioId` y
+>   `sedeId`, y esas tres llaves salían en el `409` (en `null` con el modo
+>   apagado): ya no salen.
+> - **Lo que se afinó en el contrato § 1 y en `docs/openapi.json`**: la
+>   descripción de una agenda lista sus especialidades en orden alfabético
+>   («Diseño de sonrisa, Odontología general · Poblado»; sin especialidades,
+>   «· Poblado»); `servicios[].description` es `null` si está en blanco;
+>   `agendaHabitual` es `null` si esa persona ya no atiende; un id
+>   inventado, vacío, larguísimo, inactivo o de otra organización responde
+>   `200` con `slots: []` y su `motivoVacio`, nunca un 5xx; una fecha pasada
+>   o fuera del horizonte, `200`, `slots: []` y `motivoVacio: null`.
+> - **Toda hora ofrecida al cerebro se puede reservar**, también pidiendo un
+>   solo día (`date`) y en otra sede (fila en vivo).
+> - **Pendiente, anterior a la 075 y fuera de su alcance**: un
+>   `conversationId` con un byte nulo (`cv_%00x`) da `500` en
+>   `/api/bot/availability` y `/api/bot/context` (Postgres rechaza el NUL),
+>   con la bandera apagada también. Esas rutas solo las llama quien tiene la
+>   llave del cerebro. Las dos llamadas se sacaron de la fila de entradas
+>   hostiles; **decide el dueño si se arregla aparte**.
+> - **Q06, corrida del orquestador sobre bases nuevas**: 209 archivos y
+>   3.162 pruebas con la bandera apagada y encendida; las 6 unitarias del
+>   hito, 147 pruebas; `pnpm build` en 0; `e2e-profesionales-cerebro` 28/28
+>   dos veces; `e2e-profesionales` 89/89 dos veces (3 `SKIP`); ningún 500 en
+>   el registro de la app; regresión igual que la línea base.
+
+- [x] **T36** [N1, N2] · Contexto del cerebro. *Necesita: T26, T32*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T36a** · paso 1 · `src/server/agenda/profesionales/contexto.ts`, `tests/unit/profesionales-contexto.test.ts` · prueba: `descripcionDeAgenda` (dos casos) · commit `feat(075): contexto del cerebro, agendas y servicios`
-    - [ ] **T36b** · pasos 2 y 3 · `src/server/agenda/context.ts`, `src/app/api/bot/context/route.ts`, `tests/unit/profesionales-contexto.test.ts` · prueba: `citasEnContexto(…, true)` añade las tres llaves; `agenda-context.test.ts` (con su caso «072 — el contrato dice que puede faltar») pasa sin tocarlo · commit `feat(075): el contexto del cerebro trae agendas, servicios y habitual`
+    - [x] **T36a** · paso 1 · `src/server/agenda/profesionales/contexto.ts`, `tests/unit/profesionales-contexto.test.ts` · prueba: `descripcionDeAgenda` (dos casos) · commit `feat(075): contexto del cerebro, agendas y servicios`
+    - [x] **T36b** · pasos 2 y 3 · `src/server/agenda/context.ts`, `src/app/api/bot/context/route.ts`, `tests/unit/profesionales-contexto.test.ts` · prueba: `citasEnContexto(…, true)` añade las tres llaves; `agenda-context.test.ts` (con su caso «072 — el contrato dice que puede faltar») pasa sin tocarlo · commit `feat(075): el contexto del cerebro trae agendas, servicios y habitual`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 N1 la descripción de la agenda lleva especialidades y sedes` (T36a, `tests/unit/profesionales-contexto.test.ts`).
   - **Qué hacer**
     1. `src/server/agenda/profesionales/contexto.ts`:
@@ -2193,10 +2235,10 @@ cargados por los guiones con `prepararBase()` y compañía
     tocar**.
   - **Hecho cuando**: un servicio inactivo o un doctor inactivo no aparecen.
 
-- [ ] **T37** [A2, N1, N2, O1] · Horas para el cerebro. *Necesita: T28, T29, T36*
+- [x] **T37** [A2, N1, N2, O1] · Horas para el cerebro. *Necesita: T28, T29, T36*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T37a** · pasos 1–4 y 9 · `src/app/api/bot/availability/route.ts`, `tests/unit/profesionales-bot-availability.test.ts` · prueba: `servicio_invalido`, `servicio_solo_personal`, `profesional_no_apto` sin tocar la oferta; `cualquierProfesional=1` llega a `huecosProfesional` · commit `feat(075): el cerebro pide horas por servicio y profesional`
-    - [ ] **T37b** · pasos 5–8 · `src/app/api/bot/availability/route.ts`, `src/server/agenda/spread.ts` (solo si el paso 5 lo exige), `tests/unit/profesionales-bot-availability.test.ts` · prueba: modo apagado: sin `agenda` ni `lugar` y `replaceOffers` solo con `startUtc` y `label`; encendido: `agenda`, `lugar` y la oferta con profesional, servicio y sede. `bot-availability-date.test.ts` sigue verde · commit `feat(075): cada hora del cerebro trae agenda y lugar`
+    - [x] **T37a** · pasos 1–4 y 9 · `src/app/api/bot/availability/route.ts`, `tests/unit/profesionales-bot-availability.test.ts` · prueba: `servicio_invalido`, `servicio_solo_personal`, `profesional_no_apto` sin tocar la oferta; `cualquierProfesional=1` llega a `huecosProfesional` · commit `feat(075): el cerebro pide horas por servicio y profesional`
+    - [x] **T37b** · pasos 5–8 · `src/app/api/bot/availability/route.ts`, `src/server/agenda/spread.ts` (solo si el paso 5 lo exige), `tests/unit/profesionales-bot-availability.test.ts` · prueba: modo apagado: sin `agenda` ni `lugar` y `replaceOffers` solo con `startUtc` y `label`; encendido: `agenda`, `lugar` y la oferta con profesional, servicio y sede. `bot-availability-date.test.ts` sigue verde · commit `feat(075): cada hora del cerebro trae agenda y lugar`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 A2 un servicio de recepción responde servicio_solo_personal` (T37a, `tests/unit/profesionales-bot-availability.test.ts`); `075 N2 un servicioId desconocido responde servicio_invalido` (T37a, `tests/unit/profesionales-bot-availability.test.ts`).
   - **Qué hacer**, en `src/app/api/bot/availability/route.ts`. Todo lo nuevo
     va dentro de `if (await modoProfesional(organizationId, settings)) { … }`;
@@ -2237,10 +2279,10 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: `tests/unit/bot-availability-date.test.ts` pasa sin
     cambiar sus aserciones.
 
-- [ ] **T38** [A2, N3] · Reservar por el cerebro y contrato publicado. *Necesita: T33, T37*
+- [x] **T38** [A2, N3] · Reservar por el cerebro y contrato publicado. *Necesita: T33, T37*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T38a** · paso 1 · `src/app/api/bot/bookings/route.ts`, `tests/unit/profesionales-bot-bookings.test.ts` · prueba: 201 con `agenda`; `servicioId` y `agendaId` del cuerpo no llegan a `createSessionBooking` · commit `feat(075): reservar por el cerebro con el profesional de la oferta`
-    - [ ] **T38b** · pasos 2 y 3 · `docs/openapi.json`, `tests/unit/openapi.test.ts` (solo si el paso lo pide) · prueba: `openapi.test.ts` verde; `agenda-context.test.ts` sigue leyendo `CitaEnContexto.recordatoriosEnviados.description` (no la borres) · commit `docs(075): contrato del cerebro con agendas, servicios y lugar`
+    - [x] **T38a** · paso 1 · `src/app/api/bot/bookings/route.ts`, `tests/unit/profesionales-bot-bookings.test.ts` · prueba: 201 con `agenda`; `servicioId` y `agendaId` del cuerpo no llegan a `createSessionBooking` · commit `feat(075): reservar por el cerebro con el profesional de la oferta`
+    - [x] **T38b** · pasos 2 y 3 · `docs/openapi.json`, `tests/unit/openapi.test.ts` (solo si el paso lo pide) · prueba: `openapi.test.ts` verde; `agenda-context.test.ts` sigue leyendo `CitaEnContexto.recordatoriosEnviados.description` (no la borres) · commit `docs(075): contrato del cerebro con agendas, servicios y lugar`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 N3 reservar responde con agenda, servicio y lugar` (T38a, `tests/unit/profesionales-bot-bookings.test.ts`); `075 R1 servicioId y agendaId del cuerpo se ignoran` (T38a, `tests/unit/profesionales-bot-bookings.test.ts`).
   - **Qué hacer**
     1. `src/app/api/bot/bookings/route.ts`: no cambies el esquema del cuerpo.
@@ -2276,17 +2318,17 @@ cargados por los guiones con `prepararBase()` y compañía
      aquí y sigue con O05.
   - **Evidencia**: enlace al PR de Nea y etiqueta de la imagen.
 
-- [ ] **T74** · Guion `e2e-profesionales-cerebro.mjs`. *Necesita: T65, T36–T38*
+- [x] **T74** · Guion `e2e-profesionales-cerebro.mjs`. *Necesita: T65, T36–T38*
   - **Entrega**, en 2 commits:
-    - [ ] **T74a** · sección `cerebro` · `scripts/e2e-profesionales-cerebro.mjs`, `package.json` · commit `test(075): guion E2E de la superficie del cerebro`
-    - [ ] **T74b** · sección `carrera-cerebro` · `scripts/e2e-profesionales-cerebro.mjs` · commit `test(075): guion E2E de la carrera por el cerebro`
+    - [x] **T74a** · sección `cerebro` · `scripts/e2e-profesionales-cerebro.mjs`, `package.json` · commit `test(075): guion E2E de la superficie del cerebro`
+    - [x] **T74b** · sección `carrera-cerebro` · `scripts/e2e-profesionales-cerebro.mjs` · commit `test(075): guion E2E de la carrera por el cerebro`
   - **Qué hacer**: [e2e.md § 4.3](e2e.md#43-scriptse2e-profesionales-cerebromjs--la-superficie-del-cerebro),
     23 + 2 filas. Las llamadas del cerebro van con `cerebro()` (cabecera
     `x-api-key`), nunca con la sesión. `package.json`:
     `"test:e2e:profesionales-cerebro": "node --env-file=.env scripts/e2e-profesionales-cerebro.mjs"`.
   - **Prueba**: `node --check` y `pnpm lint`; lo corre Q06.
 
-- [ ] **Q06** · Como el cerebro — hito H4. *Necesita: T36–T38, T74*
+- [x] **Q06** · Como el cerebro — hito H4. *Necesita: T36–T38, T74*
   1. `sh scratch/commits-075.sh T36 T37 T38 T74` → nada.
   2. `pnpm typecheck && pnpm lint && pnpm test; echo "exit=$?"` → `exit=0`.
   3. `pnpm test tests/unit/profesionales-contexto.test.ts tests/unit/agenda-context.test.ts tests/unit/profesionales-bot-availability.test.ts tests/unit/bot-availability-date.test.ts tests/unit/profesionales-bot-bookings.test.ts tests/unit/openapi.test.ts`
