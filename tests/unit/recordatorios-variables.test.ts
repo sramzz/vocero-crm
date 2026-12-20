@@ -167,3 +167,55 @@ describe("070 valoresDePlantilla", () => {
     ).toEqual(["Sede Norte", "Calle 1 Piso 2", "Oral 10"]);
   });
 });
+
+describe("075 T40b quién atiende y la dirección de la sede", () => {
+  it("«profesional» dice el nombre de quien atiende", () => {
+    expect(valores(["profesional"], { profesionalNombre: "Dra. Ruiz" })).toEqual(["Dra. Ruiz"]);
+  });
+
+  it("sin nombre (null, ausente, en blanco) cae al negocio: nunca sale vacío", () => {
+    expect(valores(["profesional"], { profesionalNombre: null })).toEqual(["Oral 10"]);
+    expect(valores(["profesional"])).toEqual(["Oral 10"]);
+    expect(valores(["profesional"], { profesionalNombre: "  \n " })).toEqual(["Oral 10"]);
+  });
+
+  it("el nombre sale limpio, sin saltos de línea", () => {
+    expect(valores(["profesional"], { profesionalNombre: "Dra.\nRuiz  Gómez" })).toEqual(["Dra. Ruiz Gómez"]);
+  });
+
+  it("los cuatro valores del aviso de cambio salen en el orden de su plantilla", () => {
+    expect(valores(["nombre", "hora", "fecha", "profesional"], { profesionalNombre: "Dr. Gómez" })).toEqual([
+      "Ana Pérez",
+      "3:00 p. m.",
+      "viernes 11 de diciembre",
+      "Dr. Gómez",
+    ]);
+  });
+
+  it("«ubicacion»: la de la cita gana a la de la sede", () => {
+    expect(valores(["ubicacion"], { ubicacion: "Consultorio 2", sedeDireccion: "Cra 7 # 80-10" }, "Calle 10")).toEqual([
+      "Consultorio 2",
+    ]);
+  });
+
+  it("«ubicacion»: sin la de la cita, la dirección de la sede antes que la de por defecto", () => {
+    expect(valores(["ubicacion"], { ubicacion: null, sedeDireccion: "Cra 7 # 80-10" }, "Calle 10")).toEqual([
+      "Cra 7 # 80-10",
+    ]);
+  });
+
+  it("«ubicacion»: sin cita ni sede, la de por defecto; sin ninguna, el negocio", () => {
+    expect(valores(["ubicacion"], { ubicacion: null, sedeDireccion: null }, "Calle 10")).toEqual(["Calle 10"]);
+    expect(valores(["ubicacion"], { ubicacion: null, sedeDireccion: null }, null)).toEqual(["Oral 10"]);
+  });
+
+  it("una dirección de sede en blanco no tapa la de por defecto", () => {
+    expect(valores(["ubicacion"], { ubicacion: null, sedeDireccion: "  " }, "Calle 10")).toEqual(["Calle 10"]);
+  });
+
+  it("sin los datos nuevos (la forma de antes) «ubicacion» es la de siempre", () => {
+    expect(valores(["ubicacion"], { ubicacion: null }, "Calle 10")).toEqual(["Calle 10"]);
+    expect(valores(["ubicacion"], { ubicacion: null }, null)).toEqual(["Oral 10"]);
+    expect(valores(["ubicacion"])).toEqual(["Carrera 7 # 80-10"]);
+  });
+});

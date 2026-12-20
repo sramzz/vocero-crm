@@ -15,6 +15,7 @@ import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { destinatarioMeta } from "@/lib/meta/destinatario";
 import type { VariableCita } from "@/lib/recordatorios";
+import { modoProfesional } from "@/server/agenda/profesionales/modo";
 import { getSettings } from "@/server/agenda/settings";
 import { dbDelHilo, escribirEnHilo, EscrituraHiloError } from "@/server/inbox/escritura-hilo";
 import { SendError } from "@/server/inbox/send";
@@ -158,7 +159,7 @@ export async function omitir(
 /** T2. */
 async function enviarBajoCandado(input: EnvioReclamado): Promise<ResultadoEnvio> {
   const { organizationId, envioId, clave, ajustes } = input;
-  const { booking, contact, conversation, envioCita, sede } = schema;
+  const { booking, contact, conversation, envioCita, profesional, sede } = schema;
   const laCita = scoped(booking.organizationId, organizationId, eq(booking.id, clave.bookingId));
 
   // El candado del hilo va antes que el de la cita: primero hay que saber cuál es.
@@ -176,10 +177,15 @@ async function enviarBajoCandado(input: EnvioReclamado): Promise<ResultadoEnvio>
   // Solo WhatsApp tiene plantillas, y `sendTemplate` no mira el canal.
   if (canal !== "whatsapp") return omitir(organizationId, envioId, "sin_whatsapp");
 
-  const [negocio, { timezone }] = await Promise.all([
+  const [negocio, ajustesDeAgenda] = await Promise.all([
     nombreDelNegocio(organizationId),
     getSettings(organizationId),
   ]);
+  const { timezone } = ajustesDeAgenda;
+  // 075 — quién atiende y la dirección de la sede solo existen con el modo por
+  // profesional encendido (la bandera Y el interruptor). Apagado cualquiera de
+  // los dos, las variables dicen lo de siempre y no se consulta a nadie.
+  const conProfesionales = await modoProfesional(organizationId, ajustesDeAgenda);
 
   // Sin actor: es un envío del sistema. No exige ser responsable del hilo ni lo
   // frena que la IA esté en pausa.
@@ -214,9 +220,15 @@ async function enviarBajoCandado(input: EnvioReclamado): Promise<ResultadoEnvio>
     }
     const [lugar] = cita.sedeId
       ? await db
-          .select({ nombre: sede.nombre })
+          .select({ nombre: sede.nombre, direccion: sede.direccion })
           .from(sede)
           .where(scoped(sede.organizationId, organizationId, eq(sede.id, cita.sedeId)))
+      : [];
+    const [quien] = conProfesionales && cita.profesionalId
+      ? await db
+          .select({ nombre: profesional.nombre })
+          .from(profesional)
+          .where(scoped(profesional.organizationId, organizationId, eq(profesional.id, cita.profesionalId)))
       : [];
     const valores = valoresDePlantilla(
       input.variables,
@@ -226,6 +238,8 @@ async function enviarBajoCandado(input: EnvioReclamado): Promise<ResultadoEnvio>
         anteriorAt: input.anteriorAt,
         sedeNombre: lugar?.nombre ?? null,
         ubicacion: cita.ubicacion,
+        profesionalNombre: quien?.nombre ?? null,
+        sedeDireccion: conProfesionales ? (lugar?.direccion ?? null) : null,
         negocio,
         timezone,
       },

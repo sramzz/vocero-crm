@@ -15,6 +15,13 @@ export type DatosCita = {
   anteriorAt: Date | null;
   sedeNombre: string | null;
   ubicacion: string | null;
+  /**
+   * 075 — quién atiende la cita y la dirección de su sede. Opcionales: solo se
+   * llenan con el modo por profesional encendido (`enviarBajoCandado`); sin
+   * ellos, las variables dicen lo de siempre.
+   */
+  profesionalNombre?: string | null;
+  sedeDireccion?: string | null;
   negocio: string;
   timezone: string;
 };
@@ -84,12 +91,16 @@ function valorDe(variable: VariableCita, datos: DatosCita, opciones: Opciones): 
     case "sede":
       return primeroConTexto(datos.sedeNombre, negocio);
     case "ubicacion":
-      return primeroConTexto(datos.ubicacion, opciones.ubicacionPorDefecto, negocio);
+      return primeroConTexto(
+        datos.ubicacion,
+        datos.sedeDireccion ?? null,
+        opciones.ubicacionPorDefecto,
+        negocio
+      );
     case "negocio":
       return primeroConTexto(negocio);
     case "profesional":
-      // 075 T40b le pone el nombre de quien atiende; hasta entonces, el negocio.
-      return primeroConTexto(negocio);
+      return primeroConTexto(datos.profesionalNombre ?? null, negocio);
     case "fecha_anterior":
       return fechaParaPlantilla(anterior, timezone);
     case "hora_anterior":
