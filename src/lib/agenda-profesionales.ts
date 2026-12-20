@@ -280,6 +280,36 @@ export function reprogramacionDeHueco(
   };
 }
 
+/** Una opción de «Aplica a»: `""` es toda la agenda. */
+export type OpcionBloqueo = { valor: string; etiqueta: string };
+
+/**
+ * 075 T48b — A qué puede aplicar un bloqueo: «Toda la agenda» (valor `""`, solo
+ * el propietario: es lo de hoy) y cada sala de las sedes que el actor puede
+ * configurar. Con el modo apagado no hay opciones: el diálogo es el de hoy.
+ * Con salas de varias sedes, cada una dice de cuál es.
+ */
+export function opcionesDeBloqueo(
+  c: {
+    modoProfesional: boolean;
+    esPropietario: boolean;
+    sedesQueConfigura: "todas" | string[];
+    salas: { id: string; nombre: string; sedeId: string; sedeNombre: string }[];
+  },
+  v: Pick<Vocabulario, "sala">
+): OpcionBloqueo[] {
+  if (!c.modoProfesional) return [];
+  const propias = c.salas.filter((s) => c.sedesQueConfigura === "todas" || c.sedesQueConfigura.includes(s.sedeId));
+  const variasSedes = new Set(propias.map((s) => s.sedeId)).size > 1;
+  return [
+    ...(c.esPropietario ? [{ valor: "", etiqueta: "Toda la agenda" }] : []),
+    ...propias.map((s) => ({
+      valor: s.id,
+      etiqueta: `${v.sala.uno}: ${s.nombre}${variasSedes ? ` · ${s.sedeNombre}` : ""}`,
+    })),
+  ];
+}
+
 /** Lo que se dice cuando no hay horas que ofrecer con el modo por profesional. */
 export function textoSinHoras(motivoVacio: string | null, profesionalNombre: string, v: Pick<Vocabulario, "servicio">): string {
   if (motivoVacio === "profesional_no_apto" && profesionalNombre) {

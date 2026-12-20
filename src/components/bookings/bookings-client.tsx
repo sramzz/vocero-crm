@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEvents } from "@/components/use-events";
 import { useVocabulario } from "@/components/vocabulario";
 import { Switch } from "@/components/ui/switch";
-import type { RecursosCalendario } from "@/lib/agenda-profesionales";
+import { opcionesDeBloqueo, type RecursosCalendario } from "@/lib/agenda-profesionales";
 import {
   filtrarPorProfesional,
   filtroVigente,
@@ -87,6 +87,8 @@ function writePref(key: string, value: string) {
 
 const keyOf = (r: DateRange) => `${r.from}|${r.to}`;
 
+const SIN_SEDES: string[] = [];
+
 export function BookingsClient({
   initialView,
   initialDate,
@@ -94,6 +96,8 @@ export function BookingsClient({
   timezone: initialTimezone,
   weeklyHours: initialWeeklyHours,
   modoProfesional = false,
+  esPropietario = false,
+  sedesQueConfigura = SIN_SEDES,
 }: {
   initialView: CalendarView | null;
   initialDate: string;
@@ -325,8 +329,25 @@ export function BookingsClient({
     setView("dia");
   }
 
+  /**
+   * 075 T48b — a qué puede aplicar un bloqueo (solo con el modo encendido y ya
+   * cargados los recursos). Sin ninguna, quien mira no puede bloquear nada.
+   */
+  const opcionesBloqueo = useMemo(
+    () =>
+      recursos
+        ? opcionesDeBloqueo(
+            { modoProfesional: true, esPropietario, sedesQueConfigura, salas: recursos.salas },
+            vocabulario
+          )
+        : [],
+    [recursos, esPropietario, sedesQueConfigura, vocabulario]
+  );
+  const puedeBloquear = recursos === null || opcionesBloqueo.length > 0;
+
   /** Bloquear: en el hueco tocado o, desde la barra, en la próxima media hora. */
   function openBlock(day?: string, time?: string) {
+    if (!puedeBloquear) return;
     setSelectedId(null);
     if (day && time) {
       setBlockDraft({ day, time });
@@ -385,7 +406,7 @@ export function BookingsClient({
         onJump={setAnchor}
         onView={changeView}
         onListRange={changeListRange}
-        onBlock={() => openBlock()}
+        onBlock={puedeBloquear ? () => openBlock() : undefined}
       />
 
       {/* En escritorio ancho el panel de la cita EMPUJA el calendario en vez
@@ -532,6 +553,8 @@ export function BookingsClient({
           initialDay={blockDraft.day}
           initialTime={blockDraft.time}
           timezone={timezone}
+          opciones={opcionesBloqueo}
+          etiquetaAplica="Aplica a"
           onCancel={() => setBlockDraft(null)}
           onCreated={(day) => {
             setBlockDraft(null);

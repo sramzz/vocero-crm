@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { blockStartUtc } from "@/lib/time/calendar";
+import type { OpcionBloqueo } from "@/lib/agenda-profesionales";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -27,17 +28,23 @@ export function BlockDialog({
   timezone,
   onCancel,
   onCreated,
+  opciones = [],
+  etiquetaAplica = "Aplica a",
 }: {
   initialDay: string;
   initialTime: string;
   timezone: string;
   onCancel: () => void;
   onCreated: (day: string) => void;
+  /** 075 — con el modo encendido: toda la agenda o una sala. Sin ellas, el diálogo de hoy. */
+  opciones?: OpcionBloqueo[];
+  etiquetaAplica?: string;
 }) {
   const [day, setDay] = useState(initialDay);
   const [time, setTime] = useState(initialTime);
   const [minutes, setMinutes] = useState(60);
   const [notes, setNotes] = useState("");
+  const [aplica, setAplica] = useState(opciones[0]?.valor ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,6 +75,7 @@ export function BlockDialog({
         startUtc,
         durationMinutes: minutes,
         notes: notes.trim() || null,
+        ...(aplica ? { salaId: aplica } : {}),
       }),
     }).catch(() => null);
     setBusy(false);
@@ -118,6 +126,25 @@ export function BlockDialog({
             />
           </div>
         </div>
+
+        {/* Con una sola opción, «Toda la agenda», no hay nada que elegir. */}
+        {opciones.length > 0 && !(opciones.length === 1 && opciones[0]?.valor === "") && (
+          <div className="space-y-1.5">
+            <Label htmlFor="bloqueo-aplica">{etiquetaAplica}</Label>
+            <select
+              id="bloqueo-aplica"
+              value={aplica}
+              onChange={(e) => setAplica(e.target.value)}
+              className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft"
+            >
+              {opciones.map((o) => (
+                <option key={o.valor} value={o.valor}>
+                  {o.etiqueta}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <div className="space-y-1.5">
           <Label htmlFor="bloqueo-duracion">Duración</Label>

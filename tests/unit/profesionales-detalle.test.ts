@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { consultaDeReprogramar, filasDeDetalle, reprogramacionDeHueco } from "@/lib/agenda-profesionales";
+import { consultaDeReprogramar, filasDeDetalle, opcionesDeBloqueo, reprogramacionDeHueco } from "@/lib/agenda-profesionales";
 import { VOCABULARIOS } from "@/lib/vocabulario";
 
 /**
@@ -99,5 +99,42 @@ describe("«Mover a» de una cita con profesional (T46c)", () => {
       tipo: "reprogramacion",
       startUtc: "2026-12-21T15:00:00.000Z",
     });
+  });
+});
+
+describe("A qué aplica un bloqueo (T48b)", () => {
+  const salas = [
+    { id: "sl_1", nombre: "Consultorio 1", sedeId: "sd_pob", sedeNombre: "Poblado" },
+    { id: "sl_2", nombre: "Consultorio 2", sedeId: "sd_pob", sedeNombre: "Poblado" },
+    { id: "sl_3", nombre: "Consultorio 3", sedeId: "sd_lau", sedeNombre: "Laureles" },
+  ];
+  const base = { modoProfesional: true, esPropietario: true, sedesQueConfigura: "todas" as const, salas };
+
+  it("075 M1 el propietario elige entre toda la agenda y cada consultorio", () => {
+    const o = opcionesDeBloqueo(base, VOCABULARIOS.clinica);
+    expect(o.map((x) => x.valor)).toEqual(["", "sl_1", "sl_2", "sl_3"]);
+    expect(o[0]?.etiqueta).toBe("Toda la agenda");
+    // Con varias sedes, la opción dice de cuál es.
+    expect(o[1]?.etiqueta).toBe("Consultorio: Consultorio 1 · Poblado");
+  });
+
+  it("un supervisor solo ve los consultorios de sus sedes y no «Toda la agenda»", () => {
+    const o = opcionesDeBloqueo({ ...base, esPropietario: false, sedesQueConfigura: ["sd_pob"] }, VOCABULARIOS.clinica);
+    expect(o.map((x) => x.valor)).toEqual(["sl_1", "sl_2"]);
+    // Con una sola sede no hace falta nombrarla.
+    expect(o[0]?.etiqueta).toBe("Consultorio: Consultorio 1");
+  });
+
+  it("sin consultorios que pueda configurar y sin ser propietario, la lista queda vacía", () => {
+    expect(opcionesDeBloqueo({ ...base, esPropietario: false, sedesQueConfigura: [] }, VOCABULARIOS.clinica)).toEqual([]);
+    expect(opcionesDeBloqueo({ ...base, esPropietario: false, sedesQueConfigura: ["sd_otra"] }, VOCABULARIOS.clinica)).toEqual([]);
+  });
+
+  it("con el modo apagado no hay opciones (el diálogo de hoy)", () => {
+    expect(opcionesDeBloqueo({ ...base, modoProfesional: false }, VOCABULARIOS.clinica)).toEqual([]);
+  });
+
+  it("el propietario sin consultorios aún ve «Toda la agenda»: es lo de hoy", () => {
+    expect(opcionesDeBloqueo({ ...base, salas: [] }, VOCABULARIOS.general).map((x) => x.valor)).toEqual([""]);
   });
 });
