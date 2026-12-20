@@ -9,6 +9,10 @@
  *             servicios y habitual; las horas por servicio y profesional con
  *             su lugar; reservar y mover con el doctor de la oferta; las
  *             entradas hostiles; y el interruptor apagado (todo como antes).
+ *   carrera-cerebro — varias conversaciones reservan la misma hora a la vez
+ *             por `/api/bot/bookings`: gana quien cabe, el resto recibe
+ *             `slot_taken` con alternativas, nunca un 500 y nunca una cita
+ *             cruzada en la base.
  *
  * Cada fila de la tabla del diseño es UNA llamada a `ok(`; las etiquetas no se
  * cambian sin cambiar la tabla. Se puede repetir: lo que crea lleva nombres
@@ -38,9 +42,9 @@ import {
   secciones,
   sql,
 } from "./lib/profesionales-e2e.mjs";
-import { diaDeSemana, semana, utcDe } from "./lib/profesionales-fechas.mjs";
+import { diaDeSemana, horaDe, semana, utcDe } from "./lib/profesionales-fechas.mjs";
 
-const SECCIONES = ["cerebro"];
+const SECCIONES = ["cerebro", "carrera-cerebro"];
 const FECHAS = semana(new Date());
 
 /** El código de error de una respuesta: `json.error.code`. */
@@ -113,6 +117,7 @@ async function seccionCerebro() {
     const r = await asumir(p.conversationId);
     if (r.status >= 400) throw new Error(`no se tomó el hilo de ${p.telefono}: ${visto(r)}`);
   }
+  let cerrada = null; // la cita que el guion marca «realizada» (se cancela en el `finally`)
   const nombreDe = { [prof.ruiz]: "Dra. Ruiz", [prof.gomez]: "Dr. Gómez", [prof.perez]: "Dra. Pérez" };
 
   try {
@@ -298,6 +303,7 @@ async function seccionCerebro() {
     );
 
     // -- El doctor habitual (N1, M2) --------------------------------------------
+    cerrada = idCita0;
     const asistio = idCita0
       ? await api(`/api/bookings/${idCita0}`, { method: "PATCH", body: { action: "status", status: "realizada" } })
       : null;
@@ -418,6 +424,9 @@ async function seccionCerebro() {
     );
   } finally {
     await encenderModo();
+    // Una cita «realizada» sigue ocupando doctor y consultorio y `limpiarEstado` no la toca:
+    // la de «N1 el contexto trae al habitual» se cancela aquí para no quitar horas a la sección siguiente.
+    if (cerrada) await sql`UPDATE booking SET status = 'cancelada' WHERE id = ${cerrada}`;
     await limpiarEstado();
     if (sueltos.length > 0) {
       await sql`DELETE FROM booking WHERE organization_id = ${C.organizationId} AND contact_id LIKE ${`ct_075_cer_${CORRIDA}_%`}`;
@@ -427,9 +436,140 @@ async function seccionCerebro() {
 }
 
 // ---------------------------------------------------------------------------
+// carrera-cerebro
+// ---------------------------------------------------------------------------
+
+/** Pares de citas agendadas reales que se cruzan: mismo doctor, o misma sala contando la limpieza. Debe haber 0. */
+async function crucesDeAgenda() {
+  const filas = await sql`SELECT a.id AS a, b.id AS b FROM booking a JOIN booking b
+    ON b.organization_id = a.organization_id AND a.id < b.id
+    WHERE a.organization_id = ${C.organizationId} AND a.status = 'agendada' AND b.status = 'agendada'
+      AND a.is_test = false AND b.is_test = false
+      AND ((b.profesional_id = a.profesional_id
+            AND a.scheduled_at < b.scheduled_at + make_interval(mins => b.duration_minutes)
+            AND b.scheduled_at < a.scheduled_at + make_interval(mins => a.duration_minutes))
+        OR (b.sala_id = a.sala_id
+            AND a.scheduled_at < b.scheduled_at + make_interval(mins => b.duration_minutes + b.limpieza_minutos)
+            AND b.scheduled_at < a.scheduled_at + make_interval(mins => a.duration_minutes + a.limpieza_minutos)))`;
+  return filas.map((f) => `${f.a}/${f.b}`);
+}
+
+/** Cancela una cita (propietario) para dejar libre la hora de la siguiente ronda. */
+async function cancelarCita(id) {
+  if (id) await api(`/api/bookings/${id}`, { method: "PATCH", body: { action: "cancel" } });
+}
+
+const RONDAS = 5;
+
+async function seccionCarreraCerebro() {
+  console.log("== carrera-cerebro ==");
+  await limpiarEstado();
+  await encenderModo();
+  const { MIE, LUN } = FECHAS;
+  const { prof } = C;
+  const pacientes = [];
+  for (let i = 0; i < 10; i++) pacientes.push(await pacienteNuevo(i));
+  const cruces = [];
+
+  try {
+    // Con un solo consultorio en Poblado, dos citas a la misma hora no caben.
+    const baja = await api(`/api/agenda/salas/${C.salas.c2}`, { method: "PATCH", body: { activa: false } });
+    if (baja.status !== 200) throw new Error(`no se desactivó el Consultorio 2: ${visto(baja)}`);
+
+    // -- Dos conversaciones, una sala: siempre un 201 y un 409 -----------------
+    const [a, b] = pacientes;
+    const libres = horasDe(await pedirHoras(a.conversationId, `date=${MIE}&perDay=8&limit=48`));
+    if (libres.length < RONDAS) throw new Error(`faltan horas libres el miércoles: ${libres.length}`);
+    const rondas = [];
+    for (let i = 0; i < RONDAS; i++) {
+      const inicio = libres[i].startUtc;
+      // Las dos piden las horas del día (la oferta de cada una trae su hora) y reservan a la vez.
+      const ofertas = [await pedirHoras(a.conversationId, `date=${MIE}&perDay=8&limit=48`), await pedirHoras(b.conversationId, `date=${MIE}&perDay=8&limit=48`)];
+      const ofrecida = ofertas.every((o) => horasDe(o).some((h) => h.startUtc === inicio));
+      const respuestas = await Promise.all([a, b].map((p) => reservar(p.conversationId, inicio)));
+      const ganadoras = respuestas.filter((r) => r.status === 201);
+      const perdedora = respuestas.find((r) => r.status === 409);
+      const quienPierde = respuestas.findIndex((r) => r.status === 409);
+      const [{ n: enSala }] = await sql`SELECT count(*)::int AS n FROM booking
+        WHERE organization_id = ${C.organizationId} AND sala_id IS NOT NULL AND scheduled_at = ${inicio}::timestamp
+          AND status = 'agendada' AND is_test = false`;
+      cruces.push(...(await crucesDeAgenda()));
+      rondas.push({
+        ofrecida,
+        estados: respuestas.map((r) => r.status).sort(),
+        enSala,
+        codigo: perdedora ? codigo(perdedora) : null,
+        alternativas: perdedora?.json?.slots?.length ?? 0,
+        delPerdedor: quienPierde < 0 ? -1 : await citasDe([a, b][quienPierde].contactId),
+      });
+      for (const g of ganadoras) await cancelarCita(g.json?.bookingId);
+    }
+    ok(
+      "M5 cinco carreras por el cerebro: siempre un 201 y un 409",
+      rondas.length === RONDAS &&
+        rondas.every(
+          (r) => r.ofrecida && JSON.stringify(r.estados) === JSON.stringify([201, 409]) && r.enSala === 1 &&
+            r.codigo === "slot_taken" && r.alternativas > 0 && r.delPerdedor === 0
+        ),
+      rondas.map((r) => `${r.estados.join("+")} sala=${r.enSala} ${r.codigo}/${r.alternativas}/${r.delPerdedor}${r.ofrecida ? "" : " NO-OFRECIDA"}`).join(" | ")
+    );
+
+    // -- Diez conversaciones, hora con lugar para dos ---------------------------
+    // Los lunes de 08:00 a 12:00 atienden la Dra. Ruiz y el Dr. Gómez y hay dos consultorios en
+    // Poblado: cinco pacientes piden a cada doctor, el cerebro reserva LO OFRECIDO (no cambia de
+    // doctor), así que entran exactamente dos —uno por doctor— y ocho reciben 409 con alternativas.
+    const reactivar = await api(`/api/agenda/salas/${C.salas.c2}`, { method: "PATCH", body: { activa: true } });
+    if (reactivar.status !== 200) throw new Error(`no se activó el Consultorio 2: ${visto(reactivar)}`);
+    const doctorDe = (i) => (i < 5 ? prof.ruiz : prof.gomez);
+    const consulta = (i) => `date=${LUN}&agendaId=${doctorDe(i)}&perDay=8&limit=48`;
+    const deRuiz = horasDe(await pedirHoras(pacientes[0].conversationId, consulta(0)));
+    const deGomez = horasDe(await pedirHoras(pacientes[5].conversationId, consulta(5)));
+    const comun = deRuiz.map((h) => h.startUtc).find((u) => deGomez.some((h) => h.startUtc === u) && ["09:00", "09:30", "10:00", "10:30"].includes(horaDe(u)));
+    if (!comun) throw new Error("el lunes no hay una hora de la mañana ofrecida a la vez por Ruiz y Gómez");
+    const diezRondas = [];
+    for (let ronda = 0; ronda < RONDAS; ronda++) {
+      const ofrecidas = [];
+      for (let i = 0; i < 10; i++) {
+        ofrecidas.push(horasDe(await pedirHoras(pacientes[i].conversationId, consulta(i))).some((h) => h.startUtc === comun));
+      }
+      const respuestas = await Promise.all(pacientes.map((p) => reservar(p.conversationId, comun)));
+      const estados = respuestas.map((r) => r.status);
+      const perdedoras = respuestas.filter((r) => r.status === 409);
+      const [{ n: citas }] = await sql`SELECT count(*)::int AS n FROM booking
+        WHERE organization_id = ${C.organizationId} AND contact_id = ANY(${pacientes.map((p) => p.contactId)})
+          AND status = 'agendada' AND scheduled_at = ${comun}::timestamp`;
+      const cruzadas = await crucesDeAgenda();
+      cruces.push(...cruzadas);
+      diezRondas.push({
+        ofrecidas: ofrecidas.every(Boolean),
+        creadas: estados.filter((e) => e === 201).length,
+        rechazadas: perdedoras.length,
+        otros: estados.filter((e) => e !== 201 && e !== 409),
+        conAlternativas: perdedoras.every((r) => codigo(r) === "slot_taken" && (r.json?.slots?.length ?? 0) > 0),
+        citas,
+        cruzadas: cruzadas.length,
+      });
+      for (const r of respuestas) if (r.status === 201) await cancelarCita(r.json?.bookingId);
+    }
+    ok(
+      "M5 diez simultáneas por el cerebro: entran dos, ocho reciben slot_taken con alternativas y nunca hay un 500",
+      diezRondas.length === RONDAS &&
+        diezRondas.every((r) => r.ofrecidas && r.creadas === 2 && r.rechazadas === 8 && r.otros.length === 0 && r.conAlternativas && r.citas === 2 && r.cruzadas === 0),
+      diezRondas.map((r) => `${r.creadas}x201 ${r.rechazadas}x409 otros=[${r.otros}] alt=${r.conAlternativas} citas=${r.citas} cruces=${r.cruzadas}${r.ofrecidas ? "" : " NO-OFRECIDA"}`).join(" | ")
+    );
+
+    ok("AO2 tras las carreras del cerebro no hay citas cruzadas", cruces.length === 0 && (await crucesDeAgenda()).length === 0, cruces.join(" "));
+  } finally {
+    await api(`/api/agenda/salas/${C.salas.c2}`, { method: "PATCH", body: { activa: true } });
+    await limpiarEstado();
+  }
+}
+
+// ---------------------------------------------------------------------------
 
 const SECCION = {
   cerebro: seccionCerebro,
+  "carrera-cerebro": seccionCarreraCerebro,
 };
 
 async function main() {

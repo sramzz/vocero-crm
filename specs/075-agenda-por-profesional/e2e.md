@@ -378,7 +378,8 @@ la vez.
 
 | Etiqueta | Esperado |
 |---|---|
-| `M5 cinco carreras por el cerebro: siempre un 201 y un 409` | `[201, 409]` en cada ronda |
+| `M5 cinco carreras por el cerebro: siempre un 201 y un 409` | `[201, 409]` en cada ronda; quien pierde recibe `slot_taken` con alternativas y no queda con cita; una sola cita en la sala |
+| `M5 diez simultáneas por el cerebro: entran dos, ocho reciben slot_taken con alternativas y nunca hay un 500` | Consultorio 2 activo; diez conversaciones piden `date=LUN` (cinco con `agendaId=Ruiz`, cinco con `agendaId=Gómez`) y reservan a la vez la misma hora de la mañana ofrecida a los dos, cinco rondas: el cerebro reserva lo ofrecido, así que cabe una por doctor | en cada ronda 2 × `201`, 8 × `409 slot_taken` con `slots`, ningún otro estado, dos citas en esa hora y cero cruces |
 | `AO2 tras las carreras del cerebro no hay citas cruzadas` | el `select` de solapes de sala y de doctor da 0 filas |
 
 ### 4.4 `scripts/e2e-profesionales-gestion.mjs` — permisos, avisos, solicitudes
