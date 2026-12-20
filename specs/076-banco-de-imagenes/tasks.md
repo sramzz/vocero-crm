@@ -15,6 +15,10 @@
 > Las referencias al código se comprobaron contra `d32b3e9` (la 072
 > terminada). La numeración cambió respecto del diseño del 5 de diciembre:
 > ver [Renumeración](#renumeración). Son **33 `T`, 9 `Q` y 4 `O`**.
+>
+> Revisadas contra el código el mismo día (revisión de hechos): corregidas
+> y con las tres decisiones de envío de
+> [plan § 6](plan.md#cuando-meta-no-contesta-072), que el dueño confirma.
 
 ## Cómo leer esta lista
 
@@ -28,7 +32,8 @@
   la base de pruebas son de una sola tarea a la vez).
 - **Entre corchetes**, los criterios que la tarea sirve (`B1.1`, `E3.2`…).
   Son los de la [trazabilidad](#trazabilidad).
-- **Dónde se trabaja**: en la rama `076-banco-de-imagenes` (Q01 la crea).
+- **Dónde se trabaja**: en la rama `076-banco-de-imagenes`, que ya existe
+  y lleva estos documentos (Q01 comprueba que estás en ella).
   Sin ramas por tarea, sin PR, **sin `push`**.
 - **Tamaño**: una `T` es un commit de unos 3 archivos y unas 150 líneas como
   mucho. Si crece, se parte antes de seguir y se anota aquí.
@@ -63,7 +68,8 @@
 2. **Anclas, no números de línea.** El código se señala por el nombre de la
    función o por una línea citada. Búscalo con `grep -n`.
 3. **Toda consulta pasa por `scoped()`** (`src/lib/db/tenant.ts`), con
-   `organizationId`. Q04 y Q05 lo comprueban con `grep`.
+   `organizationId`. Q04 y Q05 lo comprueban con `grep`, línea a línea:
+   escribe `.where(scoped(` siempre en una sola línea.
 4. **Las pruebas unitarias no usan Postgres.** Simulan módulos con `vi.mock`
    por su alias (`vi.mock("@/server/imagenes/banco")`, no `"./banco"`).
    Cada caso nuevo se escribe `it("076 …", …)` (o `it.each(…)("076 …", …)`)
@@ -364,7 +370,7 @@ la [spec](spec.md#historias-y-criterios) en sus resultados observables;
 | E5.2 | «Cargar el rol» la enciende | `roles-como-datos` · «076 «Cargar el rol» la enciende» | `api` | T02, T25 |
 | E5.3 | Apagada: sin lista y `herramienta_apagada` | `perfil` · «076 perfil: herramienta apagada → null sin consultar» · `envio` · «076 envío: herramienta apagada → 409 herramienta_apagada» | `api` | T14, T17, T25 |
 | E5.4 | Es una herramienta del perfil, con su interruptor | `roles-como-datos` · «076 «Enviar imágenes» es optativa y va antes de escalar» | `pantalla` | T02, T29 |
-| E6.1 | No, si una persona tomó el chat | `envio` · «076 envío: una persona tomó el chat → 409 ai_paused» · `bot-images` · «076 /api/bot/images si una persona toma el chat a mitad → 409 ai_paused» | `api` | T14, T16, T26 |
+| E6.1 | No, si una persona tomó el chat (si ya salió alguna, 200 con esa) | `envio` · «076 envío: una persona tomó el chat → 409 ai_paused», «076 envío: una persona toma el chat tras la primera → 200 con la primera» · `bot-images` · «076 /api/bot/images si una persona tomó el chat antes de la primera → 409 ai_paused» | `api` (el 409; el 200 tras la primera, solo unitaria: el guion no puede tomar el chat entre dos imágenes sin esperas fijas) | T14, T15, T16, T26 |
 | E6.2 | No, con la ventana de 24 h cerrada | `envio` · «076 envío: SendError en la primera → el error, con su status» | `api` | T15, T26 |
 | E6.3 | No, si el canal no admite adjuntos | `envio` · «076 envío: canal sin adjuntos → 409 canal_sin_imagenes» | `api` | T14, T26 |
 | E6.4 | En el Laboratorio, una línea de texto y nada a WhatsApp | `lib` · «076 textoDePrueba con y sin pie» · `envio` · «076 envío: en el Laboratorio queda una línea de texto y nada sale» | `api` | T01, T14, T26 |
@@ -372,7 +378,7 @@ la [spec](spec.md#historias-y-criterios) en sus resultados observables;
 | N1.2 | Falta sin la herramienta o sin álbumes activos con imágenes | `perfil` · «076 perfil: sin álbumes activos con imágenes → null» · `bot-profile` · «076 GET /api/bot/profile sin bloque no trae la clave» | `api` | T17, T18, T25 |
 | N2.1 | Una llamada; la respuesta del contrato | `bot-images` · «076 /api/bot/images éxito → solo las cuatro claves» | `api` | T16, T25 |
 | N2.2 | Cada error con su código | `bot-images` · «076 /api/bot/images sin llave → 401», «076 /api/bot/images sin albumId → 422», «076 /api/bot/images un 409 del envío pasa tal cual» · `envio` · «076 envío: conversación que no existe → 404 not_found», «076 envío: álbum sin imágenes → 409 album_vacio» | `api` | T14, T16, T25 |
-| N2.3 | Meta falla o no contesta | `responder-citando` · «076 Meta no contesta al subir → upload_failed», «076 Meta no contesta al enviar → meta_unavailable con el aviso» · `envio` · «076 envío: Meta no contesta al subir la primera → 502 upload_failed», «076 envío: Meta no contesta al enviar la primera → 502 meta_unavailable», «076 envío: SendError en la segunda → 200 con la primera y fallidas 1» · `bot-images` · «076 /api/bot/images un 502 del envío pasa tal cual» | `api` | T03, T15, T16, T26 |
+| N2.3 | Meta falla o no contesta | `responder-citando` · «076 Meta no contesta al subir → upload_failed», «076 Meta no contesta al enviar → meta_unavailable con el aviso» · `envio` · «076 envío: Meta no contesta al subir la primera → 502 upload_failed», «076 envío: Meta no contesta al enviar la primera → 502 meta_unavailable y queda anotada», «076 envío: SendError en la segunda → 200 con la primera y fallidas 1» · `bot-images` · «076 /api/bot/images un 502 del envío pasa tal cual» | `api` (también que, tras el tiempo agotado, no se intenta la segunda) | T03, T15, T16, T26 |
 | N2.4 | Un archivo perdido no da 500 | `envio` · «076 envío: falta el archivo de la única elegida → 200 con fallidas 1», «076 envío: falta el archivo de la primera, la segunda sale» | `api` (y el registro de la app) | T15, T26 |
 | R1 | Solo imágenes del banco | `validacion` · «076 envioSchema solo conoce conversationId, albumId y cantidad» · `bot-images` · «076 /api/bot/images cantidad 1 por defecto y sin claves de más» | — (el cuerpo no tiene dónde llevar otra cosa) | T06, T16 |
 | R2.1 | El binario, solo con sesión y con cabeceras seguras | `rutas-imagenes` · «076 archivo: bytes con su tipo, nosniff, sandbox y caché privada de una hora», «076 archivo sin sesión → 401» | `api` | T13, T24 |
@@ -392,8 +398,8 @@ la [spec](spec.md#historias-y-criterios) en sus resultados observables;
 | P8.6 | Aviso con la herramienta apagada | `pantalla` · «076 avisoHerramienta: solo apagada y con alguna imagen» | `pantalla` | T21, T29 |
 | P8.7 | Sin desplazamiento horizontal a 390 px | — | `pantalla` | T29 |
 
-**58 identificadores** (R4 es E6.4). 51 tienen prueba unitaria; 56 tienen
-comprobación E2E. Solo E2E: B2.1, B2.2, E1.2, P7.1, P8.1 y P8.7 (lo que
+**58 identificadores** (R4 es E6.4). De los otros 57, 51 tienen prueba
+unitaria y 55 tienen comprobación E2E. Solo E2E: B2.1, B2.2, E1.2, P7.1, P8.1 y P8.7 (lo que
 ocurre en un navegador o en el wa-mock). Solo unitaria: R1 (estructural) y
 P8.3 (marcado). Ninguno queda sin prueba.
 
@@ -417,8 +423,10 @@ Lo revisa el dueño en O03 y O04, o queda anotado como riesgo:
    (`POST {pn}/media`), solo los envíos. Lo cubren las pruebas unitarias de
    T03 y T15.
 6. **Un fallo de Meta en la segunda imagen** y **una persona que toma el
-   chat entre dos imágenes**: solo unitarias (T15, T16); en el guion no hay
-   forma de fallar justo la segunda.
+   chat entre dos imágenes** (la regla «en cuanto sale una, 200»): solo
+   unitarias (T15); en el guion no hay forma de fallar justo la segunda ni
+   de tomar el chat entre dos envíos sin esperas fijas (el wa-mock no tiene
+   un gancho entre dos imágenes, y `colgar` cuelga ya la primera).
 7. **El locale del Postgres de Oral 10** (plan § 6, pendiente 4). O03 lo
    lee, sin escribir.
 8. **El disco**: cuánto crece `MEDIA_DIR` con el uso real (O04, una semana
@@ -435,16 +443,18 @@ Lo revisa el dueño en O03 y O04, o queda anotado como riesgo:
   1. Rama. Desde el checkout o worktree donde vas a trabajar:
      ```bash
      git status --short
-     git switch -c 076-banco-de-imagenes t3/076-image-bank-verification-docs
+     git branch --show-current
      git merge-base --is-ancestor 072-robustez-post-070 HEAD && echo "con la 072"
-     mkdir -p scratch && git rev-parse HEAD > scratch/076-base.txt
+     test -f scratch/076-base.txt || { mkdir -p scratch && git rev-parse HEAD > scratch/076-base.txt; }
      ```
-     → `git status --short` vacío antes de empezar, y `con la 072`. La rama
-     sale de este documento, que ya está encima de la 072: el envío de
-     adjuntos de la 076 depende de los límites de tiempo de la 072.
-     `codex/coolify-deploy` aún no tiene la 072 (ver O01). Si la rama ya
-     existe (una segunda vuelta de Q01), `git switch 076-banco-de-imagenes`
-     y no toques `scratch/076-base.txt`.
+     → `git status --short` vacío antes de empezar, `076-banco-de-imagenes` y
+     `con la 072`. La rama ya existe y lleva estos documentos, encima de la
+     072: el envío de adjuntos de la 076 depende de los límites de tiempo de
+     la 072. No crees otra rama. Si `git branch --show-current` dice otra
+     cosa, `git switch 076-banco-de-imagenes` (si Git dice que la rama está
+     en otro worktree, trabaja en ese worktree). `codex/coolify-deploy` aún
+     no tiene la 072 (ver O01). En una segunda vuelta de Q01,
+     `scratch/076-base.txt` ya existe y no se toca.
   2. `pnpm install --frozen-lockfile` → salida 0.
   3. ```bash
      RAIZ=$(git worktree list --porcelain | awk '/^worktree /{print $2; exit}')
@@ -670,9 +680,12 @@ Unitarias. Sin app ni base.
        `description`, donde dice que `enrutar` y `repartir` requieren
        activación explícita, pasa a decir `enrutar`, `repartir` e `imagenes`.
   - **Prueba primero** (`tests/unit/roles-como-datos.test.ts`):
-    - **Cambia a propósito**: la lista de claves escrita a mano (búscala con
-      `grep -n '"repartir", "escalar"' tests/unit/roles-como-datos.test.ts`)
-      pasa a terminar en `…, "repartir", "imagenes", "escalar"`.
+    - **Cambia a propósito**: la lista de claves escrita a mano, en la línea
+      `expect(CLAVES_HERRAMIENTA).toEqual([…` (búscala con
+      `grep -n 'expect(CLAVES_HERRAMIENTA).toEqual' tests/unit/roles-como-datos.test.ts`),
+      pasa a terminar en `…, "repartir", "imagenes", "escalar"`. Nada más
+      cambia: la línea de `herramientasEfectivas(["repartir", "enrutar"])`
+      sigue igual (no lleva `imagenes`).
     - Casos nuevos:
       1. «076 «Enviar imágenes» es optativa y va antes de escalar» →
          `HERRAMIENTAS.find((h) => h.clave === "imagenes")` contiene
@@ -986,7 +999,9 @@ Unitarias. Sin app ni base.
       `{ n: count(), max: max(orden) }` de sus imágenes, con
       `n >= LIMITES_BANCO.imagenesPorAlbum` → `"limite"`. Después:
       `id = newId("imagenBanco")` → `saveMediaFile(organizationId, id, data, mime)`
-      → `insert` con `{ id, organizationId, albumId, pie: null, mimeType: mime, fileSize: data.byteLength, orden: (max ?? -1) + 1, autorizadaPorUserId: archivo.userId }`.
+      → `insert` con `{ id, organizationId, albumId, pie: null, mimeType: mime, fileSize: data.byteLength, orden: (max ?? -1) + 1, autorizadaPorUserId: archivo.userId, createdAt: new Date() }`
+      y `.returning()`. El `createdAt` va explícito: la base simulada
+      devuelve solo lo que se le pasó a `values`, y el DTO lo necesita.
       Si el `insert` lanza, `await deleteMediaFile(organizationId, id).catch(() => null)`
       y relanza.
     - `borrarImagen`: `delete … returning({ id })`; sin filas →
@@ -1043,25 +1058,29 @@ Unitarias. Sin app ni base.
     - `pie`: `update … set({ pie }) … returning()`; sin filas →
       `"no_encontrada"`.
     - `mover`, dentro de `getDb().transaction(async (tx) => …)`.
-      **Lecturas**: (1) la imagen (`id`, `albumId`), sin filas →
-      `"no_encontrada"`; (2) las imágenes de su álbum (`id`, `orden`), por
+      **Lecturas**: (1) la fila entera de la imagen (`select()` sin
+      columnas: el DTO necesita `pie`, `mimeType`, `fileSize` y
+      `createdAt`), sin filas → `"no_encontrada"`; (2) las imágenes de su álbum (`id`, `orden`), por
       `orden, createdAt`. Si hay dos con el mismo `orden`, primero un
       `update` por imagen con su posición (0, 1, 2…). Después, si tiene
       vecina en esa dirección, dos `update`: intercambia sus `orden`. En un
       extremo no escribe nada. El DTO lleva el `orden` nuevo.
-  - **Prueba primero** (mismo archivo que T08):
-    1. «076 editarImagen: guarda el pie» → `h.devueltas = [[fila con pie "Caso 1"]]`
+  - **Prueba primero** (mismo archivo que T08). Una fila completa de imagen
+    se escribe con
+    `const fila = (id: string, orden: number, pie: string | null = null) => ({ id, organizationId: "org_1", albumId: "alb_1", pie, mimeType: "image/png", fileSize: 70, orden, autorizadaPorUserId: "usr_1", createdAt: new Date("2026-12-01T00:00:00Z") })`.
+    1. «076 editarImagen: guarda el pie» → `h.devueltas = [[fila("img_1", 0, "Caso 1")]]`
        → `imagen.pie === "Caso 1"`; las claves del `set` son solo `pie`.
     2. «076 editarImagen: no existe → no_encontrada» → con `pie`,
        `h.devueltas = [[]]`; con `mover`, lecturas `[[]]`.
     3. «076 mover abajo intercambia el orden con la siguiente» → lecturas
-       `[[{ id: "b", albumId: "alb_1" }], [{ id: "a", orden: 0 }, { id: "b", orden: 1 }, { id: "c", orden: 2 }]]`,
+       `[[fila("b", 1)], [{ id: "a", orden: 0 }, { id: "b", orden: 1 }, { id: "c", orden: 2 }]]`,
        `{ mover: "abajo" }` en `b` → dos `update` con `{ orden: 2 }` y
        `{ orden: 1 }`; `h.transacciones === 1`; `imagen.orden === 2`.
-    4. «076 mover arriba en la primera no hace nada» → `a` arriba → ningún
+    4. «076 mover arriba en la primera no hace nada» → lecturas
+       `[[fila("a", 0)], [{ id: "a", orden: 0 }, { id: "b", orden: 1 }]]`, `a` arriba → ningún
        `update`; `imagen.orden === 0`.
-    5. «076 mover con órdenes repetidos los renumera antes» →
-       `[{ a, 0 }, { b, 0 }, { c, 0 }]`, `c` arriba → el último `orden`
+    5. «076 mover con órdenes repetidos los renumera antes» → lecturas
+       `[[fila("c", 0)], [{ id: "a", orden: 0 }, { id: "b", orden: 0 }, { id: "c", orden: 0 }]]`, `c` arriba → el último `orden`
        escrito para cada una deja `a` en 0, `c` en 1 y `b` en 2. (Para
        saber a qué fila va cada `update`, la prueba lee el orden de las
        escrituras: renumerar va en el orden de la lista; intercambiar
@@ -1322,13 +1341,24 @@ Unitarias. Sin app ni base.
     [plan § 6](plan.md#enviots) y su tabla:
     - `leerImagen` da `null` → `console.error("[076] falta el archivo", id)`,
       `fallidas++`, sigue con la siguiente.
-    - un `SendError` → deja de enviar. Sin ninguna enviada: `{ ok: false, status, code: err.code, message: err.message }`,
-      con `status` 409 para `window_closed`, `message_limit` y
+    - un `SendError` → deja de enviar (las que faltan **no** se intentan).
+      Si es `meta_unavailable` con `err.message === MENSAJE_TIEMPO_AGOTADO`,
+      antes `insert` en `imagen_envio` con
+      `{ id: newId("imagenEnvio"), organizationId, conversationId, imagenId, messageId: err.messageId ?? null }`
+      (pudo haber salido: cuenta para el tope y no se repite). Ningún otro
+      `SendError` se anota. Después, sin ninguna enviada:
+      `{ ok: false, status, code: err.code, message: err.message }`, con
+      `status` 409 para `window_closed`, `message_limit` y
       `sandbox_violation`, y 502 para los demás. Con alguna enviada:
       `fallidas++` y `ok: true`.
-    - otro error → se relanza.
+    - otro error (también `EscrituraHiloError`) → sin ninguna enviada, se
+      relanza. Con alguna enviada: deja de enviar, `fallidas++` y `ok: true`;
+      si no es `EscrituraHiloError`, antes
+      `console.error("[076] error tras enviar", err)`. **En cuanto sale una
+      imagen, la respuesta es 200.**
     - `restantes` = el de `elegirImagenes` **más** las elegidas que no
-      salieron (fallidas o sin intentar).
+      salieron (fallidas o sin intentar), **salvo** la que quedó anotada por
+      tiempo agotado.
     - Sin código nuevo para Meta sin respuesta: `sendMediaMessage` ya lanza
       `upload_failed` o `meta_unavailable` (plan § 6, «Cuando Meta no
       contesta»).
@@ -1343,23 +1373,38 @@ Unitarias. Sin app ni base.
         `cantidad: 2` → `enviadas` con `img_2`, `fallidas: 1`.
     15. «076 envío: SendError en la primera → el error, con su status»
         (`it.each`) → `window_closed`, `message_limit`, `sandbox_violation`
-        → 409; `meta_error`, `not_connected`, `reconnect_required` → 502;
-        `message` es el del error; ningún `insert` en `imagen_envio`.
+        → 409; `meta_error`, `not_connected`, `reconnect_required`, y
+        `meta_unavailable` con «Meta no está disponible ahora» (no es tiempo
+        agotado) → 502; `message` es el del error; ningún `insert` en
+        `imagen_envio`.
     16. «076 envío: Meta no contesta al subir la primera → 502 upload_failed»
-        → `h2.send` rechaza `new SendError("upload_failed", "No se pudo subir el adjunto a WhatsApp")`
-        → `{ ok: false, status: 502, code: "upload_failed", message: "No se pudo subir el adjunto a WhatsApp" }`.
-    17. «076 envío: Meta no contesta al enviar la primera → 502 meta_unavailable»
-        → `new SendError("meta_unavailable", MENSAJE_TIEMPO_AGOTADO)` →
-        502, `message === MENSAJE_TIEMPO_AGOTADO`; **ningún** `insert` en
-        `imagen_envio` (lo que hoy dice el diseño; plan § 6, pendiente 1).
+        → `cantidad: 2`, `h2.send` rechaza `new SendError("upload_failed", "No se pudo subir el adjunto a WhatsApp")`
+        → `{ ok: false, status: 502, code: "upload_failed", message: "No se pudo subir el adjunto a WhatsApp" }`;
+        `h2.send` una vez (la segunda no se intenta); ningún `insert` en
+        `imagen_envio`.
+    17. «076 envío: Meta no contesta al enviar la primera → 502 meta_unavailable y queda anotada»
+        → `cantidad: 2`, `h2.send` rechaza
+        `Object.assign(new SendError("meta_unavailable", MENSAJE_TIEMPO_AGOTADO), { messageId: "msg_fallido" })`
+        → `{ ok: false, status: 502, code: "meta_unavailable", message: MENSAJE_TIEMPO_AGOTADO }`;
+        **un** `insert` en `schema.imagenEnvio` que contiene
+        `{ imagenId: "img_1", messageId: "msg_fallido" }`; `h2.send` una vez
+        (la segunda no se intenta).
     18. «076 envío: SendError en la segunda → 200 con la primera y fallidas 1»
-        → `cantidad: 3`, la segunda rechaza `meta_unavailable` →
-        `enviadas` con `img_1`, `fallidas: 1`, `restantes: 2`; `h2.send`
-        dos veces (la tercera no se intenta).
-    19. «076 envío: otro error se relanza» → `h2.hilo` rechaza
+        → `cantidad: 3`, la segunda rechaza el mismo error del caso 17 →
+        `{ ok: true, enviadas: [{ imagenId: "img_1", messageId: "msg_1", pie: "Caso 1" }], fallidas: 1, restantes: 1, motivo: null }`
+        (la tercera sigue en `restantes`; la segunda, anotada, no); dos
+        `insert` en `imagen_envio` (`img_1` con `msg_1`, `img_2` con
+        `msg_fallido`); `h2.send` dos veces (la tercera no se intenta).
+    19. «076 envío: otro error en la primera se relanza» → `h2.hilo` rechaza
         `new EscrituraHiloError(409, "ai_paused", "La IA está pausada en esta conversación")`
-        → la promesa se rechaza con ese mismo error.
-  - **Hecho cuando**: el archivo pasa con 24 casos (el `it.each` cuenta 6).
+        → la promesa se rechaza con ese mismo error; ningún `insert`.
+    20. «076 envío: una persona toma el chat tras la primera → 200 con la primera»
+        → `cantidad: 3`;
+        `h2.hilo.mockImplementationOnce(async (_c, fn) => fn()).mockRejectedValueOnce(new EscrituraHiloError(409, "ai_paused", "La IA está pausada en esta conversación"))`
+        → `{ ok: true, enviadas: [{ imagenId: "img_1", messageId: "msg_1", pie: "Caso 1" }], fallidas: 1, restantes: 2, motivo: null }`;
+        un `insert` en `imagen_envio`; `h2.hilo` dos veces (la tercera no se
+        intenta); `console.error` sin llamadas.
+  - **Hecho cuando**: el archivo pasa con 26 casos (el `it.each` cuenta 7).
   - **Commit**: `feat(076): el envío de imágenes sobrevive a un archivo perdido y a un Meta que falla`
 
 - [ ] **T16** · Ruta `POST /api/bot/images`. *Necesita: T02, T06, T15*
@@ -1403,7 +1448,7 @@ Unitarias. Sin app ni base.
     7. «076 /api/bot/images cantidad 1 por defecto y sin claves de más» →
        cuerpo con `url` y `archivo` de más → `h.enviar` llamado con
        exactamente `{ organizationId: "org_1", conversationId: "cv_1", albumId: "alb_1", cantidad: 1 }`.
-    8. «076 /api/bot/images si una persona toma el chat a mitad → 409 ai_paused»
+    8. «076 /api/bot/images si una persona tomó el chat antes de la primera → 409 ai_paused»
        → `h.enviar` rechaza `new EscrituraHiloError(409, "ai_paused", "La IA está pausada en esta conversación")`
        → 409 `ai_paused`.
     9. «076 /api/bot/images sin organización → 409 no_org».
@@ -1442,7 +1487,9 @@ Unitarias. Sin app ni base.
        texto que empieza por `[076]`.
     5. «076 perfil: sin enlaces ni rutas» → con las filas del caso 2,
        `JSON.stringify(r)` no casa con `/https?:|\/api\/|dev-media|data:/`.
-  - **Hecho cuando**: la prueba pasa con 5 casos.
+  - **Hecho cuando**: la prueba pasa con 5 casos y
+    `grep -c '\.where(' src/server/imagenes/perfil.ts` es igual a
+    `grep -c '\.where(scoped(' src/server/imagenes/perfil.ts`.
   - **Commit**: `feat(076): los álbumes que ve el cerebro`
 
 - [ ] **T18** · El bloque en el perfil del cerebro. *Necesita: T17*
@@ -1491,7 +1538,8 @@ Unitarias. Sin app ni base.
        `JSON.parse(readFileSync("docs/openapi.json", "utf8")).components.schemas.Perfil`,
        `properties.imagenes.properties` tiene `maxPorEnvio` y `albumes`;
        `properties.imagenes.properties.albumes.items.properties` tiene `id`,
-       `nombre`, `cuando` y `cantidad`; `required` no contiene `"imagenes"`.
+       `nombre`, `cuando` y `cantidad`; `(Perfil.required ?? [])` no
+       contiene `"imagenes"` (hoy `Perfil` no tiene `required`).
   - **Hecho cuando**: el archivo pasa con 6 casos y
     `pnpm test tests/unit/openapi.test.ts` pasa.
   - **Commit**: `docs(076): el perfil publicado describe el bloque de imágenes`
@@ -1513,7 +1561,7 @@ Unitarias. Sin app ni base.
        pnpm test tests/unit/$t.test.ts > scratch/q05-$t.log 2>&1; echo "$t exit=$? $(grep -o 'Tests  *[0-9]* passed' scratch/q05-$t.log)"
      done
      ```
-     → `exit=0` en los cinco; `banco-imagenes-envio` con 24,
+     → `exit=0` en los cinco; `banco-imagenes-envio` con 26,
      `banco-imagenes-perfil` con 6 y `bot-images` con 10.
   3. ```bash
      a=$(grep -c '\.where(' src/server/imagenes/envio.ts src/server/imagenes/perfil.ts | awk -F: '{s+=$2} END {print s}')
@@ -1550,8 +1598,10 @@ avisos usan `text-warning-text` (no hay clases `amber` en el repo).
        `showModal()` cuando `abierto` pasa a `true` (ejemplo de `<dialog>`:
        `src/components/inbox/mover-sede.tsx`), `onClose` → `onCerrar()`.
        Dentro: `<label>` «Nombre» con un `<input maxLength={60}>`,
-       `<label>` «Cuándo enviarlas» con un `<textarea maxLength={300}>` y la
-       ayuda «El agente lo lee para decidir cuándo mandarlas», botones
+       `<label>` «Cuándo enviarlas» con un `<textarea maxLength={300}>` y,
+       **fuera** del `<label>` (para que el nombre del campo siga siendo
+       «Cuándo enviarlas»), la ayuda «El agente lo lee para decidir cuándo
+       mandarlas»; botones
        «Guardar» y «Cancelar». Guardar hace `POST /api/agent/imagenes/albumes`
        (nuevo) o `PATCH /api/agent/imagenes/albumes/{id}` (editar); un
        error se muestra en `<p role="alert">` con su `message` y el diálogo
@@ -1637,8 +1687,10 @@ avisos usan `text-warning-text` (no hay clases `amber` en el repo).
        botón «Subir imágenes» que abre un
        `<input type="file" multiple accept="image/jpeg,image/png,image/webp" className="sr-only">`;
        los dos deshabilitados sin la casilla o con
-       `album.imagenes.length >= limites.imagenesPorAlbum`, y en ese caso el
-       texto «Llegaste a 30».
+       `album.imagenes.length >= limites.imagenesPorAlbum`. En ese segundo
+       caso, además, un texto aparte junto al botón (un `<p>`, no dentro del
+       `<button>`): «Llegaste a 30». El botón se sigue llamando «Subir
+       imágenes»: el guion lo busca por ese nombre.
     2. Bajo el botón, en gris: «JPEG, PNG o WebP, hasta 5 MB. Mejor si
        pesan menos de 500 KB.».
     3. Exporta `rechazoEnNavegador(file: { type: string; size: number }, maxBytes: number): string | null`
@@ -1795,8 +1847,10 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
        grep -c "  FAIL" scratch/q07-api-$n.log; tail -1 scratch/q07-api-$n.log
      done
      ```
-     → en las dos corridas, `exit=0`, `0` y `N/N comprobaciones OK` con los
-     dos números iguales y N de 80 o más. La segunda corrida es sobre la
+     → en las dos corridas, `exit=0`, `0` y `86/86 comprobaciones OK`: las 5
+     de la preparación de § 12.1 y las 81 de § 12.2 (la de «el guion corre
+     sin excepciones» solo aparece si algo lanza). Otro número es rojo: falta
+     o sobra una comprobación del plan. La segunda corrida es sobre la
      base que dejó la primera: así se comprueba que el guion es repetible.
   3. ```bash
      for c in B1.1 B1.2 B1.3 B2.3 B2.4 B2.6 B3.1 B3.2 B4.1 B4.2 B5.1 B5.2 B6.1 B6.2 B6.3 \
@@ -1860,8 +1914,8 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
        grep -c "  FAIL" scratch/q08-pantalla-$n.log; tail -1 scratch/q08-pantalla-$n.log
      done
      ```
-     → en las dos, `exit=0`, `0` y `N/N comprobaciones OK` con N de 38 o
-     más.
+     → en las dos, `exit=0`, `0` y `40/40 comprobaciones OK`: las 5 de la
+     preparación de § 12.1 y las 35 de § 12.3. Otro número es rojo.
   3. ```bash
      for c in B1.1 B1.2 B2.1 B2.2 B2.4 B2.5 B2.6 B3.1 B4.1 B5.1 B6.1 B6.2 B6.3 \
        E4.1 E5.4 P7.1 P7.2 P8.1 P8.2 P8.4 P8.5 P8.6 P8.7; do
@@ -1973,7 +2027,8 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
      grep -l "  FAIL" scratch/q09-*.log
      ```
      → ocho `exit=0`; las cuatro regresiones con el mismo `N/N` que en
-     Q01, paso 10; el `grep` no imprime nada.
+     Q01, paso 10; el `grep` no imprime nada. Manda el `exit`:
+     `e2e-arrastrar-imagen` marca sus fallos con `✗`, no con `FAIL`.
   4. Para la app. Base nueva con `E=.env.e2e-076-kb`; arranca la app con
      ese archivo; `node --env-file=.env.e2e-076-kb scripts/e2e-kb-editar.mjs > scratch/q09-kb.log 2>&1; echo "exit=$?"; tail -1 scratch/q09-kb.log`
      → `exit=0` y el mismo `N/N` que en Q01, paso 11. Para la app.
@@ -1995,7 +2050,7 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
      console.log(casos.size, "casos de la tabla");'
      ```
      → los dos bucles no imprimen nada, y el último comando solo imprime
-     `90 casos de la tabla` (cada nombre se busca tal cual, con sus «»
+     `91 casos de la tabla` (cada nombre se busca tal cual, con sus «»
      interiores, en `tests/unit`).
   6. Lectura del diff completo, con comandos:
      ```bash

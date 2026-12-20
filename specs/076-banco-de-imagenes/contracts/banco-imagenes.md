@@ -72,9 +72,16 @@ Respuesta `200`:
 - `motivo: "sin_nuevas"` con `enviadas: []`: esa conversación ya recibió todas
   las del álbum. No es un error.
 - `fallidas`: cuántas de las elegidas no salieron: su archivo ya no está en
-  el CRM, o WhatsApp falló después de que alguna sí saliera. Con
-  `enviadas: []`, `fallidas > 0` y `motivo: null`, ninguna salió por un
-  problema del CRM: el cerebro sigue con texto.
+  el CRM, o WhatsApp falló (o una persona tomó la conversación) después de
+  que alguna sí saliera. Con `enviadas: []`, `fallidas > 0` y
+  `motivo: null`, ninguna salió por un problema del CRM: el cerebro sigue
+  con texto.
+- **En cuanto sale una imagen, la respuesta es 200**, con lo que salió y lo
+  que no. Tras el primer fallo de WhatsApp o de la conversación, el CRM deja
+  de enviar: las elegidas que faltan no se intentan, no cuentan en
+  `fallidas` y siguen en `restantes`. La que quedó en duda porque Meta no
+  contestó a tiempo cuenta en `fallidas`, pero no en `restantes`: cuenta
+  como recibida (ver abajo).
 - Se envían menos de las pedidas si quedan menos nuevas o si el tope diario no
   deja más.
 
@@ -90,7 +97,7 @@ Errores:
 | 429 | `rate_limited` | demasiadas peticiones con esa llave | espera y reintenta |
 | 404 | `not_found` | la conversación no existe | — |
 | 404 | `album_no_encontrado` | el álbum no existe o está en pausa | vuelve a leer el perfil; no inventa ids |
-| 409 | `ai_paused` | una persona tomó la conversación | no insiste |
+| 409 | `ai_paused` | una persona tomó la conversación antes de que saliera ninguna imagen | no insiste |
 | 409 | `herramienta_apagada` | «Enviar imágenes» está apagada | no ofrece imágenes |
 | 409 | `album_vacio` | el álbum no tiene imágenes | dice que no tiene fotos de eso |
 | 409 | `canal_sin_imagenes` | el canal de esa conversación no admite adjuntos | lo dice con sus palabras |
@@ -100,7 +107,7 @@ Errores:
 | 409 | `sandbox_violation` | la guarda del Laboratorio impidió un envío real | — |
 | 409 | `no_org` | la instancia aún no tiene organización | — |
 | 422 | `invalid_body` | cuerpo mal formado | corrige y reintenta una vez |
-| 502 | el de `SendError` (`meta_error`, `upload_failed`, `not_connected`, `reconnect_required`, `meta_unavailable`) | WhatsApp no aceptó la primera imagen | sigue con texto |
+| 502 | el de `SendError` (`meta_error`, `upload_failed`, `not_connected`, `reconnect_required`, `meta_unavailable`) | WhatsApp no aceptó la primera imagen, o no contestó a tiempo (ver abajo) | sigue con texto |
 
 El `message` de cada error está escrito para que un modelo lo entienda y se
 corrija en el mismo turno.
@@ -111,20 +118,26 @@ espera hasta 60 s la subida a Meta y hasta 15 s el envío:
 
 | Dónde | Respuesta si es la primera imagen | Si ya salió alguna |
 |---|---|---|
-| La subida no termina | 502 `upload_failed` («No se pudo subir el adjunto a WhatsApp») | 200, `fallidas` + 1 |
+| La subida no termina | 502 `upload_failed` («No se pudo subir el adjunto a WhatsApp»). La imagen no salió. | 200, `fallidas` + 1 |
 | El envío no contesta | 502 `meta_unavailable`, `message` «Meta no respondió a tiempo. Pudo haber salido: revisa la conversación antes de reenviar.» | 200, `fallidas` + 1 |
 
-> **Pendiente del dueño** (no cambia lo que se construye):
-> 1. Con `meta_unavailable` por tiempo agotado, la imagen **pudo haber
->    llegado** y no queda anotada como enviada: no cuenta para el tope ni
->    para «no repetir». La fila «WhatsApp no aceptó la primera imagen» de la
->    tabla no describe bien ese caso. Propuesta mínima: anotarla igual y
->    decir aquí que ese 502 significa «pudo haber salido: no la vuelvas a
->    pedir en este turno».
-> 2. Lo normal es que la ruta conteste en menos de un segundo; en el peor
->    caso (tres imágenes lentas pero aceptadas) pasa de tres minutos.
-> 3. Si una persona toma la conversación entre dos imágenes, la respuesta es
->    409 `ai_paused` aunque la primera ya haya salido.
+En los dos casos el CRM deja de enviar: no intenta las imágenes que
+faltaban de esa petición.
+
+**Un 502 `meta_unavailable` con ese `message` quiere decir que la imagen pudo
+haber salido: no la vuelvas a pedir en este turno.** El CRM la anota como
+enviada (cuenta para el tope de 10 y no se repite en 30 días), aunque no
+aparezca en `enviadas` y, si ya había salido otra, cuente en `fallidas`.
+
+Lo normal es que la ruta conteste en menos de un segundo. En el peor caso
+(tres imágenes lentas pero aceptadas: 3 × 75 s) tarda unos 3 min 45 s, más
+lo que espere si alguien está enviando un adjunto en esa conversación. El
+cliente necesita un tiempo límite de al menos 4 minutos para esta ruta.
+
+> Decidido el 20 de diciembre, a confirmar por el dueño
+> ([plan § 6](../plan.md#cuando-meta-no-contesta-072)): la imagen en duda se
+> anota, tras un tiempo agotado no se intenta nada más, y en cuanto sale
+> una imagen la respuesta es 200.
 
 ## 2. Rutas de sesión (`/api/agent/imagenes`)
 

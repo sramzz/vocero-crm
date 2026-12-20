@@ -2,8 +2,9 @@
 
 **Estado**: diseño, sin implementar; verificación sin manos (20 de diciembre)
 · **Ciclo**: completo (spec → plan → tareas)
-· **Rama**: `076-banco-de-imagenes`, que debe incluir la 072 (la crea la tarea
-Q01; `codex/coolify-deploy` aún no tiene la 072: ver O01)
+· **Rama**: `076-banco-de-imagenes`, que ya existe, lleva estos documentos e
+incluye la 072 (Q01 lo comprueba; `codex/coolify-deploy` aún no tiene la
+072: ver O01)
 · **Sale con el piloto de Oral 10**, junto con la [075](../075-agenda-por-profesional/spec.md).
 No depende de ella: se puede construir en paralelo.
 
@@ -123,6 +124,12 @@ envía por WhatsApp; el agente nunca toca el archivo ni el token.
   «Cuándo enviarlas» y pie de 300.
 - **Quién lo administra**: quien ya puede editar el conocimiento del agente
   (`agente.conocimiento.editar`).
+- **Cuando un envío falla a medias** (decidido el 20 de diciembre en la
+  revisión; lo confirma el dueño): tras cualquier fallo no se intenta la
+  siguiente imagen; una imagen que Meta no confirmó a tiempo cuenta como
+  enviada (pudo haber llegado: no se repite); y en cuanto sale una imagen,
+  el cerebro recibe 200 con lo que salió. Detalle en
+  [plan § 6](plan.md#cuando-meta-no-contesta-072).
 
 ## Enmiendas a otras specs
 

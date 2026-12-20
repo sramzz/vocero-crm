@@ -49,20 +49,26 @@ Nea no ve las imágenes ni recibe enlaces: solo nombres, textos y pies.
 ## Tiempos y respuestas dudosas
 
 Comprobado en el CRM el 20 de diciembre ([contrato](contracts/banco-imagenes.md#12-post-apibotimages),
-«Cuando Meta no contesta»). Son hechos del CRM de hoy; los puntos marcados
-siguen pendientes de una decisión del dueño, y pueden cambiar:
+«Cuando Meta no contesta»). Los puntos 2 a 4 los decidió ese día la revisión
+del diseño y el dueño los confirma; Nea trabaja contra ellos:
 
 1. **La llamada puede tardar.** Lo normal es menos de un segundo. Si Meta va
-   lenta, cada imagen puede esperar hasta 75 s, y con tres imágenes la
-   respuesta puede pasar de tres minutos. Usa un tiempo límite de cliente
-   holgado para esta llamada (cuatro minutos). Si Nea corta antes, no sabe
-   qué salió: que no vuelva a pedir imágenes en ese turno.
-2. **Un 502 `meta_unavailable` puede querer decir que la imagen sí llegó**
-   (pendiente del dueño). Que Nea no la vuelva a pedir en el mismo turno y
-   siga con texto, sin afirmar que llegó ni que no.
-3. **Un 409 `ai_paused` puede llegar después de que una imagen ya salió**
-   (una persona tomó la conversación entre dos). Que Nea no insista: la
-   conversación ya es de una persona.
+   lenta, cada imagen puede esperar hasta 75 s (60 s la subida y 15 s el
+   envío), y con tres imágenes la respuesta puede tardar unos 3 min 45 s.
+   Usa un tiempo límite de cliente de al menos cuatro minutos para esta
+   llamada. Si Nea corta antes, no sabe qué salió: que no vuelva a pedir
+   imágenes en ese turno.
+2. **Tras un fallo, el CRM no sigue.** Si WhatsApp no contesta o falla con
+   una imagen, el CRM no intenta las que faltaban de esa petición: siguen
+   en `restantes`, no en `fallidas`.
+3. **Un 502 `meta_unavailable` puede querer decir que la imagen sí llegó.**
+   El CRM la anota como enviada (cuenta para el tope y no se repite). Que
+   Nea no la vuelva a pedir en el mismo turno y siga con texto, sin afirmar
+   que llegó ni que no.
+4. **Si una imagen ya salió, la respuesta es 200**, aunque después una
+   persona tome la conversación o WhatsApp falle: `enviadas` dice lo que
+   salió y `fallidas` lo que no. `409 ai_paused` llega solo si no salió
+   ninguna: la conversación ya es de una persona, que Nea no insista.
 
 ## Lo que no cambia
 
@@ -77,6 +83,8 @@ siguen pendientes de una decisión del dueño, y pueden cambiar:
   `POST /api/bot/images` con un `albumId` de la lista.
 - `sin_nuevas`, `limite_imagenes` y un 502: el turno termina con un mensaje de
   texto razonable.
+- Un 200 con una en `enviadas` y `fallidas: 1`: Nea acompaña la que salió y
+  sigue con texto.
 
 ## Al terminar, informa
 
