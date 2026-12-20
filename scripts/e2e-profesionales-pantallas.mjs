@@ -11,6 +11,7 @@
  *   agendar — el diálogo «Agendar cita» del chat con tipo de cita y doctor.
  *   citas   — la pantalla Citas: la vista Día por doctor y por consultorio,
  *             el selector de sede y el filtro por doctor de Semana, Mes y Lista.
+ *   ficha   — el doctor habitual en el panel del contacto del chat.
  *
  * Cada sección prepara sus datos por API y usa el navegador solo para lo que
  * se ve. Selectores por rol y texto. Cada página se visita una vez en
@@ -49,7 +50,7 @@ import {
 } from "./lib/profesionales-e2e.mjs";
 import { semana, sumarDias, utcDe } from "./lib/profesionales-fechas.mjs";
 
-const SECCIONES = ["ajustes", "horario", "agendar", "citas"];
+const SECCIONES = ["ajustes", "horario", "agendar", "citas", "ficha"];
 
 const FECHAS = semana(new Date());
 
@@ -1113,8 +1114,87 @@ async function seccionCitas() {
 }
 
 // ---------------------------------------------------------------------------
+// ficha
+// ---------------------------------------------------------------------------
 
-const SECCION = { ajustes: seccionAjustes, horario: seccionHorario, agendar: seccionAgendar, citas: seccionCitas };
+async function seccionFicha() {
+  console.log("== ficha ==");
+  await limpiarEstado();
+  await encenderModo();
+  const { prof } = C;
+  const propietario = sesionDelPropietario();
+  const page = await propietario.newPage();
+  const paciente = await pacienteNuevo(0);
+  const tomado = await asumir(paciente.conversationId);
+  if (tomado.status >= 400) throw new Error(`no se tomó el hilo de ${paciente.telefono}: ${tomado.status}`);
+  const rutaContacto = `/api/contacts/${paciente.contactId}`;
+  const selector = () => page.getByLabel("Doctor habitual", { exact: true });
+  /** El texto de la opción elegida; espera a que el panel pinte el selector. */
+  const elegido = async () => {
+    await selector().waitFor({ timeout: 90000 });
+    return selector().evaluate((el) => el.selectedOptions[0]?.textContent ?? "");
+  };
+  /** Abre el hilo y espera a que el selector muestre `texto` (el panel lee el contacto después de pintarse). */
+  const abrir = async (texto) => {
+    await visitar(page, `/inbox?contact=${paciente.contactId}`);
+    await selector().waitFor({ timeout: 90000 });
+    return until(async () => (await elegido()) === texto, 30000);
+  };
+
+  try {
+    await sql`UPDATE contact SET profesional_habitual_id = ${prof.ruiz} WHERE id = ${paciente.contactId}`;
+
+    // -- A5: el panel del contacto muestra al habitual ---------------------------
+    const muestra = await abrir(DATOS.profesionales.ruiz.nombre);
+    // La lista de doctores llega con su propia petición: se espera a que esté entera.
+    const textosDeOpciones = () => selector().evaluate((el) => [...el.options].map((o) => o.textContent));
+    await until(async () => (await textosDeOpciones()).length >= 4, 30000);
+    const opciones = await textosDeOpciones();
+    await capturar(page, "ficha-habitual");
+    ok(
+      "A5 la ficha muestra el doctor habitual",
+      muestra &&
+        opciones[0] === "Sin asignar" &&
+        [DATOS.profesionales.ruiz.nombre, DATOS.profesionales.gomez.nombre, DATOS.profesionales.perez.nombre].every((n) => opciones.includes(n)),
+      `elegido="${await elegido()}" opciones=${JSON.stringify(opciones)}`
+    );
+
+    // -- A5: cambiarlo en la ficha se guarda ----------------------------------------
+    const [cambio] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname === rutaContacto, { timeout: 60000 }),
+      selector().selectOption({ label: DATOS.profesionales.gomez.nombre }),
+    ]);
+    const enviado = cambio.request().postDataJSON();
+    const trasCambiar = await abrir(DATOS.profesionales.gomez.nombre);
+    const [fila] = await sql`SELECT profesional_habitual_id FROM contact WHERE id = ${paciente.contactId}`;
+    ok(
+      "A5 cambiar el habitual en la ficha se guarda",
+      cambio.status() === 200 && enviado?.profesionalHabitualId === prof.gomez && trasCambiar && fila?.profesional_habitual_id === prof.gomez,
+      `status=${cambio.status()} enviado=${JSON.stringify(enviado)} recargado=${trasCambiar} fila=${fila?.profesional_habitual_id}`
+    );
+
+    // -- A5: «Sin asignar» lo quita -----------------------------------------------------
+    const [quita] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname === rutaContacto, { timeout: 60000 }),
+      selector().selectOption({ label: "Sin asignar" }),
+    ]);
+    const porApi = await api(rutaContacto);
+    ok(
+      "A5 quitar el habitual",
+      quita.status() === 200 && porApi.status === 200 && porApi.json?.profesionalHabitual === null,
+      `status=${quita.status()} GET=${JSON.stringify(porApi.json?.profesionalHabitual)}`
+    );
+  } finally {
+    await sql`UPDATE contact SET profesional_habitual_id = NULL WHERE id = ${paciente.contactId}`;
+    await soltarHilo(paciente.conversationId);
+    await limpiarEstado();
+    await page.close();
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+const SECCION = { ajustes: seccionAjustes, horario: seccionHorario, agendar: seccionAgendar, citas: seccionCitas, ficha: seccionFicha };
 
 async function main() {
   await guardias({ profesionales: true });

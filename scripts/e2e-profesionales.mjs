@@ -43,7 +43,6 @@ import {
   limpiarEstado,
   navegador,
   ok,
-  omitir,
   pacienteNuevo,
   prepararBase,
   prepararCatalogo,
@@ -1251,10 +1250,47 @@ async function seccionAgendar() {
       `${deCualquiera.length} horas; ${JSON.stringify([...new Set(deCualquiera.map((h) => h.profesional?.nombre))])}`
     );
 
-    // [necesita T47] — recepción cambia el habitual con PATCH /api/contacts/{id}: la ruta llega con la fase 7.
-    omitir("A5 recepción cambia el habitual");
-    omitir("A5 recepción quita el habitual");
-    omitir("A5 un habitual inactivo se rechaza");
+    // Recepción (el operador que lleva el chat) cambia, quita y prueba un habitual inactivo
+    // con PATCH /api/contacts/{id}; la lectura es el GET del mismo contacto.
+    const rutaContacto = `/api/contacts/${paciente.contactId}`;
+    const habitualPorApi = async () => (await api(rutaContacto, {}, operador.sesion)).json?.profesionalHabitual;
+    try {
+      const cambia = await api(rutaContacto, { method: "PATCH", body: { profesionalHabitualId: prof.gomez } }, operador.sesion);
+      const trasCambiar = await habitualPorApi();
+      ok(
+        "A5 recepción cambia el habitual",
+        es(cambia, 200) && trasCambiar?.nombre === DATOS.profesionales.gomez.nombre && cambia.json?.profesionalHabitual?.id === prof.gomez,
+        `${visto(cambia)} GET=${JSON.stringify(trasCambiar)}`
+      );
+      const quita = await api(rutaContacto, { method: "PATCH", body: { profesionalHabitualId: null } }, operador.sesion);
+      const trasQuitar = await habitualPorApi();
+      ok(
+        "A5 recepción quita el habitual",
+        es(quita, 200) && trasQuitar === null,
+        `${visto(quita)} GET=${JSON.stringify(trasQuitar)}`
+      );
+      let rechazo = null;
+      let habitualTrasRechazo;
+      try {
+        const baja = await api(`/api/agenda/profesionales/${prof.perez}`, {
+          method: "PATCH",
+          body: { activo: false, confirmarConCitas: true },
+        });
+        if (baja.status !== 200) throw new Error(`no se desactivó a Pérez: ${visto(baja)}`);
+        rechazo = await api(rutaContacto, { method: "PATCH", body: { profesionalHabitualId: prof.perez } }, operador.sesion);
+        habitualTrasRechazo = await habitualPorApi();
+      } finally {
+        await api(`/api/agenda/profesionales/${prof.perez}`, { method: "PATCH", body: { activo: true } });
+      }
+      ok(
+        "A5 un habitual inactivo se rechaza",
+        es(rechazo, 422, "invalid_body") && habitualTrasRechazo === null,
+        `${rechazo ? visto(rechazo) : "sin respuesta"} GET tras el rechazo=${JSON.stringify(habitualTrasRechazo)}`
+      );
+    } finally {
+      // Lo que sigue en el guion parte de que Ruiz es el habitual.
+      await api(rutaContacto, { method: "PATCH", body: { profesionalHabitualId: prof.ruiz } }, operador.sesion);
+    }
 
     // -- Con el interruptor apagado, la agenda de siempre (R3, AO6) ----------
     try {
