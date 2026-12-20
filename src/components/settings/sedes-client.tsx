@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { guardarEquipo } from "@/components/settings/guardar-equipo";
@@ -243,6 +243,77 @@ function EliminarSede({ sede, cerrar }: { sede: Sede; cerrar: () => void }) {
   );
 }
 
+/** 075 — Nombre, dirección y enlace de Google Maps de una sede. */
+function EditarSede({ sede }: { sede: Sede }) {
+  const router = useRouter();
+  const dialogo = useRef<HTMLDialogElement>(null);
+  const [nombre, setNombre] = useState(sede.nombre);
+  const [direccion, setDireccion] = useState(sede.direccion ?? "");
+  const [mapsUrl, setMapsUrl] = useState(sede.mapsUrl ?? "");
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function abrir() {
+    setNombre(sede.nombre);
+    setDireccion(sede.direccion ?? "");
+    setMapsUrl(sede.mapsUrl ?? "");
+    setError(null);
+    dialogo.current?.showModal();
+  }
+
+  async function guardar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    setGuardando(true);
+    setError(null);
+    const fallo = await guardarEquipo(`/api/settings/sedes/${encodeURIComponent(sede.id)}`, "PATCH",
+      { nombre, direccion, mapsUrl }, "No se pudo guardar la sede");
+    setGuardando(false);
+    if (fallo) {
+      setError(fallo);
+      return;
+    }
+    dialogo.current?.close();
+    router.refresh();
+  }
+
+  return (
+    <>
+      <Button type="button" size="sm" variant="outline" onClick={abrir}>Editar</Button>
+      <dialog ref={dialogo} aria-label={`Editar ${sede.nombre}`}
+        className="w-[calc(100%-2rem)] max-w-md rounded-lg border bg-card p-5 text-foreground shadow-xl backdrop:bg-overlay">
+        <h3 className="mb-4 font-semibold">Editar sede</h3>
+        <form className="space-y-4" onSubmit={guardar}>
+          <div className="space-y-1.5">
+            <Label htmlFor={`sede-editar-nombre-${sede.id}`}>Nombre</Label>
+            <Input id={`sede-editar-nombre-${sede.id}`} required maxLength={120} disabled={guardando}
+              value={nombre} onChange={(e) => setNombre(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor={`sede-editar-direccion-${sede.id}`}>Dirección</Label>
+            <Input id={`sede-editar-direccion-${sede.id}`} maxLength={200} disabled={guardando}
+              value={direccion} onChange={(e) => setDireccion(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor={`sede-editar-maps-${sede.id}`}>Enlace de Google Maps</Label>
+            <Input id={`sede-editar-maps-${sede.id}`} type="url" maxLength={500} disabled={guardando}
+              placeholder="https://maps.app.goo.gl/…" value={mapsUrl} onChange={(e) => setMapsUrl(e.target.value)} />
+            <p className="text-xs text-muted-foreground">Pega el enlace de Compartir de Google Maps</p>
+          </div>
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="ghost" disabled={guardando} onClick={() => dialogo.current?.close()}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={guardando || !nombre.trim()}>
+              {guardando ? "Guardando…" : "Guardar"}
+            </Button>
+          </div>
+        </form>
+      </dialog>
+    </>
+  );
+}
+
 export function SedesClient({ sedes, puedeCrear, puedeRetirar = false }: {
   sedes: Sede[];
   puedeCrear: boolean;
@@ -292,9 +363,13 @@ export function SedesClient({ sedes, puedeCrear, puedeRetirar = false }: {
           {sedes.map((sede) => (
             <li key={sede.id} aria-label={sede.nombre} className="space-y-3 px-4 py-3 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span>{sede.nombre}</span>
+                <span className="min-w-0">
+                  <span className="block">{sede.nombre}</span>
+                  <span className="block text-xs text-muted-foreground">{sede.direccion || "Sin dirección"}</span>
+                </span>
                 <span className="flex items-center gap-2">
                   {sede.predeterminada && <Badge variant="secondary">Predeterminada</Badge>}
+                  {puedeCrear && <EditarSede sede={sede} />}
                   {puedeRetirar && retirando !== sede.id && (
                     <Button type="button" size="sm" variant="outline" className="text-destructive"
                       onClick={() => setRetirando(sede.id)}>Eliminar sede</Button>

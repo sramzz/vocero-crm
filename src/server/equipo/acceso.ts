@@ -34,7 +34,11 @@ export async function listarSedes(actor: SessionContext, opciones: { incluirReti
     .from(miembroSede)
     .where(scoped(miembroSede.organizationId, actor.organizationId,
       eq(miembroSede.memberId, actor.memberId), eq(miembroSede.sedeId, sede.id)));
-  return db.select({ id: sede.id, nombre: sede.nombre, predeterminada: sede.predeterminada })
+  return db.select({
+    id: sede.id, nombre: sede.nombre, predeterminada: sede.predeterminada,
+    // 075 — dónde es, para decírselo al cliente.
+    direccion: sede.direccion, mapsUrl: sede.mapsUrl,
+  })
     .from(sede)
     .where(scoped(sede.organizationId, actor.organizationId,
       opciones.incluirRetiradas ? undefined : isNull(sede.retiradaAt),

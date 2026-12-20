@@ -8,7 +8,14 @@ export const etiquetasDeRol: Record<RolDeEquipo | "admin", string> = {
   admin: "Administrador heredado",
 };
 
-export type Sede = { id: string; nombre: string; predeterminada: boolean };
+export type Sede = {
+  id: string;
+  nombre: string;
+  predeterminada: boolean;
+  /** 075 — dirección y enlace de Google Maps (https). */
+  direccion?: string | null;
+  mapsUrl?: string | null;
+};
 
 export type NumeroRecepcion = {
   phoneNumberId: string;
