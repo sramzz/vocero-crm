@@ -494,7 +494,110 @@ try {
   }
   ok("P8.5 las miniaturas cargan desde el CRM", cargaron, `miniaturas=${cantidadMiniaturas}`);
 
-  // 3 · Pie, orden y borrar (T29)
+  // ------------------------------------------------------------------------------------------
+  // 3 · Pie, orden y borrar [B4.1, B5.1, B6.2, E5.4, P8]
+  console.log("\n-- 3 · Pie, orden y borrar --");
+  await pagina.reload({ waitUntil: "domcontentloaded", timeout: 90000 });
+  await rejilla(A.nombre).first().waitFor({ state: "visible", timeout: 60000 });
+  // El escucha va DESPUÉS de la recarga.
+  const patches = [];
+  pagina.on(
+    "request",
+    (r) =>
+      r.method() === "PATCH" && /^\/api\/agent\/imagenes\/img_/.test(new URL(r.url()).pathname) && patches.push(r.url()),
+  );
+
+  // 1. El pie se guarda al salir del campo o con Enter.
+  await conRespuesta("PATCH", "/api/agent/imagenes/img_", async () => {
+    await pie(A.nombre, 1).fill("Caso 1");
+    await pie(A.nombre, 1).press("Tab");
+  });
+  await conRespuesta("PATCH", "/api/agent/imagenes/img_", async () => {
+    await pie(A.nombre, 2).fill("Caso 2");
+    await pie(A.nombre, 2).press("Enter");
+  });
+  await pagina.reload({ waitUntil: "domcontentloaded", timeout: 90000 });
+  await rejilla(A.nombre).first().waitFor({ state: "visible", timeout: 60000 });
+  ok(
+    "B4.1 el pie se guarda al salir del campo o con Enter, y sigue al recargar",
+    (await pie(A.nombre, 1).inputValue()) === "Caso 1" && (await pie(A.nombre, 2).inputValue()) === "Caso 2",
+    `${await pie(A.nombre, 1).inputValue()} / ${await pie(A.nombre, 2).inputValue()}`,
+  );
+
+  // 2. Salir del campo sin cambiar nada no guarda nada.
+  const antesDeSalir = patches.length;
+  await pie(A.nombre, 1).focus();
+  await pie(A.nombre, 1).press("Tab");
+  await sleep(1500); // aquí sí: se comprueba que algo NO pasa
+  ok("B4.1 salir sin cambiar el pie no guarda nada", patches.length === antesDeSalir, `patches=${patches.length - antesDeSalir}`);
+
+  // 3. En los extremos, subir o bajar está deshabilitado.
+  ok(
+    "B5.1 en los extremos, subir o bajar está deshabilitado",
+    (await rejilla(A.nombre).first().getByRole("button", { name: "Subir en el orden" }).isDisabled()) &&
+      (await rejilla(A.nombre).last().getByRole("button", { name: "Bajar en el orden" }).isDisabled()),
+  );
+
+  // 4. Subir la segunda cambia el orden y se conserva.
+  await conRespuesta("PATCH", "/api/agent/imagenes/img_", () =>
+    rejilla(A.nombre).nth(1).getByRole("button", { name: "Subir en el orden" }).click(),
+  );
+  await pagina.reload({ waitUntil: "domcontentloaded", timeout: 90000 });
+  await rejilla(A.nombre).first().waitFor({ state: "visible", timeout: 60000 });
+  ok(
+    "B5.1 «Subir en el orden» cambia el orden y se conserva al recargar",
+    (await pie(A.nombre, 1).inputValue()) === "Caso 2" && (await pie(A.nombre, 2).inputValue()) === "Caso 1",
+    `${await pie(A.nombre, 1).inputValue()} / ${await pie(A.nombre, 2).inputValue()}`,
+  );
+  await conRespuesta("PATCH", "/api/agent/imagenes/img_", () =>
+    rejilla(A.nombre).nth(1).getByRole("button", { name: "Subir en el orden" }).click(),
+  );
+  await until(async () => (await pie(A.nombre, 1).inputValue()) === "Caso 1", 15000);
+
+  // 5. Borrar una imagen, con su confirmación.
+  const noBorrarImagen = confirmar(false);
+  await rejilla(A.nombre).last().getByRole("button", { name: "Borrar imagen" }).click();
+  ok(
+    "B6.2 al cancelar, la imagen sigue",
+    noBorrarImagen.texto() === "Se borra del banco. Las ya enviadas siguen en sus chats." &&
+      (await album(A.nombre).getByText("4 imágenes", { exact: true }).isVisible()),
+    noBorrarImagen.texto(),
+  );
+  confirmar(true);
+  await conRespuesta("DELETE", "/api/agent/imagenes/img_", () =>
+    rejilla(A.nombre).last().getByRole("button", { name: "Borrar imagen" }).click(),
+  );
+  ok(
+    "B6.2 al confirmar, la imagen se borra",
+    (await album(A.nombre).getByText("3 imágenes", { exact: true }).waitFor({ state: "visible", timeout: 15000 }).then(() => true, () => false)) &&
+      (await albumDe(A.nombre))?.imagenes?.length === 3,
+  );
+
+  // 6. La herramienta «Enviar imágenes».
+  const AVISO = "El agente no las enviará hasta que enciendas «Enviar imágenes» en las herramientas de arriba.";
+  await api("/api/agent/profile", { method: "PUT", body: { tools: ["ficha", "etapa", "salida"] } });
+  await pagina.reload({ waitUntil: "domcontentloaded", timeout: 90000 });
+  await seccion().waitFor({ state: "visible", timeout: 60000 });
+  ok("P8.6 con la herramienta apagada y alguna imagen, la sección avisa", await contiene(seccion(), AVISO));
+  const herramienta = pagina.getByRole("switch", { name: "Enviar imágenes", exact: true });
+  await conRespuesta("PUT", "/api/agent/profile", () => herramienta.click());
+  ok(
+    "E5.4 el interruptor «Enviar imágenes» la enciende y el aviso se va",
+    await until(async () => !((await seccion().textContent()) ?? "").includes(AVISO), 15000),
+  );
+  await pagina.reload({ waitUntil: "domcontentloaded", timeout: 90000 });
+  await seccion().waitFor({ state: "visible", timeout: 60000 });
+  await herramienta.waitFor({ state: "visible", timeout: 60000 });
+  ok("E5.4 sigue encendida al recargar", (await herramienta.getAttribute("aria-checked")) === "true");
+
+  // 7. A 390 px no hay desplazamiento horizontal.
+  await pagina.setViewportSize({ width: 390, height: 844 });
+  await pagina.reload({ waitUntil: "domcontentloaded", timeout: 90000 });
+  await seccion().waitFor({ state: "visible", timeout: 60000 });
+  await album(A.nombre).waitFor({ state: "visible", timeout: 60000 });
+  const sobrante = await anchoSobrante();
+  ok("P8.7 a 390 px de ancho no hay desplazamiento horizontal", sobrante <= 0, `sobran ${sobrante} px`);
+  await pagina.setViewportSize({ width: 1440, height: 900 });
 
   // 4 · El hilo (T30)
 } catch (err) {
