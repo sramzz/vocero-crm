@@ -47,6 +47,14 @@ const prefixes = {
   // 070 — recordatorios de cita y avisos
   ajustesRecordatorios: "arec",
   envioCita: "env",
+  // 075 — agenda por profesional
+  especialidad: "esp",
+  profesional: "prof",
+  sala: "sala",
+  servicio: "srv",
+  franjaProfesional: "fr",
+  solicitudCambio: "sol",
+  pendienteAgenda: "pend",
 } as const;
 
 export type IdKind = keyof typeof prefixes;

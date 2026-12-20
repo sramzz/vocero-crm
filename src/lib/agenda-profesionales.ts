@@ -1,0 +1,91 @@
+import type { WeekdayKey } from "@/lib/time/slots";
+
+export const DIAS: WeekdayKey[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+export const ETIQUETA_DIA: Record<WeekdayKey, string> = {
+  mon: "Lunes", tue: "Martes", wed: "Miércoles", thu: "Jueves",
+  fri: "Viernes", sat: "Sábado", sun: "Domingo",
+};
+
+export const LIMITES_075 = {
+  duracionMinutos: { min: 5, max: 480 },
+  limpiezaMinutos: { min: 0, max: 120 },
+  porCatalogo: 60,
+  nombre: 80,
+  descripcion: 300,
+  etiqueta: 40,
+  etiquetasPorSala: 10,
+  franjasPorProfesional: 60,
+} as const;
+
+export type ReglaProfesional = "orden" | "menos_citas";
+
+/** Una franja tal como viaja entre pantalla y servidor. */
+export type FranjaDto = {
+  dia: WeekdayKey;
+  inicio: string; // «HH:mm»
+  fin: string;
+  sedeId: string;
+  servicioIds: string[] | null;
+};
+
+export type EspecialidadDto = { id: string; nombre: string };
+
+export type ProfesionalDto = {
+  id: string;
+  nombre: string;
+  orden: number;
+  activo: boolean;
+  especialidades: EspecialidadDto[];
+  /** Sedes donde tiene alguna franja. */
+  sedes: { id: string; nombre: string }[];
+  cuenta: { memberId: string; nombre: string } | null;
+  /** Hay una solicitud de cambio abierta. */
+  solicitudPendiente: boolean;
+};
+
+export type SalaDto = {
+  id: string;
+  sedeId: string;
+  sedeNombre: string;
+  nombre: string;
+  orden: number;
+  equipamiento: string[];
+  /** null ⇒ usa el valor del negocio. */
+  limpiezaMinutos: number | null;
+  activa: boolean;
+};
+
+export type ServicioDto = {
+  id: string;
+  nombre: string;
+  descripcion: string | null;
+  duracionMinutos: number;
+  especialidad: EspecialidadDto | null;
+  equipamientoRequerido: string | null;
+  agendablePorAgente: boolean;
+  predeterminado: boolean;
+  activo: boolean;
+  orden: number;
+};
+
+export type PropuestaCambio =
+  | { tipo: "horario"; franjas: FranjaDto[] }
+  | { tipo: "ausencia"; desdeUtc: string; hastaUtc: string; motivo: string | null };
+
+export type TipoAvisoCambio = "cancelacion" | "reprogramacion" | "cambio_profesional";
+
+export type DetallePendiente =
+  | { tipo: "solicitud_cambio"; resumen: string; afectadas: number }
+  | { tipo: "avisar_cliente"; aviso: TipoAvisoCambio; resumen: string; anteriorUtc: string | null }
+  | { tipo: "cambio_aplicado"; resumen: string };
+
+/** Por qué se ofrece ese profesional a esa hora (regla M2). */
+export type MotivoOferta = "pedido" | "habitual" | "unico" | "orden" | "menos_citas";
+
+// `SolicitudDto` (contrato § 2.7) y `PendienteDto` (plan § 8) también viven
+// en este archivo: los añaden las tareas T21 y T20.
+
+/** Normaliza una etiqueta de equipamiento para compararla. */
+export function claveEquipamiento(texto: string): string {
+  return texto.trim().replace(/\s+/g, " ").toLocaleLowerCase("es");
+}
