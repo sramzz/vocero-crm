@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { CalendarClock, MessageSquareText, Sparkles, Video, X } from "lucide-react";
 import { useVocabulario } from "@/components/vocabulario";
-import { filasDeDetalle } from "@/lib/agenda-profesionales";
+import { consultaDeReprogramar, filasDeDetalle, reprogramacionDeHueco } from "@/lib/agenda-profesionales";
 import { enFrase } from "@/lib/vocabulario";
 import { bookingSegments, hhmm, longDayLabel } from "@/lib/time/calendar";
 import type { ModoDeAviso, ResultadoEnvio } from "@/server/recordatorios/tipos";
@@ -66,6 +66,8 @@ export function BookingDrawer({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rescheduling, setRescheduling] = useState(false);
+  /** 075 — «Mover a» con las horas de cualquier profesional, no solo del de la cita. */
+  const [conCualquiera, setConCualquiera] = useState(false);
   const [porConfirmar, setPorConfirmar] = useState<CambioDeCita | null>(null);
   /** 075 — el diálogo de «Cambiar» doctor o consultorio, si está abierto. */
   const [cambiando, setCambiando] = useState<"profesional" | "sala" | null>(null);
@@ -79,6 +81,7 @@ export function BookingDrawer({
   useEffect(() => {
     setError(null);
     setRescheduling(false);
+    setConCualquiera(false);
     setPorConfirmar(null);
     setCambiando(null);
   }, [b.id]);
@@ -173,6 +176,16 @@ export function BookingDrawer({
   const tone = bookingTone(b);
   const filas = filasDeDetalle(b, modoProfesional, vocabulario);
   /** 075 — «Cambiar»: solo con el modo encendido, una cita agendada y quien puede gestionarla. */
+  const consultaMover = useMemo(
+    () =>
+      consultaDeReprogramar({
+        modoProfesional,
+        citaId: b.id,
+        profesionalId: b.profesional?.id,
+        cualquiera: conCualquiera,
+      }),
+    [modoProfesional, b.id, b.profesional?.id, conCualquiera]
+  );
   const puedeCambiar = modoProfesional && isSession && active && b.puedoGestionar;
 
   return (
@@ -432,9 +445,25 @@ export function BookingDrawer({
               sinHuecos="No hay huecos libres para mover esta cita."
               today={today}
               busy={busy}
+              consulta={consultaMover}
               onCancel={() => setRescheduling(false)}
-              onPick={({ startUtc }) => pedir({ tipo: "reprogramacion", startUtc })}
+              onPick={(hueco) => pedir(reprogramacionDeHueco(hueco, b.profesional?.id))}
             />
+          )}
+
+          {rescheduling && consultaMover && b.profesional && (
+            <p className="px-4 pb-3 text-sm">
+              <button
+                type="button"
+                data-detalle="mover-cualquiera"
+                onClick={() => setConCualquiera((v) => !v)}
+                className="rounded font-semibold text-brand-text underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft"
+              >
+                {conCualquiera
+                  ? `Ver solo con ${b.profesional.nombre}`
+                  : `Ver con cualquier ${enFrase(vocabulario.profesional.uno)}`}
+              </button>
+            </p>
           )}
 
           {error && (

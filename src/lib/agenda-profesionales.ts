@@ -245,6 +245,41 @@ export function armarConsulta(c: {
   };
 }
 
+/**
+ * 075 T46c — Los parámetros con que «Mover a» pide las horas de una cita: las
+ * de ESA cita (su tipo de cita y su duración, y su propio hueco cuenta como
+ * libre) y, primero, las de su mismo profesional. `cualquiera` quita al
+ * profesional para ver también las de los demás. Con el modo apagado, o una
+ * cita sin profesional (de antes), no hay consulta: la de hoy.
+ */
+export function consultaDeReprogramar(c: {
+  modoProfesional: boolean;
+  citaId: string;
+  profesionalId: string | null | undefined;
+  cualquiera: boolean;
+}): Record<string, string> | undefined {
+  if (!c.modoProfesional || !c.profesionalId) return undefined;
+  return c.cualquiera
+    ? { excludeBookingId: c.citaId, cualquiera: "1" }
+    : { excludeBookingId: c.citaId, profesionalId: c.profesionalId };
+}
+
+/**
+ * La reprogramación que sale de elegir una hora. Solo cuando la hora es de
+ * OTRO profesional viaja su id (y su nombre, para el diálogo): la cita pasa a él.
+ */
+export function reprogramacionDeHueco(
+  hueco: { startUtc: string; profesional?: { id: string; nombre: string } },
+  profesionalActualId: string | undefined
+): { tipo: "reprogramacion"; startUtc: string; profesionalId?: string; profesionalNombre?: string } {
+  const otro = hueco.profesional && hueco.profesional.id !== profesionalActualId ? hueco.profesional : undefined;
+  return {
+    tipo: "reprogramacion",
+    startUtc: hueco.startUtc,
+    ...(otro ? { profesionalId: otro.id, profesionalNombre: otro.nombre } : {}),
+  };
+}
+
 /** Lo que se dice cuando no hay horas que ofrecer con el modo por profesional. */
 export function textoSinHoras(motivoVacio: string | null, profesionalNombre: string, v: Pick<Vocabulario, "servicio">): string {
   if (motivoVacio === "profesional_no_apto" && profesionalNombre) {

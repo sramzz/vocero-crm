@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filasDeDetalle } from "@/lib/agenda-profesionales";
+import { consultaDeReprogramar, filasDeDetalle, reprogramacionDeHueco } from "@/lib/agenda-profesionales";
 import { VOCABULARIOS } from "@/lib/vocabulario";
 
 /**
@@ -55,5 +55,49 @@ describe("filasDeDetalle (T46a)", () => {
       "profesional",
       "sala",
     ]);
+  });
+});
+
+describe("«Mover a» de una cita con profesional (T46c)", () => {
+  const base = { modoProfesional: true, citaId: "bk_1", profesionalId: "pf_ruiz", cualquiera: false };
+
+  it("075 V3 reprogramar pide las horas de ESA cita y del mismo profesional primero", () => {
+    expect(consultaDeReprogramar(base)).toEqual({ excludeBookingId: "bk_1", profesionalId: "pf_ruiz" });
+  });
+
+  it("«Ver con cualquiera» quita al profesional pero sigue siendo la consulta de esa cita", () => {
+    expect(consultaDeReprogramar({ ...base, cualquiera: true })).toEqual({ excludeBookingId: "bk_1", cualquiera: "1" });
+  });
+
+  it("con el modo apagado la consulta es la de hoy: ninguna", () => {
+    expect(consultaDeReprogramar({ ...base, modoProfesional: false })).toBeUndefined();
+  });
+
+  it("una cita sin profesional conserva la consulta de hoy", () => {
+    expect(consultaDeReprogramar({ ...base, profesionalId: null })).toBeUndefined();
+  });
+
+  it("elegir una hora del mismo profesional no cambia de profesional", () => {
+    expect(
+      reprogramacionDeHueco({ startUtc: "2026-12-21T15:00:00.000Z", profesional: { id: "pf_ruiz", nombre: "Dra. Ruiz" } }, "pf_ruiz")
+    ).toEqual({ tipo: "reprogramacion", startUtc: "2026-12-21T15:00:00.000Z" });
+  });
+
+  it("elegir una hora de otro profesional la manda con su id y su nombre", () => {
+    expect(
+      reprogramacionDeHueco({ startUtc: "2026-12-21T15:00:00.000Z", profesional: { id: "pf_pena", nombre: "Dr. Peña" } }, "pf_ruiz")
+    ).toEqual({
+      tipo: "reprogramacion",
+      startUtc: "2026-12-21T15:00:00.000Z",
+      profesionalId: "pf_pena",
+      profesionalNombre: "Dr. Peña",
+    });
+  });
+
+  it("una hora sin profesional (el modo apagado) es la reprogramación de siempre", () => {
+    expect(reprogramacionDeHueco({ startUtc: "2026-12-21T15:00:00.000Z" }, undefined)).toEqual({
+      tipo: "reprogramacion",
+      startUtc: "2026-12-21T15:00:00.000Z",
+    });
   });
 });
