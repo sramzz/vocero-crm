@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { apiError } from "@/lib/api";
 import { scoped } from "@/lib/db/tenant";
@@ -259,7 +259,7 @@ async function ofrecerPorProfesional(p: PorProfesional): Promise<Response> {
   if (!dentro) return vacio(null, servicio);
 
   const cualquiera = /^(true|1)$/i.test(p.cualquierProfesional?.trim() ?? "");
-  const { huecos, motivoVacio } = await huecosProfesional(p.organizationId, {
+  const { huecos, preferido, motivoVacio } = await huecosProfesional(p.organizationId, {
     servicioId: servicio.id,
     profesionalId: agendaId,
     contactId: p.contactId,
@@ -271,6 +271,9 @@ async function ofrecerPorProfesional(p: PorProfesional): Promise<Response> {
   });
   if (motivoVacio) return vacio(motivoVacio, servicio);
 
+  // `huecos` son `AvailableSlot` con campos de más: `armarHuecos` los reparte
+  // igual que hoy y los conserva. Aquí se vuelve a la hora del motor por su
+  // inicio (una hora tiene un solo profesional).
   const { slots, query } = armarHuecos({
     todos: huecos,
     timezone: settings.timezone,
@@ -282,25 +285,85 @@ async function ofrecerPorProfesional(p: PorProfesional): Promise<Response> {
     date,
     candidatosDelDia,
   });
+  const porInicio = new Map(huecos.map((h) => [h.startUtc, h]));
+  const ofrecidas = slots.flatMap((s) => {
+    const hueco = porInicio.get(s.startUtc);
+    return hueco ? [{ slot: s, hueco }] : [];
+  });
+  const lugares = await leerLugares(
+    p.organizationId,
+    ofrecidas.map((o) => o.hueco.sede)
+  );
 
+  // Reemplazo completo, igual que hoy; una consulta por día sin horas no
+  // borra lo ya ofrecido. Cada hora recuerda con quién, para qué y dónde:
+  // es lo que usa la reserva (el cerebro no elige al profesional).
   if (!date || slots.length > 0) {
     await replaceOffers(
       p.organizationId,
       p.conversationId,
-      slots.map((s) => ({ startUtc: s.startUtc, label: s.label }))
+      ofrecidas.map(({ slot, hueco }) => ({
+        startUtc: slot.startUtc,
+        label: slot.label,
+        profesionalId: hueco.profesional.id,
+        servicioId: servicio.id,
+        sedeId: hueco.sede.id,
+      }))
     );
   }
 
   return Response.json({
-    slots: slots.map((s) => ({
-      startUtc: s.startUtc,
-      endUtc: s.endUtc,
-      label: s.label,
-      dayIso: s.dayIso,
-      dayLabel: s.dayLabel,
-      time: s.time,
+    slots: ofrecidas.map(({ slot, hueco }) => ({
+      startUtc: slot.startUtc,
+      endUtc: slot.endUtc,
+      label: slot.label,
+      dayIso: slot.dayIso,
+      dayLabel: slot.dayLabel,
+      time: slot.time,
+      agenda: { id: hueco.profesional.id, name: hueco.profesional.nombre },
+      lugar: lugares.get(hueco.sede.id) ?? { name: hueco.sede.nombre, address: null, mapsUrl: null },
     })),
-    diasConAgenda: daysWithAgenda(slots),
-    query,
+    diasConAgenda: daysWithAgenda(ofrecidas.map((o) => o.slot)),
+    query: {
+      ...query,
+      servicio,
+      agendaPreferida: preferido ? { id: preferido.id, name: preferido.nombre, motivo: preferido.motivo } : null,
+      motivoVacio: null,
+    },
   });
+}
+
+type Lugar = { name: string; address: string | null; mapsUrl: string | null };
+
+/**
+ * Nombre, dirección y enlace de Maps de las sedes de las horas ofrecidas, en
+ * UNA consulta (y ninguna si no hay horas). Un fallo aquí no tumba la oferta:
+ * la hora sale con el nombre que ya dio el motor y sin dirección.
+ */
+async function leerLugares(
+  organizationId: string,
+  sedes: { id: string; nombre: string }[]
+): Promise<Map<string, Lugar>> {
+  const lugares = new Map<string, Lugar>();
+  const ids = [...new Set(sedes.map((s) => s.id))];
+  if (ids.length === 0) return lugares;
+  try {
+    const filas = await getDb()
+      .select({
+        id: schema.sede.id,
+        nombre: schema.sede.nombre,
+        direccion: schema.sede.direccion,
+        mapsUrl: schema.sede.mapsUrl,
+      })
+      .from(schema.sede)
+      .where(scoped(schema.sede.organizationId, organizationId, inArray(schema.sede.id, ids)));
+    for (const f of filas) {
+      lugares.set(f.id, { name: f.nombre, address: f.direccion ?? null, mapsUrl: f.mapsUrl ?? null });
+    }
+  } catch (err) {
+    console.warn(
+      `[agenda] no pude leer la dirección de las sedes para las horas del cerebro: ${err instanceof Error ? err.name : typeof err}`
+    );
+  }
+  return lugares;
 }

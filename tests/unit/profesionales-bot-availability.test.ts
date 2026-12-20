@@ -371,3 +371,190 @@ describe("el modo apagado es la agenda de hoy, llave por llave", () => {
     for (const o of oferta) expect(Object.keys(o).sort()).toEqual(["label", "startUtc"]);
   });
 });
+
+/* -------- T37b: cada hora trae agenda y lugar, y la oferta los recuerda -------- */
+
+const hueco = (startUtc: string, extra: Record<string, unknown> = {}) => ({
+  startUtc,
+  endUtc: new Date(Date.parse(startUtc) + 30 * 60_000).toISOString(),
+  label: `etiqueta ${startUtc.slice(11, 16)}`,
+  profesional: { id: "pr_ruiz", nombre: "Dra. Ruiz" },
+  sede: { id: "sede_pob", nombre: "Poblado" },
+  salaId: "sala_1",
+  motivo: "orden",
+  ...extra,
+});
+// 10:00 y 10:30 del martes 22 sep en CDMX; el de las 11:00 es de otro doctor y otra sede.
+const DIEZ = "2026-09-22T16:00:00.000Z";
+const DIEZ_Y_MEDIA = "2026-09-22T16:30:00.000Z";
+const ONCE = "2026-09-22T17:00:00.000Z";
+
+const POBLADO = { id: "sede_pob", nombre: "Poblado", direccion: "Cra 43A # 1-50, Medellín", mapsUrl: "https://maps.app.goo.gl/x" };
+const LAURELES = { id: "sede_lau", nombre: "Laureles", direccion: null, mapsUrl: null };
+
+type SlotJson = Record<string, unknown>;
+
+describe("modo por profesional: cada hora trae su agenda y su lugar", () => {
+  beforeEach(() => {
+    h.respuesta = {
+      huecos: [
+        hueco(DIEZ),
+        hueco(DIEZ_Y_MEDIA, { motivo: "habitual" }),
+        hueco(ONCE, { profesional: { id: "pr_gomez", nombre: "Dr. Gómez" }, sede: { id: "sede_lau", nombre: "Laureles" } }),
+      ],
+      preferido: null,
+      motivoVacio: null,
+    };
+    h.sedes = [POBLADO, LAURELES];
+  });
+
+  it("075 N1 cada hora trae agenda {id, name} y lugar {name, address, mapsUrl}", async () => {
+    const { status, json } = await pedir(`${COMO_NEA}&date=2026-09-22`);
+    expect(status).toBe(200);
+    const slots = json!.slots as SlotJson[];
+    expect(slots).toHaveLength(3);
+    expect(slots[0]).toMatchObject({
+      startUtc: DIEZ,
+      endUtc: "2026-09-22T16:30:00.000Z",
+      dayIso: "2026-09-22",
+      time: "10:00",
+      agenda: { id: "pr_ruiz", name: "Dra. Ruiz" },
+      lugar: { name: "Poblado", address: "Cra 43A # 1-50, Medellín", mapsUrl: "https://maps.app.goo.gl/x" },
+    });
+    expect(slots[2]).toMatchObject({
+      agenda: { id: "pr_gomez", name: "Dr. Gómez" },
+      lugar: { name: "Laureles", address: null, mapsUrl: null },
+    });
+  });
+
+  it("la hora tiene exactamente las llaves del contrato: las seis de siempre más agenda y lugar", async () => {
+    const { json } = await pedir(`${COMO_NEA}&date=2026-09-22`);
+    const slot = (json!.slots as SlotJson[])[0]!;
+    expect(Object.keys(slot).sort()).toEqual(
+      ["agenda", "dayIso", "dayLabel", "endUtc", "label", "lugar", "startUtc", "time"]
+    );
+    expect(Object.keys(slot.agenda as object).sort()).toEqual(["id", "name"]);
+    expect(Object.keys(slot.lugar as object).sort()).toEqual(["address", "mapsUrl", "name"]);
+  });
+
+  it("la oferta guarda por cada hora el profesional, el servicio y la sede", async () => {
+    await pedir(`${COMO_NEA}&date=2026-09-22`);
+    expect(h.replaceOffers).toHaveBeenCalledOnce();
+    expect(h.replaceOffers.mock.calls[0]!.slice(0, 2)).toEqual(["org_1", "cv_1"]);
+    expect(h.replaceOffers.mock.calls[0]![2]).toEqual([
+      { startUtc: DIEZ, label: "etiqueta 16:00", profesionalId: "pr_ruiz", servicioId: "sv_val", sedeId: "sede_pob" },
+      { startUtc: DIEZ_Y_MEDIA, label: "etiqueta 16:30", profesionalId: "pr_ruiz", servicioId: "sv_val", sedeId: "sede_pob" },
+      { startUtc: ONCE, label: "etiqueta 17:00", profesionalId: "pr_gomez", servicioId: "sv_val", sedeId: "sede_lau" },
+    ]);
+  });
+
+  it("lo registrado es lo devuelto: cada hora de la respuesta está en la oferta con el mismo profesional", async () => {
+    const { json } = await pedir(`${COMO_NEA}&date=2026-09-22`);
+    const devueltas = (json!.slots as { startUtc: string; agenda: { id: string } }[]).map((s) => [s.startUtc, s.agenda.id]);
+    const oferta = (h.replaceOffers.mock.calls[0]![2] as { startUtc: string; profesionalId: string }[]).map(
+      (o) => [o.startUtc, o.profesionalId]
+    );
+    expect(oferta).toEqual(devueltas);
+  });
+
+  it("el servicio de la oferta es el que se pidió, no el de por defecto", async () => {
+    h.servicios = [servicio("sv_val", { predeterminado: true }), servicio("sv_limp", { nombre: "Limpieza" })];
+    await pedir(`${COMO_NEA}&servicioId=sv_limp&date=2026-09-22`);
+    const oferta = h.replaceOffers.mock.calls[0]![2] as { servicioId: string }[];
+    expect(oferta.every((o) => o.servicioId === "sv_limp")).toBe(true);
+  });
+
+  it("query gana servicio, agendaPreferida y motivoVacio: null", async () => {
+    h.respuesta.preferido = { id: "pr_ruiz", nombre: "Dra. Ruiz", motivo: "habitual" };
+    const { json } = await pedir(COMO_NEA);
+    expect(queryDe(json)).toMatchObject({
+      servicio: VALORACION,
+      agendaPreferida: { id: "pr_ruiz", name: "Dra. Ruiz", motivo: "habitual" },
+      motivoVacio: null,
+    });
+    expect(Object.keys(queryDe(json)).sort()).toEqual(
+      ["agendaPreferida", "coveredUntil", "date", "horizonEnd", "motivoVacio", "perDay", "servicio", "status"]
+    );
+  });
+
+  it("sin preferido, agendaPreferida es null (la llave está)", async () => {
+    const { json } = await pedir(COMO_NEA);
+    expect(queryDe(json)).toHaveProperty("agendaPreferida", null);
+  });
+
+  it("el reparto sin date: hasta perDay horas por día y diasConAgenda", async () => {
+    const { json } = await pedir("conversationId=cv_1&perDay=2&limit=12&days=5");
+    expect((json!.slots as SlotJson[]).map((s) => s.startUtc)).toEqual([DIEZ, DIEZ_Y_MEDIA]);
+    expect(json!.diasConAgenda).toEqual(["2026-09-22"]);
+    expect((h.replaceOffers.mock.calls[0]![2] as unknown[]).length).toBe(2);
+  });
+
+  it("las sedes se leen en UNA consulta: sin horas, ninguna", async () => {
+    h.respuesta = { huecos: [], preferido: null, motivoVacio: null };
+    h.falloSedes = true; // si la ruta las pidiera sin horas, reventaría
+    const { status, json } = await pedir(COMO_NEA);
+    expect(status).toBe(200);
+    expect(json!.slots).toEqual([]);
+  });
+
+  it("si no se pueden leer las sedes, la hora sigue con el nombre y sin dirección: un hipo no tumba la oferta", async () => {
+    h.falloSedes = true;
+    const consola = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { status, json } = await pedir(`${COMO_NEA}&date=2026-09-22`);
+    expect(status).toBe(200);
+    expect((json!.slots as SlotJson[])[0]).toMatchObject({
+      agenda: { id: "pr_ruiz", name: "Dra. Ruiz" },
+      lugar: { name: "Poblado", address: null, mapsUrl: null },
+    });
+    expect(h.replaceOffers).toHaveBeenCalledOnce();
+    consola.mockRestore();
+  });
+
+  it("una sede que ya no existe en la base sale con el nombre del motor", async () => {
+    h.sedes = [];
+    const { json } = await pedir(`${COMO_NEA}&date=2026-09-22`);
+    expect((json!.slots as SlotJson[])[0]).toMatchObject({ lugar: { name: "Poblado", address: null, mapsUrl: null } });
+  });
+
+  it("con date y sin horas, el día no borra la oferta vigente (como hoy)", async () => {
+    h.respuesta = { huecos: [], preferido: null, motivoVacio: null };
+    const { status, json } = await pedir(`${COMO_NEA}&date=2026-09-22`);
+    expect(status).toBe(200);
+    expect(queryDe(json)).toMatchObject({ date: "2026-09-22", status: "full", motivoVacio: null });
+    expect(h.replaceOffers).not.toHaveBeenCalled();
+  });
+
+  it("sin date y sin horas, el reparto SÍ reemplaza la oferta por la lista vacía (como hoy)", async () => {
+    h.respuesta = { huecos: [], preferido: null, motivoVacio: null };
+    await pedir(COMO_NEA);
+    expect(h.replaceOffers).toHaveBeenCalledOnce();
+    expect(h.replaceOffers.mock.calls[0]![2]).toEqual([]);
+  });
+
+  it("un servicio o un profesional que no se ofrece no deja nada a medias: vacío, sin oferta", async () => {
+    h.respuesta = { huecos: [], preferido: null, motivoVacio: "servicio_invalido" };
+    const { json } = await pedir(COMO_NEA);
+    expect(queryDe(json)).toMatchObject({ motivoVacio: "servicio_invalido", servicio: VALORACION });
+    expect(h.replaceOffers).not.toHaveBeenCalled();
+  });
+});
+
+describe("el modo apagado no sabe de agendas ni de lugares", () => {
+  it("R3 con el modo apagado no hay agenda ni lugar, ni se leen las sedes", async () => {
+    h.modo = false;
+    h.falloSedes = true;
+    h.sedes = [POBLADO];
+    const { status, json } = await pedir(`${COMO_NEA}&date=2026-09-22`);
+    expect(status).toBe(200);
+    for (const slot of json!.slots as SlotJson[]) {
+      expect(slot).not.toHaveProperty("agenda");
+      expect(slot).not.toHaveProperty("lugar");
+    }
+    expect(queryDe(json)).not.toHaveProperty("servicio");
+    expect(queryDe(json)).not.toHaveProperty("agendaPreferida");
+    expect(queryDe(json)).not.toHaveProperty("motivoVacio");
+    for (const o of h.replaceOffers.mock.calls[0]![2] as Record<string, unknown>[]) {
+      expect(Object.keys(o).sort()).toEqual(["label", "startUtc"]);
+    }
+  });
+});
