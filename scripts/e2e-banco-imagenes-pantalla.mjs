@@ -599,7 +599,28 @@ try {
   ok("P8.7 a 390 px de ancho no hay desplazamiento horizontal", sobrante <= 0, `sobran ${sobrante} px`);
   await pagina.setViewportSize({ width: 1440, height: 900 });
 
-  // 4 · El hilo (T30)
+  // ------------------------------------------------------------------------------------------
+  // 4 · El hilo [E4.1, B6.2]
+  console.log("\n-- 4 · El hilo --");
+  const iris = await conversacionDe(`Iris 076 ${RUN}`, tel(20));
+  ok("la conversación de Iris entra con la IA activa", Boolean(iris) && (await devolverALaIA(iris.id)));
+  const idDiseno = (await albumDe(A.nombre))?.id;
+  const rIris = await enviarImagenes(iris.id, idDiseno, 1);
+  await pagina.goto(`${BASE}/inbox?contact=${iris.contact.id}`, { waitUntil: "domcontentloaded", timeout: 90000 });
+  const imgHilo = pagina.getByRole("img", { name: "Caso 1" });
+  await imgHilo.waitFor({ state: "visible", timeout: 60000 });
+  ok(
+    "E4.1 en la bandeja, la imagen de la IA se ve, con su pie",
+    await cargada(imgHilo),
+    `envío: status=${rIris.status} ${JSON.stringify(rIris.json)}`,
+  );
+  ok("E4.1 y lleva la marca de la IA", (await pagina.getByTitle("Respuesta generada por IA").count()) >= 1);
+
+  // Borrar la imagen del banco no rompe el chat: la bandeja tiene su propia copia.
+  const borra = await api(`/api/agent/imagenes/${rIris.json?.enviadas?.[0]?.imagenId}`, { method: "DELETE" });
+  await pagina.reload({ waitUntil: "domcontentloaded", timeout: 90000 });
+  await imgHilo.waitFor({ state: "visible", timeout: 60000 });
+  ok("B6.2 borrar la imagen del banco no rompe el chat", borra.status === 200 && (await cargada(imgHilo)), `delete=${borra.status}`);
 } catch (err) {
   ok("el guion corre sin excepciones", false, err?.stack ?? String(err));
 } finally {
