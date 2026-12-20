@@ -71,6 +71,18 @@ export function elegirImagenes(input: {
   };
 }
 
+/** El contador de un álbum: «1 imagen», «4 imágenes». */
+export function cuentaDeImagenes(n: number): string {
+  return n === 1 ? "1 imagen" : `${n} imágenes`;
+}
+
+/** Lo que se confirma antes de borrar un álbum con `n` imágenes. */
+export function avisoDeBorrarAlbum(n: number): string {
+  if (n === 0) return "Se borra el álbum. No tiene imágenes.";
+  if (n === 1) return "Se borra su imagen. Las ya enviadas siguen en sus chats.";
+  return `Se borran sus ${n} imágenes. Las ya enviadas siguen en sus chats.`;
+}
+
 /** La línea que queda en una conversación de prueba en lugar de la imagen. */
 export function textoDePrueba(album: string, pie: string | null): string {
   const base = `🖼 Imagen del álbum «${album}»`;

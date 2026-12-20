@@ -7,7 +7,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { LIMITES_BANCO, type AlbumDto, type ImagenDto } from "@/lib/banco-imagenes";
+import {
+  LIMITES_BANCO,
+  avisoDeBorrarAlbum,
+  cuentaDeImagenes,
+  type AlbumDto,
+  type ImagenDto,
+} from "@/lib/banco-imagenes";
 import { IMAGEN_ADJUNTA } from "@/lib/imagen-adjunta";
 
 /**
@@ -220,7 +226,7 @@ export function AlbumCard({
   }
 
   function borrar() {
-    const ok = window.confirm(`Se borran sus ${n} imágenes. Las ya enviadas siguen en sus chats.`);
+    const ok = window.confirm(avisoDeBorrarAlbum(n));
     if (!ok) return;
     void cambiar({ method: "DELETE" }, "No se pudo borrar el álbum");
   }
@@ -294,7 +300,7 @@ export function AlbumCard({
       <div className="flex flex-wrap items-start gap-2">
         <div className="min-w-0 flex-1">
           <p className="break-words font-medium">{album.nombre}</p>
-          <p className={claseTexto}>{n} imágenes</p>
+          <p className={claseTexto}>{cuentaDeImagenes(n)}</p>
         </div>
         <Switch
           label="Enviar"
