@@ -851,3 +851,193 @@ describe("PUT /api/agenda/profesionales/{id}/franjas", () => {
     expect(falsa.de(schema.franjaProfesional).map((e) => e.op)).toEqual(["delete"]);
   });
 });
+
+// ── T21d · rutas de ausencias ────────────────────────────────────────────────
+
+import { POST as crearAusencia } from "@/app/api/agenda/ausencias/route";
+import { DELETE as quitarAusencia } from "@/app/api/agenda/ausencias/[id]/route";
+
+const manana = (hhmm: string) => {
+  const dia = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  return new Date(`${dia}T${hhmm}:00Z`);
+};
+const postAusencia = (cuerpo: unknown, simular = false) =>
+  crearAusencia(
+    new Request(`http://localhost/api/agenda/ausencias${simular ? "?simular=1" : ""}`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(cuerpo),
+    })
+  );
+const ausenciaBody = (desde = manana("15:00"), hasta = manana("17:00"), extra: Record<string, unknown> = {}) => ({
+  profesionalId: "prof_1", desdeUtc: desde.toISOString(), hastaUtc: hasta.toISOString(), ...extra,
+});
+const borrar = (id: string) =>
+  quitarAusencia(new Request(`http://localhost/api/agenda/ausencias/${id}`, { method: "DELETE" }), {
+    params: Promise.resolve({ id }),
+  });
+
+describe("POST /api/agenda/ausencias", () => {
+  it("sin sesión 401; con la bandera apagada 404", async () => {
+    h.sesion = false;
+    expect((await postAusencia(ausenciaBody())).status).toBe(401);
+    h.sesion = true;
+    h.on = false;
+    expect((await postAusencia(ausenciaBody())).status).toBe(404);
+  });
+
+  it("D3 una ausencia sin citas se aplica: 200 aplicado y queda un bloqueo con el profesional y el motivo", async () => {
+    escenario();
+    const r = await postAusencia(ausenciaBody(manana("15:00"), manana("17:00"), { motivo: "Congreso" }));
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ estado: "aplicado" });
+    const [bloqueo] = falsa.de(schema.booking, "insert");
+    expect(bloqueo?.valores).toMatchObject({ kind: "block", profesionalId: "prof_1", notes: "Congreso", durationMinutes: 120 });
+  });
+
+  it("S2 una ausencia con citas encima → 202 pendiente y no crea el bloqueo", async () => {
+    const encima = { ...citaLunes15, scheduledAt: manana("15:30") };
+    escenario({ citas: [encima] });
+    const r = await postAusencia(ausenciaBody());
+    expect(r.status).toBe(202);
+    expect(await r.json()).toMatchObject({ estado: "pendiente", afectadas: 1 });
+    expect(falsa.de(schema.booking)).toEqual([]);
+  });
+
+  it("?simular=1 devuelve las citas afectadas y no escribe nada", async () => {
+    const encima = { ...citaLunes15, scheduledAt: manana("15:30") };
+    escenario({ citas: [encima] });
+    const r = await postAusencia(ausenciaBody(), true);
+    expect(r.status).toBe(200);
+    expect((await r.json()).afectadas.map((a: { bookingId: string }) => a.bookingId)).toEqual(["bk_1"]);
+    expect(falsa.escrituras).toEqual([]);
+    expect(h.publicados).toEqual([]);
+  });
+
+  it("D3 hastaUtc <= desdeUtc → 422 rango_invalido (también simulando)", async () => {
+    escenario();
+    for (const simular of [false, true]) {
+      const r = await postAusencia(ausenciaBody(manana("17:00"), manana("15:00")), simular);
+      expect(r.status).toBe(422);
+      expect((await codigoDe(r)).code).toBe("rango_invalido");
+    }
+    expect((await codigoDe(await postAusencia(ausenciaBody(manana("15:00"), manana("15:00"))))).code).toBe("rango_invalido");
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("más de 31 días → 422 rango_invalido", async () => {
+    escenario();
+    const hasta = new Date(manana("15:00").getTime() + 32 * 86_400_000);
+    expect((await codigoDe(await postAusencia(ausenciaBody(manana("15:00"), hasta)))).code).toBe("rango_invalido");
+  });
+
+  it("una que ya pasó entera → 422 rango_invalido", async () => {
+    escenario();
+    const ayer = new Date(Date.now() - 2 * 86_400_000);
+    const r = await postAusencia(ausenciaBody(ayer, new Date(ayer.getTime() + 3_600_000)));
+    expect(r.status).toBe(422);
+    expect((await codigoDe(r)).code).toBe("rango_invalido");
+  });
+
+  it("otra solicitud abierta → 409 ya_hay_solicitud", async () => {
+    escenario({ citas: [{ ...citaLunes15, scheduledAt: manana("15:30") }], solicitudAbierta: true });
+    const r = await postAusencia(ausenciaBody());
+    expect(r.status).toBe(409);
+    expect((await codigoDe(r)).code).toBe("ya_hay_solicitud");
+  });
+
+  it("sin permiso sobre ese horario → 403 forbidden y no escribe", async () => {
+    escenario();
+    h.permiso = "no";
+    const r = await postAusencia(ausenciaBody());
+    expect(r.status).toBe(403);
+    expect((await codigoDe(r)).code).toBe("forbidden");
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("un profesional que no existe → 404 not_found", async () => {
+    escenario();
+    falsa.con(schema.profesional, []);
+    const r = await postAusencia(ausenciaBody());
+    expect(r.status).toBe(404);
+    expect((await codigoDe(r)).code).toBe("not_found");
+  });
+
+  it("un cuerpo incompleto → 422 invalid_body", async () => {
+    escenario();
+    const r = await postAusencia({ profesionalId: "prof_1" });
+    expect(r.status).toBe(422);
+    expect((await codigoDe(r)).code).toBe("invalid_body");
+  });
+
+  it("fechas que no son fechas → 422 rango_invalido, no un error", async () => {
+    escenario();
+    const r = await postAusencia({ profesionalId: "prof_1", desdeUtc: "mañana", hastaUtc: "pasado mañana" });
+    expect(r.status).toBe(422);
+    expect((await codigoDe(r)).code).toBe("rango_invalido");
+  });
+
+  it("un motivo vacío se guarda como null", async () => {
+    escenario();
+    await postAusencia(ausenciaBody(manana("15:00"), manana("17:00"), { motivo: "  " }));
+    expect(falsa.de(schema.booking, "insert")[0]?.valores).toMatchObject({ notes: null });
+  });
+});
+
+describe("DELETE /api/agenda/ausencias/{id}", () => {
+  const bloqueo = { id: "bk_aus", kind: "block", profesionalId: "prof_1" };
+
+  it("sin sesión 401; con la bandera apagada 404", async () => {
+    h.sesion = false;
+    expect((await borrar("bk_aus")).status).toBe(401);
+    h.sesion = true;
+    h.on = false;
+    expect((await borrar("bk_aus")).status).toBe(404);
+  });
+
+  it("D3 quitar la ausencia la cancela: 200 { ok: true }", async () => {
+    escenario();
+    falsa.con(schema.booking, [bloqueo]);
+    const r = await borrar("bk_aus");
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true });
+    expect(h.cancelados).toEqual([{ organizationId: "org_1", bookingId: "bk_aus" }]);
+  });
+
+  it("una cita que no es un bloqueo → 404 y no se cancela", async () => {
+    escenario();
+    falsa.con(schema.booking, [{ id: "bk_1", kind: "session", profesionalId: "prof_1" }]);
+    const r = await borrar("bk_1");
+    expect(r.status).toBe(404);
+    expect((await codigoDe(r)).code).toBe("not_found");
+    expect(h.cancelados).toEqual([]);
+  });
+
+  it("un bloqueo sin profesional (general o de sala) → 404: tiene sus propias rutas", async () => {
+    escenario();
+    falsa.con(schema.booking, [{ id: "bk_gen", kind: "block", profesionalId: null }]);
+    expect((await borrar("bk_gen")).status).toBe(404);
+    expect(h.cancelados).toEqual([]);
+  });
+
+  it("un id que no existe (o de otra organización) → 404", async () => {
+    escenario();
+    falsa.con(schema.booking, []);
+    expect((await borrar("bk_nadie")).status).toBe(404);
+    expect(h.cancelados).toEqual([]);
+  });
+
+  it("sin permiso sobre el horario de ese profesional → 403 y no se cancela", async () => {
+    escenario();
+    falsa.con(schema.booking, [bloqueo]);
+    h.permiso = "no";
+    const r = await borrar("bk_aus");
+    expect(r.status).toBe(403);
+    expect(h.cancelados).toEqual([]);
+  });
+
+  it("pidió permiso con las sedes del horario vigente del profesional", async () => {
+    escenario();
+    falsa.con(schema.booking, [bloqueo]);
+    await borrar("bk_aus");
+    expect(h.permisoPidio).toEqual([{ profesionalId: "prof_1", sedeIds: ["sede_p"] }]);
+  });
+});
