@@ -48,6 +48,7 @@ describe("features: las banderas de despliegue", () => {
   it("sin banderas: solo WhatsApp, agenda y atribución apagadas", () => {
     expect(healthFeatures({})).toEqual({
       agenda: false,
+      profesionales: false,
       channels: ["whatsapp"],
       atribucion: false,
       media: "disco",
@@ -64,6 +65,7 @@ describe("features: las banderas de despliegue", () => {
       })
     ).toEqual({
       agenda: true,
+      profesionales: false,
       channels: ["whatsapp", "instagram", "messenger"],
       atribucion: true,
       media: "disco",
@@ -75,7 +77,21 @@ describe("features: las banderas de despliegue", () => {
     // `true` y la agenda respondiera 404, el health mentiría.
     expect(
       healthFeatures({ AGENDA: "onn", CHANNELS: "telegram", ATRIBUCION: "off" })
-    ).toEqual({ agenda: false, channels: ["whatsapp"], atribucion: false, media: "disco" });
+    ).toEqual({
+      agenda: false,
+      profesionales: false,
+      channels: ["whatsapp"],
+      atribucion: false,
+      media: "disco",
+    });
+  });
+
+  it("075 — profesionales es true solo con AGENDA y PROFESIONALES encendidas", () => {
+    expect(healthFeatures({ AGENDA: "on", PROFESIONALES: "on" }).profesionales).toBe(true);
+    // Sin AGENDA, la bandera sola no enciende nada: lo que diga aquí es lo que hace la app.
+    expect(healthFeatures({ PROFESIONALES: "on" }).profesionales).toBe(false);
+    expect(healthFeatures({ AGENDA: "on" }).profesionales).toBe(false);
+    expect(healthFeatures({ AGENDA: "on", PROFESIONALES: "onn" }).profesionales).toBe(false);
   });
 });
 
@@ -141,7 +157,13 @@ describe("GET /api/health", () => {
     const cuerpo = await res.json();
     expect(cuerpo).toMatchObject({
       ok: true,
-      features: { agenda: true, channels: ["whatsapp", "instagram"], atribucion: false, media: "disco" },
+      features: {
+        agenda: true,
+        profesionales: false,
+        channels: ["whatsapp", "instagram"],
+        atribucion: false,
+        media: "disco",
+      },
       mediaWritable: true,
     });
     expect(typeof cuerpo.version).toBe("string");

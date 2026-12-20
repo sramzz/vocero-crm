@@ -39,6 +39,9 @@ export const envSchema = z.object({
   // 015: motor de agenda. Apagado por defecto — sin el, toda la superficie de
   // agenda responde 404 y la UI no la menciona. Ej.: AGENDA=on
   AGENDA: z.string().optional(),
+  // 075: agenda por profesional (doctores, salas, tipos de cita). Apagada por
+  // defecto; exige AGENDA=on y, sin ella, nada cambia. Ej.: PROFESIONALES=on
+  PROFESIONALES: z.string().optional(),
   // 016: atribucion de anuncios y reporte a la Conversions API de Meta.
   // Apagada por defecto: sin ella no se captura de que anuncio vino una
   // conversacion, no se le reporta nada a Meta y la superficie da 404.
