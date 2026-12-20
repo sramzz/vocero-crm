@@ -37,6 +37,8 @@ export const salaCrearSchema = z.object({
 
 export const salaEditarSchema = salaCrearSchema.omit({ sedeId: true }).partial().extend({
   activa: z.boolean().optional(),
+  /** Desactivar aunque tenga citas por venir (las citas no se tocan). */
+  confirmarConCitas: z.boolean().optional(),
 });
 
 export const servicioCrearSchema = z.object({

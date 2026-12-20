@@ -30,6 +30,8 @@ export function restriccionViolada(err: unknown): string | null {
 /** Códigos de error del catálogo (contrato § 2) y su respuesta HTTP. */
 const ERRORES_CATALOGO = {
   duplicado: [409, "Ese nombre ya está en uso"],
+  duplicada: [409, "Ese nombre ya está en uso"],
+  sede_invalida: [422, "La sede no existe o ya fue eliminada"],
   especialidad_invalida: [422, "Una de las especialidades no existe"],
   cuenta_invalida: [422, "La cuenta no existe, no tiene el rol de profesional o está desactivada"],
   cuenta_en_uso: [409, "Esa cuenta ya está vinculada a otro perfil de la agenda"],
