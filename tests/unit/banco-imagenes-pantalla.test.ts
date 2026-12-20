@@ -156,3 +156,32 @@ describe("076 pantalla: subir imágenes", () => {
     expect(rechazoEnNavegador({ type: "image/png", size: 100 }, max)).toBeNull();
   });
 });
+
+describe("076 pantalla: la rejilla de imágenes", () => {
+  it("076 AlbumCard: una miniatura por imagen, desde el CRM", () => {
+    const html = tarjeta(album(3));
+    expect(html).toContain('aria-label="Imágenes del álbum"');
+    // `<li` a secas también casa con `<line` de los iconos: se busca la etiqueta entera.
+    expect(html.match(/<li[\s>]/g)?.length).toBe(3);
+    expect(html).toContain('src="/api/agent/imagenes/img_1/archivo"');
+    expect(html).toContain('loading="lazy"');
+    expect(html).toContain('alt="Caso 1"');
+    expect(html).toContain('alt="Imagen 2"');
+  });
+
+  it("076 AlbumCard: el pie se edita con su nombre", () => {
+    const entrada = tarjeta(album(3)).match(/<input[^>]*aria-label="Pie de la imagen 1"[^>]*>/)?.[0] ?? "";
+    expect(entrada).toContain('value="Caso 1"');
+    expect(entrada).toMatch(/maxlength="300"/i);
+  });
+
+  it("076 AlbumCard: botones de icono con nombre; los extremos deshabilitados", () => {
+    const todos = botones(tarjeta(album(3)));
+    const de = (nombre: string) => todos.filter((b) => b.abre.includes(`aria-label="${nombre}"`));
+    const subir = de("Subir en el orden");
+    const bajar = de("Bajar en el orden");
+    expect(subir.map((b) => deshabilitado(b.abre))).toEqual([true, false, false]);
+    expect(bajar.map((b) => deshabilitado(b.abre))).toEqual([false, false, true]);
+    expect(de("Borrar imagen")).toHaveLength(3);
+  });
+});

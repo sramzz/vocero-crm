@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from "react";
-import { Pencil, Trash2, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, Pencil, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { LIMITES_BANCO, type AlbumDto } from "@/lib/banco-imagenes";
+import { LIMITES_BANCO, type AlbumDto, type ImagenDto } from "@/lib/banco-imagenes";
 import { IMAGEN_ADJUNTA } from "@/lib/imagen-adjunta";
 
 /**
@@ -379,6 +379,20 @@ export function AlbumCard({
         )}
       </div>
 
+      {n > 0 && (
+        <ul aria-label="Imágenes del álbum" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {album.imagenes.map((imagen, indice) => (
+            <Miniatura
+              key={imagen.id}
+              imagen={imagen}
+              posicion={indice + 1}
+              total={n}
+              onChanged={onChanged}
+            />
+          ))}
+        </ul>
+      )}
+
       <DialogoAlbum
         modo="editar"
         album={album}
@@ -387,5 +401,119 @@ export function AlbumCard({
         onGuardado={onChanged}
       />
     </section>
+  );
+}
+
+/**
+ * Una imagen de la rejilla: la miniatura (desde el CRM, `loading="lazy"`), su
+ * pie —se guarda al salir del campo o con Enter, y solo si cambió— y los
+ * botones de icono para subirla o bajarla de lugar y borrarla.
+ */
+function Miniatura({
+  imagen,
+  posicion,
+  total,
+  onChanged,
+}: {
+  imagen: ImagenDto;
+  posicion: number;
+  total: number;
+  onChanged: () => void;
+}) {
+  const [pie, setPie] = useState(imagen.pie ?? "");
+  const [ocupada, setOcupada] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Lo último que se mandó a guardar: salir del campo tras Enter no repite el PATCH.
+  const guardado = useRef(imagen.pie ?? "");
+
+  async function llamar(init: RequestInit, reserva: string): Promise<boolean> {
+    setError(null);
+    const res = await fetch(`/api/agent/imagenes/${imagen.id}`, init).catch(() => null);
+    if (!res?.ok) {
+      setError(await mensajeDeError(res, reserva));
+      return false;
+    }
+    onChanged();
+    return true;
+  }
+
+  async function guardarPie() {
+    if (pie === guardado.current) return;
+    const anterior = guardado.current;
+    guardado.current = pie;
+    const ok = await llamar(
+      { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ pie }) },
+      "No se pudo guardar el pie"
+    );
+    if (!ok) guardado.current = anterior;
+  }
+
+  async function mover(direccion: "arriba" | "abajo") {
+    setOcupada(true);
+    await llamar(
+      { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ mover: direccion }) },
+      "No se pudo cambiar el orden"
+    );
+    setOcupada(false);
+  }
+
+  async function borrar() {
+    if (!window.confirm("Se borra del banco. Las ya enviadas siguen en sus chats.")) return;
+    setOcupada(true);
+    await llamar({ method: "DELETE" }, "No se pudo borrar la imagen");
+    setOcupada(false);
+  }
+
+  return (
+    <li className="space-y-1.5">
+      {/* eslint-disable-next-line @next/next/no-img-element -- el binario sale del CRM con la sesión; next/image no aporta aquí */}
+      <img
+        src={`/api/agent/imagenes/${imagen.id}/archivo`}
+        loading="lazy"
+        alt={imagen.pie || `Imagen ${posicion}`}
+        className="aspect-square w-full rounded-md object-cover"
+      />
+      <Input
+        aria-label={`Pie de la imagen ${posicion}`}
+        maxLength={LIMITES_BANCO.pie}
+        value={pie}
+        onChange={(e) => setPie(e.target.value)}
+        onBlur={() => void guardarPie()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            void guardarPie();
+          }
+        }}
+      />
+      <div className="flex items-center justify-end gap-1">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Subir en el orden"
+          disabled={ocupada || posicion === 1}
+          onClick={() => void mover("arriba")}
+        >
+          <ArrowUp className="h-4 w-4" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Bajar en el orden"
+          disabled={ocupada || posicion === total}
+          onClick={() => void mover("abajo")}
+        >
+          <ArrowDown className="h-4 w-4" />
+        </Button>
+        <Button variant="ghost" size="icon" aria-label="Borrar imagen" disabled={ocupada} onClick={() => void borrar()}>
+          <Trash2 className="h-4 w-4" />
+        </Button>
+      </div>
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </li>
   );
 }
