@@ -5,6 +5,11 @@ viva, `WA_MOCK_ENABLED=true` y `META_GRAPH_BASE_URL` apuntando a wa-mock.
 
 ## Guion
 
+0. Antes de escribir en un hilo (pegar, reenviar), la persona operadora lo
+   toma («Tomar»; por API, `POST /api/conversations/:id/trabajo` con
+   `{ accion: "asumir", version }`). **Esperado:** sin tomarlo, escribirle es
+   403 «Solo la persona responsable puede operar este hilo»; tomado, sí se
+   puede. En macOS, Ctrl+V del paso 2 es Cmd+V.
 1. Por API, antes de tocar la UI: reenviar sin sesión (401), a una
    conversación que no existe (404), un mensaje que no existe (404), con una
    URL en el cuerpo (422), a una conversación con la ventana cerrada (409) y a

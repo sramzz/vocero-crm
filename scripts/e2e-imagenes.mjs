@@ -38,7 +38,9 @@ const until = async (fn, ms = 20000) => {
   return false;
 };
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({
+  executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
+});
 const ctx = await browser.newContext({
   viewport: { width: 1500, height: 950 },
   permissions: ["clipboard-read", "clipboard-write"],
@@ -93,6 +95,21 @@ if (!Object.values(convs).every(Boolean)) {
   await browser.close();
   process.exit(1);
 }
+/** Tomar el hilo choca con el reparto en segundo plano (`version_obsoleta`): se relee y se repite. */
+async function asumir(conversationId) {
+  let r;
+  for (let intento = 0; intento < 8; intento++) {
+    const hilo = ((await (await req.get(`${BASE}/api/conversations`)).json()).conversations ?? []).find(
+      (c) => c.id === conversationId,
+    );
+    r = await req.post(`${BASE}/api/conversations/${conversationId}/trabajo`, {
+      data: { accion: "asumir", version: hilo?.trabajo?.version ?? 0 },
+    });
+    if (r.status() !== 409) break;
+    await sleep(300);
+  }
+  return r;
+}
 const mensajes = async (k) =>
   (await (await req.get(`${BASE}/api/conversations/${convs[k].id}/messages`)).json()).messages ?? [];
 let imagen = null;
@@ -105,6 +122,15 @@ const bajada = imagen ? await req.get(`${BASE}/api/media/${imagen.media.assetId}
 ok("la imagen del origen está en el almacén", Boolean(bajada?.ok()));
 const outbox = async () =>
   (await (await req.get(`${BASE}/api/dev/wa-mock/outbox`)).json()).outbox ?? [];
+// Escribir en un hilo exige ser la persona responsable (escritura-hilo.ts): sin tomarlo, 403.
+const sinTomar = await req.post(`${BASE}/api/conversations/${convs.destino.id}/messages/forward-image`, {
+  data: { sourceMessageId: imagen.id },
+});
+ok("escribir en un hilo que nadie tomó → 403", sinTomar.status() === 403, `status=${sinTomar.status()}`);
+for (const k of ["origen", "destino", "cerrada"]) {
+  const toma = await asumir(convs[k].id);
+  ok(`el operador toma el hilo «${k}» antes de escribir`, toma.status() === 200, `status=${toma.status()}`);
+}
 const enviadosA = (await outbox()).length;
 
 console.log("\n== La ruta rechaza antes de mandar nada ==");
@@ -187,7 +213,8 @@ await page.evaluate(async (b64) => {
   await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
 }, PNG_B64);
 await box.click();
-await box.press("Control+V");
+// «Pegar» es Cmd+V en macOS y Ctrl+V en el resto: `ControlOrMeta` elige la del sistema (Control+V en macOS no pega).
+await box.press("ControlOrMeta+V");
 ok("Ctrl+V con una imagen la deja como adjunto", await until(async () => (await quitar.count()) === 1, 5000));
 ok("con vista previa", (await page.locator('img[src^="blob:"]').count()) === 1);
 await quitar.click();

@@ -98,6 +98,47 @@ async function hasta(cond, ms = 15000, paso = 400) {
 const PN = "PN-E2E-1";
 
 /**
+ * Escribir en un hilo (responder, adjuntar, pausar o reactivar la IA, operar sus citas) exige ser la persona
+ * responsable de ese hilo (`escritura-hilo.ts`: 403 «Solo la persona responsable puede operar este hilo»).
+ * Quien opera la bandeja lo toma antes. Tomarlo choca con el reparto en segundo plano (`version_obsoleta`):
+ * se relee y se repite.
+ */
+async function asumir(conversationId) {
+  let r;
+  for (let intento = 0; intento < 8; intento++) {
+    const hilo = ((await api("/api/conversations")).json?.conversations ?? []).find((c) => c.id === conversationId);
+    r = await api(`/api/conversations/${conversationId}/trabajo`, {
+      method: "POST",
+      body: JSON.stringify({ accion: "asumir", version: hilo?.trabajo?.version ?? 0 }),
+    });
+    if (r.res.status !== 409) break;
+    await sleep(300);
+  }
+  return r;
+}
+
+/**
+ * Devuelve el hilo a la IA Y lo suelta (`devolver_ia`: la IA contesta otra vez y nadie lo lleva). Lo toma cada
+ * sección que necesita escribir en él y lo devuelve al terminar: así lo que sigue ve el hilo como lo encontró
+ * (también en una re-corrida sobre la misma base).
+ */
+async function devolverALaIA(conversationId) {
+  const hilo = async () =>
+    ((await api("/api/conversations")).json?.conversations ?? []).find((c) => c.id === conversationId);
+  for (let intento = 0; intento < 8; intento++) {
+    const actual = await hilo();
+    const r = await api(`/api/conversations/${conversationId}/trabajo`, {
+      method: "POST",
+      body: JSON.stringify({ accion: "devolver_ia", version: actual?.trabajo?.version ?? 0 }),
+    });
+    if (r.res.status !== 409) break;
+    await sleep(300);
+  }
+  const final = await hilo();
+  return Boolean(final?.aiEnabled && !final?.handoffAt);
+}
+
+/**
  * 036 — El cerebro falso. Nace APAGADO: la guía de inicio primero comprueba
  * la instancia sin cerebro (bandeja manual) y lo enciende ella misma. Desde
  * ahí escucha hasta el final, contestando a todo lo que se le despache, pero
@@ -180,6 +221,8 @@ async function main() {
   ok("conversación con nombre de perfil (no el BSUID crudo)", !!bsuidConv);
   ok("contacto BSUID sin teléfono", bsuidConv?.contact.phone === null);
 
+  const tomaBsuid = await asumir(bsuidConv?.id);
+  ok("el operador toma el hilo BSUID antes de responder", tomaBsuid.res.ok, JSON.stringify(tomaBsuid.json));
   const reply = await api(`/api/conversations/${bsuidConv?.id}/messages`, {
     method: "POST",
     body: JSON.stringify({ text: "¡Hola! Te atendemos enseguida" }),
@@ -245,6 +288,7 @@ async function main() {
       ok("y el BSUID viaja en `recipient`, nunca en `to`",
         salida?.recipient === "bsu_e2e_1" && !salida?.to,
         `to=${JSON.stringify(salida?.to)} recipient=${JSON.stringify(salida?.recipient)}`);
+      ok("el hilo BSUID vuelve al agente", await devolverALaIA(conv.id));
     }
   }
 
@@ -311,6 +355,8 @@ async function main() {
     // con un 500 que no tiene nada que ver con lo que se está probando.
     const outboxAntes =
       ((await api("/api/dev/wa-mock/outbox")).json?.outbox ?? []).length;
+    const tomaAr = await asumir(convAr.id);
+    ok("el operador toma el hilo argentino antes de responder", tomaAr.res.ok, JSON.stringify(tomaAr.json));
     const envioAr = await api(`/api/conversations/${convAr.id}/messages`, {
       method: "POST",
       body: JSON.stringify({ text: "respuesta a Argentina" }),
@@ -329,6 +375,7 @@ async function main() {
       !outboxAr.some((o) => o.to === AR_REPORTADO),
       JSON.stringify(outboxAr.map((o) => o.to))
     );
+    ok("el hilo argentino vuelve al agente", await devolverALaIA(convAr.id));
   }
 
   console.log("\n== #51: el nombre del contacto sigue al perfil, salvo si lo escribió alguien ==");
@@ -419,6 +466,34 @@ async function main() {
   ok("typing con conversación inexistente → 404", typ404.res.status === 404);
 
   console.log("\n== us-bot-api: media proxy ==");
+  // 068: el proxy solo sirve adjuntos de un mensaje ENTRANTE de la organización (en un tramo abierto):
+  // `media123` no existe para el CRM hasta que un cliente lo manda. Primero llega la foto.
+  await api("/api/dev/wa-mock/inbound", {
+    method: "POST",
+    body: JSON.stringify({
+      phoneNumberId: PN,
+      from: "5215550009123",
+      name: "Foto para el proxy",
+      type: "image",
+      mediaId: "media123",
+      mimeType: "image/jpeg",
+      caption: "foto para el cerebro",
+      waMessageId: "wamid.e2e.media123.1",
+    }),
+  });
+  const llegoLaFoto = await hasta(async () => {
+    const hilo = ((await api("/api/conversations")).json?.conversations ?? []).find(
+      (c) => c.contact.name === "Foto para el proxy"
+    );
+    return Boolean(hilo);
+  }, 15000, 300);
+  ok("la foto del cliente llegó al CRM", llegoLaFoto);
+  const medDesconocido = await bot("/api/bot/media/media-que-nadie-mando");
+  ok(
+    "un mediaId que ningún cliente mandó → 404 (el proxy no sirve lo ajeno)",
+    medDesconocido.res.status === 404,
+    `status=${medDesconocido.res.status}`
+  );
   const med = await bot("/api/bot/media/media123");
   const medBytes = med.res.ok ? await med.res.arrayBuffer() : new ArrayBuffer(0);
   ok(
@@ -807,6 +882,18 @@ async function main() {
   await sleep(300);
 
   console.log("\n== us-bot-api: IA pausada y reset ==");
+  // Pausar o reactivar la IA exige llevar la conversación: sin tomarla, 403.
+  const pausaSinTomar = await api(`/api/conversations/${convId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ aiEnabled: false }),
+  });
+  ok(
+    "pausar la IA sin llevar la conversación → 403",
+    pausaSinTomar.res.status === 403,
+    `status=${pausaSinTomar.res.status} ${JSON.stringify(pausaSinTomar.json)}`
+  );
+  const tomaPausa = await asumir(convId);
+  ok("el operador toma la conversación antes de pausar la IA", tomaPausa.res.ok, JSON.stringify(tomaPausa.json));
   const pause = await api(`/api/conversations/${convId}`, {
     method: "PATCH",
     body: JSON.stringify({ aiEnabled: false }),
@@ -886,6 +973,8 @@ async function main() {
     `etapa=${detail?.stage?.name} esperada=${firstStage?.name}`
   );
 
+  // Pausar la IA exigió llevar el hilo; se devuelve para que `quienRespondeChecks` lo vea como lo veía antes.
+  ok("la conversación de pruebas vuelve al agente", await devolverALaIA(convId));
   await quienRespondeChecks(convId);
 
   console.log("\n== FR-022: pedir un humano no deja al cliente en silencio ==");
@@ -945,12 +1034,28 @@ async function main() {
     );
 
     if (conv) {
-      await hasta(async () => (await salientesDe(conv.id)).length > 0, 5000);
+      // 068 (US05): FUERA de horario, tras el acuse del cerebro el CRM manda UN aviso de cuándo vuelve el
+      // equipo («Gracias por la paciencia…»); en horario no manda nada más. Qué toca lo dice el CRM mismo en
+      // `routing.nextOpeningLabel` del contexto, así el guion no depende de a qué hora se corra.
+      const ruteo = (await bot(`/api/bot/context?conversationId=${conv.id}`)).json?.routing;
+      const apertura = typeof ruteo?.nextOpeningLabel === "string" ? ruteo.nextOpeningLabel : null;
+      const AVISO_HORARIO = apertura
+        ? `Gracias por la paciencia. El equipo ya tiene el mensaje y podrá retomar la conversación ${apertura}${apertura.endsWith(".") ? "" : "."}`
+        : null;
+      const esperados = AVISO_HORARIO ? 2 : 1;
+      await hasta(async () => (await salientesDe(conv.id)).length >= esperados, 8000, 300);
       const salientes = await salientesDe(conv.id);
       ok(
         "el cliente recibe el acuse antes del traspaso (no silencio)",
-        salientes.length === 1 && salientes[0]?.text === ACUSE_TRASPASO,
+        salientes[0]?.text === ACUSE_TRASPASO,
         `salientes=${salientes.length} ${JSON.stringify(salientes.map((m) => m.text))}`
+      );
+      ok(
+        AVISO_HORARIO
+          ? "fuera de horario, a continuación del acuse llega UN aviso de cuándo vuelve el equipo"
+          : "en horario no hay más mensajes que el acuse",
+        salientes.length === esperados && (!AVISO_HORARIO || salientes[1]?.text === AVISO_HORARIO),
+        `esperados=${esperados} salientes=${JSON.stringify(salientes.map((m) => m.text))} ruteo=${JSON.stringify(ruteo)}`
       );
       ok(
         "el acuse queda en la bandeja marcado como IA",
@@ -960,7 +1065,7 @@ async function main() {
       const cable = await alCliente();
       ok(
         "y salió de verdad por el canal de WhatsApp, al número del cliente",
-        cable.length === 1 && JSON.stringify(cable[0]?.body).includes("persona del equipo"),
+        cable.length === esperados && JSON.stringify(cable[0]?.body).includes("persona del equipo"),
         `envíos=${cable.length}`
       );
 
@@ -975,8 +1080,8 @@ async function main() {
         `turnos=${cerebro.de(conv.id).length}`
       );
       ok(
-        "y el acuse NO se repite",
-        (await salientesDe(conv.id)).length === 1 && (await alCliente()).length === 1,
+        "y ni el acuse ni el aviso de horario se repiten",
+        (await salientesDe(conv.id)).length === esperados && (await alCliente()).length === esperados,
         `salientes=${(await salientesDe(conv.id)).length} envíos=${(await alCliente()).length}`
       );
     }
@@ -985,7 +1090,11 @@ async function main() {
   }
 
   console.log("\n== 008: paridad inbox — echoes de coexistence (US1) ==");
-  const LEAD = "5214627008001"; // canónica: 524627008001
+  // Contacto y wamids nuevos por corrida: con los de una corrida anterior, el eco y el entrante serían duplicados
+  // (idempotencia) y no pausarían ni crearían nada; y el hilo ya tomado por el operador haría falsos los
+  // «sin llevar la conversación → 403».
+  const R008 = Date.now().toString().slice(-6);
+  const LEAD = `5214627${R008}`; // canónica: 524627${R008}
 
   // Un inbound primero: la conversación existe y la ventana queda abierta.
   await api("/api/dev/wa-mock/inbound", {
@@ -995,13 +1104,13 @@ async function main() {
       from: LEAD,
       name: "Lead 008",
       text: "hola, quiero informes",
-      waMessageId: "wamid.e2e.008.in.1",
+      waMessageId: `wamid.e2e.008.${R008}.in.1`,
     }),
   });
   await sleep(1200);
   const findConv008 = async () =>
     (((await api("/api/conversations")).json?.conversations) ?? []).find(
-      (c) => c.contact.phone === "524627008001"
+      (c) => c.contact.phone === `524627${R008}`
     );
   let conv008 = await findConv008();
   ok("conversación del lead 008 creada", Boolean(conv008), "sin conversación");
@@ -1014,7 +1123,7 @@ async function main() {
       phoneNumberId: PN,
       to: LEAD,
       text: "te contesto yo, dame un minuto",
-      waMessageId: "wamid.e2e.008.echo.1",
+      waMessageId: `wamid.e2e.008.${R008}.echo.1`,
     }),
   });
   ok("echo entregado al webhook", echo1.res.ok, JSON.stringify(echo1.json));
@@ -1057,7 +1166,7 @@ async function main() {
       phoneNumberId: PN,
       to: LEAD,
       text: "te contesto yo, dame un minuto",
-      waMessageId: "wamid.e2e.008.echo.1",
+      waMessageId: `wamid.e2e.008.${R008}.echo.1`,
     }),
   });
   await sleep(700);
@@ -1074,7 +1183,7 @@ async function main() {
       phoneNumberId: PN,
       to: LEAD,
       text: "segundo mensaje manual",
-      waMessageId: "wamid.e2e.008.echo.2",
+      waMessageId: `wamid.e2e.008.${R008}.echo.2`,
       useMessagesKey: true,
     }),
   });
@@ -1092,7 +1201,7 @@ async function main() {
       phoneNumberId: PN,
       to: "5214627008002",
       text: "hola, te escribo del anuncio",
-      waMessageId: "wamid.e2e.008.echo.3",
+      waMessageId: `wamid.e2e.008.${R008}.echo.3`,
     }),
   });
   await sleep(700);
@@ -1102,6 +1211,18 @@ async function main() {
   ok("echo a número nuevo crea contacto y conversación", Boolean(convNew));
 
   // Reactivación desde el CRM (flujo existente de handoff).
+  // Reactivar la IA exige llevar la conversación (403 si no); con el hilo tomado también se puede escribir.
+  const reactSinTomar = await api(`/api/conversations/${conv008.id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ reactivate: true }),
+  });
+  ok(
+    "reactivar la IA sin llevar la conversación → 403",
+    reactSinTomar.res.status === 403,
+    `status=${reactSinTomar.res.status} ${JSON.stringify(reactSinTomar.json)}`
+  );
+  const tomaReact = await asumir(conv008.id);
+  ok("el operador toma el hilo del eco antes de reactivar", tomaReact.res.ok, JSON.stringify(tomaReact.json));
   const react = await api(`/api/conversations/${conv008.id}`, {
     method: "PATCH",
     body: JSON.stringify({ reactivate: true }),
@@ -1198,11 +1319,16 @@ async function main() {
       type: "image",
       mediaId: "media-e2e-img-1",
       caption: "foto de mi negocio",
-      waMessageId: "wamid.e2e.008.in.img",
+      waMessageId: `wamid.e2e.008.${R008}.in.img`,
     }),
   });
-  await sleep(1600); // ingesta + descarga in-process del binario
-  const msgs6 = (await api(`/api/conversations/${conv008.id}/messages`)).json?.messages ?? [];
+  // La descarga del binario es en segundo plano: se espera a que termine (en un `next dev` recién arrancado la
+  // primera compilación de la ruta pasa de 1,6 s), no un rato fijo.
+  const terminoLaDescarga = (m) => ["available", "failed"].includes(m?.media?.fetchStatus);
+  const mensajesDe008 = async () =>
+    (await api(`/api/conversations/${conv008.id}/messages`)).json?.messages ?? [];
+  await hasta(async () => terminoLaDescarga((await mensajesDe008()).find((m) => m.media?.caption === "foto de mi negocio")), 20000, 300);
+  const msgs6 = await mensajesDe008();
   const inImg = msgs6.find((m) => m.media?.caption === "foto de mi negocio");
   ok(
     "imagen entrante queda disponible tras la descarga in-process",
@@ -1224,7 +1350,7 @@ async function main() {
       from: LEAD,
       type: "location",
       location: { latitude: 20.5, longitude: -100.8, name: "Mi taller" },
-      waMessageId: "wamid.e2e.008.in.loc",
+      waMessageId: `wamid.e2e.008.${R008}.in.loc`,
     }),
   });
   await sleep(900);
@@ -1245,11 +1371,15 @@ async function main() {
       from: LEAD,
       type: "image",
       mediaId: "broken-no-url",
-      waMessageId: "wamid.e2e.008.in.broken",
+      waMessageId: `wamid.e2e.008.${R008}.in.broken`,
     }),
   });
-  await sleep(1600);
-  const msgs8 = (await api(`/api/conversations/${conv008.id}/messages`)).json?.messages ?? [];
+  await hasta(
+    async () => (await mensajesDe008()).some((m) => m.id !== inImg?.id && m.media?.fetchStatus === "failed"),
+    20000,
+    300
+  );
+  const msgs8 = await mensajesDe008();
   const broken = msgs8.find((m) => m.id !== inImg?.id && m.media?.fetchStatus === "failed");
   ok(
     "descarga fallida degrada a failed sin perder el mensaje",
@@ -1272,17 +1402,19 @@ async function main() {
       type: "image",
       mediaId: "media-e2e-echo-img",
       caption: "así quedaría tu logo",
-      waMessageId: "wamid.e2e.008.echo.img",
+      waMessageId: `wamid.e2e.008.${R008}.echo.img`,
     }),
   });
-  await sleep(1600);
-  const msgs9 = (await api(`/api/conversations/${conv008.id}/messages`)).json?.messages ?? [];
+  await hasta(async () => terminoLaDescarga((await mensajesDe008()).find((m) => m.media?.caption === "así quedaría tu logo")), 20000, 300);
+  const msgs9 = await mensajesDe008();
   const echoImg = msgs9.find((m) => m.media?.caption === "así quedaría tu logo");
   ok(
     "echo con imagen: manual + asset descargado y previsualizable",
     echoImg?.origin === "manual" && echoImg?.media?.fetchStatus === "available",
     JSON.stringify(echoImg?.media)
   );
+
+  ok("el hilo del eco vuelve al agente", await devolverALaIA(conv008.id));
 
   await respuestasDeBotonChecks();
   await agendaChecks();
@@ -2169,6 +2301,9 @@ async function agendaChecks() {
   });
   await sleep(1500);
 
+  // Lo que esta sección deja agendado se cancela al final: en una re-corrida sobre la misma base, una cita viva de
+  // la corrida anterior sería «la que viene» del contexto y los checks de la cita propia medirían la ajena.
+  const citasQueDejaLaSeccion = [];
   const convsAgenda = (await api("/api/conversations")).json?.conversations ?? [];
   const convA = convsAgenda.find((c) => c.contact.phone === "524627015001");
   const convB = convsAgenda.find((c) => c.contact.phone === "524627015002");
@@ -2317,6 +2452,7 @@ async function agendaChecks() {
       conAlternativa.res.status === 201,
       `status=${conAlternativa.res.status}`
     );
+    if (conAlternativa.json?.bookingId) citasQueDejaLaSeccion.push(conAlternativa.json.bookingId);
   } else {
     ok("el 409 trajo alternativas frescas", false, "lista vacía");
   }
@@ -2397,6 +2533,19 @@ async function agendaChecks() {
     JSON.stringify(ctxCancelada?.lastClosed)
   );
 
+  // Cancelar y mover es del propietario sin tomar el hilo; el resto de acciones sobre la cita (reintentar el
+  // enlace) exigen llevar la conversación: sin tomarla, 403.
+  const reintentoSinTomar = await api(`/api/bookings/${bookingId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ action: "retry_link" }),
+  });
+  ok(
+    "reintentar el enlace sin llevar la conversación → 403",
+    reintentoSinTomar.res.status === 403,
+    `status=${reintentoSinTomar.res.status}`
+  );
+  const tomaCita = await asumir(convA.id);
+  ok("el operador toma el hilo de la cita antes de operarla", tomaCita.res.ok, JSON.stringify(tomaCita.json));
   const reintentoInvalido = await api(`/api/bookings/${bookingId}`, {
     method: "PATCH",
     body: JSON.stringify({ action: "retry_link" }),
@@ -2406,6 +2555,8 @@ async function agendaChecks() {
     reintentoInvalido.res.status === 422,
     `status=${reintentoInvalido.res.status}`
   );
+  // El hilo se devuelve al agente: tomarlo lo dejó en pausa y lo que sigue no lo necesita en manos del operador.
+  ok("el hilo de la cita vuelve al agente", await devolverALaIA(convA.id));
 
   // El conector caído: la cita SE CREA igual, con el enlace pendiente.
   await api("/api/calendar/settings", {
@@ -2443,6 +2594,7 @@ async function agendaChecks() {
         (b) => b.id === sinProveedor.json?.bookingId && b.linkPending === true
       )
     );
+    if (sinProveedor.json?.bookingId) citasQueDejaLaSeccion.push(sinProveedor.json.bookingId);
   }
 
   // Se restaura el conector soberano para no dejar la instancia a medias.
@@ -2450,6 +2602,17 @@ async function agendaChecks() {
     method: "PUT",
     body: JSON.stringify({ connector: "enlace-fijo" }),
   });
+  // Y se cancelan las citas vivas que dejó la sección (cancelar es del propietario, sin tomar el hilo).
+  const canceladas = await Promise.all(
+    citasQueDejaLaSeccion.map((id) =>
+      api(`/api/bookings/${id}`, { method: "PATCH", body: JSON.stringify({ action: "cancel" }) })
+    )
+  );
+  ok(
+    "las citas que dejó la sección se cancelan (la base queda como se encontró)",
+    canceladas.every((c) => c.res.ok),
+    JSON.stringify(canceladas.map((c) => c.res.status))
+  );
 
   console.log("\n== 015: conector Zoom contra su mock ==");
   const zoomMockUp = await fetch(`${BASE}/api/dev/zoom-mock/_state`);
@@ -2685,6 +2848,12 @@ async function huecosPorFechaChecks() {
     !(otraVez.json?.slots ?? []).some((s) => s.startUtc === tarde.startUtc),
     `n=${(otraVez.json?.slots ?? []).length}`
   );
+  // La cita de la tarde se cancela: la base queda como se encontró para la siguiente corrida.
+  const liberada = await api(`/api/bookings/${reserva.json.bookingId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ action: "cancel" }),
+  });
+  ok("la cita de la tarde se cancela al terminar", liberada.res.ok, `status=${liberada.res.status}`);
 }
 
 main().catch(async (err) => {

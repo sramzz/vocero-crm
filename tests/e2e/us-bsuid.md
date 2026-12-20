@@ -11,7 +11,7 @@ guardada (wizard con credenciales del mock).
 2. En la bandeja: aparece la conversación "Dueña Dental" (NO "bsu_e2e_1") con el
    mensaje, en ≤2 s (SSE).
 3. Panel de contacto: muestra "Sin teléfono".
-4. Responder desde el composer → el mensaje sale; en el outbox del wa-mock el
+4. Tomar la conversación («Tomar conversación»; sin eso, escribirle es 403) y responder desde el composer → el mensaje sale; en el outbox del wa-mock el
    destinatario es `bsu_e2e_1` (el BSUID, no un teléfono).
 5. Re-entregar el MISMO payload (mismo `waMessageId`) → sin duplicados.
 
