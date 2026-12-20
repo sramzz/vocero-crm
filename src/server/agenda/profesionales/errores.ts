@@ -38,6 +38,7 @@ const ERRORES_CATALOGO = {
   forbidden: [403, "Solo el propietario puede vincular cuentas"],
   limite: [409, "Se alcanzó el máximo de 60 activos"],
   con_citas: [409, "Tiene citas por venir"],
+  es_predeterminado: [409, "Es el que se agenda por defecto: marca otro antes de quitárselo"],
   not_found: [404, "No encontrado"],
 } as const;
 
