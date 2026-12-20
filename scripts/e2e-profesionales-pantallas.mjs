@@ -9,6 +9,8 @@
  *   horario — el editor del horario de un doctor y sus ausencias
  *             (/settings/profesionales/{id}).
  *   agendar — el diálogo «Agendar cita» del chat con tipo de cita y doctor.
+ *   citas   — la pantalla Citas: la vista Día por doctor y por consultorio,
+ *             el selector de sede y el filtro por doctor de Semana, Mes y Lista.
  *
  * Cada sección prepara sus datos por API y usa el navegador solo para lo que
  * se ve. Selectores por rol y texto. Cada página se visita una vez en
@@ -47,7 +49,7 @@ import {
 } from "./lib/profesionales-e2e.mjs";
 import { semana, sumarDias, utcDe } from "./lib/profesionales-fechas.mjs";
 
-const SECCIONES = ["ajustes", "horario", "agendar"];
+const SECCIONES = ["ajustes", "horario", "agendar", "citas"];
 
 const FECHAS = semana(new Date());
 
@@ -603,6 +605,37 @@ async function seccionHorario() {
       `aparece=${apareceLarga} filas=${filasEnPantalla} texto="${textoLarga}" api=${largasEnApi.length} horas=${horasDeLaAusencia.join(",")} quita=${seQuita} quedan=${quedan.length}`
     );
 
+    // -- D3: una ausencia que pisa una cita avisa cuántas caen ----------------
+    // Una cita de Ruiz el miércoles; se carga por pantalla una ausencia ese día y se cancela el aviso.
+    await sql`INSERT INTO booking (id, organization_id, kind, status, source, contact_id, scheduled_at, duration_minutes,
+                                   profesional_id, servicio_id, sede_id)
+      VALUES (${`${cita}m`}, ${C.organizationId}, 'session', 'agendada', 'manual', ${contacto},
+              ${utcDe(FECHAS.MIE, "10:00")}::timestamp, 30, ${C.prof.ruiz}, ${C.srv.valoracion}, ${C.sedes.poblado})`;
+    const ausenciasAntes = ((await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`)).json?.ausencias ?? []).length;
+    const motivoPisa = `Pisa ${CORRIDA}`;
+    await abrirEditor(page, C.prof.ruiz);
+    await campo(page, "Fecha").fill(FECHAS.MIE);
+    await page.getByLabel("Todo el día", { exact: true }).uncheck();
+    await campo(page, "Desde").fill("09:00");
+    await campo(page, "Hasta").fill("12:00");
+    await campo(page, "Motivo").fill(motivoPisa);
+    await page.getByRole("button", { name: "Guardar ausencia", exact: true }).click();
+    const dialogoAusencia = page.getByRole("dialog", { name: "1 cita cae en esa ausencia", exact: true });
+    const avisaCuantas = await until(() => dialogoAusencia.isVisible(), 30000);
+    const nombraPaciente = avisaCuantas && (await dialogoAusencia.innerText().catch(() => "")).includes(`Paciente hor ${CORRIDA}`);
+    // Mientras se decide, nada se guardó.
+    const ausenciasConElDialogo = ((await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`)).json?.ausencias ?? []).length;
+    await capturar(page, "horario-ausencia-pisa-citas");
+    if (avisaCuantas) await dialogoAusencia.getByRole("button", { name: "Cancelar", exact: true }).click();
+    const seCerro = await until(async () => !(await dialogoAusencia.isVisible()), 15000);
+    const ausenciasDespues = ((await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`)).json?.ausencias ?? []);
+    ok(
+      "D3 una ausencia que pisa citas avisa cuántas caen",
+      avisaCuantas && nombraPaciente && seCerro && ausenciasConElDialogo === ausenciasAntes &&
+        ausenciasDespues.length === ausenciasAntes && !ausenciasDespues.some((a) => a.motivo === motivoPisa),
+      `aviso=${avisaCuantas} paciente=${nombraPaciente} cerró=${seCerro} antes=${ausenciasAntes} conDialogo=${ausenciasConElDialogo} después=${ausenciasDespues.length}`
+    );
+
     // -- D1: cabe en 390 px --------------------------------------------------
     await page.setViewportSize({ width: 390, height: 844 });
     const cabe = [];
@@ -827,8 +860,261 @@ async function seccionAgendar() {
 }
 
 // ---------------------------------------------------------------------------
+// citas
+// ---------------------------------------------------------------------------
 
-const SECCION = { ajustes: seccionAjustes, horario: seccionHorario, agendar: seccionAgendar };
+/** El nombre con que el paciente `n` aparece en las celdas (`pacienteNuevo`). */
+const nombreDe = (n) => `Paciente ${CORRIDA}-${n}`;
+
+/** Las columnas que pinta la vista Día, por su nombre accesible, en orden. */
+const columnasEnPantalla = (page) => page.locator("[data-recurso]").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
+
+/** Espera a que la vista Día por recurso haya pintado (en dev, la primera vez compila la ruta). */
+async function abrirDiaPorRecurso(page, dia) {
+  await visitar(page, `/bookings?vista=dia&fecha=${dia}`);
+  await page.locator("[data-rejilla-recursos]").waitFor({ timeout: 90000 });
+}
+
+/** ¿Está esa persona dentro de esa columna? */
+const enColumna = (page, columnaId, nombre) => page.locator(`[data-recurso="${columnaId}"]`).getByText(nombre, { exact: true }).count();
+
+async function seccionCitas() {
+  console.log("== citas ==");
+  await limpiarEstado();
+  await encenderModo();
+  const { LUN, MAR } = FECHAS;
+  const { srv, prof } = C;
+  const propietario = sesionDelPropietario();
+  const page = await propietario.newPage();
+  const rellenos = [];
+  const pacientes = [];
+
+  try {
+    // -- Los datos: ocho citas por API y una ausencia de Ruiz ---------------------
+    for (let n = 0; n < 8; n++) {
+      const p = await pacienteNuevo(n);
+      // Agendar a mano exige llevar el chat: el propietario toma cada hilo (y los suelta al final).
+      const r = await asumir(p.conversationId);
+      if (r.status >= 400) throw new Error(`no se tomó el hilo de ${p.telefono}: ${r.status}`);
+      pacientes.push(p);
+    }
+    const citas = [
+      [0, LUN, "09:00", "ruiz"],
+      [1, LUN, "09:00", "gomez"],
+      [2, LUN, "10:00", "ruiz"],
+      [3, LUN, "10:30", "gomez"],
+      [4, MAR, "09:00", "ruiz"],
+      [5, MAR, "10:00", "gomez"],
+      [6, MAR, "15:00", "ruiz"],
+      [7, MAR, "14:00", "gomez"],
+    ];
+    const deRuiz = citas.filter((c) => c[3] === "ruiz").map((c) => nombreDe(c[0]));
+    const deGomez = citas.filter((c) => c[3] === "gomez").map((c) => nombreDe(c[0]));
+    for (const [n, dia, hora, doctor] of citas) {
+      const r = await api("/api/bookings", {
+        method: "POST",
+        body: {
+          kind: "session", contactId: pacientes[n].contactId, conversationId: pacientes[n].conversationId,
+          startUtc: utcDe(dia, hora), servicioId: srv.valoracion, profesionalId: prof[doctor],
+        },
+      });
+      if (r.status !== 201) throw new Error(`no se agendó a ${nombreDe(n)} el ${dia} ${hora}: ${r.status} ${JSON.stringify(r.json?.error ?? null)}`);
+    }
+    const ausencia = await api("/api/agenda/ausencias", {
+      method: "POST",
+      body: { profesionalId: prof.ruiz, desdeUtc: utcDe(LUN, "16:00"), hastaUtc: utcDe(LUN, "18:00"), motivo: `Reunión ${CORRIDA}` },
+    });
+    if (ausencia.status !== 200) throw new Error(`no se cargó la ausencia: ${ausencia.status} ${JSON.stringify(ausencia.json?.error ?? null)}`);
+
+    // -- V1: la vista Día viene por doctor ------------------------------------
+    // Sin vista en la URL (ni una guardada), con el modo encendido Citas abre en Día.
+    await visitar(page, "/bookings");
+    const abreEnDia = await until(() => page.evaluate(() => new URLSearchParams(window.location.search).get("vista") === "dia"), 90000);
+    await abrirDiaPorRecurso(page, LUN);
+    const porDoctor = page.getByRole("button", { name: "Por doctor", exact: true });
+    const porConsultorio = page.getByRole("button", { name: "Por consultorio", exact: true });
+    const columnas = await columnasEnPantalla(page);
+    const esperadas = [DATOS.profesionales.ruiz.nombre, DATOS.profesionales.gomez.nombre, DATOS.profesionales.perez.nombre];
+    const activo = await porDoctor.getAttribute("aria-pressed");
+    const otro = await porConsultorio.getAttribute("aria-pressed");
+    await capturar(page, "citas-dia-por-doctor");
+    ok(
+      "V1 la vista Día viene por doctor",
+      abreEnDia && activo === "true" && otro === "false" && JSON.stringify(columnas) === JSON.stringify(esperadas),
+      `abreEnDia=${abreEnDia} porDoctor=${activo} porConsultorio=${otro} columnas=${JSON.stringify(columnas)}`
+    );
+
+    // -- V1: cada cita está en la columna de su doctor ----------------------------
+    const dentro = async (dia) => {
+      const lista = citas.filter((c) => c[1] === dia);
+      const vistas = [];
+      for (const [n, , , doctor] of lista) {
+        const enSu = await enColumna(page, prof[doctor], nombreDe(n));
+        const enLasOtras = (await Promise.all(Object.entries(prof).filter(([k]) => k !== doctor).map(([, id]) => enColumna(page, id, nombreDe(n)))))
+          .reduce((a, b) => a + b, 0);
+        vistas.push(`${n}:${doctor}=${enSu}/otras=${enLasOtras}`);
+      }
+      return { bien: vistas.every((v) => /=1\/otras=0$/.test(v)), vistas };
+    };
+    const lunes = await dentro(LUN);
+    await abrirDiaPorRecurso(page, MAR);
+    const martes = await dentro(MAR);
+    ok(
+      "V1 cada cita está en la columna de su doctor",
+      lunes.bien && martes.bien,
+      `lunes=${lunes.vistas.join(" ")} martes=${martes.vistas.join(" ")}`
+    );
+
+    // -- V1: la ausencia se ve como «No atiende» ------------------------------------
+    await abrirDiaPorRecurso(page, LUN);
+    const enRuiz = page.locator(`[data-recurso="${prof.ruiz}"]`).getByText("No atiende", { exact: true });
+    const veLaAusencia = await until(() => enRuiz.first().isVisible(), 30000);
+    const enLasOtras = await page.locator(`[data-recurso="${prof.gomez}"], [data-recurso="${prof.perez}"]`).getByText("No atiende", { exact: true }).count();
+    ok("V1 la ausencia se ve como No atiende", veLaAusencia && enLasOtras === 0, `ruiz=${veLaAusencia} deLosDemás=${enLasOtras}`);
+
+    // -- V1: por consultorio se ve la limpieza ------------------------------------
+    await porConsultorio.click();
+    const columnasSala = await until(async () => (await columnasEnPantalla(page)).length === 3, 15000);
+    const nombresSala = await columnasEnPantalla(page);
+    const limpiezas = await until(async () => (await page.locator("[data-limpieza]").count()) >= 1, 15000);
+    const dice = await page.locator("[data-limpieza]").first().innerText().catch(() => "");
+    const guardada = await page.evaluate(() => window.localStorage.getItem("vocero:citas:recurso"));
+    await capturar(page, "citas-dia-por-consultorio");
+    // La elección se recuerda: recargada, la vista sigue por consultorio.
+    await abrirDiaPorRecurso(page, LUN);
+    const sigue = await until(async () => (await porConsultorio.getAttribute("aria-pressed")) === "true", 15000);
+    ok(
+      "V1 por consultorio se ve la limpieza",
+      columnasSala && limpiezas && dice === "Limpieza" && guardada === "sala" && sigue &&
+        // Por sede (Laureles antes que Poblado), orden y nombre: el orden de `listarSalas`.
+        JSON.stringify(nombresSala) === JSON.stringify([DATOS.salas.l1.nombre, DATOS.salas.c1.nombre, DATOS.salas.c2.nombre]),
+      `columnas=${JSON.stringify(nombresSala)} limpiezas=${limpiezas} texto="${dice}" guardada=${guardada} sigue=${sigue}`
+    );
+    await porDoctor.click();
+    await until(async () => (await porDoctor.getAttribute("aria-pressed")) === "true", 15000);
+
+    // -- V1: con dos sedes hay selector de sede ------------------------------------
+    const sede = page.getByLabel("Sede", { exact: true });
+    const hayElSelector = await until(() => sede.isVisible(), 15000);
+    const opciones = hayElSelector ? await sede.locator("option").allInnerTexts() : [];
+    await sede.selectOption({ label: DATOS.sedes.laureles.nombre });
+    // En Laureles solo atiende Gómez (los martes y jueves).
+    const soloGomez = await until(async () => JSON.stringify(await columnasEnPantalla(page)) === JSON.stringify([DATOS.profesionales.gomez.nombre]), 15000);
+    await sede.selectOption({ label: "Todas" });
+    const todos = await until(async () => (await columnasEnPantalla(page)).length === 3, 15000);
+    ok(
+      "V1 con dos sedes hay selector de sede",
+      hayElSelector && JSON.stringify([...opciones].sort()) === JSON.stringify(["Todas", DATOS.sedes.laureles.nombre, DATOS.sedes.poblado.nombre].sort()) && soloGomez && todos,
+      `selector=${hayElSelector} opciones=${JSON.stringify(opciones)} enLaureles=${soloGomez} vueltaATodas=${todos}`
+    );
+
+    // -- V2: el filtro de doctor vale en Semana, Mes y Lista --------------------------
+    const rutas = {
+      Semana: `/bookings?vista=semana&fecha=${LUN}`,
+      Mes: `/bookings?vista=mes&fecha=${LUN}`,
+      Lista: `/bookings?vista=lista&desde=${LUN}&hasta=${MAR}`,
+    };
+    const filtrado = [];
+    for (const [vista, ruta] of Object.entries(rutas)) {
+      await visitar(page, ruta);
+      const filtro = page.getByLabel("Doctor", { exact: true });
+      await filtro.waitFor({ timeout: 90000 });
+      // Las citas del rango ya llegaron (la de Ruiz del lunes a las 09:00 está en las tres vistas).
+      // (En la Lista la celda dice el título entero, «Valoración — Paciente …»: el nombre se busca como texto contenido.)
+      await page.getByText(nombreDe(0)).first().waitFor({ timeout: 60000 });
+      const pedidas = [];
+      const alPedir = (r) => {
+        if (new URL(r.url()).pathname === "/api/bookings") pedidas.push(r.url());
+      };
+      page.on("request", alPedir);
+      await filtro.selectOption({ label: DATOS.profesionales.ruiz.nombre });
+      const sinLasDeGomez = await until(async () => {
+        const visibles = await Promise.all(deGomez.map((n) => page.getByText(n).count()));
+        return visibles.every((v) => v === 0);
+      }, 15000);
+      const conLasDeRuiz = await Promise.all(deRuiz.map((n) => page.getByText(n).count()));
+      page.off("request", alPedir);
+      filtrado.push(`${vista}: sinGómez=${sinLasDeGomez} deRuiz=${conLasDeRuiz.map((v) => (v > 0 ? 1 : 0)).join("")} pedidas=${pedidas.length}`);
+      await capturar(page, `citas-filtro-${vista.toLowerCase()}`);
+    }
+    ok(
+      "V2 el filtro de doctor vale en Semana, Mes y Lista",
+      filtrado.every((f) => f.includes("sinGómez=true") && f.includes("deRuiz=1111") && f.endsWith("pedidas=0")),
+      filtrado.join(" | ")
+    );
+
+    // -- V1: doce columnas caben sin romper la página --------------------------------
+    try {
+      for (let i = 1; i <= 9; i++) {
+        const nuevo = await api("/api/agenda/profesionales", {
+          method: "POST",
+          body: { nombre: `Dr. Relleno ${CORRIDA}-${i}`, especialidadIds: [C.esp.general], orden: 10 + i },
+        });
+        if (nuevo.status !== 201) throw new Error(`no se creó el doctor de relleno ${i}: ${nuevo.status}`);
+        rellenos.push(nuevo.json.profesional.id);
+        const franjas = await api(`/api/agenda/profesionales/${nuevo.json.profesional.id}/franjas`, {
+          method: "PUT",
+          body: { franjas: [{ dia: "mon", inicio: "08:00", fin: "12:00", sedeId: C.sedes.poblado, servicioIds: null }] },
+        });
+        if (franjas.status !== 200) throw new Error(`no se cargó el horario del relleno ${i}: ${franjas.status}`);
+      }
+      await abrirDiaPorRecurso(page, LUN);
+      const doce = await until(async () => (await columnasEnPantalla(page)).length === 12, 30000);
+      const cabePagina = await ancho(page);
+      // La rejilla hace scroll propio, con la columna de horas fija.
+      const conScroll = await page.locator("[data-rejilla-recursos]").evaluate((el) => el.scrollWidth > el.clientWidth);
+      await capturar(page, "citas-doce-columnas");
+      ok("V1 doce columnas caben sin romper la página", doce && cabePagina && conScroll, `columnas=${doce} páginaCabe=${cabePagina} rejillaConScroll=${conScroll}`);
+    } finally {
+      for (const id of rellenos) await api(`/api/agenda/profesionales/${id}`, { method: "PATCH", body: { activo: false, confirmarConCitas: true } });
+    }
+
+    // -- V1: Citas cabe en 390 px ----------------------------------------------------
+    await page.setViewportSize({ width: 390, height: 844 });
+    const cabe = [];
+    await abrirDiaPorRecurso(page, LUN);
+    cabe.push(`dia=${await ancho(page)}`);
+    await visitar(page, `/bookings?vista=semana&fecha=${LUN}`);
+    await page.getByLabel("Doctor", { exact: true }).waitFor({ timeout: 90000 });
+    cabe.push(`semana=${await ancho(page)}`);
+    await capturar(page, "citas-390");
+    ok("V1 Citas cabe en 390 px", cabe.every((x) => x.endsWith("true")), cabe.join(" "));
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // -- R3: con el interruptor apagado, Citas es la de siempre ------------------------
+    try {
+      const apagar = await ajustarCalendario({ agendarPorProfesional: false });
+      if (apagar.status !== 200) throw new Error(`no se apagó Agendar por doctor: ${apagar.status}`);
+      const siempre = [];
+      for (const ruta of [`/bookings?vista=dia&fecha=${LUN}`, `/bookings?vista=semana&fecha=${LUN}`, `/bookings?vista=lista&desde=${LUN}&hasta=${MAR}`]) {
+        await visitar(page, ruta);
+        // Las citas del rango ya llegaron: sin selector que valga, lo que se ve es lo de hoy.
+        await page.getByText(nombreDe(0)).first().waitFor({ timeout: 90000 });
+        const nuevos = await page.getByRole("button", { name: /^Por (doctor|consultorio)$/ }).count()
+          + (await page.getByLabel("Sede", { exact: true }).count())
+          + (await page.getByLabel("Doctor", { exact: true }).count())
+          + (await page.locator("[data-rejilla-recursos]").count());
+        siempre.push(`${ruta.split("&")[0].split("=")[1]}: nuevos=${nuevos}`);
+      }
+      ok(
+        "R3 con el interruptor apagado Citas es la de siempre", // [ya pasa]
+        siempre.every((x) => x.endsWith("nuevos=0")),
+        siempre.join(" | ")
+      );
+    } finally {
+      await encenderModo();
+    }
+  } finally {
+    for (const id of rellenos) await api(`/api/agenda/profesionales/${id}`, { method: "PATCH", body: { activo: false, confirmarConCitas: true } });
+    for (const p of pacientes) await soltarHilo(p.conversationId);
+    await limpiarEstado();
+    await page.close();
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+const SECCION = { ajustes: seccionAjustes, horario: seccionHorario, agendar: seccionAgendar, citas: seccionCitas };
 
 async function main() {
   await guardias({ profesionales: true });
