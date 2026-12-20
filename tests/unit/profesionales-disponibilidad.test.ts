@@ -17,12 +17,18 @@ const h = vi.hoisted(() => ({
   carga: null as unknown,
   llamadasCarga: [] as Record<string, unknown>[],
   sedeDeCita: "sd_poblado" as string | null,
+  /** true ⇒ la carga simulada honra la ventana pedida (como la verdadera) en vez de la fija de `cargada()`. */
+  ventanaReal: false,
   llamadasSede: [] as Record<string, unknown>[],
 }));
 
 vi.mock("@/server/agenda/profesionales/carga", () => ({
   cargarEntrada: async (_org: string, opts: Record<string, unknown>) => {
     h.llamadasCarga.push(opts);
+    const cargada = h.carga as { entrada: Record<string, unknown> } | null;
+    if (h.ventanaReal && cargada) {
+      return { ...cargada, entrada: { ...cargada.entrada, desdeISO: opts.fromISO, hastaISO: opts.toISO } };
+    }
     return h.carga;
   },
 }));
@@ -105,6 +111,7 @@ beforeEach(() => {
   h.llamadasCarga.length = 0;
   h.llamadasSede.length = 0;
   h.sedeDeCita = POBLADO;
+  h.ventanaReal = false;
 });
 
 describe("huecosProfesional", () => {
@@ -333,5 +340,101 @@ describe("buscarHueco", () => {
   it("no escribe nada en la base", async () => {
     await buscarHueco("org_1", cuando, consulta({ contactId: "ct_1" }));
     expect(falsa.escrituras).toEqual([]);
+  });
+});
+
+/* ───── Toda hora que se ofrece se puede confirmar (O1, A3) ───── */
+
+describe("la sede al confirmar: lo ofrecido es confirmable", () => {
+  /** Ruiz atiende el lunes en Laureles y el martes en Poblado (el montaje del revisor). */
+  const ruizEnDosSedes = () =>
+    cargada({
+      profesionales: [{ id: "pr_ruiz", nombre: "Dra. Ruiz", orden: 1, especialidadIds: ["es_diseno"] }],
+      franjas: [franja("pr_ruiz", LAURELES, "mon", "09:00", "12:00"), franja("pr_ruiz", POBLADO, "tue", "09:00", "12:00")],
+    });
+
+  beforeEach(() => {
+    h.ventanaReal = true;
+  });
+
+  it("075 O1 una hora ofrecida en otra sede se puede confirmar", async () => {
+    h.carga = ruizEnDosSedes();
+    h.sedeDeCita = POBLADO; // la sede del contacto
+    const ofrecidas = await huecosProfesional("org_1", consulta({ contactId: "ct_1", fromISO: LUNES, toISO: LUNES }));
+    // El lunes Ruiz solo atiende en Laureles: se ofrece Laureles aunque el contacto sea de Poblado.
+    expect(ofrecidas.huecos.length).toBeGreaterThan(0);
+    expect(new Set(ofrecidas.huecos.map((x) => x.sede.id))).toEqual(new Set([LAURELES]));
+
+    for (const oferta of ofrecidas.huecos) {
+      // Al confirmar se mira ±1 día (y el martes sí hay horas en Poblado): no puede descartar lo ofrecido.
+      const confirmada = await buscarHueco("org_1", oferta.startUtc, consulta({ contactId: "ct_1", fromISO: undefined, toISO: undefined }));
+      expect(confirmada, oferta.label).not.toBeNull();
+      expect(confirmada).toMatchObject({ startUtc: oferta.startUtc, sede: { id: LAURELES }, profesional: { id: "pr_ruiz" }, salaId: oferta.salaId });
+    }
+  });
+
+  it("075 O1 toda hora que devuelve huecosProfesional es confirmable con los mismos criterios, sea cual sea la ventana", async () => {
+    const montajes = [ruizEnDosSedes(), cargada()];
+    const ventanas: [string, string][] = [[LUNES, LUNES], [MARTES, MARTES], [LUNES, MARTES]];
+    let comprobadas = 0;
+    for (const montaje of montajes) {
+      for (const sedeDelHilo of [POBLADO, LAURELES, null]) {
+        for (const profesionalId of [undefined, "pr_ruiz", "pr_gomez"]) {
+          for (const [fromISO, toISO] of ventanas) {
+            h.carga = montaje;
+            h.sedeDeCita = sedeDelHilo;
+            const criterios = consulta({ contactId: "ct_1", profesionalId, cualquierProfesional: true });
+            const ofrecidas = await huecosProfesional("org_1", { ...criterios, fromISO, toISO });
+            for (const oferta of ofrecidas.huecos) {
+              const confirmada = await buscarHueco("org_1", oferta.startUtc, criterios);
+              expect(confirmada, `${oferta.label} sede=${oferta.sede.nombre} hilo=${sedeDelHilo} pedido=${profesionalId} ${fromISO}..${toISO}`).not.toBeNull();
+              // Y es la misma hora, con el mismo doctor, sala y sede que se enseñaron.
+              expect(confirmada).toMatchObject({
+                startUtc: oferta.startUtc, profesional: oferta.profesional, sede: oferta.sede, salaId: oferta.salaId,
+              });
+              comprobadas++;
+            }
+          }
+        }
+      }
+    }
+    expect(comprobadas).toBeGreaterThan(50);
+  });
+
+  it("075 O1 al confirmar, si la hora existe en dos sedes gana la preferida", async () => {
+    // A las 10:00 del lunes: Ruiz en Poblado y Gómez en Laureles, los dos hacen Diseño de sonrisa.
+    h.carga = cargada({
+      franjas: [franja("pr_ruiz", POBLADO, "mon", "09:00", "12:00"), franja("pr_gomez", LAURELES, "mon", "09:00", "12:00")],
+    });
+    const diez = en("10:00").toISOString();
+    h.sedeDeCita = LAURELES;
+    expect(await buscarHueco("org_1", diez, consulta({ contactId: "ct_1" }))).toMatchObject({
+      sede: { id: LAURELES }, profesional: { id: "pr_gomez" }, salaId: "sa_l1",
+    });
+    h.sedeDeCita = POBLADO;
+    expect(await buscarHueco("org_1", diez, consulta({ contactId: "ct_1" }))).toMatchObject({
+      sede: { id: POBLADO }, profesional: { id: "pr_ruiz" }, salaId: "sa_c1",
+    });
+    // Una sede elegida a mano pesa igual que la del hilo.
+    h.sedeDeCita = LAURELES;
+    expect(await buscarHueco("org_1", diez, consulta({ sedeId: LAURELES }))).toMatchObject({ sede: { id: LAURELES } });
+  });
+
+  it("075 A3 mover conserva la sede cuando puede", async () => {
+    // Ruiz atiende el lunes en Poblado por la mañana y en Laureles por la tarde.
+    h.carga = cargada({
+      profesionales: [{ id: "pr_ruiz", nombre: "Dra. Ruiz", orden: 1, especialidadIds: ["es_diseno"] }],
+      franjas: [franja("pr_ruiz", POBLADO, "mon", "09:00", "12:00"), franja("pr_ruiz", LAURELES, "mon", "14:00", "17:00")],
+    });
+    // Mover la cita (que está en Poblado): lo que `rescheduleBooking` pide a `resolverRecursos`.
+    const mover = (hhmm: string) =>
+      buscarHueco("org_1", en(hhmm).toISOString(), consulta({
+        sedeId: POBLADO, profesionalId: "pr_ruiz", cualquierProfesional: true, excludeBookingId: "bk_1", duracionMinutos: 60, fromISO: undefined, toISO: undefined,
+      }));
+    // A una hora en que sigue atendiendo en Poblado, se queda en Poblado.
+    expect(await mover("10:00")).toMatchObject({ sede: { id: POBLADO }, profesional: { id: "pr_ruiz" }, salaId: "sa_c1" });
+    // A una hora en que solo atiende en Laureles, cambia de sede y la respuesta trae el lugar nuevo.
+    const cambiada = await mover("15:00");
+    expect(cambiada).toMatchObject({ sede: { id: LAURELES, nombre: "Laureles" }, profesional: { id: "pr_ruiz" }, salaId: "sa_l1" });
   });
 });

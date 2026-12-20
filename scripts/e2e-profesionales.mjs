@@ -1254,6 +1254,33 @@ async function seccionAgendar() {
         nueva.status === 201 && Boolean(filaNueva?.profesional_id),
       `antes=${deAntes ? visto(deAntes) : "—"} fila=${JSON.stringify(filaDeAntes)} ofrecida=${JSON.stringify(ofrecidaA)} nueva=${visto(nueva)} filaNueva=${JSON.stringify(filaNueva)}`
     );
+
+    // -- Toda hora que se ofrece se puede confirmar, también en otra sede (O1) --
+    // La Dra. Pérez atiende el lunes en Laureles y el martes en Poblado; la paciente
+    // es de Poblado. Se pide solo el lunes: se ofrece Laureles. Al confirmar se mira
+    // un día antes y uno después (y el martes sí hay horas en Poblado): no debe
+    // descartar la hora ofrecida.
+    try {
+      const puesta = await api(`/api/agenda/profesionales/${prof.perez}/franjas`, {
+        method: "PUT",
+        body: { franjas: [franja("mon", "09:00", "12:00", C.sedes.laureles), franja("tue", "09:00", "12:00", C.sedes.poblado)] },
+      });
+      if (puesta.status !== 200) throw new Error(`no se dejó el horario de la Dra. Pérez: ${visto(puesta)}`);
+      const delLunes = await horas(`${unDia(LUN)}&servicioId=${srv.ortodoncia}&contactId=${paciente.contactId}`);
+      const ofrecida = delLunes.slots[0];
+      const enLaureles = delLunes.slots.length > 0 && delLunes.slots.every((h) => h.sede?.id === C.sedes.laureles);
+      const reservada = ofrecida
+        ? await agendarComo(operador.sesion, paciente, ofrecida.startUtc, { servicioId: srv.ortodoncia })
+        : null;
+      const filaReservada = reservada?.json?.booking?.id ? await citaGuardada(reservada.json.booking.id) : null;
+      ok(
+        "O1 una hora ofrecida en otra sede se confirma",
+        enLaureles && reservada?.status === 201 && filaReservada?.sede_id === C.sedes.laureles && reservada.json?.lugar?.name === "Laureles",
+        `${delLunes.slots.length} horas en ${JSON.stringify([...new Set(delLunes.slots.map((h) => h.sede?.nombre))])}; reservar ${reservada ? visto(reservada) : "—"} fila=${JSON.stringify(filaReservada)}`
+      );
+    } finally {
+      await prepararHorarios();
+    }
   } finally {
     // La cita que se marcó «Asistió» sigue ocupando su hora (solo se cancelan las agendadas): se borra para poder repetir.
     await sql`DELETE FROM booking WHERE organization_id = ${C.organizationId} AND contact_id IN (${paciente.contactId}, ${otro.contactId})`;

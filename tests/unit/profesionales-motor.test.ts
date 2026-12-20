@@ -559,6 +559,32 @@ describe("calcularHuecos — la regla O1: la sede", () => {
     expect(huecos.every((h) => Date.parse(h.startUtc) < ms("00:00", MARTES))).toBe(true);
   });
 
+  it("075 O1 con la sede por hora, la preferida solo desempata y no descarta horas de otra sede", () => {
+    // Gómez: lunes en Poblado, martes en Laureles. La ventana es lunes y martes; la preferida, Poblado.
+    const ventana = { ...soloGomez, servicio: diseno, desdeISO: LUNES, hastaISO: MARTES, sedePreferidaId: POBLADO };
+    // Al ofrecer (sobre la ventana) el martes en Laureles se descarta…
+    const ofrecidas = calcularHuecos(entrada(ventana));
+    expect(new Set(ofrecidas.map((h) => h.sedeId))).toEqual(new Set([POBLADO]));
+    // …al confirmar, hora por hora, el martes sigue siendo confirmable en Laureles.
+    const confirmables = calcularHuecos(entrada({ ...ventana, sedePreferidaPorHora: true }));
+    expect(new Set(confirmables.map((h) => h.sedeId))).toEqual(new Set([POBLADO, LAURELES]));
+    for (const h of confirmables) {
+      expect(h.sedeId).toBe(Date.parse(h.startUtc) < ms("00:00", MARTES) ? POBLADO : LAURELES);
+    }
+    // Las horas que sí se ofrecieron son las mismas, con el mismo doctor y consultorio.
+    for (const oferta of ofrecidas) expect(confirmables).toContainEqual(oferta);
+  });
+
+  it("075 O1 con la sede por hora, si dos sedes tienen hueco a la misma hora gana la preferida", () => {
+    // Martes a las 10:00: Ruiz en Poblado y Gómez en Laureles (Diseño de sonrisa).
+    const martes = { servicio: diseno, desdeISO: MARTES, hastaISO: MARTES, sedePreferidaPorHora: true };
+    for (const [preferida, esperado] of [[POBLADO, RUIZ], [LAURELES, GOMEZ]] as const) {
+      const huecos = calcularHuecos(entrada({ ...martes, sedePreferidaId: preferida }));
+      const a = huecos.find((h) => horas([h])[0] === "10:00");
+      expect(a, preferida).toMatchObject({ sedeId: preferida, profesionalId: esperado });
+    }
+  });
+
   it("un doctor en dos sedes en días distintos se ofrece solo en la sede de ese día", () => {
     const lunes = calcularHuecos(entrada({ ...soloGomez, servicio: diseno }));
     const martesGomez = calcularHuecos(entrada({ ...soloGomez, servicio: diseno, ...martes }));

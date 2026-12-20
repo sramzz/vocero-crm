@@ -64,6 +64,11 @@ export type ConsultaProfesional = {
   fromISO?: string; toISO?: string;
   excludeBookingId?: string;
   duracionMinutos?: number;
+  /**
+   * Es la consulta de quien CONFIRMA un instante (`buscarHueco`): la sede
+   * preferida se decide hora por hora y nunca descarta una hora (O1).
+   */
+  confirmando?: boolean;
   now?: Date; settings?: CalendarSettings;
 };
 
@@ -125,6 +130,7 @@ export async function huecosProfesional(organizationId: string, c: ConsultaProfe
     motivoPreferido: preferido.motivo,
     soloPreferido: preferido.solo,
     sedePreferidaId,
+    sedePreferidaPorHora: c.confirmando === true,
     duracionMinutos: c.duracionMinutos,
   });
 
@@ -153,6 +159,11 @@ export async function huecosProfesional(organizationId: string, c: ConsultaProfe
  *
  * Con `profesionalId` se pide `cualquierProfesional: true`, para que el filtro
  * «solo el habitual» no esconda al pedido.
+ *
+ * Propiedad (O1): toda hora que `huecosProfesional` devuelve para una consulta
+ * es confirmable aquí con los mismos criterios, sea cual sea la ventana con
+ * que se pidió. La sede preferida solo desempata entre sedes con hueco a esa
+ * hora; no descarta ninguna (por eso `confirmando`).
  */
 export async function buscarHueco(organizationId: string, whenISO: string, c: ConsultaProfesional): Promise<HuecoProfesional | null> {
   const objetivo = Date.parse(whenISO);
@@ -169,6 +180,7 @@ export async function buscarHueco(organizationId: string, whenISO: string, c: Co
     fromISO: addDaysISO(dia, -1),
     toISO: addDaysISO(dia, 1),
     cualquierProfesional: c.profesionalId ? true : c.cualquierProfesional,
+    confirmando: true,
   });
   return huecos.find((h) =>
     Date.parse(h.startUtc) === objetivo && (!c.profesionalId || h.profesional.id === c.profesionalId)

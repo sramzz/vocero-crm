@@ -61,6 +61,13 @@ export type EntradaMotor = {
   /** true ⇒ solo se devuelven horas del preferido. */
   soloPreferido: boolean;
   sedePreferidaId: string | null;
+  /**
+   * La sede preferida se decide por HORA y no sobre la ventana. Es lo que usa
+   * quien CONFIRMA un instante exacto: ahí la preferencia solo desempata entre
+   * sedes que tienen hueco a esa hora y nunca descarta una hora que otra
+   * consulta, con otra ventana, sí ofreció (O1).
+   */
+  sedePreferidaPorHora?: boolean;
   /** Duración a usar en vez de la del servicio (al mover una cita ya creada). */
   duracionMinutos?: number;
 };
@@ -235,8 +242,9 @@ type Candidato = {
  * inicio alineado de cada tramo que no choque con el aviso mínimo, con las
  * citas o ausencias del profesional ni con un cierre general, y para el que
  * haya sala libre en la sede del tramo; 4. «solo el preferido»; 5. la sede
- * preferida (si no tiene ninguna hora, vale cualquiera); 6. un profesional por
- * hora; 7. salida ordenada por inicio.
+ * preferida (si no tiene ninguna hora, vale cualquiera; al confirmar, se
+ * decide hora por hora); 6. un profesional por hora; 7. salida ordenada por
+ * inicio.
  *
  * Con citas pegadas del mismo doctor no se exige hueco entre ellas: la
  * limpieza retiene la sala, no al doctor (M3).
@@ -301,9 +309,17 @@ export function calcularHuecos(e: EntradaMotor): HuecoMotor[] {
   }
 
   // 5. Sede preferida (regla O1): si no queda ninguna hora allí, valen todas.
+  //    Al ofrecer se decide sobre toda la ventana; al confirmar un instante
+  //    (`sedePreferidaPorHora`), hora por hora: gana la preferida donde tiene
+  //    hueco y en las demás horas vale cualquier sede.
   if (e.sedePreferidaId !== null) {
-    const deLaSede = candidatos.filter((c) => c.sedeId === e.sedePreferidaId);
-    if (deLaSede.length > 0) candidatos = deLaSede;
+    if (e.sedePreferidaPorHora) {
+      const conPreferida = new Set(candidatos.filter((c) => c.sedeId === e.sedePreferidaId).map((c) => c.t));
+      candidatos = candidatos.filter((c) => !conPreferida.has(c.t) || c.sedeId === e.sedePreferidaId);
+    } else {
+      const deLaSede = candidatos.filter((c) => c.sedeId === e.sedePreferidaId);
+      if (deLaSede.length > 0) candidatos = deLaSede;
+    }
   }
 
   // 6. Un profesional por hora.
