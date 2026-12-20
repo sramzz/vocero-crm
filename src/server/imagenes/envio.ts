@@ -191,13 +191,19 @@ export async function enviarImagenesPorElCerebro(input: {
           })
         ));
       }
-      await db.insert(schema.imagenEnvio).values({
-        id: newId("imagenEnvio"),
-        organizationId,
-        conversationId,
-        imagenId: imagen.id,
-        messageId,
-      });
+      // La imagen ya salió: si no se puede anotar, no se le dice al cerebro que falló (reintentaría y la
+      // mandaría otra vez). Se registra con su causa y se cuenta como enviada.
+      try {
+        await db.insert(schema.imagenEnvio).values({
+          id: newId("imagenEnvio"),
+          organizationId,
+          conversationId,
+          imagenId: imagen.id,
+          messageId,
+        });
+      } catch (errAnotar) {
+        console.error("[076] la imagen salió pero no se pudo anotar el envío", imagen.id, messageId, errAnotar);
+      }
       enviadas.push({ imagenId: imagen.id, messageId, pie: imagen.pie });
     } catch (err) {
       if (err instanceof SendError) {

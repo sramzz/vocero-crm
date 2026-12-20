@@ -314,6 +314,22 @@ describe("076 envío del cerebro: cuando algo falla", () => {
     expect(enviosAnotados()).toHaveLength(0);
   });
 
+  it("076 envío: salió pero falla anotarla → 200 con la imagen y el error registrado", async () => {
+    preparar();
+    const causa = new Error("conexión con la base perdida");
+    h.fallaEscritura = { op: "insert", error: causa };
+    const res = await llamar(1);
+    expect(res).toEqual({
+      ok: true,
+      enviadas: [{ imagenId: "img_1", messageId: "msg_1", pie: "Caso 1" }],
+      fallidas: 0,
+      restantes: 2,
+      motivo: null,
+    });
+    expect(h2.send).toHaveBeenCalledTimes(1);
+    expect(errores).toHaveBeenCalledWith("[076] la imagen salió pero no se pudo anotar el envío", "img_1", "msg_1", causa);
+  });
+
   it("076 envío: falla el almacenamiento al leer la única elegida → el error sube y nada se anota", async () => {
     preparar();
     const causa = new Error("EACCES: permission denied");
