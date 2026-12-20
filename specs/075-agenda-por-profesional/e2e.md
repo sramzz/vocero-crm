@@ -32,9 +32,16 @@ plantillas del wa-mock, citas de Laboratorio por SQL).
 3. **No asume el estado inicial.** Cada guion corre **dos veces seguidas sobre
    la misma base** y las dos salen verdes. Para eso:
    - todo lo que crea lleva nombres fijos y se busca antes de crear (catálogo)
-     **o** lleva el sufijo de la corrida (`CORRIDA = Date.now() % 1e6`):
-     teléfonos de pacientes, nombres de plantillas, nombres de doctores de
-     relleno;
+     **o** lleva el sufijo de la corrida (`CORRIDA = String(Date.now() % 1e6).padStart(6, "0")`,
+     siempre 6 cifras): teléfonos de pacientes, nombres de plantillas,
+     nombres de doctores de relleno, y el correo de una cuenta que la
+     corrida da de baja (una cuenta retirada no se puede volver a crear ni
+     entra);
+   - cada guion (salvo el de la migración y el de la bandera apagada)
+     llama **una vez**, antes de su primera sección, a `prepararBase()` y
+     `prepararCatalogo()`, y crea con `cuentaDeEquipo` las cuentas que usa:
+     las `Q` lo corren sobre una base recién creada (`scratch/base-075.sh`),
+     sin propietario ni WhatsApp;
    - cada sección empieza con `limpiarEstado()` (§ 3) y nunca cuenta
      absolutos de tablas que crecen: compara **antes y después**;
    - lo que una sección cambia del catálogo (desactivar una sala, cambiar la
@@ -97,7 +104,7 @@ Sin dependencias. La zona es `America/Bogota`, que no tiene horario de verano
 | `utcDe(diaISO, "HH:mm")` | instante UTC de esa hora de pared en Bogotá, ISO | `("2026-12-21", "08:00")` → `"2026-12-21T13:00:00.000Z"`; `("2026-12-21", "20:00")` → `"2026-12-22T01:00:00.000Z"` |
 | `horaDe(iso)` | `"HH:mm"` en Bogotá | `"2026-12-21T13:00:00.000Z"` → `"08:00"` |
 | `diaDe(iso)` | `YYYY-MM-DD` en Bogotá | `"2026-12-22T04:30:00.000Z"` → `"2026-12-21"` |
-| `semana(ahora)` | `{ LUN, MAR, MIE, JUE, VIE, SAB }` con `LUN = proximoDia("mon")` | ahora `2026-12-23T15:00Z` → `LUN "2026-12-28"`, `SAB "2027-01-02"` |
+| `semana(ahora)` | `{ LUN, MAR, MIE, JUE, VIE, SAB }` con `LUN = proximoDia("mon")` y los demás `sumarDias(LUN, 1…5)` (la misma semana, aunque el sábado de esta semana aún no haya pasado) | ahora `2026-12-23T15:00Z` → `LUN "2026-12-28"`, `SAB "2027-01-02"` |
 
 Comprobado a mano: el 2026-12-20 es domingo, el 21 lunes, el 22 martes y el 28
 lunes.
@@ -112,18 +119,18 @@ Exporta, copiando la forma de los guiones citados:
 | `ok`, `until`, `sleep`, `resumen()` | `e2e-panel-contacto.mjs` | regla 2 |
 | `omitir(etiqueta)` | — | imprime `  SKIP  <etiqueta>` y no cuenta; solo para filas que esperan una tarea posterior (la Q final no admite ninguno) |
 | `secciones(nombres)` | — | regla 12 |
-| `CORRIDA` | `e2e-recordatorios.mjs` | `Date.now() % 1e6` |
+| `CORRIDA` | `e2e-recordatorios.mjs` (allí sin `% 1e6`) | `String(Date.now() % 1e6).padStart(6, "0")`: siempre 6 cifras |
 | `navegador()` | `e2e-panel-contacto.mjs` | `chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE \|\| undefined })` |
 | `nuevaSesion(red, { email, password, nombre })` | `nuevaSesion` de `e2e-recordatorios.mjs` | contexto 1440×900, `es-CO`, `x-forwarded-for: 10.${red}.x.y` distinto por sesión (el límite de inicios de sesión es 10 cada 10 min por IP); entra con `/api/auth/sign-in/email` y, si falla, se registra |
 | `api(path, opts, sesion)` | `api` de `e2e-recordatorios.mjs` | `ctx.request.fetch`, `failOnStatusCode: false`, `timeout: 60000`, cabecera `origin`; devuelve `{ status, json }` |
-| `cerebro(path, opts)` | `e2e-calendario.mjs` | igual que `api` sin sesión y con `x-api-key: BOT_API_KEY` |
+| `cerebro(path, opts)` | `cerebro` de `e2e-recordatorios.mjs` | igual que `api` sin sesión y con `x-api-key: BOT_API_KEY` |
 | `sql` | `e2e-recordatorios.mjs` | `postgres(DATABASE_URL, { max: 1, onnotice: () => {}, connection: { TimeZone: "UTC" } })` |
 | `elegir(lista, nombre)` | — | el elemento con ese `nombre` o falla con «no está <nombre>» |
 | `pacienteNuevo(n)` | `pacienteNuevo` de `e2e-recordatorios.mjs` | mensaje entrante desde `57300${CORRIDA}${n}` (12 dígitos) por `POST /api/dev/wa-mock/inbound`; espera la conversación; devuelve `{ contactId, conversationId, telefono }` |
-| `asumir(cv, sesion)` | `asumir` de `e2e-panel-contacto.mjs` | toma el chat (reintenta 8 veces ante `409`) |
+| `asumir(cv, sesion)` | `asumir` de `e2e-calendario.mjs` | toma el chat (reintenta 8 veces ante `409`) |
 | `crearPlantilla(nombre, cuerpo)`, `aprobar(nombre)` | `crearPlantilla` y `resolverPlantilla` de `e2e-recordatorios.mjs` | plantilla con `name` + `_${CORRIDA}`; aprobada por `POST /api/dev/wa-mock/template-status` con un `reason` distinto cada vez |
 | `outbox()` | `e2e-recordatorios.mjs` | `GET /api/dev/wa-mock/outbox` → los envíos |
-| `cuentaDeEquipo(email, rol, sedeIds)` | `crearOperador` de `e2e-recordatorios.mjs` | `POST /api/settings/team`; si ya existe (`409`), solo inicia sesión. Devuelve `{ sesion, memberId }` |
+| `cuentaDeEquipo(email, rol, sedeIds)` | `crearOperador` de `e2e-recordatorios.mjs` | `POST /api/settings/team`; si ya existe (`409`), solo inicia sesión. El `POST` responde `{ ok: true }`: el `memberId` sale de `GET /api/settings/team` (`members`, por `email`), como en `crearOperador`. Devuelve `{ sesion, memberId }` |
 | `prepararBase()` · `prepararCatalogo()` · `prepararHorarios()` · `encenderModo()` · `limpiarEstado()` | — | § 3 |
 | `C` | — | los ids que dejan los `preparar*`: `C.sedes.poblado`, `C.prof.ruiz`, `C.srv.valoracion`, `C.salas.c1`… |
 
@@ -172,7 +179,7 @@ Datos de antes: `organization` `org_m`; un `contact`; tres `booking`
 | `R2 btree_gist está instalada` | `pg_extension` | 1 fila |
 | `R2 existen las dos restricciones de cruce` | `pg_constraint` con `conname like 'booking_%_sin_cruce_ex'` | `booking_profesional_sin_cruce_ex`, `booking_sala_sin_cruce_ex` |
 | `R3 dos citas agendadas sin profesional a la misma hora chocan (23505)` `[ya pasa]` | dos `insert` | la segunda lanza con `code === "23505"` |
-| `M5 el mismo profesional 10:00–11:00 y 10:30 choca (23P01)` | `profesional` + dos `booking` suyas | la segunda lanza `23P01` |
+| `M5 el mismo profesional 10:00–11:00 y 10:30 choca (23P01)` | `profesional` + dos `booking` suyas, sin sala (las de `M3` van sin profesional: así cada grupo prueba una sola restricción) | la segunda lanza `23P01` |
 | `M5 el mismo profesional a las 11:00 entra` | otra `booking` 11:00 | entra |
 | `M3 la sala con 10 min de limpieza rechaza las 11:00 (23P01)` | `sala`; cita 10:00, 60 min, `limpieza_minutos = 10`; otra 11:00 en esa sala | `23P01` |
 | `M3 la misma sala a las 11:10 entra` | otra a las 11:10 | entra |
@@ -193,7 +200,7 @@ Secciones, en este orden: `catalogo`, `horario`, `modo`, `motor`, `carrera`,
 | Etiqueta | Cómo | Esperado |
 |---|---|---|
 | `C1 especialidades: crear la misma dos veces da 409 duplicada` | `POST /api/agenda/especialidades { nombre: "Endodoncia" }` | `409`, `error.code === "duplicada"` |
-| `C1 la Dra. Ruiz tiene sus dos especialidades y no tiene cuenta` | `GET /api/agenda/profesionales` | Ruiz con «Odontología general» y «Diseño de sonrisa», `memberId: null` |
+| `C1 la Dra. Ruiz tiene sus dos especialidades y no tiene cuenta` | `GET /api/agenda/profesionales` | Ruiz con «Odontología general» y «Diseño de sonrisa», `cuenta === null` |
 | `C1 los profesionales salen en el orden de la clínica` | mismo `GET` | Ruiz, Gómez, Pérez |
 | `C2 el Consultorio 1 usa la limpieza de la clínica` | `GET /api/agenda/salas` | `limpiezaMinutos: null` y `limpiezaPorDefecto: 10` |
 | `C2 el L1 tiene su equipamiento y 5 min propios` | mismo `GET` | `equipamiento` incluye «Rayos X panorámico»; `limpiezaMinutos: 5` |
@@ -246,9 +253,9 @@ En el `finally`: borra `org_otra_…` y sus filas.
 | Etiqueta | Cómo | Esperado |
 |---|---|---|
 | `R4 con todo cargado no falta nada para encender` | `GET /api/calendar/settings` | `profesionales.requisitos` vacío |
-| `R4 sin doctores con horario dice qué falta` | desactiva a los tres con `confirmarConCitas: true`, pide el `GET` y, en el `finally`, los reactiva | `requisitos` no vacío y menciona la palabra del vocabulario |
+| `R4 sin doctores con horario dice qué falta` | desactiva a los tres con `confirmarConCitas: true`, pide el `GET` y, en el `finally`, los reactiva | `requisitos` incluye «Falta un profesional activo con horario.» (texto neutro, [plan § 4](plan.md)) |
 | `R4 encender sin requisitos responde 422` | con los tres inactivos, `PUT { agendarPorProfesional: true }` | `422 invalid_body` |
-| `M4 el paso baja hasta 5` | `PUT { slotMinutes: 5 }` y vuelta a 30 | `200`; con 4 → `422` |
+| `M4 el paso baja hasta 5` | `PUT { slotMinutes: 5 }`, después `{ slotMinutes: 4 }`, y vuelta a 30 | `200` y `settings.slotMinutes === 5` las dos veces (un valor fuera de rango se recorta, no se rechaza: `clampInt` de `src/server/agenda/settings.ts`) |
 | `C3 el servicio por defecto no se desactiva` | `PATCH` Valoración `{ activo: false }` | `409 es_predeterminado` |
 | `R4 el modo enciende` | `encenderModo()` y `GET` | `settings.agendarPorProfesional === true` |
 
@@ -306,7 +313,7 @@ lleva su chat (`asumir`).
 |---|---|---|
 | `A1 la cita guarda tipo, doctor, sala, sede y duración` | `POST /api/bookings` como operador, Diseño de sonrisa, primer slot de `horas` | `201`; en la base `profesional_id`, `sala_id`, `servicio_id`, `sede_id` no nulos, `duration_minutes = 60`, `limpieza_minutos = 10` |
 | `A1 la respuesta trae agenda, servicio y lugar` | mismo | `agenda.name`, `servicio.name`, `lugar.address` |
-| `M1 pedir un doctor que no hace el tratamiento no agenda` | `POST` con `profesionalId: Ruiz` y Endodoncia | no es `201` (el contrato § 3.2 no fija el código) y no hay fila nueva |
+| `M1 pedir un doctor que no hace el tratamiento no agenda` | `POST` con `profesionalId: Ruiz` y Endodoncia | `422 invalid_body` ([contrato § 3.2](contracts/agenda-profesionales.md#32-post-apibookings)) y no hay fila nueva |
 | `A3 mover ofrece primero al mismo doctor` | `horas(excludeBookingId=X&profesionalId=Ruiz&servicioId=…)` | todos de Ruiz; duración la de la cita |
 | `A3 mover conserva doctor, tipo y duración` | `PATCH /api/bookings/{X} { action: "reschedule", startUtc }` | `200`; mismo `profesional_id`, `servicio_id`, `duration_minutes` |
 | `A5 marcar Asistió deja al doctor como habitual` | otra cita de Ruiz; `PATCH { action: "status", status: "realizada" }` | `contact.profesional_habitual_id = Ruiz` |
@@ -398,7 +405,10 @@ Todas: `limpiarEstado()`, `encenderModo()`.
 
 **`solicitud`** — cuenta `ruiz` (`cuentaDeEquipo` con rol `profesional` y
 `PATCH` de Ruiz con `memberId`). Gómez atiende los lunes 08:00–13:00 en
-Poblado.
+Poblado. Los avisos «crm» de esta sección (`S4`) necesitan las tres
+plantillas de aviso aprobadas y asignadas: la sección las asigna al
+empezar, igual que `S6 con la plantilla aprobada…` de `avisos`, para poder
+correr sola (`SECCIONES=solicitud`).
 
 | Etiqueta | Cómo | Esperado |
 |---|---|---|
@@ -429,7 +439,7 @@ Poblado.
 | `S5 una cita sin doctor se cuenta` | cita real sin `profesional_id` por SQL (cita de antes de la feature) | `citasSinProfesional` sube 1 |
 
 **`baja`** — Pérez con dos citas por venir (`SAB`) y una solicitud abierta;
-cuenta `perez075@prueba.test` vinculada.
+cuenta `perez075-${CORRIDA}@prueba.test` vinculada (con la corrida: la sección la da de baja, y una cuenta retirada no se puede volver a crear).
 
 | Etiqueta | Cómo | Esperado |
 |---|---|---|
@@ -441,7 +451,7 @@ cuenta `perez075@prueba.test` vinculada.
 | `C6 sus citas siguen agendadas y salen en pendientes` | `GET /api/agenda/pendientes` como supervisor | `citasDeInactivos === 2`; las citas siguen `agendada` |
 | `C6 su cuenta deja de ver citas` | `GET /api/bookings?from=&to=` como Pérez | lista vacía |
 | `C6 pasar una a otro doctor y cancelar la otra vacía la cuenta` | `reassign` (aviso crm) y `cancel` | `citasDeInactivos === 0` |
-| `C6 la cuenta se da de baja en Equipo` | `PATCH /api/settings/team/{id}/estado { activo: false }` y `DELETE /api/settings/team/{id}` (como `retirarOperador`) | `200` y `200`; `GET /api/agenda/profesionales?todos=1` → Pérez con `memberId: null` |
+| `C6 la cuenta se da de baja en Equipo` | `PATCH /api/settings/team/{id}/estado { activo: false }` y `DELETE /api/settings/team/{id}` (como `retirarOperador`) | `200` y `200`; `GET /api/agenda/profesionales?todos=1` → Pérez con `cuenta === null` |
 | `C6 activarla la devuelve con su horario` | `PATCH { activo: true }`; horas Ortodoncia `SAB` | hay slots de Pérez |
 
 ### 4.5 `scripts/e2e-profesionales-cuenta.mjs` — la cuenta del doctor
@@ -454,8 +464,10 @@ un paciente con mensajes y una cita de Gómez; datos propios: una cita de Ruiz.
 `scripts/lib/profesionales-rutas.mjs` (una entrada por cada `GET` de
 `src/app/api` fuera de `dev/`, `bot/`, `webhooks/` y `auth/`; la prueba
 unitaria `tests/unit/profesionales-rutas-rol.test.ts` falla si falta o sobra
-una). Cada entrada dice `"libre"`, `"403"` o `"sin-datos"`; las `[id]` se
-rellenan con ids ajenos (conversación, contacto, cita de Gómez, medio).
+una). Cada entrada dice `"libre"`, `"403"`, `"sin-datos"` o `"sse"`; las
+`"sse"` (`/api/events`) **no** se piden con `api()` (la respuesta no termina):
+las cubre la sección `sse`. Las `[id]` se rellenan con ids ajenos
+(conversación, contacto, cita de Gómez, medio).
 
 | Etiqueta | Esperado |
 |---|---|
@@ -485,7 +497,7 @@ rellenan con ids ajenos (conversación, contacto, cita de Gómez, medio).
 | Etiqueta | Esperado |
 |---|---|
 | `P1 el doctor no puede conectarse al turno` | `PUT /api/presencia { sessionId, accion: "conectar" }` como `ruiz` → `403` |
-| `P1 un chat nuevo nunca queda a nombre del doctor` | con el operador conectado, un mensaje entrante nuevo: `select member_id from trabajo where conversation_id = …` ≠ el `member.id` de `ruiz` |
+| `P1 un chat nuevo nunca queda a nombre del doctor` | con el operador conectado, un mensaje entrante nuevo: `select member_id from trabajo_conversacion where conversation_id = …` ≠ el `member.id` de `ruiz` |
 
 **`marcar`**
 
@@ -549,7 +561,7 @@ Comprobación común `ancho(page)`: `document.documentElement.scrollWidth <= win
 | `D1 dos franjas cruzadas muestran el error y no se guarda` | cambiar la segunda a 11:00; «Guardar» | se ve el mensaje del `422`; el `GET` por API no cambió |
 | `D4 una franja fuera del horario avisa` | Pérez, sábado 07:00 | se ve el aviso de lo que queda fuera; después `prepararHorarios()` |
 | `D2 Solo algunos se guarda y se conserva al recargar` | Gómez, jueves, «Solo algunos…» → Endodoncia, «Guardar», recargar | sigue «Endodoncia» |
-| `S2 un cambio que deja citas fuera avisa y cambia el botón` | cita de Ruiz `LUN` 15:00; quitar la franja de la tarde | «1 citas quedan fuera del nuevo horario» (texto de T22) y el botón «Continuar» |
+| `S2 un cambio que deja citas fuera avisa y cambia el botón` | cita de Ruiz `LUN` 15:00; quitar la franja de la tarde | «1 cita queda fuera del nuevo horario» (singular; texto de T22) y el botón «Continuar» |
 | `D3 No atiende crea una ausencia y Quitar la borra` | «No atiende» `LUN` 10:00–12:00, guardar; «Quitar» | aparece y desaparece de la lista |
 | `D1 el editor cabe en 390 px` | — | `ancho(page)` |
 
@@ -590,8 +602,8 @@ una ausencia de Ruiz `LUN` 16:00–18:00.
 | `V3 el detalle muestra tipo, doctor, consultorio y sede` | abrir una cita (diálogo `Cita — {paciente}`) | «Valoración», «Dra. Ruiz», «Consultorio 1», «Sede: Poblado» |
 | `V3 el título lleva doctor y consultorio` | el `aria-label` del diálogo / la tarjeta | contiene «Dra. Ruiz» y «Consultorio» |
 | `A4 Cambiar doctor lista solo a quien puede` | «Cambiar» en el doctor, como supervisor sin el chat | las opciones son las de `GET …/opciones` |
-| `A4 elegir doctor pide cómo se avisa` | elegir Gómez | se ven «WhatsApp, lo envía el CRM», «Recepción», «No avisar» |
-| `S7 sin avisos automáticos se preelige Recepción` | — | «Recepción» marcado |
+| `A4 elegir doctor pide cómo se avisa` | elegir Gómez | se ven «WhatsApp, lo envía el CRM», «Recepción habla con el cliente», «No avisar» |
+| `S7 sin avisos automáticos se preelige Recepción` | — | «Recepción habla con el cliente» marcado |
 | `S7 con avisos automáticos se preelige el CRM` | `avisosAutomaticos: true` y plantilla lista; reabrir | «WhatsApp, lo envía el CRM» marcado; después `false` |
 | `A4 la cita cambia de columna en otra pestaña sin recargar` | segunda pestaña en la vista Día; confirmar en la primera | en la segunda, el paciente pasa a la columna de Gómez antes de 10 s, sin `reload` |
 | `A4 Cambiar consultorio no pide aviso` | «Cambiar» en el consultorio | guarda sin paso de aviso |
@@ -619,7 +631,7 @@ una ausencia de Ruiz `LUN` 16:00–18:00.
 | `S7 Enviar aviso por WhatsApp lo envía y lo quita` | clic | el `outbox` crece y la fila desaparece |
 | `S4 Resolver abre la solicitud con sus citas` | «Resolver» | título «Dra. Ruiz pide: …» y una tarjeta por cita |
 | `S4 Aprobar cambio está apagado hasta resolver todas` | — | el botón está deshabilitado y dice «Faltan 2 citas» |
-| `S4 resolver las dos enciende Aprobar` | en una «Pasar a otro doctor a la misma hora» → Gómez → «Aplicar»; en la otra «Cancelar» → «Recepción» → «Aplicar» | «Aprobar cambio» habilitado; clic → `200` |
+| `S4 resolver las dos enciende Aprobar` | en una «Pasar a otro doctor a la misma hora» → Gómez → «Aplicar»; en la otra «Cancelar» → «Recepción habla con el cliente» → «Aplicar» | «Aprobar cambio» habilitado; clic → `200` |
 | `S4 sin nadie libre Pasar a otro doctor está apagado` | cita a una hora sin otro doctor | la opción deshabilitada con «nadie puede» |
 | `S5 Entendido resuelve un cambio aplicado` | `cambio_aplicado` (la doctora añade horario por API) | clic en «Entendido» y la fila desaparece |
 | `C6 Pendientes muestra las citas de doctores que ya no atienden` | Pérez inactiva con una cita | la fila «Ya no atienden» con «Ver» que abre la Lista filtrada |
@@ -647,6 +659,9 @@ La app se arranca con la bandera apagada **sobre la misma base**:
 (una variable del proceso gana a la del archivo, como en
 `scripts/e2e-recordatorios-sin-agenda.mjs`). Guardia:
 `features.profesionales === false` y `features.agenda === true`.
+No llama a `limpiarEstado()` ni a los `preparar*` del catálogo (sus rutas
+dan 404 con la bandera apagada); usa las cuentas y la organización que dejó
+`gestion` y lo que crea en la misma corrida.
 
 | Etiqueta | Cómo | Esperado |
 |---|---|---|
@@ -656,8 +671,8 @@ La app se arranca con la bandera apagada **sobre la misma base**:
 | `R3 las horas son las de hoy` `[ya pasa]` | `/api/calendar/availability` | sin `profesional`; `opciones` sin `modoProfesional` |
 | `R3 el cerebro recibe lo de hoy` `[ya pasa]` | contexto y horas del cerebro | sin `agendas`, `servicios`, `agendaHabitual`; slots sin `agenda` ni `lugar` |
 | `R3 se agenda como siempre` `[ya pasa]` | `POST /api/bookings` sin `servicioId` | `201` |
-| `A6 el supervisor cancela una cita de su sede sin tomar el chat` | `cancel` como supervisor | `200` |
-| `R3 reassign sin la bandera responde 422` | `reassign` | `422` |
+| `A6 el supervisor cancela una cita de su sede sin tomar el chat` | `cancel` como supervisor de la cita que acaba de crear `R3 se agenda como siempre` (sede Poblado) | `200` |
+| `R3 reassign sin la bandera responde 422` | `reassign` | `422 invalid_body` |
 | `R3 Equipo no ofrece el rol Profesional` | `POST /api/settings/team` con `role: "profesional"` | `422` |
 | `R3 una cuenta Profesional que ya existía entra sin romperse` | sesión de `ruiz`; `/` | termina en `/settings/account`; el menú sin «Mis citas» |
 | `R3 el menú de Ajustes no tiene las pantallas nuevas` | propietario, `/settings` | sin «Doctores», «Consultorios», «Tipos de cita» |

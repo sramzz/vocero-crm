@@ -1213,8 +1213,9 @@ cargados por los guiones con `prepararBase()` y compañía
 - [ ] **T22** [D1–D4, P3] · Editor de horario (pantalla). *Necesita: T21, T15*
   - **Entrega**, en 3 commits (los «pasos» son los de **Qué hacer**):
     - [ ] **T22a** · pasos 1 y 2 · `src/components/agenda/horario-profesional.tsx` · prueba: sección `horario`: `D1 el editor muestra el turno partido`, `D4 una franja fuera del horario avisa` · commit `feat(075): editor de horario de un profesional`
-    - [ ] **T22b** · pasos 3 y 4 · `src/components/agenda/horario-profesional.tsx` · prueba: sección `horario`: `S2 un cambio que deja citas fuera avisa y cambia el botón` · commit `feat(075): el editor avisa de las citas afectadas`
+    - [ ] **T22b** · pasos 3 y 4 · `src/components/agenda/horario-profesional.tsx`, `src/lib/agenda-profesionales.ts`, `tests/unit/profesionales-tipos.test.ts` · prueba: `textoCitasFuera` (1 y 2); sección `horario`: `S2 un cambio que deja citas fuera avisa y cambia el botón` · commit `feat(075): el editor avisa de las citas afectadas`
     - [ ] **T22c** · pasos 5 y 6 · `src/components/agenda/horario-profesional.tsx`, `src/app/(app)/settings/profesionales/[id]/page.tsx`, `src/components/settings/agenda-client.tsx` (solo si el paso lo nombra) · prueba: sección `horario`: `D3 No atiende crea una ausencia y Quitar la borra`, `D2 Solo algunos se guarda…` · commit `feat(075): ausencias en el editor y su página`
+  - **Casos con nombre** (regla 6; los busca la Q11): `075 S2 el aviso dice 1 cita o n citas` (T22b, `tests/unit/profesionales-tipos.test.ts`).
   - **Qué hacer**
     1. `src/components/agenda/horario-profesional.tsx` (`"use client"`),
        props `{ profesionalId: string }`. Carga
@@ -1231,7 +1232,11 @@ cargados por los guiones con `prepararBase()` y compañía
     2. Si `fueraDelHorarioDelNegocio` no está vacío: aviso ámbar «Hay horas
        fuera del horario de atención: no se ofrecerán.» con la lista.
     3. «Guardar»: primero `PUT …?simular=1`. Si `afectadas` está vacío, hace
-       el `PUT`. Si no, muestra «{n} citas quedan fuera del nuevo horario»,
+       el `PUT`. Si no, muestra `textoCitasFuera(afectadas.length)`: una función
+       pura que añades a `src/lib/agenda-profesionales.ts` y que devuelve
+       «1 cita queda fuera del nuevo horario» con 1 y «{n} citas quedan
+       fuera del nuevo horario» con 2 o más (prueba en
+       `tests/unit/profesionales-tipos.test.ts`, con 1 y con 2);
        la lista (hora, cliente, servicio) y dos botones: «Cancelar» y
        «Enviar al supervisor» (o «Continuar» si `puedo === "directo"`); ese
        botón hace el `PUT` (que responderá 202). Tras un 202 con
@@ -1250,7 +1255,7 @@ cargados por los guiones con `prepararBase()` y compañía
     6. `src/app/(app)/settings/profesionales/[id]/page.tsx`: bandera, permiso
        (`puedeConfigurarCatalogo`), título con el nombre y
        `<HorarioProfesional profesionalId={id} />`.
-  - **Prueba**: La cubren los guiones (ver la entrega).
+  - **Prueba**: `textoCitasFuera` en `tests/unit/profesionales-tipos.test.ts`; el resto lo cubren los guiones (ver la entrega).
   - **Hecho cuando**: se puede cargar un turno partido en dos sedes.
 
 - [ ] **T68** · Guion `e2e-profesionales.mjs`: sección `horario`. *Necesita: T66, T21*
@@ -1393,7 +1398,7 @@ cargados por los guiones con `prepararBase()` y compañía
 
 - [ ] **T26** [M2, M4] · Ajustes de la agenda y el modo. *Necesita: T05, T11*
   - **Entrega**, en 3 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T26a** · paso 1 · `src/server/agenda/settings.ts`, `tests/unit/bot-availability-date.test.ts` · prueba: las pruebas de ajustes de hoy siguen verdes con los tres campos nuevos; `slotMinutes: 5` es válido y 4 no · commit `feat(075): ajustes nuevos de la agenda`
+    - [ ] **T26a** · paso 1 · `src/server/agenda/settings.ts`, `tests/unit/bot-availability-date.test.ts` · prueba: las pruebas de ajustes de hoy siguen verdes con los tres campos nuevos; `slotMinutes: 5` se guarda como 5 y `4` se recorta a 5 (`clampInt`, no se rechaza) · commit `feat(075): ajustes nuevos de la agenda`
     - [ ] **T26b** · paso 2 y 3 · `src/server/agenda/profesionales/modo.ts`, `tests/unit/profesionales-modo.test.ts` · prueba: los cuatro casos de la Prueba · commit `feat(075): el modo por profesional y sus requisitos`
     - [ ] **T26c** · paso 4 · `src/app/api/calendar/settings/route.ts`, `tests/unit/profesionales-modo.test.ts` · prueba: `PUT { agendarPorProfesional: true }` con requisitos → 422; `GET` trae `profesionales.requisitos` solo con la bandera · commit `feat(075): ajustes de agenda aceptan el modo`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 R4 requisitosDelModo lista lo que falta en orden` (T26b, `tests/unit/profesionales-modo.test.ts`); `075 AO6 con la bandera apagada el modo nunca está encendido` (T26b, `tests/unit/profesionales-modo.test.ts`).
@@ -1507,14 +1512,19 @@ cargados por los guiones con `prepararBase()` y compañía
 
 - [ ] **T30** [M1, M5, M6, A1] · Reservar con recursos. *Necesita: T28, T29, T21*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T30a** · paso 1 · `src/server/agenda/profesionales/reserva.ts`, `tests/unit/profesionales-reserva.test.ts` · prueba: `resolverRecursos`: los casos de la Prueba que no tocan `service.ts` · commit `feat(075): resolver los recursos de una cita`
+    - [ ] **T30a** · paso 1 · `src/server/agenda/profesionales/reserva.ts`, `tests/unit/profesionales-reserva.test.ts` · prueba: `resolverRecursos`: los casos de la Prueba que no tocan `service.ts`, y un `profesionalId` que no hace el servicio → `invalid` · commit `feat(075): resolver los recursos de una cita`
     - [ ] **T30b** · pasos 2–4 · `src/server/agenda/service.ts`, `tests/unit/profesionales-reserva.test.ts` · prueba: modo apagado = hoy; operador; agente con oferta; `23P01` → `slot_taken` con `slots`; servicio de recepción → `invalid`. `agenda-sede.test.ts`, `booking-race.test.ts` y `agenda-*.test.ts` siguen verdes sin tocarlos · commit `feat(075): reservar con profesional, sala y servicio`
-  - **Casos con nombre** (regla 6; los busca la Q11): `075 M5 una violación 23P01 es slot_taken con alternativas` (T30b, `tests/unit/profesionales-reserva.test.ts`); `075 A1 la cita del operador lleva profesional, sala, servicio y duración` (T30b, `tests/unit/profesionales-reserva.test.ts`); `075 A2 el agente no agenda un servicio de recepción` (T30b, `tests/unit/profesionales-reserva.test.ts`).
+  - **Casos con nombre** (regla 6; los busca la Q11): `075 M5 una violación 23P01 es slot_taken con alternativas` (T30b, `tests/unit/profesionales-reserva.test.ts`); `075 A1 la cita del operador lleva profesional, sala, servicio y duración` (T30b, `tests/unit/profesionales-reserva.test.ts`); `075 A2 el agente no agenda un servicio de recepción` (T30b, `tests/unit/profesionales-reserva.test.ts`); `075 M1 pedir un profesional que no hace el servicio es invalid` (T30a, `tests/unit/profesionales-reserva.test.ts`).
   - **Qué hacer**
     1. `src/server/agenda/profesionales/reserva.ts`: el tipo `RecursosDeCita`
        y `resolverRecursos` ([plan § 6](plan.md#reservats)). Sin `servicioId`,
        usa `servicioPredeterminado`; si tampoco hay, `BookingError("invalid",
-       "Falta definir el servicio por defecto.")`. Llama a `buscarHueco`; sin
+       "Falta definir el servicio por defecto.")`. Si viene `profesionalId`
+       y ese profesional no existe, está inactivo o no está en
+       `profesionalesAptos` del servicio: `BookingError("invalid", "Ese
+       profesional no hace ese servicio.")` (la ruta responde
+       `422 invalid_body`, [contrato § 3.2](contracts/agenda-profesionales.md#32-post-apibookings)),
+       **antes** de buscar hueco. Llama a `buscarHueco`; sin
        hueco, `BookingError("slot_taken", "Ese horario acaba de ocuparse.")`.
        `limpiezaMinutos`: lee la sala asignada
        (`sala.limpiezaMinutos ?? settings.bufferMinutes`).
@@ -1549,7 +1559,9 @@ cargados por los guiones con `prepararBase()` y compañía
     - el `insert` lanza un error con `code: "23P01"` → `BookingError`
       `slot_taken` con `slots`;
     - servicio no agendable por el agente con `requireOffer: true` →
-      `invalid`.
+      `invalid`;
+    - operador con `profesionalId` de alguien que no hace el servicio →
+      `invalid` y no hay `insert`.
     Copia también el esquema de `tests/unit/booking-race.test.ts` para el
     caso `23P01`.
   - **Hecho cuando**: con el modo apagado, `tests/unit/agenda-*.test.ts`
@@ -1758,9 +1770,9 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Entrega** · archivos: `scripts/e2e-profesionales.mjs` · commit `test(075): guion E2E de agendar, mover y el habitual`
   - **Qué hacer**: la sección `agendar` (13 filas). Las tres filas de
     `A5` que usan `PATCH /api/contacts/{id}` necesitan la T47 (fase 7): hasta
-    entonces márcalas con `// [necesita T47]` y sáltalas con un `ok(…, true)`
-    que **no** cuenta (usa `omitir(etiqueta)` del arnés, que imprime
-    `  SKIP  …`). La Q05 acepta esos `SKIP`; la Q08 ya no.
+    entonces márcalas con `// [necesita T47]` y sáltalas con
+    `omitir(etiqueta)` del arnés (imprime `  SKIP  …` y **no** cuenta; no
+    uses `ok(…, true)`, que sí cuenta). La Q05 acepta esos `SKIP`; la Q08 ya no.
   - **Prueba**: `node --check` y `pnpm lint`; lo corre Q05.
 
 - [ ] **T73** · Guion de pantallas: `agendar` y los ajustes del modo. *Necesita: T69, T34, T35*
@@ -2105,7 +2117,10 @@ cargados por los guiones con `prepararBase()` y compañía
        {etiqueta} ahora es con {profesional}.».
        Una cita `isTest` nunca crea pendiente ni avisa.
     4. `reassign`: llama a `reasignarCita`; avisa (tipo
-       `"cambio_profesional"`) **solo** si cambió el profesional.
+       `"cambio_profesional"`) **solo** si cambió el profesional. Con la
+       bandera apagada (`!profesionalesEnabled()`), `reassign` responde
+       `422 invalid_body`, como hoy una acción que no existe
+       ([contrato § 3.3](contracts/agenda-profesionales.md#33-patch-apibookingsid)).
     5. La función `avisar` de la ruta acepta el tipo nuevo.
   - **Prueba**: `tests/unit/profesionales-patch-cita.test.ts` — supervisor
     de Poblado cancela una cita de Poblado sin llevar el chat (200) y no una
@@ -2402,7 +2417,7 @@ cargados por los guiones con `prepararBase()` y compañía
     - [ ] **T49a** · pasos 1 y 2 · `src/app/page.tsx`, `src/app/(app)/inbox/page.tsx`, las páginas `pipeline`, `contacts` y `results` (una línea cada una) · prueba: sección `doctor`: `P1 las páginas de chats lo devuelven`, `P2 al entrar cae en Mis citas` · commit `feat(075): la cuenta profesional entra por Mis citas`
     - [ ] **T49b** · paso 3 · `src/lib/nav.ts`, `tests/unit/profesionales-rol.test.ts` · prueba: `appNavGroups` con el rol: dos entradas; sin bandera: ninguna; `settingsSections`: `[]` · commit `feat(075): menú de la cuenta profesional`
     - [ ] **T49c** · paso 4 · `src/components/app-nav.tsx`, `src/components/app-shell.tsx`, `src/components/atajos-globales.tsx` · prueba: sección `doctor`: `P1 el menú solo tiene Mis citas y Mi disponibilidad`, `P1 sin turno no hay control de presencia` · commit `feat(075): sin Ajustes, Equipo ni turno para la cuenta profesional`
-    - [ ] **T49d** · pasos 5 y 6 (rutas que responden 403) · las rutas que el paso 5 nombra (`quick-replies`, `presencia`, `pipeline/stages`, `templates`, `analytics/equipo`), `tests/unit/profesionales-rol.test.ts` · prueba: `it.each` de rutas → 403. Excepción al tamaño: seis archivos, dos líneas en cada ruta · commit `feat(075): rutas cerradas a la cuenta profesional`
+    - [ ] **T49d** · pasos 5 y 6 (rutas que responden 403) · las rutas que el paso 5 nombra (`quick-replies`, `presencia` —`GET` y `PUT`—, `pipeline/stages`, `templates`, `analytics/equipo`), `tests/unit/profesionales-rol.test.ts` · prueba: `it.each` de rutas → 403, con el `PUT` de `presencia` incluido. Excepción al tamaño: seis archivos, dos líneas en cada ruta · commit `feat(075): rutas cerradas a la cuenta profesional`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 P1 las rutas cerradas responden 403 al rol` (T49d, `tests/unit/profesionales-rol.test.ts`).
   - **Qué hacer**: la tabla
     [plan § 7 «Auditoría del rol»](plan.md#auditoría-del-rol-profesional),
@@ -2434,7 +2449,9 @@ cargados por los guiones con `prepararBase()` y compañía
        `src/app/api/analytics/equipo/route.ts` (antes de calcular nada;
        `analytics/equipo.ts` daría alcance «organizacion» a un rol que no es
        `member` ni `supervisor`), `GET /api/quick-replies`,
-       `GET /api/presencia`, `GET /api/pipeline/stages` y
+       `GET` **y** `PUT /api/presencia` (hoy las dos solo exigen una
+       política, y la de `profesional`, `{}`, pasa: sin la guarda el doctor
+       podría conectarse al turno), `GET /api/pipeline/stages` y
        `GET /api/templates`. En cada una:
        `if (esSoloProfesional(session.role)) return apiError(403, "forbidden", "No disponible para esta cuenta");`.
     6. Recorre el resto de `GET` de `src/app/api`
@@ -2539,14 +2556,14 @@ cargados por los guiones con `prepararBase()` y compañía
        `webhooks/` y `auth/` que **exporta** `GET` (`export async function GET`,
        `export const GET` o `GET =`; un comentario que dice «GET», como el de
        `src/app/api/settings/ai/models/route.ts`, no cuenta). Antes de la 075
-       son 58 (comprobado el 20 de diciembre de 2026); con las nuevas de la
+       son 59 (comprobado el 20 de diciembre de 2026); con las nuevas de la
        075, más. `"403"`: las del plan
        § 7 (auditoría del rol). `"libre"`: las de [e2e.md § 4.5](e2e.md#45-scriptse2e-profesionales-cuentamjs--la-cuenta-del-doctor).
        `"sse"`: `/api/events`. El resto, `"sin-datos"`.
     2. La prueba lee el disco con `node:fs` (recorre `src/app/api` desde la
        raíz del repositorio, que es el `cwd` de vitest), detecta los `GET`
        con `/export (const|async function) GET\b|\bGET =/` y compara con el
-       objeto. La receta se probó con una prueba desechable: encuentra 58.
+       objeto. La receta se probó con una prueba desechable: encuentra 59.
   - **Prueba**: `tests/unit/profesionales-rutas-rol.test.ts` — caso
     `075 P1 cada ruta GET está clasificada para el rol` (ni falta ni sobra
     ninguna); caso `075 P1 las rutas que el plan cierra son 403` (las cinco
@@ -2768,8 +2785,11 @@ cargados por los guiones con `prepararBase()` y compañía
 - [ ] **T83** · Guion de gestión: secciones `pendientes` y `baja`. *Necesita: T82, T54*
   - **Entrega** · archivos: `scripts/e2e-profesionales-gestion.mjs` · commit `test(075): guion E2E de pendientes y la baja de un doctor`
   - **Qué hacer**: `pendientes` (6 filas) y `baja` (10 filas). La cuenta
-    `perez075` se retira en la sección y se vuelve a crear en la siguiente
-    corrida (`cuentaDeEquipo` crea si no existe).
+    de Pérez se retira en la sección, y una cuenta retirada no vuelve: su
+    correo da `409` al crearla otra vez y ya no puede iniciar sesión
+    (`src/lib/auth/index.ts` descarta la membresía retirada). Por eso su
+    correo lleva la corrida: `perez075-${CORRIDA}@prueba.test`, nueva en
+    cada corrida.
   - **Prueba**: `node --check` y `pnpm lint`; lo corre Q10.
 
 - [ ] **T84** · Guion de pantallas: sección `pendientes`. *Necesita: T81, T55, T56*
@@ -3030,7 +3050,7 @@ Resumen: 55 criterios; 49 con prueba unitaria con nombre;
 | D2 | `profesionales-franjas.test.ts` · `075 D2 la intersección de servicios descarta la franja vacía`<br>`profesionales-motor.test.ts` · `075 D2 la franja limitada no ofrece otro servicio` | `profesionales` · `D2 el jueves de Gómez solo admite Endodoncia`<br>`profesionales` · `D2 el jueves no hay Radiografía`<br>`pantallas` · `D2 Solo algunos se guarda y se conserva al recargar` | T18, T25, T68, T70, T69 |
 | D3 | `profesionales-motor.test.ts` · `075 D3 una ausencia quita las horas del profesional` | `profesionales` · `D3 una ausencia sin citas se aplica`<br>`profesionales` · `D3 quitar la ausencia la borra de la lista`<br>`profesionales` · `D3 una ausencia al revés se rechaza`<br>`profesionales` · `D3 la ausencia quita esas horas`<br>`pantallas` · `D3 No atiende crea una ausencia y Quitar la borra` | T25, T68, T70, T69 |
 | D4 | `profesionales-motor-base.test.ts` · `075 D4 la franja se recorta al horario del negocio` | `profesionales` · `D4 una franja de 07:00 se guarda y avisa lo que queda fuera`<br>`profesionales` · `D4 nunca sale una hora fuera del horario del negocio`<br>`pantallas` · `D4 una franja fuera del horario avisa` | T23, T68, T70, T69 |
-| M1 | `profesionales-motor.test.ts` · `075 M1 sin sala libre no hay hora`<br>`profesionales-motor.test.ts` · `075 M1 sin profesional que haga el servicio no hay hora` | `profesionales` · `M1 la Valoración del lunes empieza a las 08:00 con la Dra. Ruiz`<br>`profesionales` · `M1 a las 11:30 y 12:00 solo puede el Dr. Gómez`<br>`profesionales` · `M1 la Endodoncia solo la hace Gómez`<br>`profesionales` · `M1 la Ortodoncia solo sale los sábados`<br>`profesionales` · `M1 la Radiografía solo sale en Laureles el martes`<br>`profesionales` · `M1 con los dos consultorios ocupados la hora no se ofrece`<br>`profesionales` · `M1 pedir un doctor que no hace el tratamiento no agenda`<br>`pantallas` · `M1 un doctor que no atiende el tipo lo dice`<br>`pantallas` · `M1 un consultorio bloqueado no se ofrece`<br>`pantallas` · `M1 bloquear un consultorio con citas pide moverlas` | T25, T70, T72, T73, T78 |
+| M1 | `profesionales-motor.test.ts` · `075 M1 sin sala libre no hay hora`<br>`profesionales-motor.test.ts` · `075 M1 sin profesional que haga el servicio no hay hora`<br>`profesionales-reserva.test.ts` · `075 M1 pedir un profesional que no hace el servicio es invalid` | `profesionales` · `M1 la Valoración del lunes empieza a las 08:00 con la Dra. Ruiz`<br>`profesionales` · `M1 a las 11:30 y 12:00 solo puede el Dr. Gómez`<br>`profesionales` · `M1 la Endodoncia solo la hace Gómez`<br>`profesionales` · `M1 la Ortodoncia solo sale los sábados`<br>`profesionales` · `M1 la Radiografía solo sale en Laureles el martes`<br>`profesionales` · `M1 con los dos consultorios ocupados la hora no se ofrece`<br>`profesionales` · `M1 pedir un doctor que no hace el tratamiento no agenda`<br>`pantallas` · `M1 un doctor que no atiende el tipo lo dice`<br>`pantallas` · `M1 un consultorio bloqueado no se ofrece`<br>`pantallas` · `M1 bloquear un consultorio con citas pide moverlas` | T25, T30, T70, T72, T73, T78 |
 | M2 | `profesionales-motor-eleccion.test.ts` · `075 M2 la regla menos citas elige al de menos citas`<br>`profesionales-motor.test.ts` · `075 M2 con habitual todas las horas son suyas` | `profesionales` · `M2 de 08:00 a 11:00 el Diseño de sonrisa es de la Dra. Ruiz`<br>`profesionales` · `M2 con la regla menos citas gana quien tiene menos ese día`<br>`profesionales` · `M2 con doctor habitual todas las horas son suyas`<br>`profesionales` · `M2 con cualquiera=1 aparecen los demás`<br>`cerebro` · `M2 con agendaId todas las horas son de ese doctor`<br>`cerebro` · `M2 por el cerebro el habitual va primero`<br>`cerebro` · `M2 cualquierProfesional abre a los demás`<br>`pantallas` · `M2 con habitual se ofrece primero` | T24, T25, T70, T72, T74, T73 |
 | M3 | `profesionales-motor.test.ts` · `075 M3 la limpieza ocupa la sala y no al profesional` | `migracion` · `M3 la sala con 10 min de limpieza rechaza las 11:00 (23P01)`<br>`migracion` · `M3 la misma sala a las 11:10 entra`<br>`profesionales` · `M3 la limpieza ocupa la sala pero no al doctor` | T25, T64, T70 |
 | M4 | `profesionales-motor-base.test.ts` · `075 M4 los inicios se alinean al paso` | `profesionales` · `M4 el paso baja hasta 5`<br>`profesionales` · `M4 la duración sale del servicio`<br>`profesionales` · `M4 con paso de 15 las horas van cada 15 min`<br>`pantallas` · `M4 con el modo encendido los campos cambian de nombre` | T23, T70, T67 |
@@ -3049,7 +3069,7 @@ Resumen: 55 criterios; 49 con prueba unitaria con nombre;
 | P2 | `profesionales-mis-citas.test.ts` · `075 P2 la cita del rol no trae teléfono ni conversación` | `cuenta` · `P2 Mis citas trae solo las suyas, sin teléfono`<br>`cuenta` · `P2 su detalle no trae envíos ni avisos`<br>`cuenta` · `P2 no puede mover ni cancelar`<br>`cuenta` · `P2 le llega el cambio de su propia cita`<br>`cuenta` · `P2 el doctor marca Asistió en su cita`<br>`cuenta` · `P2 no marca una cita ajena`<br>`pantallas` · `P2 al entrar cae en Mis citas`<br>`pantallas` · `P2 Mis citas muestra paciente, tipo, hora y consultorio`<br>`pantallas` · `P2 marcar Asistió desde la pantalla`<br>`pantallas` · `P2 no hay botones de mover ni cancelar`<br>`pantallas` · `P2 Mis citas cabe en 390 px` | T51a, T80, T81 |
 | P3 | `profesionales-acceso.test.ts` · `075 P3 el profesional edita solo su propio horario` | `cuenta` · `P3 el doctor lee su horario`<br>`cuenta` · `P3 no lee el de otro`<br>`pantallas` · `P3 Mi disponibilidad es el editor de su horario` | T06, T80, T81 |
 | S1 | `profesionales-proponer.test.ts` · `075 S1 un cambio propio sin citas crea cambio_aplicado` | `cuenta` · `S1 un cambio sin citas aplica ya`<br>`cuenta` · `S1 el supervisor ve el cambio aplicado` | T21b, T80 |
-| S2 | `profesionales-afectadas.test.ts` · `075 S2 una cita fuera de la franja propuesta queda afectada`<br>`profesionales-proponer.test.ts` · `075 S2 un cambio con citas afectadas queda pendiente` | `profesionales` · `S2 simular un cambio que deja una cita fuera la lista`<br>`profesionales` · `S2 el cambio que deja una cita fuera queda pendiente`<br>`profesionales` · `S2 el horario no cambió`<br>`profesionales` · `S2 la solicitud abrió un pendiente de su sede`<br>`profesionales` · `S2 un segundo cambio espera al primero`<br>`gestion` · `S2 la doctora que suelta una mañana con citas crea una solicitud`<br>`gestion` · `S2 la doctora retira su solicitud`<br>`gestion` · `S2 una ausencia con citas también espera`<br>`cuenta` · `S2 un cambio con citas queda pendiente del supervisor`<br>`pantallas` · `S2 un cambio que deja citas fuera avisa y cambia el botón`<br>`pantallas` · `S2 un cambio con citas dice Pendiente del supervisor` | T19, T21b, T68, T82, T80, T69, T81 |
+| S2 | `profesionales-afectadas.test.ts` · `075 S2 una cita fuera de la franja propuesta queda afectada`<br>`profesionales-proponer.test.ts` · `075 S2 un cambio con citas afectadas queda pendiente`<br>`profesionales-tipos.test.ts` · `075 S2 el aviso dice 1 cita o n citas` | `profesionales` · `S2 simular un cambio que deja una cita fuera la lista`<br>`profesionales` · `S2 el cambio que deja una cita fuera queda pendiente`<br>`profesionales` · `S2 el horario no cambió`<br>`profesionales` · `S2 la solicitud abrió un pendiente de su sede`<br>`profesionales` · `S2 un segundo cambio espera al primero`<br>`gestion` · `S2 la doctora que suelta una mañana con citas crea una solicitud`<br>`gestion` · `S2 la doctora retira su solicitud`<br>`gestion` · `S2 una ausencia con citas también espera`<br>`cuenta` · `S2 un cambio con citas queda pendiente del supervisor`<br>`pantallas` · `S2 un cambio que deja citas fuera avisa y cambia el botón`<br>`pantallas` · `S2 un cambio con citas dice Pendiente del supervisor` | T19, T21b, T22b, T68, T82, T80, T69, T81 |
 | S3 | `profesionales-franjas.test.ts` · `075 S3 con solicitud solo se ofrece lo que queda en las dos` | `gestion` · `S3 desde la solicitud esas horas ya no se ofrecen` | T18, T82 |
 | S4 | `profesionales-solicitudes.test.ts` · `075 S4 aprobar con citas sin resolver se niega` | `gestion` · `S4 aprobar con citas sin resolver se niega`<br>`gestion` · `S4 la solicitud lista sus dos citas`<br>`gestion` · `S4 la cita de las 10:00 pasa a Gómez con aviso del CRM`<br>`gestion` · `S4 a las 11:00 nadie puede`<br>`gestion` · `S4 la de las 11:00 se mueve y recepción avisa`<br>`gestion` · `S4 resueltas las dos, aprobar aplica el horario`<br>`gestion` · `S4 rechazar deja el horario como estaba`<br>`gestion` · `S4 una solicitud resuelta no se vuelve a resolver`<br>`pantallas` · `S4 Resolver abre la solicitud con sus citas`<br>`pantallas` · `S4 Aprobar cambio está apagado hasta resolver todas`<br>`pantallas` · `S4 resolver las dos enciende Aprobar`<br>`pantallas` · `S4 sin nadie libre Pasar a otro doctor está apagado` | T53a, T82, T84 |
 | S5 | `profesionales-pendientes.test.ts` · `075 S5 el operador ve solo los avisos de su sede` | `profesionales` · `S5 el supervisor de Poblado ve la solicitud`<br>`profesionales` · `S5 el operador no ve solicitudes`<br>`gestion` · `S5 el pendiente de la solicitud desaparece para todos`<br>`gestion` · `S5 la cuenta suma lo abierto que ve cada quien`<br>`gestion` · `S5 el operador ve el aviso de su sede`<br>`gestion` · `S5 un pendiente de solicitud no se resuelve a mano`<br>`gestion` · `S5 Ya le avisé lo resuelve`<br>`gestion` · `S5 llega el evento agenda.pendientes`<br>`gestion` · `S5 una cita sin doctor se cuenta`<br>`pantallas` · `S5 el menú muestra el contador de pendientes`<br>`pantallas` · `S5 el contador sube sin recargar`<br>`pantallas` · `S5 Entendido resuelve un cambio aplicado`<br>`pantallas` · `S5 Pendientes cabe en 390 px` | T20a, T68, T82, T83, T84 |

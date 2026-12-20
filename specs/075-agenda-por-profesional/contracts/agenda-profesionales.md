@@ -438,7 +438,10 @@ libre. Con él, la duración es la de esa cita.
 `kind: "session"` acepta `servicioId` y `profesionalId` (opcionales). En el
 modo por profesional: sin `servicioId` se usa el servicio por defecto; sin
 `profesionalId` decide la regla M2. La respuesta añade `agenda`, `servicio` y
-`lugar` (como en § 1.3).
+`lugar` (como en § 1.3). Un `profesionalId` que no existe, está inactivo o
+no hace ese servicio responde `422 invalid_body` («Ese profesional no hace
+ese servicio.») y no crea la cita; si el profesional sí lo hace pero ya no
+tiene esa hora libre, `409 slot_taken` como hoy.
 
 `kind: "block"` acepta `salaId` (opcional, solo con la bandera): sala fuera de
 servicio. Permiso: `puedeConfigurarSede` de la sede de esa sala. Con citas en esa sala a esa
@@ -473,7 +476,8 @@ Respuesta de `reschedule`, `cancel` y `reassign`:
 
 Errores de `reassign`: `409 slot_taken` (ese profesional o esa sala no pueden
 a esa hora) · `422 invalid_body` (no vino ninguno de los dos, o la cita no
-tiene profesional) · `404`.
+tiene profesional) · `404`. Con la bandera apagada, `reassign` responde
+`422 invalid_body`, como hoy cualquier acción que no existe.
 
 Permiso de `cancel`, `reschedule` y `reassign`: `puedeGestionarCita` **o**
 `puedeOperarCita`. Sin ninguno, como hoy: `403` con el texto de hoy si el actor

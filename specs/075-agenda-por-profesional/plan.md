@@ -427,6 +427,9 @@ export type RecursosDeCita = {
  *  - "invalid" si falta el servicio, no existe o está inactivo;
  *  - "invalid" («Ese servicio lo agenda el personal») si `porAgente` y el
  *    servicio no es agendable por el agente;
+ *  - "invalid" («Ese profesional no hace ese servicio.») si viene
+ *    `profesionalId` y no existe, está inactivo o no hace ese servicio
+ *    (→ `422 invalid_body`, contrato § 3.2);
  *  - "slot_taken" si a esa hora ya no hay profesional o sala.
  */
 export async function resolverRecursos(input: {
@@ -690,7 +693,7 @@ Cada sitio que hoy nombra un rol, y qué pasa con el nuevo:
 | `src/components/settings/selector-ambito.tsx:15` `ambitoCompleto` | exige propietario o alguna sede | **cambiar**: `profesional` sin sedes es válido |
 | `src/server/agenda/acceso.ts:72` `puedeOperarCita` | una cita sin contacto (bloqueo) solo la opera el `owner` | sin cambio: las ausencias y los bloqueos de sala tienen sus propias rutas y permisos |
 | `src/server/analytics/equipo.ts:17` | `personal = role === "member"` | sin cambio: la ruta responde 403 antes |
-| `GET /api/quick-replies`, `/api/presencia`, `/api/pipeline/stages`, `/api/templates` | sin control de rol | **añadir**: 403 para `profesional` |
+| `GET /api/quick-replies`, `GET` y `PUT /api/presencia`, `GET /api/pipeline/stages`, `GET /api/templates` | solo exigen una política (la de `profesional` es `{}`, que pasa) | **añadir**: 403 para `profesional` |
 | compuertas «solo `owner`» (`conversations/[id]`, `contacts/import`, `settings/team/[memberId]/estado`, `settings/whatsapp/routing`, páginas `settings/calendar` y `settings/whatsapp`, `equipo/gestion.ts`) | solo el propietario | sin cambio: ya excluyen al rol |
 | `bookings/route.ts:91` (bloqueos) | solo `owner` | sin cambio para el bloqueo general |
 
@@ -904,8 +907,8 @@ de `src/app/globals.css`.
 |---|---|---|
 | A | Citas, vista Día | Selector «Por {profesional} / Por {sala}». Una columna por recurso con su nombre y, debajo, sus especialidades (o la sede). Horas en que el profesional no atiende, sombreadas. Cada cita: paciente, servicio y sala (o profesional). |
 | B | — | Es la regla M2; se verifica con pruebas, no es pantalla. |
-| C, K | Horario de un profesional | Una fila por día. En cada fila, franjas: `[hora] a [hora] [sede] [Atiende: todo | solo…]`, «+ otra franja», «×». Debajo, «No atiende»: fecha, desde, hasta, motivo. Si el cambio deja citas fuera: aviso «N citas quedan fuera del nuevo horario» y el botón pasa a «Enviar al supervisor» (o «Continuar» si quien edita puede aprobar). |
-| D, H | Ajustes → Doctores, Consultorios, Tipos de cita | Tablas con las columnas de la spec (C1–C3). En Consultorios: equipamiento como etiquetas y limpieza «El de la clínica, 10 min» o «Propio, 5 min». |
+| C, K | Horario de un profesional | Una fila por día. En cada fila, franjas: `[hora] a [hora] [sede] [Atiende: todo | solo…]`, «+ otra franja», «×». Debajo, «No atiende»: fecha, desde, hasta, motivo. Si el cambio deja citas fuera: aviso «1 cita queda fuera del nuevo horario» o «N citas quedan fuera del nuevo horario» y el botón pasa a «Enviar al supervisor» (o «Continuar» si quien edita puede aprobar). |
+| D, H | Ajustes → Doctores, Consultorios, Tipos de cita | Tablas con las columnas de la spec (C1–C3). En Consultorios: equipamiento como etiquetas y limpieza «El de la agenda: 10 min» o «Propio: 5 min» (los textos de la T16). |
 | E | Cuenta del doctor | «Mis citas»: lista del día con hora, paciente, servicio, sala, nota y los botones «Asistió» / «No asistió». Menú: solo «Mis citas» y «Mi disponibilidad». |
 | F | Resolver solicitud | Lo que ve el doctor: «Pendiente del supervisor». Lo que ve el supervisor: título «{Doctor} pide …», una tarjeta por cita afectada con «Qué hacer con la cita» y «Cómo se avisa», vista previa del mensaje, y «Aprobar cambio» apagado hasta resolver todas. |
 | G | Ficha del contacto | Selector «{Profesional} habitual». |
