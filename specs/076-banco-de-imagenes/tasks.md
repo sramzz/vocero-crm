@@ -1962,7 +1962,7 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
 
 ## Fase 7 · Cierre
 
-- [ ] **T31** [P] · Comandos y changelog. *Necesita: Q07, Q08*
+- [x] **T31** [P] · Comandos y changelog. *Necesita: Q07, Q08*
   - **Archivos**: `package.json`, `CHANGELOG.md`.
   - **Qué hacer**:
     1. `package.json`, debajo de `"test:e2e:panel-contacto"`:
@@ -1976,7 +1976,7 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
     → `ok`.
   - **Commit**: `docs(076): changelog y comandos de los guiones`
 
-- [ ] **T32** [P] · Los mapas del código. *Necesita: Q07, Q08*
+- [x] **T32** [P] · Los mapas del código. *Necesita: Q07, Q08*
   - **Archivos**: `AGENTS.md`, `CLAUDE.md`, `README.md`.
   - **Qué hacer**:
     1. `AGENTS.md` y `CLAUDE.md`, tabla «Mapa del código»: una fila «El
