@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   replaceOffers: vi.fn(async (..._args: unknown[]) => {}),
   computeCalls: [] as Array<{ fromISO?: string; toISO?: string }>,
   convRows: [{ id: "cv_1" }] as unknown[],
+  /** 075: lo que `upsertSettings` real intentó guardar. */
+  guardado: [] as Record<string, unknown>[],
 }));
 
 const SETTINGS: CalendarSettings = {
@@ -34,6 +36,9 @@ const SETTINGS: CalendarSettings = {
   connector: "enlace-fijo",
   meetingLink: null,
   googleMeetPorDefecto: true,
+  agendarPorProfesional: false,
+  reglaProfesional: "orden",
+  avisosAutomaticos: false,
 };
 
 // Lunes 21 sep 2026, 09:00 CDMX.
@@ -56,6 +61,14 @@ vi.mock("@/lib/db", async () => {
     from: () => chain,
     where: () => chain,
     limit: async () => h.convRows,
+    // 075: el guardado de ajustes (`upsertSettings` real) anota sus valores.
+    insert: () => ({
+      values: (valores: Record<string, unknown>) => ({
+        onConflictDoUpdate: async () => {
+          h.guardado.push(valores);
+        },
+      }),
+    }),
   };
   return { schema, getDb: () => chain };
 });
@@ -120,6 +133,7 @@ beforeEach(() => {
   h.replaceOffers.mockClear();
   h.computeCalls.length = 0;
   h.convRows = [{ id: "cv_1" }];
+  h.guardado.length = 0;
 });
 
 afterEach(() => {
@@ -242,5 +256,99 @@ describe("sin date: la misma forma de siempre, más query", () => {
     const { json } = await pedir("conversationId=cv_1");
     expect(json!.slots as Slot[]).toHaveLength(12);
     expect(json!.query).toMatchObject({ perDay: 3, coveredUntil: "2026-09-24" });
+  });
+});
+
+/**
+ * 075 (T26a) — los ajustes nuevos de la agenda. Aquí se usa el `getSettings` y
+ * el `upsertSettings` REALES (arriba solo se sustituye el de la ruta), con la
+ * base simulada: sin fila guardada, `getSettings` responde los valores por
+ * defecto; con una, la lee.
+ */
+describe("075 ajustes de la agenda: los tres campos nuevos y el paso mínimo", () => {
+  type Real = typeof import("@/server/agenda/settings");
+  let real: Real;
+  beforeAll(async () => {
+    real = await vi.importActual<Real>("@/server/agenda/settings");
+  }, 60_000);
+
+  const fila = (extra: Record<string, unknown> = {}) => ({
+    weeklyHours: { mon: [{ start: "08:00", end: "18:00" }] },
+    slotMinutes: 30,
+    bufferMinutes: 10,
+    minNoticeHours: 0,
+    maxDaysAhead: 14,
+    timezone: "America/Bogota",
+    connector: "enlace-fijo",
+    meetingLink: null,
+    googleMeetPorDefecto: true,
+    agendarPorProfesional: false,
+    reglaProfesional: "orden",
+    avisosAutomaticos: false,
+    ...extra,
+  });
+
+  it("sin nada guardado, el modo está apagado, la regla es «orden» y los avisos no salen solos", async () => {
+    h.convRows = [];
+    const ajustes = await real.getSettings("org_1");
+    expect(ajustes).toMatchObject({ agendarPorProfesional: false, reglaProfesional: "orden", avisosAutomaticos: false });
+    expect(real.DEFAULT_CALENDAR_SETTINGS).toMatchObject({
+      agendarPorProfesional: false, reglaProfesional: "orden", avisosAutomaticos: false,
+    });
+  });
+
+  it("lee de la fila guardada los tres campos", async () => {
+    h.convRows = [fila({ agendarPorProfesional: true, reglaProfesional: "menos_citas", avisosAutomaticos: true })];
+    const ajustes = await real.getSettings("org_1");
+    expect(ajustes).toMatchObject({ agendarPorProfesional: true, reglaProfesional: "menos_citas", avisosAutomaticos: true });
+  });
+
+  it("una regla guardada que ya no existe se degrada a «orden»", async () => {
+    h.convRows = [fila({ reglaProfesional: "al_azar" })];
+    expect((await real.getSettings("org_1")).reglaProfesional).toBe("orden");
+  });
+
+  it("guarda la regla y los avisos que le dicen, y conserva los demás ajustes", async () => {
+    h.convRows = [fila()];
+    const guardados = await real.upsertSettings("org_1", { reglaProfesional: "menos_citas", avisosAutomaticos: true });
+    expect(guardados).toMatchObject({ reglaProfesional: "menos_citas", avisosAutomaticos: true, agendarPorProfesional: false });
+    expect(h.guardado[0]).toMatchObject({
+      reglaProfesional: "menos_citas", avisosAutomaticos: true, agendarPorProfesional: false, slotMinutes: 30, bufferMinutes: 10,
+    });
+  });
+
+  it("lo que no se menciona no cambia: el modo y la regla vigentes se vuelven a guardar tal cual", async () => {
+    h.convRows = [fila({ reglaProfesional: "menos_citas", avisosAutomaticos: true })];
+    await real.upsertSettings("org_1", { maxDaysAhead: 20 });
+    expect(h.guardado[0]).toMatchObject({ reglaProfesional: "menos_citas", avisosAutomaticos: true, maxDaysAhead: 20 });
+  });
+
+  it("una regla desconocida se rechaza y no se guarda nada", async () => {
+    h.convRows = [fila()];
+    await expect(
+      real.upsertSettings("org_1", { reglaProfesional: "al_azar" as unknown as "orden" })
+    ).rejects.toBeInstanceOf(real.CalendarSettingsError);
+    expect(h.guardado).toEqual([]);
+  });
+
+  it("slotMinutes: 5 se guarda como 5 (el mínimo bajó de 10 a 5)", async () => {
+    h.convRows = [fila()];
+    expect(real.LIMITS.slotMinutes.min).toBe(5);
+    const guardados = await real.upsertSettings("org_1", { slotMinutes: 5 });
+    expect(guardados.slotMinutes).toBe(5);
+    expect(h.guardado[0]).toMatchObject({ slotMinutes: 5 });
+  });
+
+  it("slotMinutes: 4 se recorta a 5 (clampInt: no se rechaza)", async () => {
+    h.convRows = [fila()];
+    const guardados = await real.upsertSettings("org_1", { slotMinutes: 4 });
+    expect(guardados.slotMinutes).toBe(5);
+    expect(h.guardado[0]).toMatchObject({ slotMinutes: 5 });
+  });
+
+  it("slotMinutes: 240 se guarda y 241 se recorta a 240 (el máximo no cambia)", async () => {
+    h.convRows = [fila()];
+    expect((await real.upsertSettings("org_1", { slotMinutes: 240 })).slotMinutes).toBe(240);
+    expect((await real.upsertSettings("org_1", { slotMinutes: 241 })).slotMinutes).toBe(240);
   });
 });
