@@ -1,4 +1,3 @@
-import { APIError } from "better-auth/api";
 import { and, count, eq, exists, inArray, isNull } from "drizzle-orm";
 import type { z } from "zod";
 import { crearUsuarioEquipo } from "@/lib/auth";
@@ -9,6 +8,7 @@ import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { autorizarCambioEquipo, listarNumerosRecepcion, listarSedes } from "@/server/equipo/acceso";
 import { exigirSedesActivas, type TransaccionEquipo } from "@/server/equipo/bloqueo";
+import { resultadoDeErrorDeAlta } from "@/server/equipo/errores-alta";
 import type { ambitoEquipoSchema, crearCuentaSchema, editarRecepcionSchema, editarSedeSchema } from "@/server/equipo/validacion";
 import { esViolacionUnica } from "@/server/agenda/profesionales/errores";
 import { publish } from "@/server/events/bus";
@@ -166,9 +166,9 @@ export async function crearCuenta(actor: SessionContext, datos: DatosCuenta) {
       return "ok";
     });
   } catch (err) {
-    if (!(err instanceof APIError)) throw err;
-    if (err.body?.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL") return "cuenta_duplicada";
-    return "cuenta_invalida";
+    const fallo = resultadoDeErrorDeAlta(err);
+    if (!fallo) throw err;
+    return fallo;
   }
 }
 
