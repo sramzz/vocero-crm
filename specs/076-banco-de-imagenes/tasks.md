@@ -445,7 +445,7 @@ Lo revisa el dueño en O03 y O04, o queda anotado como riesgo:
 
 ## Fase 0 · Entorno
 
-- [ ] **Q01** · Entorno de verificación y línea base. *Necesita: —*
+- [x] **Q01** · Entorno de verificación y línea base. *Necesita: —*
   1. Rama. Desde el checkout o worktree donde vas a trabajar:
      ```bash
      git status --short
@@ -765,7 +765,7 @@ Unitarias. Sin app ni base.
     → `3` (las dos de esta tarea y la que ya tenía `sendText`).
   - **Commit**: `feat(076): un adjunto puede salir como mensaje de la IA`
 
-- [ ] **Q02** · Verificar la fase 1. *Necesita: T01, T02, T03*
+- [x] **Q02** · Verificar la fase 1. *Necesita: T01, T02, T03*
   1. ```bash
      for m in "feat(076): límites y reglas puras del banco de imágenes" \
        "feat(076): herramienta «Enviar imágenes» en el catálogo del agente" \
@@ -857,7 +857,7 @@ Unitarias. Sin app ni base.
     nada, y solo los tres archivos de la tarea.
   - **Commit**: `feat(076): migración del banco de imágenes`
 
-- [ ] **Q03** · La migración contra Postgres. *Necesita: T05*
+- [x] **Q03** · La migración contra Postgres. *Necesita: T05*
   App parada (Q01, paso 9). **No necesita arrancarla.**
   1. Base nueva (Q01, paso 6, con `E=.env.e2e-076`) → `base nueva vocero_076_e2e`
      y `migrations applied successfully`.
@@ -1230,7 +1230,7 @@ Unitarias. Sin app ni base.
   - **Hecho cuando**: el archivo pasa con 15 casos.
   - **Commit**: `feat(076): rutas para editar, borrar y ver una imagen`
 
-- [ ] **Q04** · Verificar la fase 3. *Necesita: T06–T13, Q02, Q03*
+- [x] **Q04** · Verificar la fase 3. *Necesita: T06–T13, Q02, Q03*
   1. ```bash
      for m in "feat(076): tablas del banco de imágenes en el esquema" \
        "feat(076): migración del banco de imágenes" \
@@ -1566,7 +1566,7 @@ Unitarias. Sin app ni base.
     `pnpm test tests/unit/openapi.test.ts` pasa.
   - **Commit**: `docs(076): el perfil publicado describe el bloque de imágenes`
 
-- [ ] **Q05** · Verificar la fase 4. *Necesita: T14–T19, Q04*
+- [x] **Q05** · Verificar la fase 4. *Necesita: T14–T19, Q04*
   1. ```bash
      for m in "feat(076): el cerebro envía imágenes del banco, con sus guardas" \
        "feat(076): el envío de imágenes sobrevive a un archivo perdido y a un Meta que falla" \
@@ -1781,7 +1781,7 @@ avisos usan `text-warning-text` (no hay clases `amber` en el repo).
   - **Hecho cuando**: el archivo pasa con 15 casos.
   - **Commit**: `feat(076): pie, orden y borrado de cada imagen en la pantalla`
 
-- [ ] **Q06** · Verificar la fase 5. *Necesita: T20–T23*
+- [x] **Q06** · Verificar la fase 5. *Necesita: T20–T23*
   1. ```bash
      for m in "feat(076): tarjeta de álbum con pausa, edición y borrado" \
        "feat(076): sección Imágenes en la pantalla Agente" \
@@ -1799,7 +1799,7 @@ avisos usan `text-warning-text` (no hay clases `amber` en el repo).
        'Tengo permiso para compartir estas imágenes con clientes' 'Subir imágenes' 'Marca primero que tienes permiso para compartirlas.' \
        'aria-label="Imágenes rechazadas"' 'aria-label="Imágenes del álbum"' 'Pie de la imagen ${' 'Subir en el orden' 'Bajar en el orden' \
        'Borrar imagen' 'Llegaste a 30' 'Aún no hay álbumes' 'Se borran sus' 'Se borra del banco. Las ya enviadas siguen en sus chats.'; do
-       grep -qF "$a" src/components/agent/album-card.tsx src/components/agent/imagenes-section.tsx || echo "falta: $a"
+       grep -qF "$a" src/components/agent/album-card.tsx src/components/agent/imagenes-section.tsx src/lib/banco-imagenes.ts || echo "falta: $a"
      done
      ```
      → nada.
@@ -1861,7 +1861,7 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
     `is_test = false`.
   - **Commit**: `test(076): el guion prueba las guardas, los fallos y otra organización`
 
-- [ ] **Q07** · El guion por API en vivo. *Necesita: T24, T25, T26*
+- [x] **Q07** · El guion por API en vivo. *Necesita: T24, T25, T26*
   1. App parada. Base nueva (Q01, paso 6). Arranca la app (Q01, paso 8).
   2. ```bash
      for n in 1 2; do
@@ -1927,7 +1927,7 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
   - **Qué hacer**: la sección **4** de § 12.3.
   - **Commit**: `test(076): el guion de la pantalla prueba el hilo`
 
-- [ ] **Q08** · El guion de la pantalla en vivo. *Necesita: T27–T30, Q07*
+- [x] **Q08** · El guion de la pantalla en vivo. *Necesita: T27–T30, Q07*
   1. App parada. Base nueva (Q01, paso 6). Arranca la app (Q01, paso 8).
      Exporta `PLAYWRIGHT_CHROMIUM_EXECUTABLE` (Q01, paso 10).
   2. ```bash
