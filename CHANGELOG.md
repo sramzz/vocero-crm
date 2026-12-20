@@ -9,6 +9,20 @@ imagen `ghcr.io/kevinrivm/vocero-crm:X.Y.Z`.
 
 ### Nuevo
 
+- **Banco de imágenes** (spec 076). En Agente → Imágenes, el negocio arma
+  álbumes por servicio («Diseño de sonrisa», «Ortodoncia»…) con hasta 30
+  imágenes cada uno, les pone un pie, las ordena y escribe cuándo conviene
+  enviarlas. Al subirlas hay que marcar que se tiene permiso para compartirlas
+  con clientes; solo entran JPEG, PNG o WebP de hasta 5 MB, y el tipo se lee de
+  los bytes, no del nombre. Con la herramienta «Enviar imágenes» encendida en
+  el perfil del agente (apagada por defecto), el cerebro ve los álbumes en su
+  perfil y puede mandar hasta 3 imágenes por petición con
+  `POST /api/bot/images`: no repite a un mismo cliente una imagen que ya
+  recibió en los últimos 30 días, no pasa de 10 en 24 horas por conversación,
+  respeta la ventana de 24 horas y calla si una persona tomó el chat. En el
+  Laboratorio no sale nada a WhatsApp: queda una línea de texto en su lugar.
+  Las imágenes viven en `MEDIA_DIR`, como los adjuntos. Migración 0047 (tres
+  tablas nuevas, sin tocar las existentes).
 - **Plantillas al día** (spec 073). «Actualizar desde Meta» (antes «Actualizar
   estado») en Ajustes → Plantillas trae de Meta también el **texto** de cada
   plantilla y su identificador, no solo el estado y la categoría: si alguien
