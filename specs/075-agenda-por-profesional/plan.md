@@ -2,7 +2,7 @@
 
 [Spec](spec.md) · [Modelo de datos](data-model.md) ·
 [Contrato](contracts/agenda-profesionales.md) · [Guía rápida](quickstart.md) ·
-[Tareas](tasks.md)
+[Tareas](tasks.md) · [Guiones E2E](e2e.md)
 
 Rama: `075-agenda-por-profesional` (sale de `codex/coolify-deploy` y vuelve a
 ella). Migración: `drizzle/0047_agenda_por_profesional.sql`.
@@ -33,7 +33,7 @@ duración por servicio, sin tocar el primero.
 | II. Soberanía | Cero terceros. `btree_gist` es un módulo de Postgres, no un servicio. La disponibilidad sigue sin leer calendarios externos (ADR-002). |
 | III. Multi-tenancy | Toda tabla nueva con `organization_id`; llaves foráneas compuestas; toda consulta por `scoped()`. Las restricciones de exclusión incluyen `organization_id`. |
 | IV. Idempotencia | La oferta se reemplaza completa; el aviso sale una vez como máximo (clave de `envio_cita`); el bloque a mano de la migración es re-ejecutable. |
-| V / IX. Hecho = verificado | Motor puro con pruebas unitarias; guion E2E `scripts/e2e-profesionales.mjs` contra Postgres real, que prueba la carrera. |
+| V / IX. Hecho = verificado | Motor puro con pruebas unitarias; siete guiones E2E contra Postgres real y la app ([e2e.md](e2e.md)), entre ellos la carrera; cada criterio de la spec tiene su prueba con nombre o su etiqueta ([tasks.md § Trazabilidad](tasks.md#trazabilidad)). |
 | VI. Specs antes de código | Ciclo completo: este plan, modelo, contrato y tareas. |
 | Módulos opcionales | Bandera `PROFESIONALES`, apagada por defecto, superficie en 404, migración aplicada igual. CI la prueba apagada y encendida. |
 | Sandbox | `is_test` queda fuera de «ocupado», de las restricciones y de los avisos. |
@@ -75,7 +75,8 @@ duración por servicio, sin tocar el primero.
 | `src/components/agenda/*.tsx` | Clientes del catálogo, editor de franjas, pendientes, resolver solicitud. |
 | `src/components/bookings/recursos-grid.tsx` | Vista Día por profesional o por sala. |
 | `src/components/vocabulario.tsx` | Proveedor y `useVocabulario()`. |
-| `scripts/e2e-profesionales.mjs` · `scripts/e2e-profesionales-sin-bandera.mjs` | Guiones E2E. |
+| `scripts/e2e-profesionales.mjs`, `-migracion.mjs`, `-cerebro.mjs`, `-gestion.mjs`, `-cuenta.mjs`, `-pantallas.mjs`, `-sin-bandera.mjs` | Guiones E2E; diseño y etiquetas en [e2e.md](e2e.md). |
+| `scripts/lib/profesionales-fechas.mjs` · `scripts/lib/profesionales-e2e.mjs` · `scripts/lib/profesionales-rutas.mjs` | Fechas, arnés y datos, y la lista de rutas del rol, compartidos por los guiones. |
 | `tests/e2e/us-profesionales.md` | El guion en prosa. |
 
 ### Que cambian
@@ -921,11 +922,16 @@ resumen vinculante.
 | Unitarias puras | `motor.ts`, `franjas.ts`, `resolverPreferido`, `citasAfectadas`, `tituloDeCita`, `valorDe`, `vocabulario` | `tests/unit/profesionales-*.test.ts` |
 | Unitarias con base simulada | servicio (crear, mover, `23P01`), rutas, permisos, rol | mismo prefijo; patrón de `tests/unit/agenda-sede.test.ts` y `tests/unit/bot-availability-date.test.ts` |
 | Contrato | `docs/openapi.json` frente a las rutas | `tests/unit/openapi.test.ts` (ya existe; debe seguir verde) |
-| E2E con Postgres real | catálogo, motor, **carrera**, cerebro, rol, solicitudes, avisos | `scripts/e2e-profesionales.mjs` |
+| E2E sin app | la migración sobre datos de antes y las dos restricciones | `scripts/e2e-profesionales-migracion.mjs` |
+| E2E con Postgres real | catálogo, horario, motor, **carrera**, Laboratorio, cerebro, permisos, avisos, solicitudes, pendientes, cuenta del doctor | `scripts/e2e-profesionales.mjs`, `-cerebro.mjs`, `-gestion.mjs`, `-cuenta.mjs` |
+| E2E de pantallas (Playwright) | todo lo que se ve: textos del diseño, 390 px, Esc, tiempo real | `scripts/e2e-profesionales-pantallas.mjs` |
 | E2E con bandera apagada | todo en 404 y la agenda de hoy intacta | `scripts/e2e-profesionales-sin-bandera.mjs` |
 
+Cada guion corre dos veces seguidas sobre la misma base y sale distinto de
+cero si algo falla. Diseño, etiquetas y reglas: [e2e.md](e2e.md).
+
 Las pruebas unitarias **no usan Postgres**. Por eso la carrera (M5) y las
-restricciones solo se prueban en el guion E2E. Cada prueba unitaria debe pasar
+restricciones solo se prueban en los guiones E2E. Cada prueba unitaria debe pasar
 con `AGENDA` y `PROFESIONALES` apagadas **y** encendidas: simula
 `@/server/agenda/flag` y `@/server/agenda/profesionales/flag`, nunca leas el
 entorno real.
