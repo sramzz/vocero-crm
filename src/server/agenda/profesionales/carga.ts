@@ -1,0 +1,282 @@
+/**
+ * 075 — Cargar la entrada del motor (plan § 5 «Carga y fachada»).
+ *
+ * `repartirOcupacion` es PURA: decide a quién ocupa cada fila de `booking`.
+ * `cargarEntrada` es la única lectura de la base del motor: trae el catálogo,
+ * las franjas, las solicitudes abiertas y las citas, siempre con `scoped()`,
+ * y arma la `EntradaMotor` sin escribir nada.
+ */
+import { asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { type FranjaDto, type PropuestaCambio } from "@/lib/agenda-profesionales";
+import { getDb, schema } from "@/lib/db";
+import { scoped } from "@/lib/db/tenant";
+import { dayIsoInTz } from "@/lib/time/slots";
+import { franjasOfrecibles } from "@/server/agenda/profesionales/franjas";
+import type {
+  EntradaMotor,
+  FranjaMotor,
+  IntervaloUtc,
+  ProfesionalMotor,
+  SalaMotor,
+} from "@/server/agenda/profesionales/motor";
+import type { CalendarSettings } from "@/server/agenda/settings";
+
+const MS_POR_MINUTO = 60_000;
+const MS_POR_DIA = 86_400_000;
+
+/** Lo que `repartirOcupacion` necesita de cada fila de `booking`. */
+export type FilaOcupacion = {
+  id: string;
+  kind: "session" | "block";
+  scheduledAt: Date;
+  durationMinutes: number;
+  limpiezaMinutos: number;
+  profesionalId: string | null;
+  salaId: string | null;
+};
+
+export type Ocupacion = Pick<
+  EntradaMotor,
+  "ocupadoProfesional" | "ocupadoSala" | "cierres" | "citasPorDia"
+>;
+
+function intervalo(inicioMs: number, minutos: number): IntervaloUtc {
+  return { startUtc: new Date(inicioMs).toISOString(), endUtc: new Date(inicioMs + minutos * MS_POR_MINUTO).toISOString() };
+}
+
+function agregar(mapa: Record<string, IntervaloUtc[]>, clave: string, valor: IntervaloUtc): void {
+  (mapa[clave] ??= []).push(valor);
+}
+
+/**
+ * A quién ocupa cada fila (plan § 5, «Reparto de cada fila»):
+ *
+ * | La fila tiene | Va a |
+ * |---|---|
+ * | `profesionalId` | `ocupadoProfesional`: `[inicio, inicio + duración)` |
+ * | `salaId` | `ocupadoSala`: `[inicio, inicio + duración + limpieza)` |
+ * | ni uno ni otro | `cierres`: `[inicio, inicio + duración)` |
+ * | `kind = 'session'` y `profesionalId` | además suma 1 en `citasPorDia` |
+ *
+ * Una ausencia es un bloqueo con profesional: lo ocupa pero no cuenta como
+ * cita. El día de `citasPorDia` es el LOCAL del negocio.
+ */
+export function repartirOcupacion(filas: FilaOcupacion[], timezone: string): Ocupacion {
+  const ocupadoProfesional: Record<string, IntervaloUtc[]> = {};
+  const ocupadoSala: Record<string, IntervaloUtc[]> = {};
+  const cierres: IntervaloUtc[] = [];
+  const citasPorDia: Record<string, Record<string, number>> = {};
+
+  for (const fila of filas) {
+    const inicioMs = fila.scheduledAt.getTime();
+    if (fila.profesionalId !== null) {
+      agregar(ocupadoProfesional, fila.profesionalId, intervalo(inicioMs, fila.durationMinutes));
+      if (fila.kind === "session") {
+        const dia = dayIsoInTz(fila.scheduledAt, timezone);
+        const delProfesional = (citasPorDia[fila.profesionalId] ??= {});
+        delProfesional[dia] = (delProfesional[dia] ?? 0) + 1;
+      }
+    }
+    if (fila.salaId !== null) {
+      agregar(ocupadoSala, fila.salaId, intervalo(inicioMs, fila.durationMinutes + fila.limpiezaMinutos));
+    }
+    if (fila.profesionalId === null && fila.salaId === null) {
+      cierres.push(intervalo(inicioMs, fila.durationMinutes));
+    }
+  }
+  return { ocupadoProfesional, ocupadoSala, cierres, citasPorDia };
+}
+
+export type EntradaCargada = {
+  entrada: Omit<EntradaMotor, "preferidoId" | "motivoPreferido" | "soloPreferido" | "sedePreferidaId" | "duracionMinutos">;
+  nombres: { profesional: Record<string, string>; sede: Record<string, string> };
+};
+
+/** Los estados de una cita que todavía ocupan agenda. */
+const ESTADOS_QUE_OCUPAN = ["agendada", "realizada"] as const;
+
+/**
+ * Lo que una solicitud abierta cambia de lo que se ofrece: un horario
+ * propuesto recorta las franjas (S3), una ausencia propuesta ocupa al
+ * profesional. Una propuesta que no se entiende no cambia nada.
+ */
+function leerPropuesta(valor: unknown): PropuestaCambio | null {
+  if (typeof valor !== "object" || valor === null) return null;
+  const p = valor as Record<string, unknown>;
+  if (p.tipo === "horario" && Array.isArray(p.franjas)) {
+    return { tipo: "horario", franjas: p.franjas as FranjaDto[] };
+  }
+  if (p.tipo === "ausencia" && typeof p.desdeUtc === "string" && typeof p.hastaUtc === "string") {
+    return { tipo: "ausencia", desdeUtc: p.desdeUtc, hastaUtc: p.hastaUtc, motivo: typeof p.motivo === "string" ? p.motivo : null };
+  }
+  return null;
+}
+
+/**
+ * Lee todo lo que el motor necesita para un servicio y una ventana de días
+ * (los dos extremos incluidos, en la zona del negocio). `null` ⇒ el servicio
+ * no existe o está inactivo.
+ *
+ * Las citas se leen por SOLAPAMIENTO con `[fromISO − 1 día, toISO + 2 días)`
+ * en UTC y no por fecha de inicio: una ausencia es una sola fila que puede
+ * durar hasta 31 días y empezar antes de la ventana.
+ *
+ * Los filtros de «activo», «no es de prueba» y «ocupa agenda» se aplican en la
+ * consulta y se repiten aquí: lo que el motor no debe ver nunca llega a él.
+ */
+export async function cargarEntrada(organizationId: string, opts: {
+  servicioId: string;
+  fromISO: string; toISO: string;
+  now: Date; settings: CalendarSettings;
+  excludeBookingId?: string;
+}): Promise<EntradaCargada | null> {
+  const { settings } = opts;
+  const db = getDb();
+  const { servicio, profesional, profesionalEspecialidad, franjaProfesional, solicitudCambio, sala, sede, booking } = schema;
+
+  const desde = new Date(Date.parse(`${opts.fromISO}T00:00:00Z`) - MS_POR_DIA);
+  const hasta = new Date(Date.parse(`${opts.toISO}T00:00:00Z`) + 2 * MS_POR_DIA);
+
+  const [servicios, profesionales, especialidades, franjas, solicitudes, salas, sedes, citas] = await Promise.all([
+    db.select({
+      id: servicio.id, duracionMinutos: servicio.duracionMinutos,
+      especialidadId: servicio.especialidadId, equipamientoRequerido: servicio.equipamientoRequerido,
+      activo: servicio.activo,
+    })
+      .from(servicio)
+      .where(scoped(servicio.organizationId, organizationId, eq(servicio.id, opts.servicioId)))
+      .limit(1),
+    db.select({ id: profesional.id, nombre: profesional.nombre, orden: profesional.orden, activo: profesional.activo })
+      .from(profesional)
+      .where(scoped(profesional.organizationId, organizationId, eq(profesional.activo, true)))
+      .orderBy(asc(profesional.orden), asc(profesional.id)),
+    db.select({ profesionalId: profesionalEspecialidad.profesionalId, especialidadId: profesionalEspecialidad.especialidadId })
+      .from(profesionalEspecialidad)
+      .where(scoped(profesionalEspecialidad.organizationId, organizationId)),
+    db.select({
+      profesionalId: franjaProfesional.profesionalId, sedeId: franjaProfesional.sedeId, dia: franjaProfesional.dia,
+      inicio: franjaProfesional.inicio, fin: franjaProfesional.fin, servicioIds: franjaProfesional.servicioIds,
+    })
+      .from(franjaProfesional)
+      .where(scoped(franjaProfesional.organizationId, organizationId))
+      .orderBy(asc(franjaProfesional.inicio), asc(franjaProfesional.id)),
+    db.select({
+      profesionalId: solicitudCambio.profesionalId, tipo: solicitudCambio.tipo,
+      estado: solicitudCambio.estado, propuesta: solicitudCambio.propuesta,
+    })
+      .from(solicitudCambio)
+      .where(scoped(solicitudCambio.organizationId, organizationId, eq(solicitudCambio.estado, "pendiente"))),
+    db.select({
+      id: sala.id, sedeId: sala.sedeId, orden: sala.orden, equipamiento: sala.equipamiento,
+      limpiezaMinutos: sala.limpiezaMinutos, activa: sala.activa,
+    })
+      .from(sala)
+      .where(scoped(sala.organizationId, organizationId, eq(sala.activa, true)))
+      .orderBy(asc(sala.orden), asc(sala.id)),
+    db.select({ id: sede.id, nombre: sede.nombre, retiradaAt: sede.retiradaAt })
+      .from(sede)
+      .where(scoped(sede.organizationId, organizationId)),
+    db.select({
+      id: booking.id, kind: booking.kind, status: booking.status, isTest: booking.isTest,
+      scheduledAt: booking.scheduledAt, durationMinutes: booking.durationMinutes,
+      limpiezaMinutos: booking.limpiezaMinutos, profesionalId: booking.profesionalId, salaId: booking.salaId,
+    })
+      .from(booking)
+      .where(scoped(
+        booking.organizationId,
+        organizationId,
+        inArray(booking.status, [...ESTADOS_QUE_OCUPAN]),
+        eq(booking.isTest, false),
+        opts.excludeBookingId ? ne(booking.id, opts.excludeBookingId) : undefined,
+        // Se solapa con la ventana: empieza antes de que acabe y termina,
+        // con su limpieza, después de que empiece.
+        sql`${booking.scheduledAt} < ${hasta.toISOString()}::timestamp`,
+        sql`${booking.scheduledAt} + make_interval(mins => ${booking.durationMinutes} + ${booking.limpiezaMinutos}) > ${desde.toISOString()}::timestamp`
+      ))
+      .orderBy(asc(booking.scheduledAt)),
+  ]);
+
+  const elServicio = servicios[0];
+  if (!elServicio || !elServicio.activo) return null;
+
+  // Catálogo activo.
+  const sedesActivas = new Map(sedes.filter((s) => s.retiradaAt === null).map((s) => [s.id, s.nombre]));
+  const especialidadesDe = new Map<string, string[]>();
+  for (const e of especialidades) {
+    const lista = especialidadesDe.get(e.profesionalId) ?? [];
+    lista.push(e.especialidadId);
+    especialidadesDe.set(e.profesionalId, lista);
+  }
+  const porOrden = <T extends { orden: number; id: string }>(a: T, b: T) =>
+    a.orden - b.orden || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const activos = profesionales.filter((p) => p.activo).sort(porOrden);
+  const profesionalesMotor: ProfesionalMotor[] = activos.map((p) => ({
+    id: p.id, nombre: p.nombre, orden: p.orden, especialidadIds: especialidadesDe.get(p.id) ?? [],
+  }));
+  const idsActivos = new Set(activos.map((p) => p.id));
+  const salasMotor: SalaMotor[] = salas
+    .filter((s) => s.activa && sedesActivas.has(s.sedeId))
+    .sort(porOrden)
+    .map((s) => ({
+      id: s.id, sedeId: s.sedeId, orden: s.orden, equipamiento: s.equipamiento,
+      // La limpieza de la sala, o la del negocio si no tiene la suya.
+      limpiezaMinutos: s.limpiezaMinutos ?? settings.bufferMinutes,
+    }));
+
+  // Franjas vigentes, recortadas por la solicitud abierta de cada profesional.
+  const ocupacionDeSolicitudes: Record<string, IntervaloUtc[]> = {};
+  const propuestas = new Map<string, FranjaDto[]>();
+  for (const s of solicitudes) {
+    if (s.estado !== "pendiente" || !idsActivos.has(s.profesionalId)) continue;
+    const propuesta = leerPropuesta(s.propuesta);
+    if (propuesta?.tipo === "horario") propuestas.set(s.profesionalId, propuesta.franjas);
+    if (propuesta?.tipo === "ausencia") {
+      agregar(ocupacionDeSolicitudes, s.profesionalId, { startUtc: propuesta.desdeUtc, endUtc: propuesta.hastaUtc });
+    }
+  }
+  const franjasMotor: FranjaMotor[] = [];
+  for (const p of activos) {
+    const vigentes: FranjaDto[] = franjas
+      .filter((f) => f.profesionalId === p.id && sedesActivas.has(f.sedeId))
+      .map((f) => ({ dia: f.dia, inicio: f.inicio, fin: f.fin, sedeId: f.sedeId, servicioIds: f.servicioIds }));
+    for (const f of franjasOfrecibles(vigentes, propuestas.get(p.id) ?? null)) {
+      franjasMotor.push({ profesionalId: p.id, sedeId: f.sedeId, dia: f.dia, inicio: f.inicio, fin: f.fin, servicioIds: f.servicioIds });
+    }
+  }
+
+  // Ocupación: solo citas que ocupan agenda, que no son de prueba y que no son la que se mueve.
+  const filas: FilaOcupacion[] = citas
+    .filter((c) => (ESTADOS_QUE_OCUPAN as readonly string[]).includes(c.status) && !c.isTest && c.id !== opts.excludeBookingId)
+    .map((c) => ({
+      id: c.id, kind: c.kind, scheduledAt: c.scheduledAt, durationMinutes: c.durationMinutes,
+      limpiezaMinutos: c.limpiezaMinutos, profesionalId: c.profesionalId, salaId: c.salaId,
+    }));
+  const ocupacion = repartirOcupacion(filas, settings.timezone);
+  for (const [profesionalId, intervalos] of Object.entries(ocupacionDeSolicitudes)) {
+    for (const i of intervalos) agregar(ocupacion.ocupadoProfesional, profesionalId, i);
+  }
+
+  return {
+    entrada: {
+      servicio: {
+        id: elServicio.id, duracionMinutos: elServicio.duracionMinutos,
+        especialidadId: elServicio.especialidadId, equipamientoRequerido: elServicio.equipamientoRequerido,
+      },
+      profesionales: profesionalesMotor,
+      franjas: franjasMotor,
+      salas: salasMotor,
+      ...ocupacion,
+      horarioNegocio: settings.weeklyHours,
+      timezone: settings.timezone,
+      pasoMinutos: settings.slotMinutes,
+      desdeISO: opts.fromISO,
+      hastaISO: opts.toISO,
+      minInicioMs: opts.now.getTime() + settings.minNoticeHours * 3_600_000,
+      regla: settings.reglaProfesional,
+    },
+    nombres: {
+      profesional: Object.fromEntries(activos.map((p) => [p.id, p.nombre])),
+      sede: Object.fromEntries(sedesActivas),
+    },
+  };
+}
