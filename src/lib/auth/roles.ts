@@ -23,3 +23,15 @@ export function canConfigure(role: string | null | undefined): boolean {
 export function esSoloProfesional(role: string | null | undefined): boolean {
   return role === "profesional";
 }
+
+/**
+ * 075 — A dónde entra la cuenta del doctor desde la raíz. Con la bandera, a su
+ * agenda; sin ella no hay agenda propia a la que mandarla (una cuenta que ya
+ * tuviera el rol antes de apagarla) y entra a su cuenta, la única pantalla que
+ * le queda.
+ */
+export function destinoDeEntradaProfesional(
+  profesionales: boolean
+): "/bookings" | "/settings/account" {
+  return profesionales ? "/bookings" : "/settings/account";
+}

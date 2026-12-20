@@ -1,4 +1,6 @@
+import { redirect } from "next/navigation";
 import { InboxClient } from "@/components/inbox/inbox-client";
+import { esSoloProfesional } from "@/lib/auth/roles";
 import { getSessionOrNull } from "@/lib/auth/session";
 import { CHANNEL_ORDER } from "@/lib/channels";
 import { enabledChannels } from "@/server/channels/enabled";
@@ -8,6 +10,10 @@ import { agendaEnabled } from "@/server/agenda/flag";
 export const dynamic = "force-dynamic";
 
 export default async function InboxPage() {
+  // 075 — La cuenta del doctor no ve chats: la raíz decide a dónde va.
+  const session = await getSessionOrNull();
+  if (esSoloProfesional(session?.role)) redirect("/");
+
   /**
    * 014 — Qué bandejas existen se decide en el servidor, no mirando los datos.
    * Si se dedujera de las conversaciones cargadas, la marca de canal aparecería
@@ -20,7 +26,6 @@ export default async function InboxPage() {
 
   // 026 — Eliminar una conversación es de quien administra el negocio. El
   // servidor lo exige en la ruta; esto solo decide si la opción se enseña.
-  const session = await getSessionOrNull();
   const sedes = session ? await listarSedes(session) : [];
 
   return <InboxClient channels={channels} sedes={sedes}

@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { esSoloProfesional } from "@/lib/auth/roles";
 import { getSessionOrNull } from "@/lib/auth/session";
 import { todayInTz } from "@/lib/time/slots";
 import { getBranding } from "@/server/branding";
@@ -21,6 +22,8 @@ export default async function ResultsPage() {
   // resuelve primero.
   const session = await getSessionOrNull();
   if (!session) redirect("/login");
+  // 075 — La cuenta del doctor no ve resultados: la raíz decide a dónde va.
+  if (esSoloProfesional(session.role)) redirect("/");
   const [branding, timezone] = await Promise.all([
     getBranding(session.organizationId),
     businessTimezone(session.organizationId),
