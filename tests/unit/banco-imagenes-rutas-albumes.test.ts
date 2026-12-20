@@ -34,6 +34,7 @@ vi.mock("@/server/imagenes/banco", () => ({
 
 import { GET } from "@/app/api/agent/imagenes/route";
 import { POST } from "@/app/api/agent/imagenes/albumes/route";
+import { DELETE, PATCH } from "@/app/api/agent/imagenes/albumes/[id]/route";
 
 const post = (cuerpo: string) =>
   new Request("http://localhost/api/agent/imagenes/albumes", {
@@ -105,5 +106,70 @@ describe("banco de imágenes: rutas de álbumes", () => {
     expect(largo.status).toBe(422);
     expect((await largo.json()).error.code).toBe("invalid_body");
     expect(h.crearAlbum).not.toHaveBeenCalled();
+  });
+});
+
+const ctx = (id = "alb_1") => ({ params: Promise.resolve({ id }) });
+const patch = (cuerpo: unknown) =>
+  new Request("http://localhost/api/agent/imagenes/albumes/alb_1", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(cuerpo),
+  });
+const borrar = () => new Request("http://localhost/api/agent/imagenes/albumes/alb_1", { method: "DELETE" });
+
+describe("banco de imágenes: rutas de un álbum", () => {
+  it("076 PATCH y DELETE de un operador → 403", async () => {
+    sesion.actor = OPERADOR;
+    const p = await PATCH(patch({ activo: false }), ctx());
+    expect(p.status).toBe(403);
+    expect((await p.json()).error.code).toBe("forbidden");
+    const d = await DELETE(borrar(), ctx());
+    expect(d.status).toBe(403);
+    expect((await d.json()).error.code).toBe("forbidden");
+    expect(h.editarAlbum).not.toHaveBeenCalled();
+    expect(h.borrarAlbum).not.toHaveBeenCalled();
+  });
+
+  it("076 PATCH cambia un álbum → 200", async () => {
+    h.editarAlbum.mockResolvedValue({ album: { id: "alb_1", activo: false } });
+    const r = await PATCH(patch({ activo: false }), ctx());
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ album: { id: "alb_1", activo: false } });
+    const [org, id, d] = h.editarAlbum.mock.calls[0]!;
+    expect([org, id]).toEqual(["org_a", "alb_1"]);
+    expect(Object.entries(d).filter(([, v]) => v !== undefined).map(([k]) => k)).toEqual(["activo"]);
+  });
+
+  it("076 PATCH de un álbum de otra organización → 404", async () => {
+    h.editarAlbum.mockResolvedValue("no_encontrado");
+    const r = await PATCH(patch({ nombre: "Nuevo" }), ctx("alb_ajeno"));
+    expect(r.status).toBe(404);
+    expect((await r.json()).error).toEqual({ code: "not_found", message: "Ese álbum no existe" });
+  });
+
+  it("076 PATCH duplicado → 409; sin claves → 422", async () => {
+    h.editarAlbum.mockResolvedValue("duplicado");
+    const d = await PATCH(patch({ nombre: "Igual" }), ctx());
+    expect(d.status).toBe(409);
+    expect((await d.json()).error).toEqual({ code: "duplicado", message: "Ya hay un álbum con ese nombre" });
+
+    const vacio = await PATCH(patch({}), ctx());
+    expect(vacio.status).toBe(422);
+    expect((await vacio.json()).error.code).toBe("invalid_body");
+    expect(h.editarAlbum).toHaveBeenCalledTimes(1);
+  });
+
+  it("076 DELETE → 200; si no existe → 404", async () => {
+    h.borrarAlbum.mockResolvedValue("ok");
+    const ok = await DELETE(borrar(), ctx());
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ ok: true });
+    expect(h.borrarAlbum).toHaveBeenCalledWith("org_a", "alb_1");
+
+    h.borrarAlbum.mockResolvedValue("no_encontrado");
+    const no = await DELETE(borrar(), ctx("alb_x"));
+    expect(no.status).toBe(404);
+    expect((await no.json()).error.code).toBe("not_found");
   });
 });
