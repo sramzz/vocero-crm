@@ -102,6 +102,20 @@ export function appNavGroups({
   ];
 }
 
+/**
+ * 075 — Las pantallas a las que lleva la barra de comandos (Ctrl+K): las del
+ * menú y Ajustes al final. La cuenta del doctor no va a Ajustes: solo a las
+ * suyas (ver `appNavGroups`).
+ */
+export function pantallasDeLaBarra(opciones: {
+  agenda?: boolean;
+  profesionales?: boolean;
+  role?: string | null;
+}): NavItem[] {
+  const items = appNavGroups(opciones).flatMap((g) => g.items);
+  return esSoloProfesional(opciones.role) ? items : [...items, SETTINGS_ITEM];
+}
+
 export type SettingsLink = { href: string; label: string };
 
 export type SettingsSection = {

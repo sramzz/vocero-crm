@@ -9,6 +9,7 @@ import type { ResolvedCommit } from "@/lib/version";
 import { AppNav } from "@/components/app-nav";
 import { BrandLogo } from "@/components/brand-mark";
 import { cn } from "@/lib/utils";
+import { esSoloProfesional } from "@/lib/auth/roles";
 import { BandaSinConexion } from "@/components/banda-sin-conexion";
 import { TurnoPresencia } from "@/components/turno-presencia";
 import { AtajosGlobales } from "@/components/atajos-globales";
@@ -109,6 +110,7 @@ export function AppShell({
           role={role}
           apariencia={apariencia}
           agenda={agenda}
+          profesionales={profesionales}
           kicker={kicker}
           open={navOpen}
           onClose={() => setNavOpen(false)}
@@ -127,14 +129,15 @@ export function AppShell({
               </button>
               <BrandLogo branding={branding} className="min-w-0 overflow-hidden [&>span:last-child]:truncate max-[399px]:[&>span:last-child]:sr-only" />
             </div>
-            <TurnoPresencia />
+            {/* 075 — La cuenta del doctor no atiende chats: no tiene turno. */}
+            {!esSoloProfesional(role) && <TurnoPresencia />}
           </header>
 
           {aviso}
           {/* 056 — El tiempo real caído se ve desde cualquier pantalla. */}
           <BandaSinConexion />
           {/* 055 — Ctrl+K y «?» desde cualquier pantalla. */}
-          <AtajosGlobales agenda={agenda} role={role} />
+          <AtajosGlobales agenda={agenda} profesionales={profesionales} role={role} />
 
           {/* La Bandeja trae sus propias tarjetas (lista, hilo, panel); el resto
               de las pantallas vive en una sola. */}

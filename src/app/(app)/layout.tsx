@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { getAuth } from "@/lib/auth";
 import { getSessionOrNull } from "@/lib/auth/session";
+import { esSoloProfesional } from "@/lib/auth/roles";
 import { aparienciaActual } from "@/server/apariencia";
 import { getBranding } from "@/server/branding";
 import { AppShell } from "@/components/app-shell";
@@ -28,7 +29,8 @@ export default async function AppLayout({
   // El agente encendido y sin con qué pensar se ve desde fuera igual que un
   // bot roto. Se resuelve en el servidor y en el layout para que se vea desde
   // CUALQUIER pantalla, no solo desde el panel de un contacto (#85).
-  const aviso = await avisoIaDe(session.organizationId);
+  // 075 — La cuenta del doctor no configura la IA: no se le avisa de ella.
+  const aviso = esSoloProfesional(session.role) ? null : await avisoIaDe(session.organizationId);
   // 075 — Con la bandera encendida, las palabras del negocio (Doctor,
   // Consultorio…) bajan a las pantallas; apagada, ni se consultan.
   const profesionales = profesionalesEnabled();

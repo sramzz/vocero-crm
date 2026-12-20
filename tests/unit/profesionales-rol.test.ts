@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { appNavGroups, settingsSections } from "@/lib/nav";
+import { appNavGroups, pantallasDeLaBarra, SETTINGS_ITEM, settingsSections } from "@/lib/nav";
 import { esSoloProfesional } from "@/lib/auth/roles";
 import { politicaDelRol } from "@/lib/auth/capacidades";
 
@@ -138,6 +138,26 @@ describe("075 P1 el menú de la cuenta profesional", () => {
   it("settingsSections de otro rol no cambia: un operador sigue viendo Apariencia", () => {
     const secciones = settingsSections({ role: "member" });
     expect(secciones.flatMap((s) => s.links.map((l) => l.label))).toContain("Apariencia");
+  });
+});
+
+describe("075 P1 la barra de comandos y el riel no llevan a pantallas cerradas", () => {
+  it("la cuenta profesional solo busca sus dos pantallas: ni Ajustes ni la Bandeja", () => {
+    const pantallas = pantallasDeLaBarra({ agenda: true, profesionales: true, role: "profesional" });
+    expect(pantallas.map((p) => p.href)).toEqual(["/bookings", "/bookings/disponibilidad"]);
+    expect(pantallas.map((p) => p.href)).not.toContain(SETTINGS_ITEM.href);
+  });
+
+  it("sin la bandera la cuenta profesional no tiene a dónde ir desde la barra", () => {
+    expect(pantallasDeLaBarra({ agenda: true, profesionales: false, role: "profesional" })).toEqual([]);
+  });
+
+  it("los demás roles: las mismas pantallas de hoy, con Ajustes al final", () => {
+    for (const role of ["owner", "member", "supervisor"]) {
+      const hoy = [...appNavGroups({ agenda: true, role }).flatMap((g) => g.items), SETTINGS_ITEM];
+      expect(pantallasDeLaBarra({ agenda: true, profesionales: true, role })).toEqual(hoy);
+      expect(pantallasDeLaBarra({ agenda: true, role })).toEqual(hoy);
+    }
   });
 });
 
