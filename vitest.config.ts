@@ -10,6 +10,10 @@ export default defineConfig({
   test: {
     include: ["tests/unit/**/*.test.ts"],
     environment: "node",
+    // Varias pruebas importan rutas enteras dentro del caso. Con la máquina
+    // cargada (otra suite o la app a la vez) esa primera importación pasa de
+    // los 5 s por defecto y la prueba cae sin que haya nada roto.
+    testTimeout: 20_000,
   },
   resolve: {
     alias: {
