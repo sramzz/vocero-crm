@@ -1,7 +1,7 @@
 # Guion E2E — 076: el banco de imágenes, por API
 
-> Automatizado en `scripts/e2e-banco-imagenes.mjs` (86 comprobaciones: 5 de
-> preparación y 81 de las seis secciones). Con la app viva y el wa-mock
+> Automatizado en `scripts/e2e-banco-imagenes.mjs` (89 comprobaciones: 5 de
+> preparación y 84 de las seis secciones). Con la app viva y el wa-mock
 > encendido:
 > `node --env-file=.env.e2e-076 scripts/e2e-banco-imagenes.mjs`. No necesita
 > navegador. Se puede repetir sobre la misma base: cada corrida usa teléfonos
@@ -36,7 +36,9 @@ wa-mock; lo que queda en la bandeja, en `/api/conversations/{id}/messages`.
 3. **El envío** (E1.1, E1.2, E2.1–E2.3, E3.1, E3.2, E4.1, N2.1, N2.2, B4.2,
    B5.2, B6.1, R2.2): `POST /api/bot/images` sale en orden y con su pie, no
    repite, respeta el tope de 10 cada 24 h y devuelve los errores del contrato.
-4. **Las guardas** (E4.2, E6.1–E6.4): hilo tomado, ventana de 24 h cerrada,
-   canal sin adjuntos y conversación de prueba.
+4. **Las guardas** (E4.2, E6.1–E6.4): hilo tomado (también con un álbum que no
+   existe: la guarda va antes de buscarlo), conversación de prueba con la IA en
+   pausa, ventana de 24 h cerrada, canal sin adjuntos y conversación de prueba.
 5. **Cuando algo falla** (N2.3, N2.4): archivo perdido y Meta que no contesta.
-6. **Otra organización** (R5.1): lo de otra organización no se ve ni se toca.
+6. **Otra organización** (R5.1): lo de otra organización no se ve ni se toca
+   (su imagen tiene archivo en el disco: el 404 es por la organización).

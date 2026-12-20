@@ -646,8 +646,8 @@ const sinEnlaces = (valor) => !/https?:|\/api\/|dev-media|data:/.test(JSON.strin
 
 **Repetible**: cada corrida usa teléfonos nuevos (`tel`), borra los álbumes
 al empezar y deja la herramienta, el interruptor y el wa-mock como los
-encontró (`finally`: `colgar([])`, borrar `org_e2e076_%`, `sql.end()`,
-cerrar el navegador). Las conversaciones de corridas anteriores se quedan:
+encontró (`finally`: `colgar([])`, borrar `org_e2e076_%` y los archivos que
+escribió a mano en `MEDIA_DIR`, `sql.end()`, cerrar el navegador). Las conversaciones de corridas anteriores se quedan:
 ninguna comprobación las cuenta.
 
 ### 12.2 `scripts/e2e-banco-imagenes.mjs` (B, E, N, R)
@@ -804,6 +804,11 @@ Todo va dentro de `try { … } catch (err) { ok("el guion corre sin excepciones"
    (201). **No** con `api`: `api` fija `content-type: application/json` y
    la ruta respondería 400. El último saliente de `mensajesDe(carla.id)` →
    `ok("E4.2 un adjunto mandado a mano sigue siendo del operador", type === "image" && origin === "operator" && aiGenerated === false)`.
+   Todavía con el hilo tomado, pide 1 de un álbum que no existe
+   (`alb_e2e076_no_existe_${RUN}`) →
+   `ok("E6.1 con el chat tomado, un álbum que no existe → 409 ai_paused (la guarda va antes de buscar el álbum)", 409 && code === "ai_paused")`.
+   Sin la guarda del envío, `escribirEnHilo` pondría el mismo código, pero más
+   tarde: antes saldría el 404 `album_no_encontrado`.
    `devolverALaIA(carla.id)`.
 2. `dora`: `UPDATE conversation SET last_inbound_at = last_inbound_at - interval '25 hours' WHERE id = ${dora.id}`; pide 1 →
    `ok("E6.2 ventana de 24 h cerrada → 409 window_closed y no sale nada", …)`.
@@ -816,6 +821,15 @@ Todo va dentro de `try { … } catch (err) { ok("el guion corre sin excepciones"
    `ok("E6.4 en el hilo queda la línea de texto de cada imagen", los textos son ["🖼 Imagen del álbum «Diseño de sonrisa»: Caso 1", "🖼 Imagen del álbum «Diseño de sonrisa»: Caso 2"] y origin "ai")`;
    `ok("E6.4 nada sale a WhatsApp", imagenesA(tel(P.eva)) vacío && (await subidas()).length === n)`.
    Vuelve a `is_test = false`.
+5. `eva` otra vez: `n = cuenta de sus mensajes salientes`; `UPDATE conversation SET is_test = true WHERE id = ${eva.id}`;
+   `POST /api/bot/handoff` con `{ conversationId: eva.id, reason: "cliente" }` (200; «tomar» con `asumir`
+   no existe para una conversación de prueba: responde 404, y la pausa del Laboratorio es la del traspaso
+   del cerebro: `ai_enabled = false` y `handoff_at`); pide 1 de `A` →
+   `ok("E6.1 una conversación de prueba con la IA en pausa → 409 ai_paused y no queda ninguna línea", handoff 200 && 409 && code === "ai_paused" && sus mensajes salientes === n)`.
+   El Laboratorio no pasa por `escribirEnHilo`: solo la guarda del envío lo
+   impide (sin ella saldrían las líneas de texto, 200).
+   Deja la conversación como estaba: `is_test = false, ai_enabled = true, handoff_at = NULL, handoff_reason = NULL`
+   (también en el `finally`).
 
 **5 · Cuando algo falla** [N2.3, N2.4]
 
@@ -846,7 +860,15 @@ Todo va dentro de `try { … } catch (err) { ok("el guion corre sin excepciones"
    un `imagen_banco` (`id` `img_e2e076_${RUN}`, ese álbum, `mime_type` `image/png`, `file_size` 70, `orden` 0).
    La organización de la instancia ya quedó fijada en el proceso de la app
    (`resolveInstanceOrg` guarda la primera): por eso esta sección va al final.
-2. `ok("R5.1 la lista no trae lo de otra organización", ningún id de albumes() es el ajeno)`;
+   La imagen ajena tiene archivo de verdad (sin él, leerla daría 404 con o sin
+   el alcance de la organización): `writeFileSync(PNG)` en
+   `MEDIA_DIR/org_e2e076_${RUN}/img_e2e076_${RUN}` y también en
+   `MEDIA_DIR/<organización de la instancia>/img_e2e076_${RUN}`, que es donde
+   `readMediaFile(<organización de la sesión>, id)` lo buscaría si la lectura
+   de la fila no filtrara por organización. El `finally` quita los dos
+   archivos y la carpeta de la ajena.
+2. `ok("R5.1 la imagen ajena tiene su archivo en el disco: su 404 es por la organización, no por faltar el archivo", los dos archivos existen)`;
+   `ok("R5.1 la lista no trae lo de otra organización", ningún id de albumes() es el ajeno)`;
    `ok("R5.1 editar o borrar el álbum ajeno → 404", PATCH y DELETE 404)`;
    `ok("R5.1 subir al álbum ajeno → 404", subir(…) 404)`;
    `ok("R5.1 editar, borrar o leer la imagen ajena → 404", PATCH, DELETE y GET …/archivo 404)`;
@@ -877,7 +899,9 @@ const album = (nombre) => pagina.getByRole("region", { name: `Álbum ${nombre}`,
 const rejilla = (nombre) => album(nombre).getByRole("list", { name: "Imágenes del álbum" }).getByRole("listitem");
 const pie = (nombre, n) => album(nombre).getByLabel(`Pie de la imagen ${n}`, { exact: true });
 /** Responde la próxima confirmación (`window.confirm`) y guarda su texto. */
-function confirmar(aceptar) // → { texto: () => string }; usa pagina.once("dialog", …) ANTES del clic
+function confirmar(aceptar, ms = 5000) // → { texto: () => string, esperar: () => Promise<boolean> }; usa pagina.once("dialog", …) ANTES del clic.
+// Tras el clic, `await esperar()` espera la confirmación como mucho `ms`; si no sale ninguna, quita su escucha
+// (que si no atraparía la de otro paso) y `texto()` queda en "": la comprobación falla con su FAIL y el guion llega al resumen.
 /** Espera la respuesta de esa ruta mientras hace la acción (como P2.2 de la 072). */
 const conRespuesta = (metodo, prefijo, accion) => Promise.all([
   pagina.waitForResponse((x) => x.request().method() === metodo && new URL(x.url()).pathname.startsWith(prefijo), { timeout: 30000 }),
@@ -918,10 +942,10 @@ espera `seccion()` visible (60 s: la primera compilación).
    `ok("P7.1 un operador no tiene la pantalla Agente: /agent → 404", (await paginaOperador.goto(\`${BASE}/agent\`)).status() === 404)`;
    `ok("P7.2 al operador, las rutas del banco le responden 403", GET /api/agent/imagenes, POST /api/agent/imagenes/albumes y GET …/{una imagen de Para borrar}/archivo dan 403)`.
    Cierra ese contexto.
-7. `pagina.reload()`. `confirmar(false)` y clic en «Borrar álbum» de
-   `Para borrar` →
+7. `pagina.reload()`. `confirmar(false)`, clic en «Borrar álbum» de
+   `Para borrar` y `await esperar()` →
    `ok("B6.3 al cancelar la confirmación, el álbum sigue", texto === "Se borran sus 2 imágenes. Las ya enviadas siguen en sus chats." && la región sigue && albumes() lo trae)`.
-   `confirmar(true)` y clic (con `conRespuesta("DELETE", …)`) →
+   `confirmar(true)`, clic (con `conRespuesta("DELETE", …)`) y `await esperar()` →
    `ok("B6.3 al confirmar, el álbum y sus imágenes desaparecen", la región ya no está && albumes() no lo trae)`.
 
 **2 · Subida** [B2, B3]
@@ -969,9 +993,9 @@ peticiones de la página anterior):
    `ok("B5.1 «Subir en el orden» cambia el orden y se conserva al recargar", pie 1 es "Caso 2" && pie 2 es "Caso 1")`.
    Devuélvela («Subir en el orden» de la segunda otra vez, también con
    `conRespuesta`).
-5. `confirmar(false)` y «Borrar imagen» de la última →
+5. `confirmar(false)`, «Borrar imagen» de la última y `await esperar()` →
    `ok("B6.2 al cancelar, la imagen sigue", texto === "Se borra del banco. Las ya enviadas siguen en sus chats." && «4 imágenes»)`;
-   `confirmar(true)` y otra vez (con `conRespuesta("DELETE", …)`) →
+   `confirmar(true)`, otra vez (con `conRespuesta("DELETE", …)`) y `await esperar()` →
    `ok("B6.2 al confirmar, la imagen se borra", «3 imágenes» && albumes() trae 3)`.
 6. `PUT /api/agent/profile` con `{ tools: ["ficha", "etapa", "salida"] }`; `pagina.reload()` →
    `ok("P8.6 con la herramienta apagada y alguna imagen, la sección avisa", seccion() contiene "El agente no las enviará hasta que enciendas «Enviar imágenes» en las herramientas de arriba.")`.

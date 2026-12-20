@@ -351,7 +351,7 @@ la [spec](spec.md#historias-y-criterios) en sus resultados observables;
 | B2.1 | Elegir varias a la vez | — | `pantalla` | T22, T28 |
 | B2.2 | Arrastrarlas | — | `pantalla` | T22, T28 |
 | B2.3 | JPEG, PNG y WebP | `lib` · «076 sniffImagenMime reconoce PNG, JPEG y WebP por sus bytes» | `api` | T01, T24 |
-| B2.4 | Hasta 5 MB; nada vacío | `imagenes` · «076 subirImagen: vacía → vacio, sin tocar nada», «076 subirImagen: más de 5 MB → tamano» · `rutas-imagenes` · «076 subir con content-length de más → 413 sin leer el cuerpo» · `pantalla` · «076 rechazoEnNavegador: tamaño y formato como el servidor» | `api`, `pantalla` | T08, T12, T22, T24, T28 |
+| B2.4 | Hasta 5 MB; nada vacío | `imagenes` · «076 subirImagen: vacía → vacio, sin tocar nada», «076 subirImagen: más de 5 MB → tamano» · `rutas-imagenes` · «076 subir con content-length de más → 413 sin leer el cuerpo», «076 subir sin content-length y de más → 413 sin leer el cuerpo hasta el final» · `pantalla` · «076 rechazoEnNavegador: tamaño y formato como el servidor», «076 rechazoEnNavegador: un tipo vacío lo decide el servidor, uno declarado no admitido se rechaza» | `api`, `pantalla` | T08, T12, T22, T24, T28 |
 | B2.5 | Cada rechazada dice por qué | `rutas-imagenes` · «076 subir: cada rechazo con su código y su mensaje» | `pantalla` | T12, T22, T28 |
 | B2.6 | Hasta 30 por álbum | `imagenes` · «076 subirImagen: con 30 → limite» · `pantalla` · «076 AlbumCard: con 30 imágenes dice «Llegaste a 30»» | `api`, `pantalla` | T08, T22, T24, T28 |
 | B3.1 | Sin la casilla de permiso no sube | `rutas-imagenes` · «076 subir sin ?autorizo=1 → 422 sin_autorizacion» · `pantalla` · «076 AlbumCard: casilla de permiso y «Subir imágenes» deshabilitado sin ella» | `api`, `pantalla` | T12, T22, T24, T28 |
@@ -363,7 +363,7 @@ la [spec](spec.md#historias-y-criterios) en sus resultados observables;
 | B6.1 | Pausar y reanudar un álbum | `albumes` · «076 editarAlbum: solo cambia lo que llega» · `envio` · «076 envío: álbum inexistente o en pausa → 404 album_no_encontrado» | `api`, `pantalla` | T07, T11, T14, T20, T24, T25, T27 |
 | B6.2 | Borrar una imagen; las enviadas siguen | `imagenes` · «076 borrarImagen: fila primero, archivo después» | `api`, `pantalla` | T08, T13, T23, T24, T29, T30 |
 | B6.3 | Borrar un álbum borra sus imágenes, tras confirmar | `albumes` · «076 borrarAlbum: borra la fila y después los archivos de sus imágenes» | `api`, `pantalla` | T07, T11, T20, T24, T27 |
-| E1.1 | Manda de 1 a 3 del álbum, cada una con su pie | `envio` · «076 envío: salen en orden, con su pie, como mensaje de la IA» | `api` | T14, T25 |
+| E1.1 | Manda de 1 a 3 del álbum, cada una con su pie | `envio` · «076 envío: salen en orden, con su pie, como mensaje de la IA», «076 envío: salió pero falla anotarla → 200 con la imagen y el error registrado» | `api` | T14, T25 |
 | E1.2 | Llegan como imágenes normales de WhatsApp | — | `api` | T25 |
 | E2.1 | Primero las que no ha recibido | `lib` · «076 elegirImagenes: las primeras que no se enviaron» | `api` | T01, T25 |
 | E2.2 | Si ya las recibió todas, nada y `sin_nuevas` | `lib` · «076 elegirImagenes: sin nuevas» · `envio` · «076 envío: ya las recibió todas → sin_nuevas» | `api` | T01, T14, T25 |
@@ -376,7 +376,7 @@ la [spec](spec.md#historias-y-criterios) en sus resultados observables;
 | E5.2 | «Cargar el rol» la enciende | `roles-como-datos` · «076 «Cargar el rol» la enciende» | `api` | T02, T25 |
 | E5.3 | Apagada: sin lista y `herramienta_apagada` | `perfil` · «076 perfil: herramienta apagada → null sin consultar» · `envio` · «076 envío: herramienta apagada → 409 herramienta_apagada» | `api` | T14, T17, T25 |
 | E5.4 | Es una herramienta del perfil, con su interruptor | `roles-como-datos` · «076 «Enviar imágenes» es optativa y va antes de escalar» | `pantalla` | T02, T29 |
-| E6.1 | No, si una persona tomó el chat (si ya salió alguna, 200 con esa) | `envio` · «076 envío: una persona tomó el chat → 409 ai_paused», «076 envío: una persona toma el chat tras la primera → 200 con la primera» · `bot-images` · «076 /api/bot/images si una persona tomó el chat antes de la primera → 409 ai_paused» | `api` (el 409; el 200 tras la primera, solo unitaria: el guion no puede tomar el chat entre dos imágenes sin esperas fijas) | T14, T15, T16, T26 |
+| E6.1 | No, si una persona tomó el chat (si ya salió alguna, 200 con esa) | `envio` · «076 envío: una persona tomó el chat → 409 ai_paused», «076 envío: una persona toma el chat tras la primera → 200 con la primera» · `bot-images` · «076 /api/bot/images si una persona tomó el chat antes de la primera → 409 ai_paused» | `api` (el 409, también con un álbum que no existe y en una conversación de prueba con la IA en pausa; el 200 tras la primera, solo unitaria: el guion no puede tomar el chat entre dos imágenes sin esperas fijas) | T14, T15, T16, T26 |
 | E6.2 | No, con la ventana de 24 h cerrada | `envio` · «076 envío: SendError en la primera → el error, con su status» | `api` | T15, T26 |
 | E6.3 | No, si el canal no admite adjuntos | `envio` · «076 envío: canal sin adjuntos → 409 canal_sin_imagenes» | `api` | T14, T26 |
 | E6.4 | En el Laboratorio, una línea de texto y nada a WhatsApp | `lib` · «076 textoDePrueba con y sin pie» · `envio` · «076 envío: en el Laboratorio queda una línea de texto y nada sale» | `api` | T01, T14, T26 |
@@ -385,14 +385,14 @@ la [spec](spec.md#historias-y-criterios) en sus resultados observables;
 | N2.1 | Una llamada; la respuesta del contrato | `bot-images` · «076 /api/bot/images éxito → solo las cuatro claves» | `api` | T16, T25 |
 | N2.2 | Cada error con su código | `bot-images` · «076 /api/bot/images sin llave → 401», «076 /api/bot/images sin albumId → 422», «076 /api/bot/images un 409 del envío pasa tal cual» · `envio` · «076 envío: conversación que no existe → 404 not_found», «076 envío: álbum sin imágenes → 409 album_vacio» | `api` | T14, T16, T25 |
 | N2.3 | Meta falla o no contesta | `responder-citando` · «076 Meta no contesta al subir → upload_failed», «076 Meta no contesta al enviar → meta_unavailable con el aviso» · `envio` · «076 envío: Meta no contesta al subir la primera → 502 upload_failed», «076 envío: Meta no contesta al enviar la primera → 502 meta_unavailable y queda anotada», «076 envío: SendError en la segunda → 200 con la primera y fallidas 1» · `bot-images` · «076 /api/bot/images un 502 del envío pasa tal cual» | `api` (también que, tras el tiempo agotado, no se intenta la segunda) | T03, T15, T16, T26 |
-| N2.4 | Un archivo perdido no da 500 | `envio` · «076 envío: falta el archivo de la única elegida → 200 con fallidas 1», «076 envío: falta el archivo de la primera, la segunda sale» | `api` (y el registro de la app) | T15, T26 |
+| N2.4 | Un archivo perdido no da 500 | `envio` · «076 envío: falta el archivo de la única elegida → 200 con fallidas 1», «076 envío: falta el archivo de la primera, la segunda sale», «076 envío: falla el almacenamiento al leer la única elegida → el error sube y nada se anota», «076 envío: falla el almacenamiento al leer la segunda → 200 con la primera y fallidas 1» · `imagenes` · «076 leerImagen: otro error del almacenamiento → lanza ErrorLecturaImagen y lo registra con su causa» · `rutas-imagenes` · «076 archivo: un fallo del almacenamiento → 500, no 404» | `api` (y el registro de la app) | T15, T26 |
 | R1 | Solo imágenes del banco | `validacion` · «076 envioSchema solo conoce conversationId, albumId y cantidad» · `bot-images` · «076 /api/bot/images cantidad 1 por defecto y sin claves de más» | — (el cuerpo no tiene dónde llevar otra cosa) | T06, T16 |
 | R2.1 | El binario, solo con sesión y con cabeceras seguras | `rutas-imagenes` · «076 archivo: bytes con su tipo, nosniff, sandbox y caché privada de una hora», «076 archivo sin sesión → 401» | `api` | T13, T24 |
 | R2.2 | El cerebro no recibe enlaces ni rutas | `perfil` · «076 perfil: sin enlaces ni rutas» | `api` | T17, T25 |
 | R3.1 | Un HTML disfrazado de PNG se rechaza | `lib` · «076 sniffImagenMime rechaza lo demás» · `imagenes` · «076 subirImagen: un HTML → formato» | `api` | T01, T08, T24 |
 | R3.2 | Un PNG declarado `text/plain` se acepta como PNG | `imagenes` · «076 subirImagen: el tipo sale de los bytes» · `rutas-imagenes` · «076 subir: pasa los bytes y quién la autorizó → 201» | `api` | T08, T12, T24 |
 | R4 | Regla del Laboratorio | = E6.4 | = E6.4 | — |
-| R5.1 | Nada de otra organización | `esquema` · «076 organization_id NOT NULL en las tres», «076 índices y claves foráneas» · `rutas-albumes` · «076 PATCH de un álbum de otra organización → 404» · `rutas-imagenes` · «076 archivo de otra organización o sin archivo → 404» | `api` | T04, T11, T13, T26 |
+| R5.1 | Nada de otra organización | `esquema` · «076 organization_id NOT NULL en las tres», «076 índices y claves foráneas» · `rutas-albumes` · «076 PATCH de un álbum de otra organización → 404» · `rutas-imagenes` · «076 archivo de otra organización o sin archivo → 404» · `imagenes` · «076 leerImagen: la lectura de la fila lleva la organización en su condición» | `api` (la imagen ajena tiene su archivo en el disco: el 404 es por la organización) | T04, T11, T13, T26 |
 | R6.1 | El archivo vive en `MEDIA_DIR/<organización>/<id>` | `imagenes` · «076 subirImagen: guarda el archivo y después la fila» | `api` | T08, T24 |
 | P7.1 | Un operador no tiene la pantalla | — | `pantalla` | T27 |
 | P7.2 | Un operador recibe 403 en las rutas | `rutas-albumes` · «076 rutas de álbumes: un operador → 403 sin llamar al banco» · `rutas-imagenes` · «076 subir: un operador → 403», «076 imagen: un operador → 403 en PATCH, DELETE y archivo» | `pantalla` | T10–T13, T27 |
@@ -1869,8 +1869,8 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
        grep -c "  FAIL" scratch/q07-api-$n.log; tail -1 scratch/q07-api-$n.log
      done
      ```
-     → en las dos corridas, `exit=0`, `0` y `86/86 comprobaciones OK`: las 5
-     de la preparación de § 12.1 y las 81 de § 12.2 (la de «el guion corre
+     → en las dos corridas, `exit=0`, `0` y `89/89 comprobaciones OK`: las 5
+     de la preparación de § 12.1 y las 84 de § 12.2 (la de «el guion corre
      sin excepciones» solo aparece si algo lanza). Otro número es rojo: falta
      o sobra una comprobación del plan. La segunda corrida es sobre la
      base que dejó la primera: así se comprueba que el guion es repetible.
@@ -2079,7 +2079,7 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
      console.log(casos.size, "casos de la tabla");'
      ```
      → los dos bucles no imprimen nada, y el último comando solo imprime
-     `91 casos de la tabla` (cada nombre se busca tal cual, con sus «»
+     `99 casos de la tabla` (cada nombre se busca tal cual, con sus «»
      interiores, en `tests/unit`).
   6. Lectura del diff completo, con comandos:
      ```bash
