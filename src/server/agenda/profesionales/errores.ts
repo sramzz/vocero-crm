@@ -15,3 +15,34 @@ export function esViolacionDeLlave(err: unknown): boolean {
   const cause = (err as { cause?: unknown }).cause;
   return typeof cause === "object" && cause !== null && (cause as { code?: unknown }).code === "23503";
 }
+
+/** Nombre de la restricción única o de llave que saltó, si el driver lo da. */
+export function restriccionViolada(err: unknown): string | null {
+  for (const e of [err, (err as { cause?: unknown } | null)?.cause]) {
+    if (typeof e !== "object" || e === null) continue;
+    const nombre = (e as { constraint_name?: unknown; constraint?: unknown });
+    const dado = nombre.constraint_name ?? nombre.constraint;
+    if (typeof dado === "string") return dado;
+  }
+  return null;
+}
+
+/** Códigos de error del catálogo (contrato § 2) y su respuesta HTTP. */
+const ERRORES_CATALOGO = {
+  duplicado: [409, "Ese nombre ya está en uso"],
+  especialidad_invalida: [422, "Una de las especialidades no existe"],
+  cuenta_invalida: [422, "La cuenta no existe, no tiene el rol de profesional o está desactivada"],
+  cuenta_en_uso: [409, "Esa cuenta ya está vinculada a otro perfil de la agenda"],
+  forbidden: [403, "Solo el propietario puede vincular cuentas"],
+  limite: [409, "Se alcanzó el máximo de 60 activos"],
+  con_citas: [409, "Tiene citas por venir"],
+  not_found: [404, "No encontrado"],
+} as const;
+
+export type CodigoCatalogo = keyof typeof ERRORES_CATALOGO;
+
+/** La respuesta de error del catálogo; `extra` se suma al cuerpo (`citas`). */
+export function respuestaDeError(codigo: CodigoCatalogo, extra: Record<string, unknown> = {}): Response {
+  const [status, message] = ERRORES_CATALOGO[codigo];
+  return Response.json({ error: { code: codigo, message }, ...extra }, { status });
+}

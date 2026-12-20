@@ -22,6 +22,8 @@ export const profesionalCrearSchema = z.object({
 
 export const profesionalEditarSchema = profesionalCrearSchema.partial().extend({
   activo: z.boolean().optional(),
+  /** Desactivar aunque tenga citas por venir (las citas no se tocan). */
+  confirmarConCitas: z.boolean().optional(),
 });
 
 export const salaCrearSchema = z.object({
