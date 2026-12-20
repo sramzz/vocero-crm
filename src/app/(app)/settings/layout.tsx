@@ -3,6 +3,7 @@ import { filtroDeAmbito } from "@/lib/auth/capacidades";
 import { getSessionOrNull } from "@/lib/auth/session";
 import { getEnv } from "@/lib/env";
 import { agendaEnabled } from "@/server/agenda/flag";
+import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
 import { atribucionEnabled } from "@/server/attribution/flag";
 import { isChannelEnabled } from "@/server/channels/enabled";
 
@@ -35,6 +36,7 @@ export default async function SettingsLayout({
           messenger={isChannelEnabled("messenger")}
           tiktok={isChannelEnabled("tiktok")}
           sedes={filtroDeAmbito(session?.politica, "sedes.leer", "sedes") !== "ninguno"}
+          profesionales={profesionalesEnabled()}
           role={session?.role}
         />
         <div className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">{children}</div>
