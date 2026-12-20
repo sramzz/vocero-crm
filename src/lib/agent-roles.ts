@@ -19,6 +19,7 @@ export type ClaveHerramienta =
   | "salida"
   | "enrutar"
   | "repartir"
+  | "imagenes"
   | "escalar";
 
 export type Herramienta = {
@@ -76,6 +77,12 @@ export const HERRAMIENTAS: readonly Herramienta[] = [
     clave: "repartir",
     etiqueta: "Solicitar reparto",
     descripcion: "Solicita la cola de atención y, si corresponde, la preferencia por el representante anterior.",
+    optativa: true,
+  },
+  {
+    clave: "imagenes",
+    etiqueta: "Enviar imágenes",
+    descripcion: "Manda fotos del banco de imágenes cuando el cliente las pide. Súbelas abajo, en Imágenes.",
     optativa: true,
   },
   {
