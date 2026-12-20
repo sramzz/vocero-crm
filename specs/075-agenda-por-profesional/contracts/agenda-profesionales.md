@@ -476,8 +476,9 @@ no hace ese servicio responde `422 invalid_body` («Ese profesional no hace
 ese servicio.») y no crea la cita; si el profesional sí lo hace pero ya no
 tiene esa hora libre, `409 slot_taken` como hoy.
 
-`kind: "block"` acepta `salaId` (opcional, solo con la bandera): sala fuera de
-servicio. Permiso: `puedeConfigurarSede` de la sede de esa sala. Con citas en esa sala a esa
+`kind: "block"` acepta `salaId` (opcional, solo con el modo por profesional
+encendido: bandera e interruptor; apagado, el campo se ignora y la pantalla
+no lo ofrece): sala fuera de servicio. Permiso: `puedeConfigurarSede` de la sede de esa sala. Con citas en esa sala a esa
 hora: `409 slot_taken`, mensaje «Hay citas en esa sala a esa hora. Muévelas
 primero.». Sin `salaId` es el bloqueo general de hoy (solo el propietario).
 
@@ -537,8 +538,9 @@ Cada cita (`BookingListItem`) gana:
   puedoGestionar: boolean;
 ```
 
-Con rango (`?from=&to=`), la respuesta gana `recursos`, solo con la bandera
-encendida:
+Con rango (`?from=&to=`), la respuesta gana `recursos`, solo con el modo por
+profesional encendido (bandera e interruptor; § 0). Con el interruptor
+apagado la respuesta tiene las llaves de siempre:
 
 ```json
 {
@@ -592,8 +594,11 @@ plantillas. La variable nueva es `"profesional"`.
 ### 3.8 `PATCH /api/contacts/{id}`
 
 Acepta `profesionalHabitualId: string | null`. `422 invalid_body` si no existe
-o está inactivo. Solo con la bandera encendida; apagada, el campo se ignora.
-El `GET` del contacto añade `profesionalHabitual: { id, nombre } | null`.
+o está inactivo («Ese profesional no existe o ya no atiende.»; el resto del
+parche no se aplica). Solo con el modo por profesional encendido (bandera e
+interruptor; § 0); apagado, el campo se ignora.
+Con el modo encendido, el `GET` del contacto añade
+`profesionalHabitual: { id, nombre } | null`; apagado, la llave no aparece.
 
 ### 3.9 `GET /api/health`
 

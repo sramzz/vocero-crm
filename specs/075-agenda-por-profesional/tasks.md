@@ -2675,10 +2675,56 @@ cargados por los guiones con `prepararBase()` y compañía
 
 ## Fase 7 · La pantalla Citas [V1–V3, A4, A5] — hito H5
 
-- [ ] **T44** [V1] · Vista Día por recurso: datos y rejilla. *Necesita: T39, T36, T14*
+> **Construido el 20 de diciembre (T44, T45, T47, T77, T78b). Lo que deben
+> saber T46, T48, T61, T78a y las fases 8–10:**
+>
+> - **Todo lo nuevo de este bloque depende del modo (bandera e
+>   interruptor), no solo de la bandera**: `recursos` en
+>   `GET /api/bookings` con rango, la vista Día por recurso, el selector
+>   «Por {profesional} / Por {sala}», los filtros de Sede y de profesional,
+>   y `profesionalHabitual` / `profesionalHabitualId` en el contacto. El
+>   contrato §§ 3.2, 3.5 y 3.8 decía «solo con la bandera» y se corrigió;
+>   **bloquear una sala (T48) sigue la misma regla**. Con el interruptor
+>   apagado, y con la bandera apagada, `/bookings`, la ficha y las llaves de
+>   `GET /api/bookings` y `GET /api/contacts/{id}` son las de antes
+>   (comprobado en vivo en los dos estados).
+> - **Archivos nuevos**: `src/components/bookings/recursos-grid.tsx`,
+>   `src/lib/rejilla-recursos.ts`, `src/lib/filtro-citas-profesional.ts`,
+>   `src/components/.../use-habitual.ts`. `RecursosGrid` solo recibe
+>   `onAbrir(id)`: el cajón de la T46 se engancha ahí. `columnasDelDia` ya
+>   sabe de bloqueos de sala: los de esa sala van a su columna.
+> - **La rejilla**: los cierres generales salen en todas las columnas; una
+>   cita cuyo recurso no tiene columna (doctor inactivo) gana una propia con
+>   «Ya no atiende»; sin sala asignada, la columna «Sin {sala}», la última.
+>   El supervisor ve columnas, franjas y salas solo de sus sedes
+>   (`sedes.leer`).
+> - **Con el modo encendido, Citas abre en Día** (URL, luego lo guardado,
+>   luego esto). **Lo confirma el dueño.**
+> - **Habitual**: un `profesionalHabitualId` inexistente o inactivo es 422
+>   «Ese profesional no existe o ya no atiende.» y el resto del parche no
+>   se aplica. `useHabitual` repone el valor anterior si el servidor falla.
+> - **Arreglo de producto (`a7a9016`)**: los `<select>` de Sede y de
+>   profesional en Citas llevan `aria-label`.
+> - **Huecos a cerrar en el bloque siguiente**: (1) una ausencia se guarda
+>   con `profesional_id` y sin `sede_id`, y la lectura compara por
+>   `booking.sede_id`: un supervisor no ve en su vista las ausencias de los
+>   doctores de sus sedes; (2) que un supervisor reciba `recursos` de otra
+>   sede solo lo detecta una unitaria, no una fila en vivo.
+> - **Sin comprobar**: que el habitual cambie en pantalla al marcar
+>   «Asistió» (solo por API); la ficha en 390 px.
+> - **Guiones**: `e2e-profesionales` ya no tiene `SKIP` (92 filas);
+>   pantallas `ajustes,horario,agendar,citas,ficha` 49; gestión
+>   `permisos,avisos` 33 con 2 `SKIP` (esperan la T54). `pacienteNuevo(n)`
+>   admite n de 0 a 9: `citas` usa 0–7 y `ficha` el 0.
+> - **Corrida del orquestador sobre bases nuevas**: 218 archivos y 3.441
+>   pruebas con la bandera apagada y encendida; `pnpm build` en 0; pantallas
+>   49/49, API 92/92, gestión 33/33 y cerebro 28/28, dos veces cada uno;
+>   ningún 500 en el registro; regresión igual que la línea base.
+
+- [x] **T44** [V1] · Vista Día por recurso: datos y rejilla. *Necesita: T39, T36, T14*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T44a** · paso 1 · `src/app/api/bookings/route.ts`, `src/server/agenda/profesionales/contexto.ts`, `src/server/agenda/queries.ts` · prueba: `profesionales-api-interna.test.ts`: con rango y bandera, la respuesta trae `recursos`; sin bandera, no · commit `feat(075): GET /api/bookings trae los recursos del día`
-    - [ ] **T44b** · pasos 2 y 3 · `src/components/bookings/recursos-grid.tsx`, `tests/unit/profesionales-rejilla.test.ts` · prueba: los cinco casos de la Prueba (la parte pura de la rejilla) · commit `feat(075): vista Día por recurso`
+    - [x] **T44a** · paso 1 · `src/app/api/bookings/route.ts`, `src/server/agenda/profesionales/contexto.ts`, `src/server/agenda/queries.ts` · prueba: `profesionales-api-interna.test.ts`: con rango y bandera, la respuesta trae `recursos`; sin bandera, no · commit `feat(075): GET /api/bookings trae los recursos del día`
+    - [x] **T44b** · pasos 2 y 3 · `src/components/bookings/recursos-grid.tsx`, `tests/unit/profesionales-rejilla.test.ts` · prueba: los cinco casos de la Prueba (la parte pura de la rejilla) · commit `feat(075): vista Día por recurso`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 V1 cada cita cae en la columna de su profesional` (T44b, `tests/unit/profesionales-rejilla.test.ts`).
   - **Qué hacer**
     1. `src/app/api/bookings/route.ts`: con rango y `profesionalesEnabled()`,
@@ -2727,7 +2773,7 @@ cargados por los guiones con `prepararBase()` y compañía
     antes de 08:00, 12:00–14:00 y después de 18:00.
   - **Hecho cuando**: la rejilla se ve bien con 2, 6 y 12 columnas.
 
-- [ ] **T45** [V1, V2] · Citas: selector de vista y filtros. *Necesita: T44*
+- [x] **T45** [V1, V2] · Citas: selector de vista y filtros. *Necesita: T44*
   - **Entrega** · archivos: `src/components/bookings/bookings-client.tsx` · commit `feat(075): Citas, selector de vista y filtros`
   - **Qué hacer**, en `src/components/bookings/bookings-client.tsx` y
     `calendar-toolbar.tsx`, solo si la respuesta trae
@@ -2794,7 +2840,7 @@ cargados por los guiones con `prepararBase()` y compañía
     `"recepcion"`; no disponible → `"recepcion"`.
   - **Hecho cuando**: un supervisor reasigna sin abrir el chat.
 
-- [ ] **T47** [A5] · Doctor habitual en la ficha del contacto. *Necesita: T31, T14, T09*
+- [x] **T47** [A5] · Doctor habitual en la ficha del contacto. *Necesita: T31, T14, T09*
   - **Entrega** · archivos: `src/app/api/contacts/[id]/route.ts`, `src/components/inbox/contact-panel.tsx`, `tests/unit/profesionales-habitual-api.test.ts` · commit `feat(075): profesional habitual en la ficha del contacto`
   - **Qué hacer**
     1. `src/app/api/contacts/[id]/route.ts`: el `PATCH` acepta
@@ -2871,7 +2917,7 @@ cargados por los guiones con `prepararBase()` y compañía
     lanza → la función no lanza.
   - **Hecho cuando**: `tests/unit/agenda-sandbox.test.ts` sigue verde.
 
-- [ ] **T77** · Guion de pantallas: sección `citas`. *Necesita: T73, T44, T45*
+- [x] **T77** · Guion de pantallas: sección `citas`. *Necesita: T73, T44, T45*
   - **Añadido el 20 de diciembre**: en la sección `horario`, una fila más,
     `D3 una ausencia que pisa citas avisa cuántas caen`: con una cita de
     Ruiz el `MIE`, cargar por pantalla una ausencia de Ruiz ese día → el
@@ -2889,7 +2935,7 @@ cargados por los guiones con `prepararBase()` y compañía
 - [ ] **T78** · Guion de pantallas: secciones `detalle` y `ficha`. *Necesita: T77, T46, T47, T48, T61*
   - **Entrega**, en 2 commits:
     - [ ] **T78a** · `detalle` · `scripts/e2e-profesionales-pantallas.mjs` · commit `test(075): guion E2E del detalle de la cita`
-    - [ ] **T78b** · `ficha`, y quita los `omitir` de la T72 · `scripts/e2e-profesionales-pantallas.mjs`, `scripts/e2e-profesionales.mjs` · commit `test(075): guion E2E del doctor habitual`
+    - [x] **T78b** · `ficha`, y quita los `omitir` de la T72 · `scripts/e2e-profesionales-pantallas.mjs`, `scripts/e2e-profesionales.mjs` · commit `test(075): guion E2E del doctor habitual`
   - **Qué hacer**: `detalle` (13 filas) y `ficha` (3 filas) de
     [e2e.md § 4.6](e2e.md#46-scriptse2e-profesionales-pantallasmjs--playwright);
     en `e2e-profesionales.mjs`, las tres filas `A5` de `agendar` que usan `PATCH /api/contacts/{id}` pasan a
