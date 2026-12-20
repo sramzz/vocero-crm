@@ -2032,11 +2032,14 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
        "docs(076): el banco de imágenes en los mapas del código y la tabla del cerebro"; do
        git log --format=%s "$B"..HEAD | grep -qxF "$m" || echo "falta: $m"
      done
-     git log --format=%s "$B"..HEAD | grep -vE '^(feat|fix|test|docs)\(076\): '
+     git log --format=%s "$B"..HEAD | grep -vE '^(feat|fix|test|docs)\(076\): |^test\(e2e\): |^test: sube a 20 s el tiempo límite de las unitarias$|^Merge branch .072-robustez-post-070. into 076-banco-de-imagenes$'
      ```
-     → no imprime nada.
+     → no imprime nada. (Además de los de la 076, la rama trae, a propósito:
+     los cuatro `test(e2e): …` que pusieron al día los guiones viejos, unidos
+     desde `072-robustez-post-070`; el commit de esa unión; y el que sube el
+     tiempo límite de las unitarias.)
   2. App parada. `pnpm typecheck && pnpm lint && pnpm build && pnpm test` →
-     salida 0; `191 passed` en archivos (180 + 11 nuevos) y ningún
+     salida 0; `192 passed` en archivos (180 + 12 nuevos) y ningún
      `skipped`.
   3. Base nueva (Q01, paso 6); arranca la app (Q01, paso 8); exporta
      `PLAYWRIGHT_CHROMIUM_EXECUTABLE` y `PLAYWRIGHT_BROWSERS_PATH` (con el
@@ -2049,8 +2052,11 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
      done
      grep -l "  FAIL" scratch/q09-*.log
      ```
-     → ocho `exit=0`; las cuatro regresiones con el mismo `N/N` que en
-     Q01, paso 10; el `grep` no imprime nada. Manda el `exit`:
+     → ocho `exit=0`; las regresiones dicen `46/46` (`imagenes`), `32/32`
+     (`arrastrar-imagen`), `31/31` (`etapa`) y `15/15` (`meta-lenta`); el
+     `grep` no imprime nada. (En Q01 `imagenes` y `arrastrar-imagen` se caían
+     por estar desactualizados; se repararon el 20 de diciembre en la rama de
+     la 072 y esta rama ya los trae.) Manda el `exit`:
      `e2e-arrastrar-imagen` marca sus fallos con `✗`, no con `FAIL`.
   4. Para la app. Base nueva con `E=.env.e2e-076-kb`; arranca la app con
      ese archivo; `node --env-file=.env.e2e-076-kb scripts/e2e-kb-editar.mjs > scratch/q09-kb.log 2>&1; echo "exit=$?"; tail -1 scratch/q09-kb.log`
@@ -2080,7 +2086,7 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
      B=$(cat scratch/076-base.txt)
      git diff "$B"..HEAD --stat | tail -1
      git diff "$B"..HEAD -- src | grep -E '^\+.*console\.log' 
-     git diff "$B"..HEAD --name-only | grep -vE '^(src/|tests/|scripts/e2e-banco-imagenes|drizzle/|docs/openapi\.json|package\.json|CHANGELOG\.md|AGENTS\.md|CLAUDE\.md|README\.md|specs/076-banco-de-imagenes/|specs/README\.md)'
+     git diff "$B"..HEAD --name-only | grep -vE '^(src/|tests/|scripts/e2e-banco-imagenes|scripts/e2e-(imagenes|arrastrar-imagen|selftest|bajas)\.mjs|vitest\.config\.ts|drizzle/|docs/openapi\.json|package\.json|CHANGELOG\.md|AGENTS\.md|CLAUDE\.md|README\.md|specs/076-banco-de-imagenes/|specs/README\.md)'
      git diff "$B"..HEAD --name-only | grep -E '^src/lib/env\.ts|\.env'
      ```
      → el resumen, y los otros tres no imprimen nada (sin `console.log`
