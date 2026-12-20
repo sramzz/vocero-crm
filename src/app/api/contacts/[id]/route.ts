@@ -9,6 +9,8 @@ import {
   serializeContact,
 } from "@/server/contacts";
 import { upsertFicha } from "@/server/bot/ficha";
+import { cambiarHabitual, habitualDelContacto } from "@/server/agenda/profesionales/habitual";
+import { modoProfesional } from "@/server/agenda/profesionales/modo";
 import { pauseConversations } from "@/server/contacts-import";
 import { contactoVisible } from "@/server/inbox/acceso-tramos";
 import { contactoEditable, contactoOperable, SIN_PERMISO_DE_EDITAR } from "@/server/trabajo/acceso";
@@ -47,6 +49,11 @@ export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
         }
       : null,
     lead: stageRow ? { id: stageRow.lead.id } : null,
+    // 075 — solo con el modo por profesional encendido: con la bandera o el
+    // interruptor apagados la respuesta no gana ni una llave.
+    ...(await modoProfesional(session.organizationId)
+      ? { profesionalHabitual: await habitualDelContacto(session.organizationId, id) }
+      : {}),
   });
 });
 
@@ -65,6 +72,8 @@ const patchSchema = z.object({
    * borrara lo recién descubierto al otro.
    */
   ficha: z.record(z.string(), z.unknown()).optional(),
+  /** 075 — el profesional habitual; `null` lo quita. Solo con el modo por profesional encendido; si no, se ignora. */
+  profesionalHabitualId: z.string().min(1).nullable().optional(),
 });
 
 export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
@@ -85,6 +94,18 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
       "forbidden",
       "Para cambiar si el agente le responde tienes que llevar su conversación. Ábrela y pulsa «Tomar conversación», o pídeselo a quien la lleva."
     );
+  }
+
+  // 075 — el habitual: quien puede editar el contacto (arriba) puede cambiarlo.
+  // Se valida ANTES de escribir nada: un id que no existe o ya no atiende es
+  // 422 y el resto del parche no se aplica.
+  const cambiaHabitual = body.data.profesionalHabitualId !== undefined
+    && await modoProfesional(session.organizationId);
+  if (cambiaHabitual) {
+    const r = await cambiarHabitual(session.organizationId, id, body.data.profesionalHabitualId ?? null);
+    if (r === "profesional_invalido") {
+      return apiError(422, "invalid_body", "Ese profesional no existe o ya no atiende.");
+    }
   }
 
   // La ficha va por su propia puerta —la MISMA que usa el cerebro externo en
@@ -135,5 +156,8 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   const anuncio = await anuncioDelContacto(session.organizationId, id);
   return Response.json({
     contact: serializeContact(updated[0], null, null, cuentaComoAnuncio(anuncio)),
+    ...(cambiaHabitual
+      ? { profesionalHabitual: await habitualDelContacto(session.organizationId, id) }
+      : {}),
   });
 });

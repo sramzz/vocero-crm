@@ -34,10 +34,12 @@ import { ContactAvatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { useVocabulario } from "@/components/vocabulario";
 import { FichaPanel } from "@/components/ficha-panel";
 import { LossReasonDialog } from "@/components/pipeline/loss-reason-dialog";
 import { DeleteConversationDialog } from "./delete-conversation-dialog";
 import { useBajaDeRecordatorios } from "./use-baja-recordatorios";
+import { useHabitual } from "./use-habitual";
 import { useNotasDelContacto } from "./use-notas-contacto";
 
 
@@ -90,6 +92,10 @@ export function ContactPanel({
   // 070: «No enviar recordatorios».
   const baja = useBajaDeRecordatorios(contactId);
   const { alPedirContacto, olvidar: olvidarBaja } = baja;
+  // 075: el profesional habitual; solo existe con el modo por profesional.
+  const habitual = useHabitual(contactId);
+  const { alPedirContacto: alPedirHabitual, olvidar: olvidarHabitual } = habitual;
+  const vocabulario = useVocabulario();
   const notas = useNotasDelContacto(contactId);
   const { alPedirContacto: alPedirNotas, olvidar: olvidarNotas } = notas;
 
@@ -114,6 +120,7 @@ export function ContactPanel({
   const refetch = useCallback(async () => {
     void loadBrain();
     const anotarBaja = alPedirContacto();
+    const anotarHabitual = alPedirHabitual();
     const anotarNotas = alPedirNotas();
     const [detail, stagesRes] = await Promise.all([
       fetch(`/api/contacts/${contactId}`).then((r) => (r.ok ? r.json() : null)),
@@ -128,17 +135,19 @@ export function ContactPanel({
       setLeadId(detail.lead?.id ?? null);
       setAnuncio(detail.anuncio ?? null);
       anotarBaja(detail.contact?.sinRecordatorios);
+      anotarHabitual(detail);
     }
     if (!detail) setFichaFallo(true);
     if (stagesRes) setStages(stagesRes.stages);
     setCargaTerminada(true);
-  }, [contactId, loadBrain, alPedirContacto, alPedirNotas]);
+  }, [contactId, loadBrain, alPedirContacto, alPedirHabitual, alPedirNotas]);
 
   // Refetch en vivo (etapa/lead + quién responde) sin pisar las notas ya
   // leídas: el operador puede estar escribiendo. Lo dispara el SSE.
   const refreshLive = useCallback(async () => {
     void loadBrain();
     const anotarBaja = alPedirContacto();
+    const anotarHabitual = alPedirHabitual();
     const anotarNotas = alPedirNotas();
     const detail = await fetch(`/api/contacts/${contactId}`)
       .then((r) => (r.ok ? r.json() : null))
@@ -158,8 +167,9 @@ export function ContactPanel({
       // refetch en vivo es lo que la hace aparecer sin recargar.
       setAnuncio(detail.anuncio ?? null);
       anotarBaja(detail.contact?.sinRecordatorios);
+      anotarHabitual(detail);
     }
-  }, [contactId, loadBrain, alPedirContacto, alPedirNotas]);
+  }, [contactId, loadBrain, alPedirContacto, alPedirHabitual, alPedirNotas]);
 
   useEffect(() => {
     aLaVista.current = contactId;
@@ -174,9 +184,10 @@ export function ContactPanel({
     setPorPerder(null);
     setFallo(null);
     olvidarBaja();
+    olvidarHabitual();
     olvidarNotas();
     void refetch();
-  }, [contactId, refetch, olvidarBaja, olvidarNotas]);
+  }, [contactId, refetch, olvidarBaja, olvidarHabitual, olvidarNotas]);
 
   useEffect(() => {
     if (!cargaTerminada) return; // la carga inicial ya trae el estado fresco
@@ -395,6 +406,37 @@ export function ContactPanel({
               {baja.error && (
                 <p role="alert" className="mt-2 text-[11px] leading-relaxed text-danger-text">
                   {baja.error}
+                </p>
+              )}
+            </div>
+          )}
+
+          {habitual.valor !== undefined && (
+            <div className="mt-2 rounded-md border bg-subtle px-3 py-2.5">
+              <label htmlFor="contacto-habitual" className="text-[13px] font-medium">
+                {vocabulario.profesional.uno} habitual
+              </label>
+              <select
+                id="contacto-habitual"
+                aria-label={`${vocabulario.profesional.uno} habitual`}
+                value={habitual.valor?.id ?? ""}
+                disabled={habitual.guardando}
+                onChange={(e) => void habitual.guardar(e.target.value || null)}
+                className="mt-1.5 h-9 w-full rounded-md border bg-background px-2 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+              >
+                <option value="">Sin asignar</option>
+                {habitual.valor && !habitual.opciones.some((o) => o.id === habitual.valor?.id) && (
+                  <option value={habitual.valor.id}>{habitual.valor.nombre}</option>
+                )}
+                {habitual.opciones.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.nombre}
+                  </option>
+                ))}
+              </select>
+              {habitual.error && (
+                <p role="alert" className="mt-2 text-[11px] leading-relaxed text-danger-text">
+                  {habitual.error}
                 </p>
               )}
             </div>

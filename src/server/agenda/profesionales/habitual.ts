@@ -5,7 +5,7 @@
  * Dos caminos lo escriben: marcar «Asistió» (`fijarHabitualAlAsistir`) y la
  * edición manual desde la ficha (`cambiarHabitual`). Todo con `scoped()`.
  */
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 
@@ -51,6 +51,27 @@ export async function fijarHabitualAlAsistir(organizationId: string, bookingId: 
   if (!cita.profesionalId || !cita.contactId) return;
   if (!(await profesionalActivo(organizationId, cita.profesionalId))) return;
   await guardarHabitual(organizationId, cita.contactId, cita.profesionalId);
+}
+
+/**
+ * El habitual de un contacto, para pintarlo en su ficha: `{ id, nombre }` o
+ * `null` si no tiene o ya no atiende (una baja lo deja sin habitual; si el id
+ * apunta a alguien inactivo no se enseña).
+ */
+export async function habitualDelContacto(
+  organizationId: string,
+  contactId: string
+): Promise<{ id: string; nombre: string } | null> {
+  const { contact, profesional } = schema;
+  const [fila] = await getDb()
+    .select({ id: profesional.id, nombre: profesional.nombre })
+    .from(contact)
+    .innerJoin(profesional, and(
+      eq(profesional.organizationId, contact.organizationId),
+      eq(profesional.id, contact.profesionalHabitualId)))
+    .where(scoped(contact.organizationId, organizationId, eq(contact.id, contactId), eq(profesional.activo, true)))
+    .limit(1);
+  return fila ?? null;
 }
 
 /**
