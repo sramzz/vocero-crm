@@ -30,6 +30,8 @@ const h = vi.hoisted(() => ({
   /** Con centinela, `filtroCitasDelActor` devuelve un texto reconocible y cuenta las llamadas. */
   centinela: false,
   llamadasFiltro: 0,
+  /** La bandera `PROFESIONALES`. Encendida salvo en las pruebas de «apagada = hoy». */
+  bandera: true,
 }));
 
 vi.mock("@/lib/db", async () => {
@@ -80,6 +82,10 @@ vi.mock("@/lib/db", async () => {
   };
   return { schema, getDb: () => (h.conFilas ? capturadora : compilador) };
 });
+vi.mock("@/server/agenda/profesionales/flag", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/agenda/profesionales/flag")>()),
+  profesionalesEnabled: () => h.bandera,
+}));
 vi.mock("@/server/equipo/acceso", () => ({ listarSedes: async () => [] }));
 vi.mock("@/server/agenda/sede", () => ({ sedesActivas: async () => [{ id: "sede_poblado", nombre: "Poblado" }] }));
 vi.mock("@/server/agenda/settings", () => ({ getSettings: async () => ({ timezone: "America/Bogota" }) }));
@@ -142,6 +148,7 @@ beforeEach(() => {
   h.consultas = [];
   h.centinela = false;
   h.llamadasFiltro = 0;
+  h.bandera = true;
 });
 
 describe("filtroCitasDelActor — quién lee qué", () => {
@@ -283,6 +290,63 @@ function cita(id: string, sedeId: string | null, over: Record<string, unknown> =
 }
 
 const AJUSTES = { timezone: "America/Bogota" } as import("@/server/agenda/settings").CalendarSettings;
+
+describe("con la bandera PROFESIONALES apagada, leer y gestionar citas es lo de hoy", () => {
+  beforeEach(() => {
+    h.bandera = false;
+  });
+
+  it("075 R3 con la bandera apagada el supervisor lee exactamente lo de hoy", async () => {
+    h.sedes = ["sede_poblado"];
+    h.perfil = { id: "prof_ruiz", nombre: "Dra. Ruiz" };
+    const supervisor = actor("supervisor");
+    const hoy = compilado(filtroLecturaCitas(supervisor));
+    const ahora = compilado(await filtroCitasDelActor(supervisor));
+    expect(ahora).toEqual(hoy);
+    expect(ahora.sql).not.toContain(SEDE);
+    expect(ahora.sql).not.toContain(PROFESIONAL);
+    // Ni siquiera pregunta: sin la feature no hay sedes que operar ni perfil que buscar.
+    expect(h.llamadasSedes).toEqual([]);
+    expect(h.llamadasPerfil).toBe(0);
+  });
+
+  it("con la bandera apagada una cuenta vinculada a un profesional tampoco gana sus citas", async () => {
+    h.perfil = { id: "prof_ruiz", nombre: "Dra. Ruiz" };
+    const operador = actor("member");
+    expect(compilado(await filtroCitasDelActor(operador))).toEqual(compilado(filtroLecturaCitas(operador)));
+    expect(h.llamadasPerfil).toBe(0);
+  });
+
+  it("con la bandera apagada el propietario sigue sin filtro", async () => {
+    expect(await filtroCitasDelActor(actor("owner"))).toBeUndefined();
+  });
+
+  it("075 R3 con la bandera apagada puedoGestionar es false para todos, sin preguntar por sedes", async () => {
+    h.conFilas = true;
+    h.sedes = "todas";
+    h.filas = [cita("bk_poblado", "sede_poblado"), cita("bk_sin_sede", null)];
+    for (const rol of ["owner", "supervisor", "member"]) {
+      const items = await listBookings("org_a", actor(rol), AJUSTES);
+      expect(items.map((i) => i.puedoGestionar)).toEqual([false, false]);
+    }
+    h.filas = [cita("bk_poblado", "sede_poblado")];
+    expect((await getBookingById("org_a", "bk_poblado", actor("owner"), AJUSTES))?.puedoGestionar).toBe(false);
+    const rango = await listBookingsInRange("org_a", { from: "2026-12-21", to: "2026-12-21" }, actor("owner"), AJUSTES);
+    expect(rango.bookings.map((i) => i.puedoGestionar)).toEqual([false]);
+    expect(h.llamadasSedes).toEqual([]);
+  });
+
+  it("con la bandera apagada booking.updated no se abre por sede al supervisor", async () => {
+    h.conFilas = true;
+    h.sedes = ["sede_poblado"];
+    h.filas = [];
+    const evento = { type: "booking.updated", data: { bookingId: "bk_1" } } as const;
+    expect(await eventoVisible(actor("supervisor"), evento)).toBeNull();
+    const donde = h.consultas[0]!;
+    expect(donde.sql).not.toContain(SEDE);
+    expect(donde.params).not.toContain("sede_poblado");
+  });
+});
 
 describe("las consultas de citas usan el filtro nuevo, siempre dentro de la organización", () => {
   beforeEach(() => {

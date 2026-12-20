@@ -4,8 +4,8 @@ import { scoped } from "@/lib/db/tenant";
 import type { SessionContext } from "@/lib/auth/session";
 import type { DateRange } from "@/lib/time/calendar";
 import { addDaysISO, partsInTz, zonedWallClockToUtc } from "@/lib/time/slots";
-import { filtroCitasDelActor } from "@/server/agenda/acceso";
-import { puedeGestionarCitaEn, sedesConCapacidad } from "@/server/agenda/profesionales/acceso";
+import { filtroCitasDelActor, sedesGestionables } from "@/server/agenda/acceso";
+import { puedeGestionarCitaEn } from "@/server/agenda/profesionales/acceso";
 import { sedesActivas } from "@/server/agenda/sede";
 import { getSettings, type CalendarSettings } from "@/server/agenda/settings";
 import { sedeDelTitulo, tituloDeCita } from "@/server/agenda/titulo";
@@ -167,7 +167,7 @@ export async function listBookings(
     .orderBy(desc(schema.booking.scheduledAt))
     .limit(LIST_LIMIT);
   const mostrarSede = await hayVariasSedes(organizationId);
-  const gestionables = await sedesConCapacidad(actor, "agenda.operar");
+  const gestionables = await sedesGestionables(actor);
   return rows.map((r) => toListItem(r, resolved.timezone, mostrarSede, gestionables));
 }
 
@@ -196,7 +196,7 @@ export async function getBookingById(
     row,
     resolved.timezone,
     await hayVariasSedes(organizationId),
-    await sedesConCapacidad(actor, "agenda.operar")
+    await sedesGestionables(actor)
   );
 }
 
@@ -240,7 +240,7 @@ export async function listBookingsInRange(
       start.getTime()
   );
   const mostrarSede = await hayVariasSedes(organizationId);
-  const gestionables = await sedesConCapacidad(actor, "agenda.operar");
+  const gestionables = await sedesGestionables(actor);
   return {
     bookings: inRange.map((r) => toListItem(r, tz, mostrarSede, gestionables)),
     truncated: rows.length === RANGE_LIMIT,
@@ -249,7 +249,7 @@ export async function listBookingsInRange(
 
 /**
  * `gestionables`: las sedes donde el actor puede mover, reasignar y cancelar
- * (`sedesConCapacidad(actor, "agenda.operar")`, leída UNA vez por petición).
+ * (`sedesGestionables(actor)`, leída UNA vez por petición).
  * Sin él nadie gestiona: la regla de hoy.
  */
 export function toListItem(

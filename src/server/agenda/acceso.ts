@@ -3,6 +3,7 @@ import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { perfilDelActor, sedesConCapacidad } from "@/server/agenda/profesionales/acceso";
+import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
 import { contactoVisible, conversacionVisible } from "@/server/inbox/acceso-tramos";
 import { contactoOperable } from "@/server/trabajo/acceso";
 
@@ -28,6 +29,9 @@ export function filtroLecturaCitas(actor: SessionContext) {
 export async function filtroCitasDelActor(actor: SessionContext): Promise<SQL | undefined> {
   const base = filtroLecturaCitas(actor);
   if (base === undefined) return undefined;
+  // Con la bandera apagada la lectura es exactamente la de hoy: nadie gana
+  // citas por sede ni por perfil, y no se consulta nada de más.
+  if (!profesionalesEnabled()) return base;
 
   const sedes = actor.politica["agenda.operar"] === "sedes"
     ? await sedesConCapacidad(actor, "agenda.operar")
@@ -41,6 +45,16 @@ export async function filtroCitasDelActor(actor: SessionContext): Promise<SQL | 
 
   if (!enMisSedes && !soyElProfesional) return base;
   return or(base, enMisSedes, soyElProfesional);
+}
+
+/**
+ * 075 — Las sedes donde el actor mueve, reasigna y cancela citas sin llevar
+ * el chat (`puedoGestionar`). Con la bandera apagada, ninguna: gestionar por
+ * sede no existe y la lectura de citas responde `puedoGestionar: false`.
+ */
+export async function sedesGestionables(actor: SessionContext): Promise<"todas" | string[]> {
+  if (!profesionalesEnabled()) return [];
+  return sedesConCapacidad(actor, "agenda.operar");
 }
 
 /**
