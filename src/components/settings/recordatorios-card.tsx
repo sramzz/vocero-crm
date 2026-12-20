@@ -2,14 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ListaRecordatorios } from "@/components/settings/recordatorios-lista";
-import { BloquePlantilla, BLOQUES } from "@/components/settings/recordatorios-plantilla";
+import { BloquePlantilla } from "@/components/settings/recordatorios-plantilla";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { useVocabulario } from "@/components/vocabulario";
 import type { TipoEnvio } from "@/lib/recordatorios";
 import {
+  conCuartaPlantilla,
   cuerpoDeGuardado,
   errorDeLista,
   estadoDelInterruptor,
@@ -17,7 +19,9 @@ import {
   formularioTrasGuardar,
   IDIOMA_SUGERIDO,
   PLANTILLAS_SUGERIDAS,
-  TIPOS_DE_ENVIO,
+  textoDeAvisosAutomaticos,
+  textosDeBloque,
+  tiposDelFormulario,
   valoresDeEjemplo,
   type AjustesGuardados,
   type Bloque,
@@ -47,8 +51,12 @@ async function pedir<T>(url: string, method = "GET", cuerpo?: unknown): Promise<
 
 const leerPlantillas = () => pedir<{ templates: TemplateDto[] }>("/api/templates");
 
+/** 075 — el interruptor «Enviar los avisos de cambio sin preguntar»: se guarda al tocarlo. */
+type Automaticos = { valor: boolean; guardando: boolean; guardado: boolean; error: string | null };
+
 export function RecordatoriosCard() {
-  const [servidor, setServidor] = useState<{ guardado: AjustesGuardados; negocio: string } | null>(null);
+  const profesional = useVocabulario().profesional.uno;
+  const [servidor, setServidor] = useState<{ guardado: AjustesGuardados; negocio: string; conProfesionales: boolean } | null>(null);
   const [plantillas, setPlantillas] = useState<TemplateDto[]>([]);
   const [form, setForm] = useState<Formulario | null>(null);
   const [problema, setProblema] = useState<"sin_acceso" | "fallo" | null>(null);
@@ -56,6 +64,8 @@ export function RecordatoriosCard() {
   /** Tras guardar: lo que no viajó (vacío = todo guardado). */
   const [guardadoCon, setGuardadoCon] = useState<string[] | null>(null);
   const [error, setError] = useState<{ donde: TipoEnvio | "pie"; mensaje: string } | null>(null);
+  /** Solo con la bandera `PROFESIONALES`: `null` = no existe (o no se pudo leer). */
+  const [automaticos, setAutomaticos] = useState<Automaticos | null>(null);
   const carga = useRef(0);
 
   const refrescarPlantillas = useCallback(async () => {
@@ -80,9 +90,22 @@ export function RecordatoriosCard() {
       return;
     }
     const { ajustes: guardado, negocio } = ajustes.data;
-    setServidor({ guardado, negocio });
+    setServidor({ guardado, negocio, conProfesionales: conCuartaPlantilla(guardado) });
     setPlantillas(lista.data.templates);
-    setForm(formularioDe(guardado, lista.data.templates));
+    // 075 — con la bandera, los ajustes traen la cuarta plantilla y la tarjeta pinta su bloque.
+    const cuarta = conCuartaPlantilla(guardado);
+    setForm(formularioDe(guardado, lista.data.templates, cuarta));
+    if (cuarta) {
+      const ajustesDeAgenda = await pedir<{ settings: { avisosAutomaticos?: boolean } }>("/api/calendar/settings");
+      if (esta !== carga.current) return;
+      setAutomaticos(
+        ajustesDeAgenda.ok
+          ? { valor: ajustesDeAgenda.data.settings.avisosAutomaticos === true, guardando: false, guardado: false, error: null }
+          : null
+      );
+    } else {
+      setAutomaticos(null);
+    }
     // En modo agencia el webhook de Meta no llega aquí: lo pendiente se le pregunta.
     if (lista.data.templates.some((t) => t.status === "pending")) {
       await pedir("/api/templates/sync", "POST");
@@ -122,8 +145,18 @@ export function RecordatoriosCard() {
     setForm(formularioTrasGuardar(form, r.data.ajustes, plantillas, envio));
     setGuardadoCon([
       ...(envio.listaSinGuardar ? [`La lista quedó sin guardar: ${errorDeLista(form.filas)}`] : []),
-      ...envio.omitidos.map((o) => `${BLOQUES[o.tipo].titulo} quedó sin guardar: ${o.motivo}`),
+      ...envio.omitidos.map((o) => `${textosDeBloque(o.tipo, profesional).titulo} quedó sin guardar: ${o.motivo}`),
     ]);
+  }
+
+  async function cambiarAutomaticos(valor: boolean) {
+    setAutomaticos({ valor, guardando: true, guardado: false, error: null });
+    const r = await pedir("/api/calendar/settings", "PUT", { avisosAutomaticos: valor });
+    setAutomaticos(
+      r.ok
+        ? { valor, guardando: false, guardado: true, error: null }
+        : { valor: !valor, guardando: false, guardado: false, error: r.mensaje ?? "No se pudo guardar el cambio" }
+    );
   }
 
   async function crearSugerida(tipo: TipoEnvio, ejemplos: string[]) {
@@ -208,22 +241,47 @@ export function RecordatoriosCard() {
 
             <ListaRecordatorios filas={form.filas} onCambiar={(filas) => editar({ filas })} />
 
-            {TIPOS_DE_ENVIO.map((tipo) => (
-              <BloquePlantilla
-                key={tipo}
-                tipo={tipo}
-                activos={form.activos}
-                bloque={form.bloques[tipo]}
-                guardado={servidor.guardado}
-                plantillas={plantillas}
-                valores={valoresDeEjemplo(servidor.negocio, form.ubicacionPorDefecto)}
-                ocupado={ocupado !== null}
-                error={error?.donde === tipo ? error.mensaje : null}
-                onCambiar={(bloque) => editarBloque(tipo, bloque)}
-                onCrear={(ejemplos) => void crearSugerida(tipo, ejemplos)}
-                onActualizar={() => void actualizarEstado(tipo)}
-              />
-            ))}
+            {tiposDelFormulario(form).map((tipo) => {
+              const bloque = form.bloques[tipo];
+              if (!bloque) return null;
+              return (
+                <BloquePlantilla
+                  key={tipo}
+                  tipo={tipo}
+                  {...textosDeBloque(tipo, profesional)}
+                  conProfesionales={servidor.conProfesionales}
+                  activos={form.activos}
+                  bloque={bloque}
+                  guardado={servidor.guardado}
+                  plantillas={plantillas}
+                  valores={valoresDeEjemplo(servidor.negocio, form.ubicacionPorDefecto)}
+                  ocupado={ocupado !== null}
+                  error={error?.donde === tipo ? error.mensaje : null}
+                  onCambiar={(nuevo) => editarBloque(tipo, nuevo)}
+                  onCrear={(ejemplos) => void crearSugerida(tipo, ejemplos)}
+                  onActualizar={() => void actualizarEstado(tipo)}
+                />
+              );
+            })}
+
+            {automaticos && (
+              <div className="space-y-1.5 border-t pt-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-semibold">{textoDeAvisosAutomaticos(profesional).titulo}</p>
+                    <p className="text-xs text-text-2">{textoDeAvisosAutomaticos(profesional).ayuda}</p>
+                  </div>
+                  <Switch
+                    label={textoDeAvisosAutomaticos(profesional).titulo}
+                    checked={automaticos.valor}
+                    disabled={automaticos.guardando}
+                    onCheckedChange={(valor) => void cambiarAutomaticos(valor)}
+                  />
+                </div>
+                {automaticos.guardado && <p role="status" className="text-xs text-brand-text">Guardado</p>}
+                {automaticos.error && <p role="alert" className="text-xs text-destructive">{automaticos.error}</p>}
+              </div>
+            )}
 
             <div className="space-y-4 border-t pt-4">
               <div className="space-y-1.5">

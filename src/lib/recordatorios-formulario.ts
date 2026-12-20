@@ -19,6 +19,7 @@ import {
 import { countVariables, renderBody } from "@/lib/templates";
 import { hora12 } from "@/lib/time/calendar";
 import type { TemplateDto } from "@/lib/types";
+import { enFrase } from "@/lib/vocabulario";
 import type { AjustesRecordatorios } from "@/server/recordatorios/ajustes";
 
 /** Los ajustes como los usa la pantalla: `vigentesDesde` lo decide el servidor. */
@@ -34,6 +35,48 @@ export const TIPOS_DE_ENVIO: readonly Exclude<TipoEnvio, "cambio_profesional">[]
   "cancelacion",
   "reprogramacion",
 ];
+
+/**
+ * 075 — ¿Los ajustes traen la cuarta plantilla? Solo con la bandera
+ * `PROFESIONALES`; entonces la tarjeta pinta su bloque (con o sin plantilla
+ * elegida: hay que poder elegirla antes de encender el modo).
+ */
+export function conCuartaPlantilla(guardado: AjustesGuardados): boolean {
+  return guardado.plantillaCambioProfesionalId !== undefined || guardado.variablesCambioProfesional !== undefined;
+}
+
+/** Los bloques que el formulario pinta, en orden: los tres de siempre y, si lo trae, el cuarto. */
+export function tiposDelFormulario(form: Formulario): TipoEnvio[] {
+  return form.bloques.cambio_profesional ? [...TIPOS_DE_ENVIO, "cambio_profesional"] : [...TIPOS_DE_ENVIO];
+}
+
+/**
+ * El título y la ayuda de cada bloque. `profesional` es la palabra del negocio
+ * («Doctor», «Profesional»): solo el cuarto bloque la nombra.
+ */
+export function textosDeBloque(tipo: TipoEnvio, profesional: string): { titulo: string; ayuda: string } {
+  switch (tipo) {
+    case "recordatorio":
+      return { titulo: "Recordatorio", ayuda: "Lo que le llega al paciente antes de su cita." };
+    case "cancelacion":
+      return { titulo: "Cancelación", ayuda: "El aviso de que su cita se canceló, cuando se decide notificarle." };
+    case "reprogramacion":
+      return { titulo: "Reprogramación", ayuda: "El aviso de que su cita cambió, cuando se decide notificarle." };
+    case "cambio_profesional":
+      return {
+        titulo: `Misma hora, otro ${enFrase(profesional)}`,
+        ayuda: `El aviso de que su cita sigue a la misma hora, pero con otro ${enFrase(profesional)}.`,
+      };
+  }
+}
+
+/** El interruptor «Enviar los avisos de cambio sin preguntar» (`avisosAutomaticos`) y su ayuda. */
+export function textoDeAvisosAutomaticos(profesional: string): { titulo: string; ayuda: string } {
+  return {
+    titulo: "Enviar los avisos de cambio sin preguntar",
+    ayuda: `Al mover, cancelar o cambiar de ${enFrase(profesional)}, la opción "lo envía el CRM" viene marcada. Si el envío falla, queda en Pendientes.`,
+  };
+}
 
 /** Un recordatorio de la lista, tal como se está escribiendo. */
 export type Fila = { cantidad: string; unidad: Unidad };
@@ -307,10 +350,7 @@ export function cuerpoDeGuardado(form: Formulario, guardado: AjustesGuardados, p
 
   const omitidos: Envio["omitidos"] = [];
   // Sin el cuarto bloque (bandera apagada), el cuerpo es el de siempre.
-  const tipos: TipoEnvio[] = form.bloques.cambio_profesional
-    ? [...TIPOS_DE_ENVIO, "cambio_profesional"]
-    : [...TIPOS_DE_ENVIO];
-  for (const tipo of tipos) {
+  for (const tipo of tiposDelFormulario(form)) {
     const bloque = form.bloques[tipo];
     if (!bloque) continue;
     const antes = bloqueGuardado(guardado, tipo, plantillas);

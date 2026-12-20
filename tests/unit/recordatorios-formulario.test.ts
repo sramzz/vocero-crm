@@ -10,6 +10,7 @@ import {
 import {
   asignacionPara,
   avisoDePendiente,
+  conCuartaPlantilla,
   cuerpoDeGuardado,
   errorDeFila,
   errorDeLista,
@@ -22,6 +23,9 @@ import {
   motivoDeBloque,
   PLANTILLAS_SUGERIDAS,
   sugeridaExistente,
+  textoDeAvisosAutomaticos,
+  textosDeBloque,
+  tiposDelFormulario,
   valoresDeEjemplo,
   variablesDe,
   vistaPrevia,
@@ -29,6 +33,7 @@ import {
   type Formulario,
 } from "@/lib/recordatorios-formulario";
 import { countVariables } from "@/lib/templates";
+import { VOCABULARIOS } from "@/lib/vocabulario";
 import type { TemplateDto } from "@/lib/types";
 
 /**
@@ -539,5 +544,59 @@ describe("075 S6 el formulario con y sin la cuarta plantilla", () => {
     const sin = formularioDe(SIN_NADA, [CAMBIO]);
     const despues = formularioTrasGuardar(sin, CON_CAMBIO, [CAMBIO], cuerpoDeGuardado(sin, SIN_NADA, [CAMBIO]));
     expect(Object.keys(despues.bloques)).toEqual(["recordatorio", "cancelacion", "reprogramacion"]);
+  });
+});
+
+describe("075 T43 la tarjeta de recordatorios con la cuarta plantilla", () => {
+  const CAMBIO = plantilla("tpl_cp", "cambio_profesional");
+
+  it("la cuarta plantilla se pinta solo si los ajustes traen sus campos (la bandera), tengan o no algo elegido", () => {
+    expect(conCuartaPlantilla(SIN_NADA)).toBe(false);
+    expect(conCuartaPlantilla({ ...SIN_NADA, plantillaCambioProfesionalId: null, variablesCambioProfesional: [] })).toBe(true);
+    expect(conCuartaPlantilla({ ...SIN_NADA, plantillaCambioProfesionalId: "tpl_cp" })).toBe(true);
+    expect(conCuartaPlantilla({ ...SIN_NADA, variablesCambioProfesional: ["nombre"] })).toBe(true);
+  });
+
+  it("los bloques que se pintan: los tres de siempre y, solo si el formulario trae el cuarto, el cuarto al final", () => {
+    expect(tiposDelFormulario(formularioDe(SIN_NADA, [CAMBIO]))).toEqual(["recordatorio", "cancelacion", "reprogramacion"]);
+    expect(tiposDelFormulario(formularioDe(SIN_NADA, [CAMBIO], true))).toEqual([
+      "recordatorio",
+      "cancelacion",
+      "reprogramacion",
+      "cambio_profesional",
+    ]);
+  });
+
+  it("el título del cuarto bloque usa la palabra del negocio, en minúscula y sin artículos", () => {
+    expect(textosDeBloque("cambio_profesional", VOCABULARIOS.clinica.profesional.uno).titulo).toBe("Misma hora, otro doctor");
+    expect(textosDeBloque("cambio_profesional", VOCABULARIOS.general.profesional.uno).titulo).toBe(
+      "Misma hora, otro profesional"
+    );
+    expect(textosDeBloque("cambio_profesional", "Doctor").ayuda).toBe(
+      "El aviso de que su cita sigue a la misma hora, pero con otro doctor."
+    );
+  });
+
+  it("los otros tres bloques tienen los textos de siempre, sin importar la palabra", () => {
+    expect(textosDeBloque("recordatorio", "Doctor")).toEqual({
+      titulo: "Recordatorio",
+      ayuda: "Lo que le llega al paciente antes de su cita.",
+    });
+    expect(textosDeBloque("cancelacion", "Doctor")).toEqual({
+      titulo: "Cancelación",
+      ayuda: "El aviso de que su cita se canceló, cuando se decide notificarle.",
+    });
+    expect(textosDeBloque("reprogramacion", "Profesional")).toEqual({
+      titulo: "Reprogramación",
+      ayuda: "El aviso de que su cita cambió, cuando se decide notificarle.",
+    });
+  });
+
+  it("el interruptor de avisos automáticos lleva el texto del encargo, con la palabra del negocio", () => {
+    expect(textoDeAvisosAutomaticos("Doctor")).toEqual({
+      titulo: "Enviar los avisos de cambio sin preguntar",
+      ayuda: 'Al mover, cancelar o cambiar de doctor, la opción "lo envía el CRM" viene marcada. Si el envío falla, queda en Pendientes.',
+    });
+    expect(textoDeAvisosAutomaticos("Profesional").ayuda).toContain("cambiar de profesional,");
   });
 });
