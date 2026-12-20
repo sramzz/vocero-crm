@@ -3,7 +3,24 @@
 [Spec](spec.md) · [Plan, firmas y guiones](plan.md) ·
 [Contrato](contracts/banco-imagenes.md) · [Entorno y datos](quickstart.md)
 
-> **Estado (20 de diciembre de 2026): diseño cerrado, sin construir.**
+> **Estado (20 de diciembre de 2026): construido y verificado; faltan las
+> tareas del dueño (O01–O04).** T01–T33 y Q01–Q09 hechas. Última pasada de
+> Q09, sobre una base nueva: `192` archivos y `2395` pruebas unitarias en
+> verde, `pnpm build` en 0; `e2e-banco-imagenes` `89/89` y
+> `e2e-banco-imagenes-pantalla` `40/40`, dos veces seguidas cada uno; las
+> regresiones `imagenes` `46/46`, `arrastrar-imagen` `32/32`, `etapa`
+> `31/31`, `meta-lenta` `15/15` y `kb-editar` `37/37`. Una revisión
+> independiente (Q02–Q09 de nuevo, más diez cambios dañinos puestos a
+> propósito para ver si alguna prueba los detectaba) encontró siete huecos,
+> cerrados fuera de las tareas con su prueba primero (commits `fix(076): …`
+> y `test(076): …` posteriores a T30): el tope del cuerpo al subir se
+> aplica mientras se lee; un fallo del almacenamiento ya no pasa por imagen
+> perdida (`ErrorLecturaImagen`); anotar un envío nunca cambia la respuesta
+> (ni cuando la imagen salió ni cuando Meta no contestó); el navegador no
+> rechaza un archivo sin tipo; el diálogo de confirmar tiene tiempo límite;
+> y hay pruebas nuevas del aislamiento entre organizaciones y de la pausa
+> del agente. Nada se ha unido, publicado ni desplegado.
+>
 > El diseño de producto no cambió. Cambió cómo se verifica: estas tareas las
 > construyen y verifican agentes, sin una persona en el bucle. Ninguna `Q`
 > pide mirar la pantalla, hacer capturas ni comparar a ojo: cada criterio
@@ -384,7 +401,7 @@ la [spec](spec.md#historias-y-criterios) en sus resultados observables;
 | N1.2 | Falta sin la herramienta o sin álbumes activos con imágenes | `perfil` · «076 perfil: sin álbumes activos con imágenes → null» · `bot-profile` · «076 GET /api/bot/profile sin bloque no trae la clave» | `api` | T17, T18, T25 |
 | N2.1 | Una llamada; la respuesta del contrato | `bot-images` · «076 /api/bot/images éxito → solo las cuatro claves» | `api` | T16, T25 |
 | N2.2 | Cada error con su código | `bot-images` · «076 /api/bot/images sin llave → 401», «076 /api/bot/images sin albumId → 422», «076 /api/bot/images un 409 del envío pasa tal cual» · `envio` · «076 envío: conversación que no existe → 404 not_found», «076 envío: álbum sin imágenes → 409 album_vacio» | `api` | T14, T16, T25 |
-| N2.3 | Meta falla o no contesta | `responder-citando` · «076 Meta no contesta al subir → upload_failed», «076 Meta no contesta al enviar → meta_unavailable con el aviso» · `envio` · «076 envío: Meta no contesta al subir la primera → 502 upload_failed», «076 envío: Meta no contesta al enviar la primera → 502 meta_unavailable y queda anotada», «076 envío: SendError en la segunda → 200 con la primera y fallidas 1» · `bot-images` · «076 /api/bot/images un 502 del envío pasa tal cual» | `api` (también que, tras el tiempo agotado, no se intenta la segunda) | T03, T15, T16, T26 |
+| N2.3 | Meta falla o no contesta | `responder-citando` · «076 Meta no contesta al subir → upload_failed», «076 Meta no contesta al enviar → meta_unavailable con el aviso» · `envio` · «076 envío: Meta no contesta al subir la primera → 502 upload_failed», «076 envío: Meta no contesta al enviar la primera → 502 meta_unavailable y queda anotada», «076 envío: Meta no contesta y tampoco se puede anotar → sigue el 502 meta_unavailable, con el error registrado», «076 envío: SendError en la segunda → 200 con la primera y fallidas 1» · `bot-images` · «076 /api/bot/images un 502 del envío pasa tal cual» | `api` (también que, tras el tiempo agotado, no se intenta la segunda) | T03, T15, T16, T26 |
 | N2.4 | Un archivo perdido no da 500 | `envio` · «076 envío: falta el archivo de la única elegida → 200 con fallidas 1», «076 envío: falta el archivo de la primera, la segunda sale», «076 envío: falla el almacenamiento al leer la única elegida → el error sube y nada se anota», «076 envío: falla el almacenamiento al leer la segunda → 200 con la primera y fallidas 1» · `imagenes` · «076 leerImagen: otro error del almacenamiento → lanza ErrorLecturaImagen y lo registra con su causa» · `rutas-imagenes` · «076 archivo: un fallo del almacenamiento → 500, no 404» | `api` (y el registro de la app) | T15, T26 |
 | R1 | Solo imágenes del banco | `validacion` · «076 envioSchema solo conoce conversationId, albumId y cantidad» · `bot-images` · «076 /api/bot/images cantidad 1 por defecto y sin claves de más» | — (el cuerpo no tiene dónde llevar otra cosa) | T06, T16 |
 | R2.1 | El binario, solo con sesión y con cabeceras seguras | `rutas-imagenes` · «076 archivo: bytes con su tipo, nosniff, sandbox y caché privada de una hora», «076 archivo sin sesión → 401» | `api` | T13, T24 |
@@ -1993,7 +2010,7 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
     al menos `1` en cada uno.
   - **Commit**: `docs(076): el banco de imágenes en los mapas del código y la tabla del cerebro`
 
-- [ ] **Q09** · Verificación final. *Necesita: T31, T32*
+- [x] **Q09** · Verificación final. *Necesita: T31, T32*
   1. Los 32 commits de T01–T32 están en la rama, y todos los commits desde
      el inicio de la rama son de la 076:
      ```bash
@@ -2079,7 +2096,7 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
      console.log(casos.size, "casos de la tabla");'
      ```
      → los dos bucles no imprimen nada, y el último comando solo imprime
-     `99 casos de la tabla` (cada nombre se busca tal cual, con sus «»
+     `100 casos de la tabla` (cada nombre se busca tal cual, con sus «»
      interiores, en `tests/unit`).
   6. Lectura del diff completo, con comandos:
      ```bash
@@ -2093,7 +2110,7 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
      nuevos, ningún archivo fuera de lo previsto, ni `env.ts` ni `.env*`).
   7. `git status --short` → vacío.
 
-- [ ] **T33** · Casillas y estado. *Necesita: Q09*
+- [x] **T33** · Casillas y estado. *Necesita: Q09*
   - **Archivos**: `specs/076-banco-de-imagenes/tasks.md`,
     `specs/076-banco-de-imagenes/spec.md`, `specs/README.md`.
   - **Qué hacer**: marca `[x]` en T01–T32 y Q01–Q09; en la nota de estado

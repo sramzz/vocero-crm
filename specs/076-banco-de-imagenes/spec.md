@@ -1,6 +1,7 @@
 # 076 — Banco de imágenes
 
-**Estado**: diseño, sin implementar; verificación sin manos (20 de diciembre)
+**Estado**: implementada y verificada sin manos (20 de diciembre); faltan
+las tareas del dueño O01–O04 (unir, encargo de Nea, desplegar, fotos reales)
 · **Ciclo**: completo (spec → plan → tareas)
 · **Rama**: `076-banco-de-imagenes`, que ya existe, lleva estos documentos e
 incluye la 072 (Q01 lo comprueba; `codex/coolify-deploy` aún no tiene la
