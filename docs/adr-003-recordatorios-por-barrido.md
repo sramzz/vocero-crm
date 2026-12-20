@@ -38,7 +38,10 @@ Las preguntas son dos: **dónde vive la verdad de «qué recordatorio toca»** y
    que cuenta como «incierto». El id del registro
    viaja en `biz_opaque_callback_data`, que Meta devuelve en los webhooks de
    estado: si después llega un estado con ese id, el «incierto» pasa a
-   «enviado» solo, o a «fallido» si el estado es un rechazo.
+   «enviado» solo, o a «fallido» si el estado es un rechazo. Desde la 072, una
+   llamada a Meta que no contesta en 15 s cuenta como `incierto`
+   (`meta_unavailable`), y ese barrido no reclama más recordatorios de la
+   organización.
 5. **Un rechazo que llega después se deriva al leer.** Que Meta acepte la
    petición no prueba que el mensaje llegue: varios fallos (131042, un problema
    de pago; 131026, no entregable) se avisan más tarde, con un estado `failed`.

@@ -116,6 +116,13 @@ imagen `ghcr.io/kevinrivm/vocero-crm:X.Y.Z`.
 
 ### Arreglado
 
+- Ninguna llamada a Meta espera sin límite (15 s; 60 s los adjuntos). Si Meta
+  no contesta, cancelar o mover una cita con aviso termina, el envío desde la
+  bandeja lo dice y el barrido de recordatorios no se detiene (072).
+- Al cambiar de contacto, la ficha del panel y del cajón del trato ya no
+  muestra ni guarda la del anterior; si no se pudo leer, lo dice (072).
+- El contexto del cerebro conserva la cita aunque no se puedan leer sus
+  recordatorios enviados (072).
 - Fuera de horario, el aviso al paciente dice **«mañana»** u **«hoy»** cuando el
   equipo vuelve al día siguiente o ese mismo día («mañana, jueves 17 de
   diciembre, a partir de las 9:00 a. m.»), en la zona del negocio; más adelante
