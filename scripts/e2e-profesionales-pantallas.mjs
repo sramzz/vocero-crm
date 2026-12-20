@@ -277,6 +277,12 @@ async function seccionAjustes() {
       );
       await capturar(page, "ajustes-agendar-por-doctor");
 
+      // La cuarta plantilla se elige ANTES de encender el modo: con la bandera y el interruptor apagado ya está.
+      ok(
+        "S6 con el interruptor apagado la plantilla de cambio ya se puede elegir",
+        await until(() => page.getByRole("region", { name: "Misma hora, otro doctor", exact: true }).isVisible(), 60000)
+      );
+
       // Sin doctores activos: el servidor dice qué falta y el interruptor no se deja encender.
       try {
         for (const clave of Object.keys(DATOS.profesionales)) {
@@ -301,6 +307,46 @@ async function seccionAjustes() {
       const paso = await until(() => page.getByLabel("Cada cuánto empieza una cita", { exact: true }).isVisible(), 60000);
       const limpieza = await page.getByLabel("Limpieza tras cada cita", { exact: true }).isVisible();
       ok("M4 con el modo encendido los campos cambian de nombre", paso && limpieza, `paso=${paso} limpieza=${limpieza}`);
+
+      // -- Los avisos: la cuarta plantilla y el interruptor de avisos automáticos (S6, S7) --
+      const bloqueCambio = page.getByRole("region", { name: "Misma hora, otro doctor", exact: true });
+      const conBloque = await until(() => bloqueCambio.isVisible(), 60000);
+      // Con las palabras del negocio: «Quién atiende» se ofrece como variable, y la sugerida se puede crear.
+      const textoBloque = conBloque ? await bloqueCambio.innerText() : "";
+      const ofreceCrear = await bloqueCambio.getByRole("button", { name: "Crear plantilla sugerida" }).count();
+      const yaCreada = textoBloque.includes("cita_cambio_profesional");
+      ok(
+        "S6 los avisos tienen el bloque Misma hora, otro doctor",
+        conBloque && (ofreceCrear > 0 || yaCreada),
+        `bloque=${conBloque} crear=${ofreceCrear} yaCreada=${yaCreada}`
+      );
+      await capturar(page, "ajustes-aviso-cambio-doctor");
+
+      const avisosInicial = (await api("/api/calendar/settings")).json?.settings?.avisosAutomaticos === true;
+      try {
+        await api("/api/calendar/settings", { method: "PUT", body: { avisosAutomaticos: false } });
+        await visitar(page, "/settings/calendar");
+        const automaticos = page.getByRole("switch", { name: "Enviar los avisos de cambio sin preguntar", exact: true });
+        await automaticos.waitFor({ timeout: 60000 });
+        const empiezaApagado = (await automaticos.getAttribute("aria-checked")) === "false";
+        const ayuda = await page
+          .getByText('Al mover, cancelar o cambiar de doctor, la opción "lo envía el CRM" viene marcada. Si el envío falla, queda en Pendientes.', { exact: true })
+          .count();
+        const respuestaAvisos = page.waitForResponse(
+          (r) => new URL(r.url()).pathname === "/api/calendar/settings" && r.request().method() === "PUT"
+        );
+        await automaticos.click();
+        const guardadoAvisos = await respuestaAvisos;
+        const quedoMarcado = await until(async () => (await automaticos.getAttribute("aria-checked")) === "true", 15000);
+        const porApi = (await api("/api/calendar/settings")).json?.settings?.avisosAutomaticos === true;
+        ok(
+          "S7 el interruptor de avisos automáticos se guarda desde Ajustes",
+          empiezaApagado && ayuda === 1 && guardadoAvisos.status() === 200 && quedoMarcado && porApi,
+          `apagado=${empiezaApagado} ayuda=${ayuda} PUT=${guardadoAvisos.status()} marcado=${quedoMarcado} api=${porApi}`
+        );
+      } finally {
+        await api("/api/calendar/settings", { method: "PUT", body: { avisosAutomaticos: avisosInicial } });
+      }
     } finally {
       await prepararCatalogo();
       await api("/api/calendar/settings", { method: "PUT", body: { agendarPorProfesional: modoInicial } });

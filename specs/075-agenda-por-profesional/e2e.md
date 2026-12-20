@@ -564,7 +564,9 @@ Comprobación común `ancho(page)`: `document.documentElement.scrollWidth <= win
 | `R4 con todo cargado el interruptor Agendar por doctor se puede encender` | `/settings/calendar` con el modo apagado | el interruptor «Agendar por doctor» habilitado y sin «Para encenderlo falta:» |
 | `R4 sin doctores activos el interruptor dice qué falta` | los tres desactivados por API (y reactivados en el `finally`) | interruptor deshabilitado y se ve «Para encenderlo falta:» |
 | `M4 con el modo encendido los campos cambian de nombre` | `encenderModo()`; recargar | se ven «Cada cuánto empieza una cita» y «Limpieza tras cada cita» |
-| `S6 los avisos tienen el bloque Misma hora, otro doctor` | Ajustes → Agenda, tarjeta de recordatorios | se ve «Misma hora, otro doctor» |
+| `S6 los avisos tienen el bloque Misma hora, otro doctor` | Ajustes → Agenda, tarjeta de recordatorios, con el modo encendido | se ve «Misma hora, otro doctor», con el botón «Crear plantilla sugerida» (o la sugerida ya creada) |
+| `S6 con el interruptor apagado la plantilla de cambio ya se puede elegir` | interruptor apagado (bandera encendida); `/settings/calendar` | se ve el bloque «Misma hora, otro doctor»: la plantilla se elige antes de encender el modo |
+| `S7 el interruptor de avisos automáticos se guarda desde Ajustes` | `avisosAutomaticos: false` por API; `/settings/calendar`, el interruptor «Enviar los avisos de cambio sin preguntar» | empieza apagado, con su ayuda («…cambiar de doctor…»); al tocarlo, `PUT /api/calendar/settings` `200`, queda marcado y por API es `true`; el `finally` lo deja como estaba |
 | `C1 el diálogo se cierra con Esc y el foco vuelve al botón` | abrir «Agregar doctor», `Escape` | el diálogo no se ve; `document.activeElement` es el botón |
 | `C1 el operador no ve las pantallas del catálogo` | sesión del operador; `/settings/profesionales` | redirige (la URL ya no es esa) y el menú no tiene «Doctores» |
 | `C2 el supervisor ve solo los consultorios de su sede` | sesión del supervisor; `/settings/salas` | Consultorio 1 y 2; no L1 |
