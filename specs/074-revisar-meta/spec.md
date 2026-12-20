@@ -4,7 +4,7 @@
 
 **Creada**: 2026-12-11
 
-**Estado**: especificada antes de escribir código.
+**Estado**: hecha. Unida en `codex/coolify-deploy` y desplegada en Oral 10 el 2026-12-11.
 
 **Input**: el caso real de Oral 10 (2026-12-08 a 2026-12-11).
 

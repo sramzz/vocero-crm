@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-04
 
-**Status**: Diseño acordado con el dueño, antes del plan y del código.
+**Status**: Diseño acordado con el dueño, con plan y tareas. Sin construir (revisado el 2026-12-19).
 
 **Input**: conversación con el dueño del 2026-12-04. Pide un chequeo
 automático de las partes vitales de cada instancia. Si algo falla,

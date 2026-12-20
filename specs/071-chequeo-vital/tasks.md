@@ -4,6 +4,8 @@
 [Contrato](contracts/vitales.md) · [Modelo](data-model.md) ·
 [Guía rápida](quickstart.md)
 
+> **Estado (19 dic 2026): sin construir.** Solo existen estos documentos; no hay código de la 071 en `codex/coolify-deploy` (`src/server/vitales/` no existe). Todas las casillas siguen abiertas, y así debe ser.
+
 ## Cómo leer esta lista
 
 - **T·· = desarrollo** (dev junior). **Q·· = verificación** (QA o verificador

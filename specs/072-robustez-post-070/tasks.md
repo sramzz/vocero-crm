@@ -2,6 +2,14 @@
 
 [Spec](spec.md) · [Plan, firmas y contratos](plan.md)
 
+> **Estado (19 dic 2026): sin construir, y hay que ponerla al día antes de empezar.** Ninguno de los archivos nuevos que nombra existe en `codex/coolify-deploy`. Los problemas que ataca siguen en el código. Se escribió contra `1fbe24e`; desde entonces cambiaron tres sitios y estas tareas ya no calzan al pie de la letra:
+>
+> - **T02** (`src/lib/meta/client.ts`): la 074 ya agregó la opción `timeoutMs` (solo si se pide) y el `try` de `res.text()`. Falta el límite **por defecto** y el error de tiempo agotado. Conservar el nombre `timeoutMs`, no `tiempoLimiteMs`.
+> - **T07 y T08** (`src/components/inbox/contact-panel.tsx`, `ficha-panel.tsx`): el commit `c94ac3a` cambió cómo se guarda (`guardarCambio`, `decirSiFalla`, la propiedad `aviso` de `FichaPanel`). El aviso de «no se guardaron las notas» (T08) ya existe por ese camino. La ficha sigue sin atarse al contacto a la vista (T07 sigue haciendo falta, con otros pasos).
+> - **T01 y T06** (wa-mock y `scripts/e2e-recordatorios.mjs`): la 074 y arreglos de la 070 movieron líneas; el diseño no choca, las referencias de línea sí.
+>
+> Lo demás (T03, T04, T09, T11–T17) apunta a archivos que no han cambiado.
+
 ## Cómo leer esta lista
 
 - **T·· = desarrollo** (dev junior). **Q·· = verificación** (QA o verificador

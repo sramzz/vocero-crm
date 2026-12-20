@@ -1,5 +1,7 @@
 # 072 — Robustez e higiene de pruebas tras la 070
 
+**Estado (19 de diciembre de 2026): sin construir; ver la nota al inicio de [tasks.md](tasks.md).**
+
 **Diseño previo a implementación · 5 de diciembre de 2026 · base
 `codex/coolify-deploy` en `1fbe24e` (070 ya unida).** Sin ADR nuevo: ninguna
 de estas decisiones cambia la arquitectura. Lo que toca al barrido de

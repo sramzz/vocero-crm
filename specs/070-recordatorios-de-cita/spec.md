@@ -1,6 +1,7 @@
 # 070 — Recordatorios de cita y avisos al paciente
 
-**Diseño previo a implementación · 4 de diciembre de 2026 · Oral 10.** Decisión
+**Estado: hecha.** Unida en `codex/coolify-deploy` el 5 de diciembre de 2026 y
+desplegada en Oral 10. Diseño del 4 de diciembre de 2026. Decisión
 de arquitectura y su porqué: [ADR-003](../../docs/adr-003-recordatorios-por-barrido.md).
 El lado de Nea vive en su propio proyecto (`sramzz/nea-agent`), no aquí.
 

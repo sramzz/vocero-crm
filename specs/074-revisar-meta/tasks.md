@@ -2,6 +2,8 @@
 
 [Spec](spec.md) · [Plan](plan.md)
 
+> **Estado (19 dic 2026): hecha.** Unida en `codex/coolify-deploy` y desplegada en Oral 10 el 11 de diciembre. Casillas marcadas el 19 de diciembre tras comprobar que los archivos, las pruebas, el guion E2E y los commits de cada tarea existen.
+
 ## Cómo leer esta lista
 
 - **T·· = desarrollo. Q·· = verificación.** Cada `T` tiene su `Q`. Quien
@@ -37,7 +39,7 @@
 
 ## Fase 0 · Preparación
 
-- [ ] **T00** · Entorno del worktree. *Necesita: —*
+- [x] **T00** · Entorno del worktree. *Necesita: —*
   1. `cd /Users/sramzzs4d/Projects-sramzz/self-vocero-074 && pnpm install --frozen-lockfile`.
   2. Crea `.env.e2e-074` como dice el [plan, § Entorno local](plan.md#entorno-local-para-la-e2e).
      Lee `../self-vocero/.env` sin imprimir sus valores; por ejemplo, con un
@@ -48,14 +50,14 @@
      Anota cuántas pruebas pasan.
   5. Arranca la app en el puerto 3274, como dice el plan.
   - Esta tarea no deja commit.
-- [ ] **Q00**
+- [x] **Q00**
   1. `git status` no muestra `.env.e2e-074`.
   2. La línea base está en verde. Si no, para y avisa.
   3. `curl -s http://localhost:3274/api/health` responde.
 
 ## Fase 1 · Cimientos
 
-- [ ] **T01** [P] · Tiempo máximo en `graphRequest`. *Necesita: Q00*
+- [x] **T01** [P] · Tiempo máximo en `graphRequest`. *Necesita: Q00*
   - **Archivo**: `src/lib/meta/client.ts`, como el
     [plan, § graphRequest](plan.md#graphrequest).
   - **Qué hacer**:
@@ -69,10 +71,10 @@
        colgado escaparía como otro tipo de error.
   - **Prueba unitaria**: `tests/unit/graph-timeout.test.ts`, con los **tres**
     casos del plan.
-- [ ] **Q01**
+- [x] **Q01**
   1. `pnpm test tests/unit/graph-timeout.test.ts` en verde: 3 pruebas.
   2. `pnpm test` completo en verde: nadie más cambió de comportamiento.
-- [ ] **T02** [P] · Lo puro. *Necesita: Q00*
+- [x] **T02** [P] · Lo puro. *Necesita: Q00*
   - **Archivo**: `src/lib/revisar-meta.ts`, nuevo, con todo lo de
     [«Tipos»](plan.md#tipos-srclibrevisar-metats) y
     [«Lo puro»](plan.md#lo-puro-srclibrevisar-metats), incluidas las
@@ -86,7 +88,7 @@
     `@/server/whatsapp/connect` para `clasificarRuta`: **T02 necesita
     exportarlas**. Haz ese cambio de `connect.ts` aquí (añade `export` a las
     tres funciones y nada más) y T03 ya lo encuentra hecho.
-- [ ] **Q02**
+- [x] **Q02**
   1. `pnpm test tests/unit/revisar-meta.test.ts` en verde.
   2. Comprueba que el archivo no importa nada de servidor:
      `grep -n "from \"@/server\|from \"node:\|@/lib/db\|@/lib/env" src/lib/revisar-meta.ts`
@@ -98,7 +100,7 @@
 
 ## Fase 2 · Servidor y ruta
 
-- [ ] **T03** · El servidor. *Necesita: Q01, Q02*
+- [x] **T03** · El servidor. *Necesita: Q01, Q02*
   - **Archivo**: `src/server/whatsapp/revisar-meta.ts`, nuevo:
     `revisarConexionMeta` y `describirErrorDeMeta`, como el
     [plan](plan.md#el-servidor-srcserverwhatsapprevisar-metats).
@@ -121,12 +123,12 @@
   - **Prueba unitaria**: `tests/unit/revisar-meta-servidor.test.ts`, con los
     casos del plan. El `fetch` falso responde **por URL**, no por orden, y
     mira `new_name_status` antes que `name_status`.
-- [ ] **Q03**
+- [x] **Q03**
   1. `pnpm test tests/unit/revisar-meta-servidor.test.ts` en verde.
   2. `grep -n "method\|console\." src/server/whatsapp/revisar-meta.ts` no
      devuelve nada.
   3. `pnpm test tests/unit/cuenta-de-mensajes.test.ts` sigue en verde.
-- [ ] **T04** · La ruta. *Necesita: Q03*
+- [x] **T04** · La ruta. *Necesita: Q03*
   - **Archivo**: `src/app/api/settings/whatsapp/revisar/route.ts`, nuevo,
     con el [contrato del plan](plan.md#contrato-de-la-ruta) y su orden de
     comprobaciones: 403, 422, 429, 409.
@@ -138,7 +140,7 @@
   - **Prueba unitaria**: `tests/unit/revisar-meta-ruta.test.ts`, con los
     seis casos del plan. El mock de `@/lib/auth/session` exporta también la
     clase `UnauthorizedError`, y `beforeEach` llama a `resetRateLimit()`.
-- [ ] **Q04**
+- [x] **Q04**
   1. `pnpm test tests/unit/revisar-meta-ruta.test.ts` en verde.
   2. Con la app de T00 corriendo, sin sesión:
      `curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3274/api/settings/whatsapp/revisar`
@@ -146,7 +148,7 @@
 
 ## Fase 3 · El mock
 
-- [ ] **T05** · El wa-mock sabe contestar y dejarse sembrar. *Necesita: Q00*
+- [x] **T05** · El wa-mock sabe contestar y dejarse sembrar. *Necesita: Q00*
   - **Archivos**:
     - `src/server/dev/wa-mock-state.ts`;
     - `src/app/api/dev/wa-mock/graph/[...path]/route.ts`;
@@ -170,7 +172,7 @@
   - Añade los seis campos nuevos también al bloque `??=` de
     `getWaMockState()`, como los demás. Un `next dev` que ya estaba corriendo
     los necesita.
-- [ ] **Q05**
+- [x] **Q05**
   1. Con la app corriendo:
      1. `curl -s -X POST http://localhost:3274/api/dev/wa-mock/revisar -H 'content-type: application/json' -d '{"nombres":{"PN-x":{"name_status":"DECLINED"}}}'`
         → `{"ok":true}`.
@@ -195,7 +197,7 @@
 
 ## Fase 4 · La pantalla
 
-- [ ] **T06** · La tarjeta. *Necesita: Q04, Q05*
+- [x] **T06** · La tarjeta. *Necesita: Q04, Q05*
   - **Archivos**:
     - `src/components/settings/revisar-meta-card.tsx`, nuevo, como el
       [plan, § La tarjeta](plan.md#la-tarjeta-revisar-meta-cardtsx);
@@ -210,7 +212,7 @@
   - **Accesibilidad**: cada bloque es `<section aria-label="…">` con el
     título exacto del bloque. El botón queda deshabilitado mientras revisa.
     El error se pinta con `role="alert"`.
-- [ ] **Q06**
+- [x] **Q06**
   1. `pnpm typecheck && pnpm lint` en verde.
   2. En el navegador, con la sesión iniciada, en
      `http://localhost:3274/settings/whatsapp`:
@@ -230,7 +232,7 @@
 
 ## Fase 5 · E2E y cierre
 
-- [ ] **T07** · Guion E2E. *Necesita: Q05, Q06*
+- [x] **T07** · Guion E2E. *Necesita: Q05, Q06*
   - **Archivos**:
     - `scripts/e2e-revisar-meta.mjs`, con los 9 pasos del
       [plan](plan.md#e2e-scriptse2e-revisar-metamjs), en ese orden. El
@@ -255,14 +257,14 @@
       token se escriben `VERIFY && !texto.includes(VERIFY)`;
     - en el navegador, cada frase se busca dentro de su
       `getByRole("region", { name: … })`. Nada de `waitForTimeout`.
-- [ ] **Q07**
+- [x] **Q07**
   1. `PLAYWRIGHT_CHROMIUM_EXECUTABLE=<ruta del plan> node --env-file=.env.e2e-074 scripts/e2e-revisar-meta.mjs`
      → código 0, todo en ✓. Pega la salida. Comprueba a ojo que la salida no
      trae ninguna URL `/api/webhooks/`.
   2. Espera **60 s** y córrelo una segunda vez: sigue en verde. Comprueba
      que la limpieza funciona y que los IDs con `stamp` no chocan.
   3. Repite las tres regresiones de Q05.6.
-- [ ] **T08** · Documentación. *Necesita: Q07*
+- [x] **T08** · Documentación. *Necesita: Q07*
   1. En `CHANGELOG.md`, «Sin publicar» → «Nuevo»: «**Revisar la conexión
      con Meta** (spec 074)», con lo que ve quien administra. Usa el tono de
      las entradas vecinas.
@@ -275,7 +277,7 @@
      - `AGENTS.md`: en la fila que empieza con `` | `whatsapp/` | ``
        (cerca de la línea 105), añade «, diagnóstico de solo lectura» a la
        segunda columna y `revisar-meta.ts` a la lista de la tercera.
-- [ ] **Q08**
+- [x] **Q08**
   1. Para `next dev`. Puerta completa: `pnpm typecheck && pnpm lint && pnpm build && pnpm test`
      en verde. El número de pruebas es la línea base más las nuevas.
   2. `git log --oneline codex/coolify-deploy..074-revisar-meta`: el commit de

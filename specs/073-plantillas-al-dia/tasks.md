@@ -2,6 +2,8 @@
 
 [Spec](spec.md) · [Plan](plan.md)
 
+> **Estado (19 dic 2026): hecha.** Unida en `codex/coolify-deploy` y desplegada en Oral 10 el 11 de diciembre. Casillas marcadas el 19 de diciembre tras comprobar que los archivos, las 13 pruebas, el guion E2E y los commits de cada tarea existen.
+
 ## Cómo leer esta lista
 
 - **T·· = desarrollo. Q·· = verificación.** Cada `T` tiene su `Q`. Quien
@@ -31,7 +33,7 @@
 
 ## Fase 0 · Preparación
 
-- [ ] **T00** · Entorno del worktree. *Necesita: —*
+- [x] **T00** · Entorno del worktree. *Necesita: —*
   1. `cd /Users/sramzzs4d/Projects-sramzz/self-vocero-073 && pnpm install --frozen-lockfile`.
   2. Crea `.env.e2e-073` como dice [plan.md § Entorno local](plan.md#entorno-local-para-la-e2e).
      Lee `../self-vocero/.env` sin imprimir sus valores; por ejemplo, con un
@@ -44,7 +46,7 @@
   5. Arranca la app como dice el plan, en el puerto 3273, y deja que
      responda `http://localhost:3273/api/health`.
   - Esta tarea no deja commit.
-- [ ] **Q00**
+- [x] **Q00**
   1. `git status` no muestra `.env.e2e-073`: está ignorado.
   2. La línea base está en verde. Si no lo está, para y avisa. No es tarea de
      la 073 arreglarla.
@@ -52,7 +54,7 @@
 
 ## Fase 1 · El servidor
 
-- [ ] **T01** · La regla y el sync. *Necesita: Q00*
+- [x] **T01** · La regla y el sync. *Necesita: Q00*
   - **Archivo**: `src/server/whatsapp/templates.ts`.
   - **Qué hacer**:
     1. Debajo de `importableTemplate`, añade `cuerpoDeMeta`, `CambioDeSync` y
@@ -92,7 +94,7 @@
     - Para Meta, usa `respond({ data: [...] })` con los `components` como los
       manda Meta: `[{ type: "BODY", text: "…" }]`. Una sola llamada a
       `respond` basta: sin `paging.next`, el sync no pide otra página.
-- [ ] **Q01**
+- [x] **Q01**
   1. `pnpm test tests/unit/plantillas-al-dia.test.ts`: los 13 casos en verde.
   2. `pnpm test tests/unit/cuenta-de-mensajes.test.ts tests/unit/templates.test.ts`
      en verde, y `git diff --stat` **no** muestra esos dos archivos (AC6).
@@ -108,14 +110,14 @@
 
 ## Fase 2 · La ruta y la pantalla
 
-- [ ] **T02** · `POST /api/templates/sync` responde `textos`. *Necesita: Q01*
+- [x] **T02** · `POST /api/templates/sync` responde `textos`. *Necesita: Q01*
   - **Archivo**: `src/app/api/templates/sync/route.ts`.
   - **Qué hacer**:
     1. Importa `syncTemplatesDetalle` en lugar de `syncTemplates`.
     2. Responde `Response.json({ ok: true, updated, textos })`.
     3. Lo demás queda igual: el permiso `negocio.configurar`, los 403 y los
        errores de `TemplateError`.
-- [ ] **T03** · Ajustes → Plantillas. *Necesita: Q01*
+- [x] **T03** · Ajustes → Plantillas. *Necesita: Q01*
   - **Archivo**: `src/components/settings/templates-client.tsx`.
   - **Qué hacer**: los seis puntos de «La pantalla» del plan.
     - Mensaje de una plantilla: `«${name}» (${language})`.
@@ -123,7 +125,7 @@
     - La línea `if (!silent || data.updated > 0) void refetch();` (~144) se
       queda igual.
     - El `useEffect` del sync silencioso (~156–158) no cambia.
-- [ ] **Q02-03**
+- [x] **Q02-03**
   1. `pnpm typecheck && pnpm lint` en verde.
   2. Con la app de T00 corriendo y una sesión iniciada en el navegador,
      `http://localhost:3273/settings/templates` muestra el botón
@@ -135,7 +137,7 @@
 
 ## Fase 3 · El mock y la E2E
 
-- [ ] **T04** · El texto se puede cambiar «en Meta». *Necesita: Q00*
+- [x] **T04** · El texto se puede cambiar «en Meta». *Necesita: Q00*
   - **Archivo**: `src/app/api/dev/wa-mock/template-status/route.ts`, como
     dice el plan.
   - El campo nuevo se lee como `body.data.body`: `body` ya es el nombre del
@@ -146,7 +148,7 @@
     `notify === false`. Así se aplica también cuando no se entrega el
     webhook.
   - `event` sigue siendo obligatorio. No lo hagas opcional.
-- [ ] **Q04**
+- [x] **Q04**
   1. Con la app corriendo y la conexión guardada:
      1. crea una plantilla con `POST /api/templates`;
      2. llama a `POST /api/dev/wa-mock/template-status` con
@@ -156,7 +158,7 @@
      El `components` de esa plantilla trae «Nuevo {{1}}».
   2. Sin `body`, el endpoint se comporta como antes. Lo comprueban los
      guiones de regresión de Q05.
-- [ ] **T05** · Guion E2E. *Necesita: Q02-03, Q04*
+- [x] **T05** · Guion E2E. *Necesita: Q02-03, Q04*
   - **Archivos**:
     - `scripts/e2e-plantillas-al-dia.mjs`, con los 7 pasos del plan;
     - `tests/e2e/us-plantillas-al-dia.md`, el guion humano con los mismos
@@ -184,7 +186,7 @@
        del plan. Nada de `waitForTimeout`;
     5. no uses `getByText("aviso_073_<stamp>")` a secas: aparece en tres
        sitios y Playwright lanza error en modo estricto.
-- [ ] **Q05**
+- [x] **Q05**
   1. `PLAYWRIGHT_CHROMIUM_EXECUTABLE=<ruta del plan> node --env-file=.env.e2e-073 scripts/e2e-plantillas-al-dia.mjs`
      termina con código 0 y todas las comprobaciones en ✓. Pega la salida.
   2. Córrelo **una segunda vez**: también en verde. Así se comprueba que no
@@ -201,13 +203,13 @@
 
 ## Fase 4 · Cierre
 
-- [ ] **T06** · Documentación. *Necesita: Q05*
+- [x] **T06** · Documentación. *Necesita: Q05*
   1. En `CHANGELOG.md`, «Sin publicar» → «Nuevo»: un punto «**Plantillas al día**
      (spec 073)», con lo que ve quien administra. Usa el tono de las entradas
      vecinas.
   2. En `specs/README.md`, una fila en la tabla para la 073, carril
      «Ligero», con el mismo formato que la fila de la 069.
-- [ ] **Q06**
+- [x] **Q06**
   1. Para `next dev`. Puerta completa: `pnpm typecheck && pnpm lint && pnpm build && pnpm test`
      en verde. El número de pruebas es la línea base de Q00 **más** las 13
      nuevas.
