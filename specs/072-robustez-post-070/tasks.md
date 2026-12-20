@@ -2,14 +2,39 @@
 
 [Spec](spec.md) · [Plan, firmas y contratos](plan.md)
 
-> **Estado (19 de diciembre de 2026): al día con el código, sin construir.**
-> Reescritas el 19 de diciembre contra `c4f6dc1` (rama
-> `072-robustez-post-070`). Ninguna casilla está marcada. **Tramo A**
-> (T01–T16, Q01–Q06, O01) va antes del piloto y no necesita nada del Tramo B.
-> **Tramo B** (T17–T31, Q07–Q13) va después. El entorno de Q01 y las líneas
-> base de los guiones E2E se comprobaron ese día corriéndolos (ver
-> [Entorno de pruebas](#entorno-de-pruebas)). La numeración cambió: ver
-> [Renumeración](#renumeración).
+> **Estado (20 de diciembre de 2026): Tramo A construido y verificado; Tramo B sin construir.**
+> T01–T16 y Q01–Q06 están hechas en la rama `072-robustez-post-070`. Falta
+> **O01** (unir, subir y desplegar en Oral 10), que espera la aprobación del
+> dueño. El **Tramo B** (T17–T31, Q07–Q13) va después del piloto; sus tareas
+> se revisan contra el código cuando se tomen. La numeración cambió respecto
+> del 5 de diciembre: ver [Renumeración](#renumeración).
+>
+> **Cómo se verificó el Tramo A** (un agente que no escribió el código, sobre
+> base nueva): puerta completa en verde con 180 archivos y 2 244 pruebas;
+> `e2e-recordatorios` 438/438, `e2e-meta-lenta` 14/14 y `e2e-panel-contacto`
+> 17/17; la trazabilidad de Q06 sin faltantes. Ese agente vio fallar M3.4 en
+> dos de tres arranques en frío; con el paso previo de abajo, `e2e-meta-lenta`
+> da 15/15 en dos arranques en frío seguidos. Además, dos mutaciones: sin el
+> límite por defecto de `graphRequest`, `e2e-meta-lenta` cae en M3.1, M3.2 y
+> M3.3; sin el arreglo del panel, `e2e-panel-contacto` cae en P1.1, P1.2, P1.3
+> y P2.1. Las comprobaciones nuevas sí pueden fallar.
+>
+> **Lo que se corrigió al construir**, fuera de las tareas:
+> - `e2e-recordatorios`: `verRecordatorios` navega antes de escuchar la
+>   lectura de la cita (fallaba una de cada varias corridas con «No resource
+>   with given identifier found»).
+> - `e2e-meta-lenta`: devuelve el hilo a la IA si una corrida anterior lo dejó
+>   tomado, y llama una vez a «escribiendo…» con Meta respondiendo antes de
+>   medir M3.4 (en frío, la compilación de la ruta hacía fallar la medición).
+> - Una corrida completa de las pruebas unitarias falló una vez en un solo
+>   caso, bajo carga, sin que se capturara cuál; no se repitió en más de 15
+>   corridas. Queda anotado como no explicado.
+>
+> **Para quien tome el Tramo B:** en el ritual, algunos casos son de no
+> regresión y ya pasan antes de escribir el código (no es un error). Y P1.4
+> abre el segundo trato con el teclado detrás del cajón abierto: al añadir la
+> trampa de foco (T29, T30) habrá que cambiar la sección 5 de
+> `e2e-panel-contacto.mjs`.
 
 ## Cómo leer esta lista
 
@@ -190,7 +215,7 @@ todas existen.
 
 ## Fase 0 · Entorno
 
-- [ ] **Q01** · Entorno de verificación y línea base. *Necesita: —*
+- [x] **Q01** · Entorno de verificación y línea base. *Necesita: —*
   1. `git branch --show-current` → `072-robustez-post-070`.
      `git status --short` → vacío.
   2. `pg_isready -h 127.0.0.1 -p 5432` → `127.0.0.1:5432 - accepting connections`.
@@ -318,7 +343,7 @@ todas existen.
 
 ## Fase 1 · Meta con límite [M3.5, M3.6, M3.1, M3.4, M2.2, M2.6]
 
-- [ ] **T01** [P] · Límite por defecto en `graphRequest`. *Necesita: Q01*
+- [x] **T01** [P] · Límite por defecto en `graphRequest`. *Necesita: Q01*
   - **Archivos**: `src/lib/meta/client.ts`, `tests/unit/graph-timeout.test.ts`.
   - **Qué hacer**: todo lo de [plan § 2](plan.md#2-el-tiempo-límite-cliente-central-srclibmetaclientts):
     las tres constantes, `esTiempoAgotado`, `errorSinRespuesta` (debajo de la
@@ -374,7 +399,7 @@ todas existen.
     devuelve una línea.
   - **Commit**: `feat(072): límite de 15 s por defecto en las llamadas a Meta`
 
-- [ ] **T02** [P] · Adjuntos con límite. *Necesita: T01*
+- [x] **T02** [P] · Adjuntos con límite. *Necesita: T01*
   - **Archivos**: `src/server/whatsapp/media.ts`,
     `tests/unit/meta-tiempo-adjuntos.test.ts` (nuevo).
   - **Qué hacer**: [plan § 3.1](plan.md#31-srcserverwhatsappmediats).
@@ -408,7 +433,7 @@ todas existen.
        `message "No se pudo descargar el adjunto"`.
   - **Commit**: `fix(072): límite de tiempo al subir y bajar adjuntos de Meta`
 
-- [ ] **T03** [P] · Instagram con límite. *Necesita: T01*
+- [x] **T03** [P] · Instagram con límite. *Necesita: T01*
   - **Archivos**: `src/server/instagram/send.ts`,
     `src/app/api/settings/instagram/route.ts`,
     `tests/unit/meta-tiempo-instagram.test.ts` (nuevo).
@@ -432,7 +457,7 @@ todas existen.
       `fetch(` lleve `signal`). No le hagas prueba propia.
   - **Commit**: `fix(072): límite de tiempo en Instagram y su verificación`
 
-- [ ] **T04** [P] · Bandeja y «escribiendo…». *Necesita: T01*
+- [x] **T04** [P] · Bandeja y «escribiendo…». *Necesita: T01*
   - **Archivos**: `src/server/inbox/send.ts`,
     `src/app/api/bot/typing/route.ts`,
     `tests/unit/meta-tiempo-bandeja.test.ts` (nuevo).
@@ -471,7 +496,7 @@ todas existen.
        `{ ok: false, reason: "meta_error" }`.
   - **Commit**: `fix(072): la bandeja avisa si Meta no respondió y «escribiendo…» espera 5 s`
 
-- [ ] **T05** [P] · Cortacircuito del barrido. *Necesita: T01*
+- [x] **T05** [P] · Cortacircuito del barrido. *Necesita: T01*
   - **Archivos**: `src/server/recordatorios/barrido.ts`,
     `tests/unit/recordatorios-barrido.test.ts`.
   - **Qué hacer**: [plan § 4](plan.md#4-el-barrido-de-recordatorios-srcserverrecordatoriosbarridots).
@@ -494,7 +519,7 @@ todas existen.
        (importa `META_TIEMPO_LIMITE_MS` de `@/lib/meta/client`).
   - **Commit**: `fix(072): el barrido no sigue reclamando recordatorios si Meta no contesta`
 
-- [ ] **T06** · La prueba que vigila los `fetch(`. *Necesita: T01, T02, T03*
+- [x] **T06** · La prueba que vigila los `fetch(`. *Necesita: T01, T02, T03*
   - **Archivo**: `tests/unit/meta-sin-cuelgues.test.ts` (nuevo).
   - **Qué hacer**: [plan § 3.6](plan.md#36-la-prueba-que-vigila-el-código).
     `it.each` sobre los cuatro archivos: «072 cada fetch( de %s lleva
@@ -507,7 +532,7 @@ todas existen.
     falla (deshaz ese cambio antes del commit).
   - **Commit**: `test(072): ninguna llamada a Meta con fetch va sin límite`
 
-- [ ] **Q02** · Verificar la fase 1. *Necesita: T01–T06*
+- [x] **Q02** · Verificar la fase 1. *Necesita: T01–T06*
   1. Cada commit de T01–T06 está en la rama, por su mensaje (puede haber
      otros commits, por ejemplo de T07, T10, T15 o correcciones `docs(072)`):
      ```bash
@@ -543,7 +568,7 @@ todas existen.
 
 ## Fase 2 · wa-mock y guiones de Meta [M1, M2, M3]
 
-- [ ] **T07** [P] · `colgadas` también en los envíos del wa-mock. *Necesita: Q01*
+- [x] **T07** [P] · `colgadas` también en los envíos del wa-mock. *Necesita: Q01*
   - **Archivos**: `src/server/dev/wa-mock-state.ts`,
     `src/app/api/dev/wa-mock/graph/[...path]/route.ts`,
     `tests/unit/wa-mock-colgadas.test.ts` (nuevo).
@@ -581,7 +606,7 @@ todas existen.
        `META_TIEMPO_LIMITE_MS`; esta tarea no depende de T01).
   - **Commit**: `test(072): el wa-mock cuelga también los envíos de un número sembrado`
 
-- [ ] **T08** · Guion de la bandeja con Meta lento. *Necesita: T04, T07*
+- [x] **T08** · Guion de la bandeja con Meta lento. *Necesita: T04, T07*
   - **Archivos**: `scripts/e2e-meta-lenta.mjs` (nuevo),
     `tests/e2e/us-meta-lenta.md` (nuevo).
   - **Qué hacer**: el guion de [plan § 8.2](plan.md#82-scriptse2e-meta-lentamjs-m3),
@@ -595,7 +620,7 @@ todas existen.
     `node --check scripts/e2e-meta-lenta.mjs` → salida 0.
   - **Commit**: `test(072): guion E2E de la bandeja cuando Meta no contesta`
 
-- [ ] **T09** · Sección «Meta no contesta» del guion de recordatorios. *Necesita: T01, T05, T07*
+- [x] **T09** · Sección «Meta no contesta» del guion de recordatorios. *Necesita: T01, T05, T07*
   - **Archivos**: `scripts/e2e-recordatorios.mjs`, `tests/e2e/us-recordatorios.md`.
   - **Qué hacer**: `seccionMetaNoContesta` de
     [plan § 8.1](plan.md#81-scriptse2e-recordatoriosmjs--seccionmetanocontesta-m1-m2),
@@ -607,7 +632,7 @@ todas existen.
     verificación es Q03.
   - **Commit**: `test(072): el guion de recordatorios prueba un Meta que no contesta`
 
-- [ ] **Q03** · Verificar la fase 2 en vivo. *Necesita: Q02, T07, T08, T09*
+- [x] **Q03** · Verificar la fase 2 en vivo. *Necesita: Q02, T07, T08, T09*
   1. `pnpm test tests/unit/wa-mock-colgadas.test.ts` → 5 pasadas.
   2. App parada (Q01, paso 9). Base nueva (Q01, paso 5). Arranca la app
      (Q01, paso 7) y exporta `PLAYWRIGHT_CHROMIUM_EXECUTABLE` (Q01, paso 8).
@@ -632,7 +657,7 @@ todas existen.
 
 ## Fase 3 · La ficha atada al contacto [P1, P2]
 
-- [ ] **T10** [P] · Estado de la ficha y `FichaPanel`. *Necesita: Q01*
+- [x] **T10** [P] · Estado de la ficha y `FichaPanel`. *Necesita: Q01*
   - **Archivos**: `src/lib/ficha.ts`, `src/components/ficha-panel.tsx`,
     `tests/unit/ficha-estado.test.ts` (nuevo).
   - **Qué hacer**: [plan § 6.1 y § 6.2](plan.md#61-ayudas-puras-en-srclibfichats).
@@ -659,7 +684,7 @@ todas existen.
         contiene `motivo x`.
   - **Commit**: `feat(072): la ficha dice cuándo carga o no se pudo leer`
 
-- [ ] **T11** [P] · El panel del contacto. *Necesita: T10*
+- [x] **T11** [P] · El panel del contacto. *Necesita: T10*
   - **Archivos**: `src/components/inbox/contact-panel.tsx`,
     `src/components/inbox/inbox-client.tsx`,
     `tests/unit/ficha-panel-contacto.test.ts` (nuevo).
@@ -680,7 +705,7 @@ todas existen.
        `/<ContactPanel\s+key=\{selected\.contact\.id\}/`.
   - **Commit**: `fix(072): el panel del contacto no muestra ni guarda la ficha del anterior`
 
-- [ ] **T12** [P] · El cajón del trato. *Necesita: T10*
+- [x] **T12** [P] · El cajón del trato. *Necesita: T10*
   - **Archivos**: `src/components/pipeline/lead-drawer.tsx`,
     `src/components/pipeline/pipeline-client.tsx`,
     `tests/unit/ficha-cajon-trato.test.ts` (nuevo).
@@ -701,7 +726,7 @@ todas existen.
        `/<LeadDrawer\s+key=\{abierto\.contact\.id\}/`.
   - **Commit**: `fix(072): el cajón del trato no muestra ni guarda la ficha del anterior`
 
-- [ ] **T13** · Guion del panel del contacto. *Necesita: T11, T12*
+- [x] **T13** · Guion del panel del contacto. *Necesita: T11, T12*
   - **Archivos**: `scripts/e2e-panel-contacto.mjs` (nuevo),
     `tests/e2e/us-panel-contacto.md` (nuevo).
   - **Qué hacer**: el guion de
@@ -715,7 +740,7 @@ todas existen.
     verificación es Q04.
   - **Commit**: `test(072): guion E2E de la ficha y las notas al cambiar de contacto`
 
-- [ ] **T14** · El cajón en el guion del panel. *Necesita: T13*
+- [x] **T14** · El cajón en el guion del panel. *Necesita: T13*
   - **Archivos**: `scripts/e2e-panel-contacto.mjs`,
     `tests/e2e/us-panel-contacto.md`.
   - **Qué hacer**: la sección 5 de
@@ -724,7 +749,7 @@ todas existen.
   - **Prueba**: `node --check scripts/e2e-panel-contacto.mjs` → salida 0.
   - **Commit**: `test(072): el guion del panel prueba también el cajón del trato`
 
-- [ ] **Q04** · Verificar la fase 3. *Necesita: T10–T14*
+- [x] **Q04** · Verificar la fase 3. *Necesita: T10–T14*
   1. `pnpm test tests/unit/ficha-estado.test.ts && pnpm test tests/unit/ficha-panel-contacto.test.ts && pnpm test tests/unit/ficha-cajon-trato.test.ts && pnpm test tests/unit/notas-panel-contacto.test.ts && pnpm test tests/unit/recordatorios-panel-contacto.test.ts`
      → salida 0.
   2. App parada; base nueva (Q01, paso 5); arranca la app (Q01, paso 7);
@@ -744,7 +769,7 @@ todas existen.
 
 ## Fase 4 · Contexto del cerebro [C1]
 
-- [ ] **T15** [P] · La cita sigue aunque fallen sus recordatorios. *Necesita: Q01*
+- [x] **T15** [P] · La cita sigue aunque fallen sus recordatorios. *Necesita: Q01*
   - **Archivos**: `src/server/agenda/context.ts`,
     `tests/unit/agenda-context.test.ts`, `docs/openapi.json`.
   - **Qué hacer**: [plan § 7](plan.md#7-contexto-del-cerebro-c1--srcserveragendacontextts).
@@ -765,7 +790,7 @@ todas existen.
       contiene `072 — Se omite si el CRM no pudo leerlos`.
   - **Commit**: `fix(072): el contexto del cerebro conserva la cita si no se leen sus recordatorios`
 
-- [ ] **Q05** · Verificar la fase 4. *Necesita: T15*
+- [x] **Q05** · Verificar la fase 4. *Necesita: T15*
   1. `pnpm test tests/unit/agenda-context.test.ts` → salida 0.
   2. `grep -n "recordatoriosEnviados?:" src/server/agenda/context.ts` → una línea.
      `grep -n "export async function conRecordatorios\|export function conRecordatorios" src/server/agenda/context.ts` → nada (sigue privada).
@@ -776,7 +801,7 @@ todas existen.
 
 ## Fase 5 · Cierre del Tramo A
 
-- [ ] **T16** · Documentación y comandos. *Necesita: Q02, Q03, Q04, Q05*
+- [x] **T16** · Documentación y comandos. *Necesita: Q02, Q03, Q04, Q05*
   - **Archivos**: `CHANGELOG.md`, `docs/adr-003-recordatorios-por-barrido.md`,
     `package.json`.
   - **Qué hacer**:
@@ -789,7 +814,7 @@ todas existen.
   - **Prueba**: `node -e 'const s=require("./package.json").scripts; if(!s["test:e2e:meta-lenta"]||!s["test:e2e:panel-contacto"]) process.exit(1); console.log("ok")'` → `ok`.
   - **Commit**: `docs(072): changelog, ADR-003 y comandos de los guiones nuevos`
 
-- [ ] **Q06** · Verificación final del Tramo A. *Necesita: T16*
+- [x] **Q06** · Verificación final del Tramo A. *Necesita: T16*
   1. Los 16 commits de T01–T16 están en la rama, cada uno por su mensaje
      (además están los commits `docs(072)` de los documentos y de sus
      correcciones; cuántos, no importa):

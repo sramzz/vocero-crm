@@ -608,8 +608,18 @@ Pasos, en orden, dentro de `try { … } finally { await colgar([]); await browse
    Con `until`, espera la conversación de `GET /api/conversations` cuyo
    `contact.name === LINA.nombre` (`conv`).
 3. **M3.4 «escribiendo…»**, antes de tomar el hilo (al tomarlo, la IA se
-   pausa y la ruta contestaría `ai_paused` sin llamar a Meta):
-   `colgar([PN])`; `t = Date.now()`;
+   pausa y la ruta contestaría `ai_paused` sin llamar a Meta). Dos pasos
+   previos, añadidos al construir (20 de diciembre):
+   - `ok("el hilo de Lina arranca con la IA activa", await devolverALaIA(conv.id))`:
+     una corrida anterior sobre la misma base deja el hilo tomado;
+     `devolverALaIA` usa la acción `devolver_ia` de
+     `POST /api/conversations/{id}/trabajo` si hace falta.
+   - Con Meta respondiendo, una primera llamada a `/api/bot/typing`:
+     `ok("con Meta respondiendo, «escribiendo…» contesta ok:true", status === 200 && json.ok === true)`.
+     Sin ella, `next dev` compila la ruta dentro de la medición (unos 2 s) y
+     M3.4 falla en frío.
+
+   Después: `colgar([PN])`; `t = Date.now()`;
    `fetch(\`${BASE}/api/bot/typing\`, { method: "POST", headers: { "content-type": "application/json", "x-api-key": process.env.BOT_API_KEY }, body: JSON.stringify({ conversationId: conv.id }), signal: AbortSignal.timeout(30000) })`.
    `ok("M3.4 «escribiendo…» con Meta colgado contesta ok:false en menos de 7 s", status === 200 && json.ok === false && json.reason === "meta_error" && ms < 7000)`.
    `colgar([])`.

@@ -1,11 +1,12 @@
 # 072 — Robustez e higiene de pruebas tras la 070
 
-> **Estado (19 de diciembre de 2026): diseño al día, sin construir.** Spec,
-> plan y tareas se reescribieron el 19 de diciembre contra el código de
-> `codex/coolify-deploy` en `c4f6dc1` (rama `072-robustez-post-070`). El
-> trabajo va en dos tramos: el **Tramo A** (T01–T16) va antes del piloto y se
-> sostiene solo; el **Tramo B** (T17–T31) va después. Lo que cambió respecto
-> del diseño del 5 de diciembre está en
+> **Estado (20 de diciembre de 2026): Tramo A construido y verificado; Tramo B sin construir.**
+> El **Tramo A** (T01–T16: límite de tiempo con Meta, ficha atada al contacto
+> y contexto del cerebro) está en la rama `072-robustez-post-070`, verificado
+> de punta a punta; falta unirlo y desplegarlo (O01, con aprobación del
+> dueño). El **Tramo B** (T17–T31: guiones E2E y trampa de foco) va después
+> del piloto. El detalle está al inicio de [tasks.md](tasks.md). Lo que cambió
+> respecto del diseño del 5 de diciembre está en
 > [«Puesta al día del 19 de diciembre de 2026»](#puesta-al-día-del-19-de-diciembre-de-2026).
 
 **Diseño original: 5 de diciembre de 2026, sobre `1fbe24e` (070 ya unida).**
