@@ -1264,7 +1264,7 @@ Unitarias. Sin app ni base.
 
 Unitarias. Sin app ni base.
 
-- [ ] **T14** · El envío del cerebro: guardas y envío. *Necesita: T01, T03, T08*
+- [x] **T14** · El envío del cerebro: guardas y envío. *Necesita: T01, T03, T08*
   - **Archivos**: `src/server/imagenes/envio.ts` (nuevo),
     `tests/unit/banco-imagenes-envio.test.ts` (nuevo).
   - **Qué hacer**: `enviarImagenesPorElCerebro`, pasos 1 a 9 de
@@ -1350,7 +1350,7 @@ Unitarias. Sin app ni base.
     `grep -c '\.where(scoped(' src/server/imagenes/envio.ts`.
   - **Commit**: `feat(076): el cerebro envía imágenes del banco, con sus guardas`
 
-- [ ] **T15** · El envío cuando algo falla. *Necesita: T14*
+- [x] **T15** · El envío cuando algo falla. *Necesita: T14*
   - **Archivos**: `src/server/imagenes/envio.ts`,
     `tests/unit/banco-imagenes-envio.test.ts`.
   - **Qué hacer**: el manejo de errores del paso 9 de
@@ -1423,7 +1423,7 @@ Unitarias. Sin app ni base.
   - **Hecho cuando**: el archivo pasa con 26 casos (el `it.each` cuenta 7).
   - **Commit**: `feat(076): el envío de imágenes sobrevive a un archivo perdido y a un Meta que falla`
 
-- [ ] **T16** · Ruta `POST /api/bot/images`. *Necesita: T02, T06, T15*
+- [x] **T16** · Ruta `POST /api/bot/images`. *Necesita: T02, T06, T15*
   - **Archivos**: `src/app/api/bot/images/route.ts` (nuevo),
     `tests/unit/bot-images.test.ts` (nuevo), `docs/openapi.json`.
   - **Qué hacer**:
@@ -1477,7 +1477,7 @@ Unitarias. Sin app ni base.
     `grep -n '@/lib/db' src/app/api/bot/images/route.ts` → nada.
   - **Commit**: `feat(076): ruta POST /api/bot/images`
 
-- [ ] **T17** [P] · Los álbumes que ve el cerebro. *Necesita: T02, T04*
+- [x] **T17** [P] · Los álbumes que ve el cerebro. *Necesita: T02, T04*
   - **Archivos**: `src/server/imagenes/perfil.ts` (nuevo),
     `tests/unit/banco-imagenes-perfil.test.ts` (nuevo).
   - **Qué hacer**: [plan § 6, «`perfil.ts`»](plan.md#perfilts). Primera
@@ -1508,7 +1508,7 @@ Unitarias. Sin app ni base.
     `grep -c '\.where(scoped(' src/server/imagenes/perfil.ts`.
   - **Commit**: `feat(076): los álbumes que ve el cerebro`
 
-- [ ] **T18** · El bloque en el perfil del cerebro. *Necesita: T17*
+- [x] **T18** · El bloque en el perfil del cerebro. *Necesita: T17*
   - **Archivos**: `src/server/bot/profile.ts`, `src/app/api/bot/profile/route.ts`,
     `tests/unit/bot-profile.test.ts`.
   - **Qué hacer**:
@@ -1540,7 +1540,7 @@ Unitarias. Sin app ni base.
     los casos de antes sin cambios.
   - **Commit**: `feat(076): el perfil del cerebro trae el bloque de imágenes`
 
-- [ ] **T19** · El bloque en el contrato publicado. *Necesita: T16, T18*
+- [x] **T19** · El bloque en el contrato publicado. *Necesita: T16, T18*
   - **Archivos**: `docs/openapi.json`, `tests/unit/banco-imagenes-perfil.test.ts`.
   - **Qué hacer**: en `components.schemas.Perfil.properties`, la propiedad
     opcional `imagenes` (no en `required`): objeto con `maxPorEnvio`
