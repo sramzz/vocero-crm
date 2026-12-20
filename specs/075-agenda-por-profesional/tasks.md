@@ -1370,13 +1370,13 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Prueba**: `textoCitasFuera` en `tests/unit/profesionales-tipos.test.ts`; el resto lo cubren los guiones (ver la entrega).
   - **Hecho cuando**: se puede cargar un turno partido en dos sedes.
 
-- [ ] **T22d** [D3] · Ausencias de varios días y su propio aviso. *Necesita: T22, T69*
+- [x] **T22d** [D3] · Ausencias de varios días y su propio aviso. *Necesita: T22, T69*
   Añadida el 20 de diciembre, al ver la pantalla en vivo: el formulario de
   «No atiende» solo dejaba cargar un día, y unas vacaciones de dos semanas
   pedían catorce altas. El servidor ya admite hasta 31 días.
   - **Entrega**, en 2 commits:
-    - [ ] **T22d-1** · `src/components/agenda/horario-profesional.tsx`, `src/lib/agenda-profesionales.ts`, `tests/unit/profesionales-tipos.test.ts` · commit `feat(075): ausencias de varios días y su aviso`
-    - [ ] **T22d-2** · `scripts/e2e-profesionales-pantallas.mjs`, `specs/075-agenda-por-profesional/e2e.md`, este archivo (la cuenta de la sección `horario` en Q04 y Q05 y la trazabilidad de D3) · commit `test(075): el guion del editor prueba una ausencia de varios días`
+    - [x] **T22d-1** · `src/components/agenda/horario-profesional.tsx`, `src/lib/agenda-profesionales.ts`, `tests/unit/profesionales-tipos.test.ts` · commit `feat(075): ausencias de varios días y su aviso`
+    - [x] **T22d-2** · `scripts/e2e-profesionales-pantallas.mjs`, `specs/075-agenda-por-profesional/e2e.md`, este archivo (la cuenta de la sección `horario` en Q04 y Q05 y la trazabilidad de D3) · commit `test(075): el guion del editor prueba una ausencia de varios días`
   - **Casos con nombre**: `075 D3 el aviso de una ausencia dice 1 cita o n citas` (`tests/unit/profesionales-tipos.test.ts`).
   - **Qué hacer**
     1. En el formulario de «No atiende», debajo de «Fecha», un campo
@@ -1523,6 +1523,49 @@ cargados por los guiones con `prepararBase()` y compañía
 >   dos veces sobre una base nueva; regresión con la bandera encendida y el
 >   interruptor apagado: 75/75, 98/98, 438/438, bajas en verde y 298/298.
 >   206 archivos y 3.001 pruebas, con la bandera apagada y encendida.
+>
+> **Construido el 20 de diciembre (T34, T35, T22d, T72, T73) y hito H3
+> cerrado (Q05). Lo que deben saber las fases 5–10:**
+>
+> - **Las funciones puras de las pantallas viven en
+>   `src/lib/agenda-profesionales.ts`** (`consultaAQuery`, `etiquetaDeHora`,
+>   `hayVariasSedes`, `textoCitasEnAusencia`…) con sus pruebas en
+>   `tests/unit/profesionales-tipos.test.ts`. Las tareas de pantalla que
+>   vienen siguen esa forma: la lógica fuera del componente y probada.
+> - **`SelectorHorario`**: `onOpciones(opciones, { preferido, motivoVacio })`
+>   (segundo argumento nuevo); con el modo encendido la primera lectura va
+>   sin parámetros y las siguientes con `consulta`; sin `consulta` la URL es
+>   la de hoy. Las horas van en tres columnas cuando traen profesional.
+> - **Ajustes → Agenda**: el interruptor «Agendar por {profesional}» guarda
+>   al momento (un `PUT` parcial), no con el «Guardar» de arriba; apagar se
+>   puede siempre, encender solo sin requisitos pendientes. Apagado dice
+>   «Apagado, las citas se agendan como siempre.» (texto que el diseño no
+>   definía; **lo confirma el dueño**). El mínimo del paso es 5 solo con la
+>   bandera encendida; apagada sigue en 10.
+> - **Agendar desde el chat**: «Ver con cualquiera» se reinicia al cambiar
+>   el tipo de cita o el doctor. El `POST` lleva el profesional de la hora
+>   elegida, no el del selector.
+> - **Ausencias de varios días**: «del … al …» para días enteros; con horas,
+>   «del lun 28 dic, 14:00 al mié 30 dic, 10:00».
+> - **En los guiones**: quien agenda por API es el operador, conectado
+>   (`/api/presencia`) y con el hilo asignado por el propietario
+>   (`llevaElOperador`); el estado de la cita lo cambia quien lleva el chat;
+>   la cita marcada «Asistió» se borra por SQL en el `finally`, y el hilo se
+>   suelta (`soltarHilo`). En pantalla agenda el propietario tras tomar el
+>   hilo, y el habitual se fija por SQL hasta la T47. `api()` de la
+>   biblioteca solo conserva la primera línea de un error de red (antes
+>   dejaba la cookie de sesión de pruebas en el registro).
+> - **Tres filas `A5` de `agendar` salen `SKIP`** hasta la T47; la Q08 ya no
+>   las acepta.
+> - **Hueco a cerrar en la T77**: el aviso de una ausencia que pisa citas
+>   («1 cita cae en esa ausencia») solo lo cubre una prueba unitaria.
+> - **Q05, corrida del orquestador sobre bases nuevas**: 206 archivos y
+>   3.030 pruebas con la bandera apagada y encendida; las 15 unitarias del
+>   hito, 391 pruebas; `pnpm build` en 0; `e2e-profesionales` 83/83 dos
+>   veces, con 3 `SKIP`; `e2e-profesionales-pantallas`
+>   (`ajustes,horario,agendar`) 33/33 dos veces; regresión con la bandera
+>   encendida y el interruptor apagado igual que la línea base (75/75,
+>   98/98, 438/438, bajas en verde, 298/298).
 
 - [x] **T23** [P] [M1, M4] · Motor: aptos, ventanas, inicios y libre. *Necesita: T02*
   - **Entrega** · archivos: `src/server/agenda/profesionales/motor.ts`, `tests/unit/profesionales-motor-base.test.ts` · commit `feat(075): motor, aptos, ventanas, inicios y libre`
@@ -1908,7 +1951,7 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: las pruebas existentes de estas dos rutas pasan sin
     cambiar sus aserciones.
 
-- [ ] **T34** [M2, M4] · Ajustes → Agenda: interruptor, regla, paso y limpieza. *Necesita: T26, T14*
+- [x] **T34** [M2, M4] · Ajustes → Agenda: interruptor, regla, paso y limpieza. *Necesita: T26, T14*
   - **Entrega** · archivos: `src/components/settings/agenda-client.tsx` · commit `feat(075): Ajustes → Agenda, interruptor, regla, paso y limpieza`
   - **Qué hacer**, en `src/components/settings/agenda-client.tsx`, solo si la
     respuesta del `GET` trae `profesionales`:
@@ -1931,11 +1974,11 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: con la bandera apagada la pantalla es idéntica a la de
     hoy.
 
-- [ ] **T35** [A1] · Agendar desde el chat con tipo de cita y doctor. *Necesita: T33, T14*
+- [x] **T35** [A1] · Agendar desde el chat con tipo de cita y doctor. *Necesita: T33, T14*
   - **Entrega**, en 3 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T35a** · paso 1 (selector de horario: profesional por hora) · `src/components/bookings/selector-horario.tsx`, `src/lib/time/calendar.ts` (solo si el paso lo nombra) · prueba: sección `agendar`: `A1 cada hora dice con quién es` · commit `feat(075): cada hora dice con quién es`
-    - [ ] **T35b** · pasos 2–4 · `src/components/inbox/agendar-hilo.tsx` · prueba: sección `agendar`: `A1 Agendar cita pide primero el tipo de cita`, `A1 el doctor empieza en El que toque`, `M1 un doctor que no atiende el tipo lo dice` · commit `feat(075): agendar desde el chat con tipo de cita y profesional`
-    - [ ] **T35c** · pasos 5–7 · `src/components/inbox/agendar-hilo.tsx` · prueba: sección `agendar`: `M2 con habitual se ofrece primero`, `M5 si la hora se ocupa al confirmar, lo dice`, `A1 agendar guarda tipo, doctor y sala` · commit `feat(075): habitual primero y hora ocupada al confirmar`
+    - [x] **T35a** · paso 1 (selector de horario: profesional por hora) · `src/components/bookings/selector-horario.tsx`, `src/lib/time/calendar.ts` (solo si el paso lo nombra) · prueba: sección `agendar`: `A1 cada hora dice con quién es` · commit `feat(075): cada hora dice con quién es`
+    - [x] **T35b** · pasos 2–4 · `src/components/inbox/agendar-hilo.tsx` · prueba: sección `agendar`: `A1 Agendar cita pide primero el tipo de cita`, `A1 el doctor empieza en El que toque`, `M1 un doctor que no atiende el tipo lo dice` · commit `feat(075): agendar desde el chat con tipo de cita y profesional`
+    - [x] **T35c** · pasos 5–7 · `src/components/inbox/agendar-hilo.tsx` · prueba: sección `agendar`: `M2 con habitual se ofrece primero`, `M5 si la hora se ocupa al confirmar, lo dice`, `A1 agendar guarda tipo, doctor y sala` · commit `feat(075): habitual primero y hora ocupada al confirmar`
   - **Contexto**: quien pide las horas y las pinta no es `agendar-hilo.tsx`
     sino `src/components/bookings/selector-horario.tsx` (`SelectorHorario`),
     que hoy llama a `/api/calendar/availability` **sin parámetros** y cuyo
@@ -2004,7 +2047,7 @@ cargados por los guiones con `prepararBase()` y compañía
     `scripts/e2e-calendario.mjs` y se devuelve a `enlace-fijo` en el `finally`.
   - **Prueba**: `node --check` y `pnpm lint`; lo corre Q05.
 
-- [ ] **T72** · Guion `e2e-profesionales.mjs`: sección `agendar`. *Necesita: T71, T31, T32*
+- [x] **T72** · Guion `e2e-profesionales.mjs`: sección `agendar`. *Necesita: T71, T31, T32*
   - **Entrega** · archivos: `scripts/e2e-profesionales.mjs` · commit `test(075): guion E2E de agendar, mover y el habitual`
   - **Qué hacer**: la sección `agendar` (13 filas). Las tres filas de
     `A5` que usan `PATCH /api/contacts/{id}` necesitan la T47 (fase 7): hasta
@@ -2013,7 +2056,7 @@ cargados por los guiones con `prepararBase()` y compañía
     uses `ok(…, true)`, que sí cuenta). La Q05 acepta esos `SKIP`; la Q08 ya no.
   - **Prueba**: `node --check` y `pnpm lint`; lo corre Q05.
 
-- [ ] **T73** · Guion de pantallas: `agendar` y los ajustes del modo. *Necesita: T69, T34, T35*
+- [x] **T73** · Guion de pantallas: `agendar` y los ajustes del modo. *Necesita: T69, T34, T35*
   - **Entrega** · archivos: `scripts/e2e-profesionales-pantallas.mjs` · commit `test(075): guion E2E de agendar desde el chat`
   - **Qué hacer**: la sección `agendar` (9 filas) y, en `ajustes`, las tres
     filas de `R4` y `M4`. Abre el hilo como `elegirHilo` de
@@ -2022,7 +2065,7 @@ cargados por los guiones con `prepararBase()` y compañía
     abrir el diálogo y antes del clic, regla 5).
   - **Prueba**: `node --check` y `pnpm lint`; lo corre Q05.
 
-- [ ] **Q05** · El motor, la carrera y agendar desde el chat — hito H3. *Necesita: T23–T35, T70–T73*
+- [x] **Q05** · El motor, la carrera y agendar desde el chat — hito H3. *Necesita: T23–T35, T70–T73*
   1. `sh scratch/commits-075.sh T23 T24 T25 T26 T27 T28 T29 T30 T31 T32 T33 T34 T35 T70 T71 T72 T73` → nada.
   2. `pnpm typecheck && pnpm lint && pnpm test; echo "exit=$?"` → `exit=0`.
   3. `pnpm test tests/unit/profesionales-motor-base.test.ts tests/unit/profesionales-motor-eleccion.test.ts tests/unit/profesionales-motor.test.ts tests/unit/profesionales-modo.test.ts tests/unit/profesionales-carga.test.ts tests/unit/profesionales-preferido.test.ts tests/unit/profesionales-disponibilidad.test.ts tests/unit/profesionales-ofertas.test.ts tests/unit/profesionales-reserva.test.ts tests/unit/profesionales-mover.test.ts tests/unit/agenda-titulo.test.ts tests/unit/profesionales-api-interna.test.ts tests/unit/agenda-contract.test.ts tests/unit/booking-race.test.ts tests/unit/agenda-sede.test.ts`
@@ -2630,6 +2673,13 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: `tests/unit/agenda-sandbox.test.ts` sigue verde.
 
 - [ ] **T77** · Guion de pantallas: sección `citas`. *Necesita: T73, T44, T45*
+  - **Añadido el 20 de diciembre**: en la sección `horario`, una fila más,
+    `D3 una ausencia que pisa citas avisa cuántas caen`: con una cita de
+    Ruiz el `MIE`, cargar por pantalla una ausencia de Ruiz ese día → el
+    diálogo dice «1 cita cae en esa ausencia»; al cancelar, la ausencia no
+    se guarda (por API, la lista de ausencias no cambia). Hoy ese aviso solo
+    lo cubre la unitaria `075 D3 el aviso de una ausencia dice 1 cita o n citas`.
+    La sección `horario` pasa de 8 a 9 comprobaciones.
   - **Entrega** · archivos: `scripts/e2e-profesionales-pantallas.mjs` · commit `test(075): guion E2E de Citas por recurso`
   - **Qué hacer**: la sección `citas` (9 filas). Los doctores de relleno
     llevan el sufijo de la corrida y se desactivan en el `finally`. La fila
