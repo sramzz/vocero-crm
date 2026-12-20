@@ -5,6 +5,7 @@ import {
   SETTINGS_ITEM,
   settingsSections,
 } from "@/lib/nav";
+import { VOCABULARIOS } from "@/lib/vocabulario";
 
 /**
  * #87 — El menú agrupado y Ajustes en tres secciones. Lo que aparece y lo
@@ -162,5 +163,63 @@ describe("ajustes en tres secciones", () => {
       .map((l) => l.href);
     expect(hrefs).not.toContain("/lab");
     expect(appNavGroups({ role: "owner" }).flatMap((g) => g.items).map((i) => i.href)).toContain("/lab");
+  });
+});
+
+describe("075 · entradas del catálogo en Ajustes", () => {
+  const seccionAgenda = (opts: Parameters<typeof settingsSections>[0]) =>
+    settingsSections(opts).find((s) => s.title === "Agenda");
+
+  it("sin profesionales, los tres enlaces no existen", () => {
+    const hrefs = settingsSections({ agenda: true, role: "owner" })
+      .flatMap((s) => s.links)
+      .map((l) => l.href);
+    expect(hrefs).not.toContain("/settings/profesionales");
+    expect(hrefs).not.toContain("/settings/salas");
+    expect(hrefs).not.toContain("/settings/servicios");
+    expect(seccionAgenda({ agenda: true, role: "owner" })).toBeUndefined();
+  });
+
+  it("con profesionales y rol owner, existen con las palabras del vocabulario", () => {
+    const s = seccionAgenda({
+      agenda: true,
+      profesionales: true,
+      vocabulario: VOCABULARIOS.clinica,
+      role: "owner",
+    });
+    expect(s?.links).toEqual([
+      { href: "/settings/profesionales", label: "Doctores" },
+      { href: "/settings/salas", label: "Consultorios" },
+      { href: "/settings/servicios", label: "Tipos de cita" },
+    ]);
+    const propias = seccionAgenda({
+      profesionales: true,
+      vocabulario: {
+        profesional: { uno: "Estilista", varios: "Estilistas" },
+        sala: { uno: "Silla", varios: "Sillas" },
+        servicio: { uno: "Servicio", varios: "Servicios" },
+      },
+      role: "owner",
+    });
+    expect(propias?.links.map((l) => l.label)).toEqual(["Estilistas", "Sillas", "Servicios"]);
+    // Sin vocabulario, el de por defecto.
+    expect(seccionAgenda({ profesionales: true, role: "owner" })?.links.map((l) => l.label)).toEqual([
+      "Profesionales",
+      "Salas",
+      "Servicios",
+    ]);
+  });
+
+  it("con rol supervisor, existen", () => {
+    expect(seccionAgenda({ profesionales: true, role: "supervisor" })?.links).toHaveLength(3);
+  });
+
+  it("con rol member, no", () => {
+    expect(seccionAgenda({ profesionales: true, role: "member" })).toBeUndefined();
+  });
+
+  it("la sección Agenda va justo antes de la última, que sigue siendo Negocio", () => {
+    const titulos = settingsSections({ profesionales: true, role: "owner" }).map((s) => s.title);
+    expect(titulos).toEqual(["Canales", "Agente", "Agenda", "Negocio"]);
   });
 });

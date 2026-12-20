@@ -11,7 +11,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { canConfigure } from "@/lib/auth/roles";
-import { tieneCapacidad } from "@/lib/auth/capacidades";
+import { politicaDelRol, tieneCapacidad } from "@/lib/auth/capacidades";
+import { VOCABULARIO_POR_DEFECTO, type Vocabulario } from "@/lib/vocabulario";
 
 /**
  * #87 — El modelo del menú, separado del componente que lo pinta.
@@ -106,6 +107,8 @@ export function settingsSections({
   messenger = false,
   tiktok = false,
   sedes = false,
+  profesionales = false,
+  vocabulario = VOCABULARIO_POR_DEFECTO,
   role,
 }: {
   agenda?: boolean;
@@ -118,6 +121,10 @@ export function settingsSections({
   /** 022 — "TikTok", igual: solo con el canal en CHANNELS. */
   tiktok?: boolean;
   sedes?: boolean;
+  /** 075 — "Doctores", "Consultorios" y "Tipos de cita" existen solo con la bandera PROFESIONALES. */
+  profesionales?: boolean;
+  /** 075 — Las palabras del negocio para esos tres enlaces. */
+  vocabulario?: Vocabulario;
   role?: string | null;
 }): SettingsSection[] {
   const puedeConfigurar = role === undefined || canConfigure(role);
@@ -156,9 +163,24 @@ export function settingsSections({
   if (sedes) negocio.push({ href: "/settings/sedes", label: "Sedes" });
   if (atribucion && puedeConfigurar) negocio.push({ href: "/settings/ads", label: "Anuncios" });
 
+  // 075 — El catálogo de la agenda por profesional va en una sección aparte:
+  // el enlace de "Agenda" está en "Agente", que un supervisor no ve, y el
+  // supervisor sí gestiona los consultorios de su sede.
+  const catalogo: SettingsLink[] = [];
+  const puedeConfigurarAgenda =
+    role === undefined || politicaDelRol(role)?.["agenda.configurar"] !== undefined;
+  if (profesionales && puedeConfigurarAgenda) {
+    catalogo.push(
+      { href: "/settings/profesionales", label: vocabulario.profesional.varios },
+      { href: "/settings/salas", label: vocabulario.sala.varios },
+      { href: "/settings/servicios", label: vocabulario.servicio.varios }
+    );
+  }
+
   return [
     ...(canales.length ? [{ title: "Canales", links: canales }] : []),
     ...(agente.length ? [{ title: "Agente", links: agente }] : []),
+    ...(catalogo.length ? [{ title: "Agenda", links: catalogo }] : []),
     { title: "Negocio", links: negocio },
   ];
 }
