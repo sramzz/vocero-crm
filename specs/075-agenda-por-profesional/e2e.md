@@ -402,6 +402,17 @@ Todas: `limpiarEstado()`, `encenderModo()`.
 | `A4 reasignar a otro doctor a la misma hora` | `PATCH { action: "reassign", profesionalId }` (con Gómez libre) | `200`; misma hora, `profesional_id` nuevo |
 | `A4 reasignar sala no pide aviso` | `{ action: "reassign", salaId }` a la sala libre | `200` y la respuesta no trae `aviso` |
 | `A4 reasignar a quien no puede da slot_taken` | a un doctor ocupado | `409 slot_taken` |
+| `A6 el supervisor solo ve en la lista las citas de su sede` | `GET /api/bookings?from=&to=` como supervisor de Poblado, con la cita de Poblado y la de Laureles (contacto de Laureles, sin chat) | trae la de Poblado y no la de Laureles |
+| `A6 el supervisor lee el detalle de su sede y no el de otra` | `GET /api/bookings/{id}` de cada una | `200` y `404` (sin datos de la ajena) |
+| `A6 el supervisor no pide opciones ni reasigna una cita de otra sede` | `GET …/opciones` y `reassign` sobre la de Laureles | `403` o `404`, sin `profesionales` en la respuesta; la cita sigue con su doctor, agendada (por SQL) |
+| `A6 el supervisor pide las opciones de una cita de su sede` | `GET …/opciones` de la de Poblado | `200` e incluye a Gómez |
+| `A4 reasignar a un doctor ocupado da 409 y no cambia nada` | `reassign` de la cita de Ruiz a Gómez, que tiene otra cita a esa hora | `409 slot_taken`; por SQL, mismo doctor y misma hora |
+| `A4 reasignar publica booking.updated` | `/api/events` abierto antes del `reassign` | llega `booking.updated` con el id de la cita |
+| `A4 reasignar a un consultorio ocupado da 409 y no cambia nada` | `reassign { salaId }` al consultorio que ocupa otra cita a esa hora | `409 slot_taken`; por SQL, mismo consultorio |
+| `A4 reasignar a quien no hace ese tipo de cita da slot_taken y no cambia nada` | cita de Endodoncia de Gómez; `reassign` a Ruiz (libre, pero sin esa especialidad) | `409 slot_taken`; por SQL, mismo doctor y hora |
+| `A4 reasignar sin doctor ni consultorio da 422` | `{ action: "reassign" }` sin nada | `422 invalid_body` |
+| `A4 dos reasignaciones a la vez al mismo doctor: una entra y la otra recibe 409` | 5 rondas (lunes 08:00, 09:00, 11:00; miércoles 08:00, 09:00): una cita de Ruiz y otra de Gómez a la misma hora, las dos a la vez a un cuarto doctor (`Dr. Carrera <corrida>`, que se da de baja al final) | cada ronda: un `200` y un `409 slot_taken`, una sola cita del cuarto doctor a esa hora y la perdedora intacta (doctor y hora) |
+| `A4 tras las carreras de reasignación no hay citas cruzadas` | `select` de solapes de doctor y de consultorio (con su limpieza) | 0 filas |
 
 **`avisos`** — plantillas `cita_cancelada_${CORRIDA}`,
 `cita_reprogramada_${CORRIDA}` y `cita_cambio_profesional_${CORRIDA}` (cuerpo de
