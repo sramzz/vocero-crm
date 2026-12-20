@@ -1,0 +1,399 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { ClipboardList } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Dialogo, pedir } from "@/components/agenda/catalogo-ui";
+import { useVocabulario } from "@/components/vocabulario";
+import {
+  claveEquipamiento,
+  LIMITES_075,
+  type EspecialidadDto,
+  type SalaDto,
+  type ServicioDto,
+} from "@/lib/agenda-profesionales";
+import { enFrase } from "@/lib/vocabulario";
+import { cn } from "@/lib/utils";
+
+/**
+ * 075 · C3 — Ajustes → Tipos de cita: nombre, duración, la especialidad que
+ * exige, el equipamiento que exige y si el agente puede agendarlo. Exactamente
+ * uno es «Por defecto» (el que se agenda cuando no está claro). Crear y editar
+ * abren el mismo diálogo.
+ */
+
+type Formulario = { modo: "crear" } | { modo: "editar"; servicio: ServicioDto } | null;
+
+function FormularioServicio({
+  servicio,
+  existente,
+  especialidades,
+  equipamientoConocido,
+  alGuardar,
+  alCancelar,
+}: {
+  servicio: { uno: string };
+  existente: ServicioDto | null;
+  especialidades: EspecialidadDto[];
+  /** Etiquetas que ya tienen las salas: se sugieren con un `<datalist>`. */
+  equipamientoConocido: string[];
+  alGuardar: () => void;
+  alCancelar: () => void;
+}) {
+  const [nombre, setNombre] = useState(existente?.nombre ?? "");
+  const [descripcion, setDescripcion] = useState(existente?.descripcion ?? "");
+  const [duracion, setDuracion] = useState(existente ? String(existente.duracionMinutos) : "30");
+  const [especialidadId, setEspecialidadId] = useState(existente?.especialidad?.id ?? "");
+  const [equipamiento, setEquipamiento] = useState(existente?.equipamientoRequerido ?? "");
+  const [agendable, setAgendable] = useState(existente?.agendablePorAgente ?? true);
+  const [predeterminado, setPredeterminado] = useState(existente?.predeterminado ?? false);
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function guardar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    setGuardando(true);
+    setError(null);
+    const cuerpo = {
+      nombre: nombre.trim(),
+      descripcion: descripcion.trim() || null,
+      duracionMinutos: Number(duracion),
+      especialidadId: especialidadId || null,
+      equipamientoRequerido: equipamiento.trim() || null,
+      agendablePorAgente: agendable,
+      predeterminado,
+    };
+    const r = existente
+      ? await pedir(`/api/agenda/servicios/${encodeURIComponent(existente.id)}`, "PATCH", cuerpo, "No se pudo guardar")
+      : await pedir("/api/agenda/servicios", "POST", cuerpo, "No se pudo guardar");
+    setGuardando(false);
+    if (!r.ok) {
+      setError(r.message);
+      return;
+    }
+    alGuardar();
+  }
+
+  return (
+    <>
+      <h3 className="mb-4 font-semibold">
+        {existente ? `Editar ${enFrase(servicio.uno)}` : `Agregar ${enFrase(servicio.uno)}`}
+      </h3>
+      <form className="space-y-4" onSubmit={guardar}>
+        <div className="space-y-1.5">
+          <Label htmlFor="servicio-nombre">Nombre</Label>
+          <Input
+            id="servicio-nombre"
+            required
+            maxLength={LIMITES_075.nombre}
+            disabled={guardando}
+            value={nombre}
+            onChange={(e) => setNombre(e.target.value)}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="servicio-descripcion">Descripción</Label>
+          <Input
+            id="servicio-descripcion"
+            maxLength={LIMITES_075.descripcion}
+            disabled={guardando}
+            aria-describedby="servicio-descripcion-ayuda"
+            value={descripcion}
+            onChange={(e) => setDescripcion(e.target.value)}
+          />
+          <p id="servicio-descripcion-ayuda" className="text-xs text-text-3">
+            Una línea para el agente: cuándo elegirlo
+          </p>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="servicio-duracion">Duración en minutos</Label>
+          <Input
+            id="servicio-duracion"
+            type="number"
+            required
+            min={LIMITES_075.duracionMinutos.min}
+            max={LIMITES_075.duracionMinutos.max}
+            step={1}
+            disabled={guardando}
+            value={duracion}
+            onChange={(e) => setDuracion(e.target.value)}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="servicio-especialidad">Especialidad</Label>
+          <select
+            id="servicio-especialidad"
+            disabled={guardando}
+            value={especialidadId}
+            onChange={(e) => setEspecialidadId(e.target.value)}
+            className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+          >
+            <option value="">Cualquiera</option>
+            {especialidades.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.nombre}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="servicio-equipamiento">Equipamiento</Label>
+          <Input
+            id="servicio-equipamiento"
+            list="servicio-equipamiento-sugerido"
+            maxLength={LIMITES_075.etiqueta}
+            disabled={guardando}
+            value={equipamiento}
+            onChange={(e) => setEquipamiento(e.target.value)}
+          />
+          <datalist id="servicio-equipamiento-sugerido">
+            {equipamientoConocido.map((e) => (
+              <option key={e} value={e} />
+            ))}
+          </datalist>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-sm">El agente puede agendarlo</span>
+          <Switch label="El agente puede agendarlo" checked={agendable} disabled={guardando} onCheckedChange={setAgendable} />
+        </div>
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-sm">Es el que se agenda cuando no está claro</span>
+            <Switch
+              label="Es el que se agenda cuando no está claro"
+              checked={predeterminado}
+              // El que ya es el de por defecto no se desmarca: se marca otro.
+              disabled={guardando || Boolean(existente?.predeterminado)}
+              onCheckedChange={setPredeterminado}
+            />
+          </div>
+          {existente?.predeterminado && (
+            <p className="text-xs text-text-3">
+              {`Para cambiarlo, marca otro ${enFrase(servicio.uno)}.`}
+            </p>
+          )}
+        </div>
+
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="ghost" disabled={guardando} onClick={alCancelar}>
+            Cancelar
+          </Button>
+          <Button type="submit" disabled={guardando || !nombre.trim() || !duracion.trim()}>
+            {guardando ? "Guardando…" : existente ? "Guardar" : "Agregar"}
+          </Button>
+        </div>
+      </form>
+    </>
+  );
+}
+
+export function ServiciosClient() {
+  const { servicio, profesional, sala } = useVocabulario();
+  const [servicios, setServicios] = useState<ServicioDto[] | null>(null);
+  const [sinProfesional, setSinProfesional] = useState<string[]>([]);
+  const [sinSala, setSinSala] = useState<string[]>([]);
+  const [especialidades, setEspecialidades] = useState<EspecialidadDto[]>([]);
+  const [salas, setSalas] = useState<SalaDto[]>([]);
+  const [errorCarga, setErrorCarga] = useState<string | null>(null);
+  const [formulario, setFormulario] = useState<Formulario>(null);
+  const [errorAccion, setErrorAccion] = useState<string | null>(null);
+  const [cambiando, setCambiando] = useState<string | null>(null);
+
+  const cargar = useCallback(async () => {
+    const [serviciosR, especialidadesR, salasR] = await Promise.all([
+      pedir<{ servicios: ServicioDto[]; sinProfesional: string[]; sinSala: string[] }>(
+        "/api/agenda/servicios?todos=1", "GET", undefined, `No se pudieron cargar los ${enFrase(servicio.varios)}`
+      ),
+      pedir<{ especialidades: EspecialidadDto[] }>("/api/agenda/especialidades", "GET", undefined, "No se pudieron cargar las especialidades"),
+      pedir<{ salas: SalaDto[] }>("/api/agenda/salas", "GET", undefined, `No se pudieron cargar los ${enFrase(sala.varios)}`),
+    ]);
+    if (!serviciosR.ok) return setErrorCarga(serviciosR.message);
+    if (!especialidadesR.ok) return setErrorCarga(especialidadesR.message);
+    if (!salasR.ok) return setErrorCarga(salasR.message);
+    setErrorCarga(null);
+    setServicios(serviciosR.json.servicios);
+    setSinProfesional(serviciosR.json.sinProfesional);
+    setSinSala(serviciosR.json.sinSala);
+    setEspecialidades(especialidadesR.json.especialidades);
+    setSalas(salasR.json.salas);
+  }, [servicio.varios, sala.varios]);
+
+  useEffect(() => {
+    void cargar();
+  }, [cargar]);
+
+  // Las etiquetas que ya existen en alguna sala, sin repetir (como en el servidor).
+  const equipamientoConocido = useMemo(() => {
+    const vistas = new Map<string, string>();
+    for (const s of salas) {
+      for (const e of s.equipamiento) if (!vistas.has(claveEquipamiento(e))) vistas.set(claveEquipamiento(e), e);
+    }
+    return [...vistas.values()].sort((a, b) => a.localeCompare(b, "es"));
+  }, [salas]);
+
+  async function cambiarEstado(s: ServicioDto, activo: boolean) {
+    setCambiando(s.id);
+    setErrorAccion(null);
+    const r = await pedir(
+      `/api/agenda/servicios/${encodeURIComponent(s.id)}`,
+      "PATCH",
+      { activo },
+      activo ? "No se pudo activar" : "No se pudo desactivar"
+    );
+    setCambiando(null);
+    if (!r.ok) {
+      setErrorAccion(r.message);
+      return;
+    }
+    await cargar();
+  }
+
+  const botonAgregar = (
+    <Button type="button" onClick={() => setFormulario({ modo: "crear" })}>
+      {`Agregar ${enFrase(servicio.uno)}`}
+    </Button>
+  );
+
+  function cuerpo() {
+    if (errorCarga && !servicios) {
+      return (
+        <div role="alert" className="space-y-3 rounded-lg border bg-card p-4 text-sm">
+          <p className="text-destructive">{errorCarga}</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => void cargar()}>
+            Reintentar
+          </Button>
+        </div>
+      );
+    }
+    if (!servicios) return <p className="text-sm text-text-3">Cargando…</p>;
+    if (servicios.length === 0) {
+      return (
+        <EmptyState
+          icon={ClipboardList}
+          title={`Todavía no hay ${enFrase(servicio.varios)}`}
+          description={`Pulsa «Agregar ${enFrase(servicio.uno)}» para empezar.`}
+          action={botonAgregar}
+          className="rounded-lg border border-dashed"
+        />
+      );
+    }
+    return (
+      <div className="overflow-x-auto rounded-lg border bg-card">
+        <table className="w-full min-w-[46rem] text-left text-sm">
+          <thead className="border-b text-xs text-text-3">
+            <tr>
+              <th scope="col" className="px-3 py-2 font-medium">Nombre</th>
+              <th scope="col" className="px-3 py-2 font-medium">Duración</th>
+              <th scope="col" className="px-3 py-2 font-medium">Lo atiende</th>
+              <th scope="col" className="px-3 py-2 font-medium">Necesita</th>
+              <th scope="col" className="px-3 py-2 font-medium">Quién agenda</th>
+              <th scope="col" className="px-3 py-2"><span className="sr-only">Acciones</span></th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {servicios.map((s) => (
+              <tr key={s.id} aria-label={s.nombre} className={cn("align-top", !s.activo && "opacity-60")}>
+                <th scope="row" className="px-3 py-2.5 font-medium">
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    {s.nombre}
+                    {s.predeterminado && <Badge variant="default">Por defecto</Badge>}
+                    {!s.activo && <Badge variant="outline">Inactivo</Badge>}
+                  </span>
+                  {sinProfesional.includes(s.id) && (
+                    <span className="mt-1 block rounded-sm border border-warning-soft bg-warning-tint px-2 py-1 text-xs font-normal text-warning-text">
+                      Nadie activo tiene esta especialidad: no se ofrecerá.
+                    </span>
+                  )}
+                  {sinSala.includes(s.id) && (
+                    <span className="mt-1 block rounded-sm border border-warning-soft bg-warning-tint px-2 py-1 text-xs font-normal text-warning-text">
+                      {`No hay ${enFrase(sala.uno)} con ese equipamiento: no se ofrecerá.`}
+                    </span>
+                  )}
+                </th>
+                <td className="px-3 py-2.5 tabular-nums">{`${s.duracionMinutos} min`}</td>
+                <td className="px-3 py-2.5">
+                  {s.especialidad ? s.especialidad.nombre : `Cualquier ${enFrase(profesional.uno)}`}
+                </td>
+                <td className="px-3 py-2.5">
+                  {s.equipamientoRequerido ? s.equipamientoRequerido : `Cualquier ${enFrase(sala.uno)}`}
+                </td>
+                <td className="px-3 py-2.5">{s.agendablePorAgente ? "Agente y personal" : "Solo personal"}</td>
+                <td className="px-3 py-2.5">
+                  <span className="flex flex-wrap justify-end gap-2">
+                    <Button type="button" size="sm" variant="outline" onClick={() => setFormulario({ modo: "editar", servicio: s })}>
+                      Editar
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={cambiando === s.id}
+                      onClick={() => void cambiarEstado(s, !s.activo)}
+                    >
+                      {s.activo ? "Desactivar" : "Activar"}
+                    </Button>
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  return (
+    <section className="min-w-0 max-w-5xl space-y-4" aria-labelledby="servicios-titulo">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 id="servicios-titulo" className="text-lg font-semibold">{servicio.varios}</h3>
+        {servicios && servicios.length > 0 && botonAgregar}
+      </div>
+      {errorCarga && servicios && (
+        <p role="alert" className="text-sm text-destructive">
+          {errorCarga}
+        </p>
+      )}
+      {errorAccion && (
+        <p role="alert" className="text-sm text-destructive">
+          {errorAccion}
+        </p>
+      )}
+      {cuerpo()}
+
+      <Dialogo
+        abierto={formulario !== null}
+        nombre={
+          formulario?.modo === "editar"
+            ? `Editar ${formulario.servicio.nombre}`
+            : `Agregar ${enFrase(servicio.uno)}`
+        }
+        onCerrar={() => setFormulario(null)}
+      >
+        {formulario && (
+          <FormularioServicio
+            key={formulario.modo === "editar" ? formulario.servicio.id : "nuevo"}
+            servicio={servicio}
+            existente={formulario.modo === "editar" ? formulario.servicio : null}
+            especialidades={especialidades}
+            equipamientoConocido={equipamientoConocido}
+            alGuardar={() => {
+              setFormulario(null);
+              void cargar();
+            }}
+            alCancelar={() => setFormulario(null)}
+          />
+        )}
+      </Dialogo>
+    </section>
+  );
+}
