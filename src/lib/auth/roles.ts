@@ -14,3 +14,12 @@ import { tieneCapacidad } from "@/lib/auth/capacidades";
 export function canConfigure(role: string | null | undefined): boolean {
   return tieneCapacidad(role, "negocio.configurar");
 }
+
+/**
+ * 075 — El rol `profesional` solo ve su propia agenda: ni Bandeja ni
+ * configuración. Vive aquí, junto a `canConfigure`, porque lo consultan el
+ * menú (cliente) y las rutas (servidor).
+ */
+export function esSoloProfesional(role: string | null | undefined): boolean {
+  return role === "profesional";
+}

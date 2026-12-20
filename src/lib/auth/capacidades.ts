@@ -21,7 +21,9 @@ export type Capacidad =
   | "marca.editar"
   | "negocio.configurar"
   | "operacion.configurar"
-  | "respuestas.editar";
+  | "respuestas.editar"
+  | "agenda.configurar"
+  | "agenda.operar";
 
 export type Politica = Readonly<
   Partial<Record<Capacidad, "organizacion" | "sedes" | "numeros">>
@@ -63,6 +65,8 @@ const catalogo = new Map<string, Politica>([
     "recepcion.enrutar": "organizacion",
     "recepcion.editar": "organizacion",
     "recepcion.leer": "organizacion",
+    "agenda.configurar": "organizacion",
+    "agenda.operar": "organizacion",
   }],
   ["admin", {
     ...configuracionHeredada,
@@ -74,7 +78,11 @@ const catalogo = new Map<string, Politica>([
   ["member", operacion],
   ["supervisor", {
     ...operacion, "tramo.trasladar": "sedes", "trabajo.asignar": "sedes", "contacto.editar": "sedes",
+    "agenda.configurar": "sedes", "agenda.operar": "sedes",
   }],
+  // 075 — sin capacidades: lo que ve y toca un profesional lo decide el módulo
+  // de agenda (`profesionales/acceso.ts`), no este catálogo.
+  ["profesional", {}],
 ]);
 
 export function politicaDelRol(rol: string | null | undefined): Politica | undefined {

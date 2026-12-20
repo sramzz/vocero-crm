@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { filtroDeAmbito, politicaDelRol, tieneCapacidad, type Politica } from "@/lib/auth/capacidades";
+import { esSoloProfesional } from "@/lib/auth/roles";
 import { ambitoEquipoSchema, crearCuentaSchema } from "@/server/equipo/validacion";
 
 const { listarSedes, listarNumerosRecepcion, requireSession } = vi.hoisted(() => ({
@@ -61,6 +62,33 @@ describe("capacidad y ámbito de Equipo", () => {
     for (const rol of ["desconocido", "constructor", "__proto__", "member,owner"]) {
       expect(politicaDelRol(rol)).toBeUndefined();
       expect(filtroDeAmbito(politicaDelRol(rol), "sedes.leer", "sedes")).toBe("ninguno");
+    }
+  });
+});
+
+describe("075 — capacidades de agenda y rol profesional", () => {
+  it("el rol profesional existe en el catálogo y no trae ninguna capacidad", () => {
+    expect(politicaDelRol("profesional")).toEqual({});
+  });
+
+  it("el supervisor opera la agenda en sus sedes", () => {
+    expect(politicaDelRol("supervisor")?.["agenda.operar"]).toBe("sedes");
+    expect(politicaDelRol("supervisor")?.["agenda.configurar"]).toBe("sedes");
+  });
+
+  it("el dueño configura la agenda en toda la organización; member y admin no", () => {
+    expect(tieneCapacidad("owner", "agenda.configurar")).toBe(true);
+    expect(tieneCapacidad("owner", "agenda.operar")).toBe(true);
+    expect(tieneCapacidad("member", "agenda.operar")).toBe(false);
+    expect(tieneCapacidad("member", "agenda.configurar")).toBe(false);
+    expect(tieneCapacidad("admin", "agenda.configurar")).toBe(false);
+    expect(tieneCapacidad("admin", "agenda.operar")).toBe(false);
+  });
+
+  it("esSoloProfesional solo es true para el rol profesional", () => {
+    expect(esSoloProfesional("profesional")).toBe(true);
+    for (const r of ["owner", "admin", "member", "supervisor", "", null, undefined]) {
+      expect(esSoloProfesional(r)).toBe(false);
     }
   });
 });
