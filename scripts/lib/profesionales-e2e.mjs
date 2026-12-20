@@ -361,3 +361,273 @@ export async function cuentaDeEquipo(email, rol, sedeIds) {
   const sesion = await nuevaSesion(75, { email, password: CLAVE, nombre });
   return { sesion, memberId };
 }
+
+// ---------------------------------------------------------------------------
+// La clínica de prueba (e2e.md § 3; los mismos datos de quickstart § 2)
+// ---------------------------------------------------------------------------
+//
+// Cada `preparar*` es idempotente: busca por nombre, crea lo que falta y, con
+// `PATCH`, deja lo que existe con los valores de esta tabla. Así la segunda
+// corrida parte del mismo sitio que la primera.
+
+export const PROPIETARIO = { email: "propietario075@prueba.test", password: CLAVE, nombre: "Propietario 075" };
+
+/** Los valores de quickstart § 2, con la clave corta con que `C` guarda cada id. */
+export const DATOS = {
+  sedes: {
+    poblado: { nombre: "Poblado", direccion: "Cra 43A # 1-50, Medellín", mapsUrl: "https://maps.app.goo.gl/prueba-poblado" },
+    laureles: { nombre: "Laureles", direccion: "Cq 73 # 39-20, Medellín", mapsUrl: "https://maps.app.goo.gl/prueba-laureles" },
+  },
+  especialidades: {
+    general: "Odontología general",
+    endodoncia: "Endodoncia",
+    sonrisa: "Diseño de sonrisa",
+    ortodoncia: "Ortodoncia",
+  },
+  profesionales: {
+    ruiz: { nombre: "Dra. Ruiz", orden: 1, especialidades: ["general", "sonrisa"] },
+    gomez: { nombre: "Dr. Gómez", orden: 2, especialidades: ["endodoncia", "sonrisa"] },
+    perez: { nombre: "Dra. Pérez", orden: 3, especialidades: ["ortodoncia"] },
+  },
+  salas: {
+    c1: { nombre: "Consultorio 1", sede: "poblado", orden: 1, equipamiento: [], limpiezaMinutos: null },
+    c2: { nombre: "Consultorio 2", sede: "poblado", orden: 2, equipamiento: [], limpiezaMinutos: null },
+    l1: { nombre: "Consultorio L1", sede: "laureles", orden: 3, equipamiento: ["Rayos X panorámico"], limpiezaMinutos: 5 },
+  },
+  // La Valoración va primero: es la que queda por defecto.
+  servicios: {
+    valoracion: {
+      nombre: "Valoración", duracionMinutos: 30, especialidad: null, equipamientoRequerido: null,
+      agendablePorAgente: true, predeterminado: true, orden: 1,
+      descripcion: "Primera visita o cuando no está claro qué necesita.",
+    },
+    sonrisa: {
+      nombre: "Diseño de sonrisa", duracionMinutos: 60, especialidad: "sonrisa", equipamientoRequerido: null,
+      agendablePorAgente: true, predeterminado: false, orden: 2, descripcion: null,
+    },
+    ortodoncia: {
+      nombre: "Ortodoncia", duracionMinutos: 60, especialidad: "ortodoncia", equipamientoRequerido: null,
+      agendablePorAgente: true, predeterminado: false, orden: 3, descripcion: null,
+    },
+    endodoncia: {
+      nombre: "Endodoncia", duracionMinutos: 90, especialidad: "endodoncia", equipamientoRequerido: null,
+      agendablePorAgente: false, predeterminado: false, orden: 4, descripcion: null,
+    },
+    radiografia: {
+      nombre: "Radiografía", duracionMinutos: 15, especialidad: null, equipamientoRequerido: "Rayos X panorámico",
+      agendablePorAgente: true, predeterminado: false, orden: 5, descripcion: null,
+    },
+  },
+};
+
+/** Las palabras «Clínica» (plan § 11). */
+const VOCABULARIO_CLINICA = {
+  profesional: { uno: "Doctor", varios: "Doctores" },
+  sala: { uno: "Consultorio", varios: "Consultorios" },
+  servicio: { uno: "Tipo de cita", varios: "Tipos de cita" },
+};
+
+/**
+ * Los ids que dejan los `preparar*`: `C.sedes.poblado`, `C.esp.sonrisa`,
+ * `C.prof.ruiz`, `C.salas.c1`, `C.srv.valoracion`… (las claves son las de
+ * `DATOS`). `C.organizationId` es la organización del propietario.
+ */
+export const C = { organizationId: null, sedes: {}, esp: {}, prof: {}, salas: {}, srv: {} };
+
+/** Lanza si la respuesta no es una de las esperadas: una base mal preparada invalida todo el guion. */
+function exigir(r, estados, que) {
+  if (!estados.includes(r.status)) {
+    throw new Error(`${que}: status=${r.status} ${JSON.stringify(r.json?.error ?? null)}`);
+  }
+  return r;
+}
+
+/**
+ * Propietario (registro o entrada), mock de WhatsApp conectado, agenda del
+ * negocio y las dos sedes. Va primero: deja la sesión que `api` usa por defecto.
+ */
+export async function prepararBase() {
+  usarPropietario(await nuevaSesion(75, PROPIETARIO));
+  const [fila] = await sql`SELECT m.organization_id AS id FROM member m JOIN "user" u ON u.id = m.user_id
+    WHERE u.email = ${PROPIETARIO.email} ORDER BY m.created_at LIMIT 1`;
+  if (!fila) throw new Error("el propietario no tiene organización");
+  C.organizationId = fila.id;
+
+  // Vaciar el mock va ANTES de conectar: reinicia todo su estado, no solo el outbox.
+  exigir(await api("/api/dev/wa-mock/outbox", { method: "DELETE" }), [200], "no se vació el wa-mock");
+  exigir(
+    await api("/api/settings/whatsapp", { method: "PUT", body: { wabaId: WABA, phoneNumberId: PN, token: "tok-075" } }),
+    [200], "no se conectó WhatsApp"
+  );
+  exigir(
+    await api("/api/calendar/settings", {
+      method: "PUT",
+      body: {
+        timezone: "America/Bogota",
+        weeklyHours: Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat"].map((d) => [d, [{ start: "08:00", end: "18:00" }]])),
+        slotMinutes: 30,
+        bufferMinutes: 10,
+        minNoticeHours: 0,
+        maxDaysAhead: 14,
+        connector: "enlace-fijo",
+        meetingLink: "https://meet.ejemplo.test/075",
+      },
+    }),
+    [200], "no se guardó la agenda del negocio"
+  );
+
+  const listarSedes = async () => exigir(await api("/api/settings/sedes"), [200], "no se listaron las sedes").json?.sedes ?? [];
+  let sedes = await listarSedes();
+  // La predeterminada se llama Poblado (si ya hay una con ese nombre, esa).
+  const poblado = sedes.find((s) => s.nombre === DATOS.sedes.poblado.nombre) ?? sedes.find((s) => s.predeterminada);
+  if (!poblado) throw new Error("no hay sede predeterminada");
+  exigir(await api(`/api/settings/sedes/${poblado.id}`, { method: "PATCH", body: DATOS.sedes.poblado }), [200], "no se editó Poblado");
+  if (!sedes.some((s) => s.nombre === DATOS.sedes.laureles.nombre)) {
+    exigir(await api("/api/settings/sedes", { method: "POST", body: { nombre: DATOS.sedes.laureles.nombre } }), [200, 201], "no se creó Laureles");
+    sedes = await listarSedes();
+  }
+  const laureles = sedes.find((s) => s.nombre === DATOS.sedes.laureles.nombre);
+  if (!laureles) throw new Error("Laureles no aparece tras crearla");
+  exigir(await api(`/api/settings/sedes/${laureles.id}`, { method: "PATCH", body: DATOS.sedes.laureles }), [200], "no se editó Laureles");
+  C.sedes = { poblado: poblado.id, laureles: laureles.id };
+}
+
+/** Vocabulario «Clínica», especialidades, doctores, consultorios y tipos de cita. */
+export async function prepararCatalogo() {
+  if (!C.sedes.poblado) throw new Error("prepararCatalogo(): llama primero a prepararBase()");
+  exigir(
+    await api("/api/settings/vocabulario", { method: "PUT", body: { vocabulario: VOCABULARIO_CLINICA } }),
+    [200], "no se guardó el vocabulario"
+  );
+
+  // Especialidades
+  const listarEsp = async () =>
+    exigir(await api("/api/agenda/especialidades"), [200], "no se listaron las especialidades").json?.especialidades ?? [];
+  let especialidades = await listarEsp();
+  for (const [clave, nombre] of Object.entries(DATOS.especialidades)) {
+    if (!especialidades.some((e) => e.nombre === nombre)) {
+      exigir(await api("/api/agenda/especialidades", { method: "POST", body: { nombre } }), [201, 409], `no se creó ${nombre}`);
+      especialidades = await listarEsp();
+    }
+    C.esp[clave] = elegir(especialidades, nombre).id;
+  }
+
+  // Doctores (con los inactivos: se vuelven a activar)
+  const profesionales = exigir(await api("/api/agenda/profesionales?todos=1"), [200], "no se listaron los doctores").json?.profesionales ?? [];
+  for (const [clave, d] of Object.entries(DATOS.profesionales)) {
+    const cuerpo = { especialidadIds: d.especialidades.map((e) => C.esp[e]), orden: d.orden };
+    const existente = profesionales.find((p) => p.nombre === d.nombre);
+    if (existente) {
+      exigir(
+        await api(`/api/agenda/profesionales/${existente.id}`, { method: "PATCH", body: { ...cuerpo, activo: true } }),
+        [200], `no se dejó a ${d.nombre} como en la tabla`
+      );
+      C.prof[clave] = existente.id;
+    } else {
+      const r = exigir(await api("/api/agenda/profesionales", { method: "POST", body: { nombre: d.nombre, ...cuerpo } }), [201], `no se creó a ${d.nombre}`);
+      C.prof[clave] = r.json.profesional.id;
+    }
+  }
+
+  // Consultorios
+  const salas = exigir(await api("/api/agenda/salas?todas=1"), [200], "no se listaron los consultorios").json?.salas ?? [];
+  for (const [clave, s] of Object.entries(DATOS.salas)) {
+    const sedeId = C.sedes[s.sede];
+    const cuerpo = { orden: s.orden, equipamiento: s.equipamiento, limpiezaMinutos: s.limpiezaMinutos };
+    const existente = salas.find((x) => x.nombre === s.nombre && x.sedeId === sedeId);
+    if (existente) {
+      exigir(await api(`/api/agenda/salas/${existente.id}`, { method: "PATCH", body: { ...cuerpo, activa: true } }), [200], `no se dejó ${s.nombre} como en la tabla`);
+      C.salas[clave] = existente.id;
+    } else {
+      const r = exigir(await api("/api/agenda/salas", { method: "POST", body: { sedeId, nombre: s.nombre, ...cuerpo } }), [201], `no se creó ${s.nombre}`);
+      C.salas[clave] = r.json.sala.id;
+    }
+  }
+
+  // Tipos de cita
+  const servicios = exigir(await api("/api/agenda/servicios?todos=1"), [200], "no se listaron los tipos de cita").json?.servicios ?? [];
+  for (const [clave, s] of Object.entries(DATOS.servicios)) {
+    const cuerpo = {
+      descripcion: s.descripcion,
+      duracionMinutos: s.duracionMinutos,
+      especialidadId: s.especialidad ? C.esp[s.especialidad] : null,
+      equipamientoRequerido: s.equipamientoRequerido,
+      agendablePorAgente: s.agendablePorAgente,
+      orden: s.orden,
+      // Solo la Valoración se marca: marcarla desmarca a la que lo tuviera.
+      ...(s.predeterminado ? { predeterminado: true } : {}),
+    };
+    const existente = servicios.find((x) => x.nombre === s.nombre);
+    if (existente) {
+      exigir(await api(`/api/agenda/servicios/${existente.id}`, { method: "PATCH", body: { ...cuerpo, activo: true } }), [200], `no se dejó ${s.nombre} como en la tabla`);
+      C.srv[clave] = existente.id;
+    } else {
+      const r = exigir(await api("/api/agenda/servicios", { method: "POST", body: { nombre: s.nombre, ...cuerpo } }), [201], `no se creó ${s.nombre}`);
+      C.srv[clave] = r.json.servicio.id;
+    }
+  }
+}
+
+/** El horario de los tres doctores (quickstart § 2): `PUT …/franjas` de cada uno. */
+export async function prepararHorarios() {
+  if (!C.prof.ruiz) throw new Error("prepararHorarios(): llama primero a prepararCatalogo()");
+  const franja = (dia, inicio, fin, sede, servicioIds = null) => ({ dia, inicio, fin, sedeId: C.sedes[sede], servicioIds });
+  const horarios = {
+    // Lun–Vie 08:00–12:00 y 14:00–18:00, Poblado.
+    ruiz: ["mon", "tue", "wed", "thu", "fri"].flatMap((d) => [
+      franja(d, "08:00", "12:00", "poblado"),
+      franja(d, "14:00", "18:00", "poblado"),
+    ]),
+    gomez: [
+      // Lun, Mié, Vie 08:00–13:00 Poblado.
+      ...["mon", "wed", "fri"].map((d) => franja(d, "08:00", "13:00", "poblado")),
+      // Mar 09:00–17:00 Laureles; Jue lo mismo, pero solo Endodoncia.
+      franja("tue", "09:00", "17:00", "laureles"),
+      franja("thu", "09:00", "17:00", "laureles", [C.srv.endodoncia]),
+    ],
+    // Sáb 08:00–12:00, Poblado.
+    perez: [franja("sat", "08:00", "12:00", "poblado")],
+  };
+  for (const [clave, franjas] of Object.entries(horarios)) {
+    exigir(
+      await api(`/api/agenda/profesionales/${C.prof[clave]}/franjas`, { method: "PUT", body: { franjas } }),
+      [200], `no se dejó el horario de ${DATOS.profesionales[clave].nombre}`
+    );
+  }
+}
+
+/** Enciende «Agendar por doctor», con la regla del orden y los avisos automáticos apagados. */
+export async function encenderModo() {
+  return exigir(
+    await api("/api/calendar/settings", {
+      method: "PUT",
+      body: { agendarPorProfesional: true, reglaProfesional: "orden", avisosAutomaticos: false },
+    }),
+    [200], "no se encendió Agendar por doctor"
+  );
+}
+
+/**
+ * Deja el estado de cada sección como al empezar, por SQL y **solo** en la
+ * organización del propietario: solicitudes `pendiente` → `retirada`,
+ * pendientes abiertos → `resuelto`, citas y bloqueos que aún no terminan
+ * `agendada` → `cancelada`, `contact.profesional_habitual_id` → `null`; después
+ * `prepararCatalogo()` (vuelve a activar lo desactivado) y, si existe la ruta,
+ * `prepararHorarios()`.
+ */
+export async function limpiarEstado() {
+  const org = C.organizationId;
+  if (!org) throw new Error("limpiarEstado(): llama primero a prepararBase()");
+  await sql`UPDATE solicitud_cambio SET estado = 'retirada', resuelta_at = now()
+    WHERE organization_id = ${org} AND estado = 'pendiente'`;
+  await sql`UPDATE pendiente_agenda SET estado = 'resuelto', resuelto_at = now()
+    WHERE organization_id = ${org} AND estado = 'abierto'`;
+  // Una ausencia puede haber empezado ya y durar días: se mira cuándo TERMINA.
+  await sql`UPDATE booking SET status = 'cancelada'
+    WHERE organization_id = ${org} AND status = 'agendada'
+      AND scheduled_at + make_interval(mins => duration_minutes) > now()`;
+  await sql`UPDATE contact SET profesional_habitual_id = NULL
+    WHERE organization_id = ${org} AND profesional_habitual_id IS NOT NULL`;
+  await prepararCatalogo();
+  if ((await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`)).status === 200) await prepararHorarios();
+}
