@@ -2342,7 +2342,51 @@ cargados por los guiones con `prepararBase()` y compañía
 
 ## Fase 6 · Permisos de cita y avisos, en el servidor [A4, A6, S6, S7]
 
-- [ ] **T39** [A6, V1] · Quién lee y quién gestiona cada cita. *Necesita: T06, T32*
+> **Construido el 20 de diciembre (T39–T41, solo unitarias; nada corrió
+> aún contra Postgres ni contra el mock de WhatsApp). Lo que deben saber
+> T42, T43, T75, T76 y las fases 7–9:**
+>
+> - **Firmas nuevas**: `filtroCitasDelActor(actor)`, `contactoLegible` y
+>   `conversacionLegible` en `src/server/agenda/acceso.ts`;
+>   `puedeGestionarCitaEn(sedes, sedeId)` en `profesionales/acceso.ts`;
+>   `toListItem(r, tz, mostrarSede, gestionables)`;
+>   `formularioDe(g, p, conProfesionales)`, `variablesDe(tipo,
+>   conProfesionales)`, `etiquetaDeVariable` y
+>   `ETIQUETA_VARIABLE_CON_PROFESIONAL` (la de 8 llaves no cambia);
+>   `quienesPueden(entrada, cita)`, `opcionesDeReasignacion(org, bookingId)`
+>   y `reasignarCita({ organizationId, bookingId, profesionalId?, salaId? })`
+>   → `{ booking, profesionalAnterior }` en `profesionales/reserva.ts`;
+>   `avisarCambioDeCita` acepta `"cambio_profesional"`.
+> - **Lectura**: suma por sede solo con `agenda.operar` de alcance `sedes`;
+>   `perfilDelActor` exige un profesional activo (uno dado de baja o una
+>   cuenta sin vincular no lee nada «suyo»). `GET /api/calendar/availability`
+>   ignora un `contactId` o `conversationId` que el actor no puede leer (el
+>   hueco de la T33a, cerrado).
+> - **Mensajes**: la dirección de la sede y el nombre del profesional salen
+>   solo con el modo encendido (bandera e interruptor). La variable
+>   «profesional» se rechaza con la bandera apagada (422 `invalid_body`).
+> - **`reasignarCita`**: un destino igual al actual no es un cambio; sin
+>   ningún cambio, `invalid`; una cita no agendada o un bloqueo, `invalid`;
+>   una cita de antes de la 075 (sin servicio), `slot_taken`; no aplica el
+>   aviso mínimo; conserva la sala si solo cambia el profesional; nunca toca
+>   la hora ni la duración; `23P01` y `40P01` son `slot_taken`. Faltan el
+>   aviso al reasignar (T42) y el título del evento (T61).
+> - **El rol `profesional` todavía no se puede crear** (T49–T51). Hasta la
+>   T51, las filas que lee un profesional traen `conversationId` y
+>   `linkDelivery`.
+> - **Fallo encontrado por la regresión del orquestador, a arreglar al
+>   empezar la T42**: con la bandera encendida y el **interruptor apagado**,
+>   `GET /api/bookings/{id}` trae `avisos.cambio_profesional`, y
+>   `e2e-recordatorios` (que compara las dos llaves de siempre) baja de
+>   438/438 a 437/438. La llave debe aparecer solo con el modo encendido
+>   (contrato § 0), no solo con la bandera.
+> - **Números al cerrar el bloque**: 213 archivos y 3.311 pruebas con la
+>   bandera apagada y encendida; `pnpm build` en 0; `e2e-profesionales`
+>   89/89 y `e2e-profesionales-cerebro` 28/28, dos veces cada uno;
+>   regresión igual que la línea base salvo `recordatorios` (437/438, por
+>   lo de arriba).
+
+- [x] **T39** [A6, V1] · Quién lee y quién gestiona cada cita. *Necesita: T06, T32*
   - **Añadido tras construir la T33a (20 de diciembre)**: en
     `GET /api/calendar/availability`, con el modo encendido, `contactId` y
     `conversationId` deben pasar por el mismo filtro de lectura del actor
@@ -2352,8 +2396,8 @@ cargados por los guiones con `prepararBase()` y compañía
     `tests/unit/profesionales-api-interna.test.ts`:
     `075 A6 las horas no revelan el habitual de un paciente que no veo`.
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T39a** · pasos 1 y 2 · `src/server/agenda/acceso.ts`, `src/server/agenda/queries.ts`, `tests/unit/profesionales-lectura.test.ts` · prueba: filtros de propietario, operador, supervisor y profesional; `puedoGestionar` · commit `feat(075): quién lee y quién gestiona cada cita`
-    - [ ] **T39b** · pasos 3 y 4 · `src/server/events/visibilidad.ts`, `tests/unit/profesionales-lectura.test.ts` · prueba: `booking.updated` visible para el profesional de la cita y no para otro. `agenda-permisos-api.test.ts` sin cambios · commit `feat(075): eventos de cita por sede y por profesional`
+    - [x] **T39a** · pasos 1 y 2 · `src/server/agenda/acceso.ts`, `src/server/agenda/queries.ts`, `tests/unit/profesionales-lectura.test.ts` · prueba: filtros de propietario, operador, supervisor y profesional; `puedoGestionar` · commit `feat(075): quién lee y quién gestiona cada cita`
+    - [x] **T39b** · pasos 3 y 4 · `src/server/events/visibilidad.ts`, `tests/unit/profesionales-lectura.test.ts` · prueba: `booking.updated` visible para el profesional de la cita y no para otro. `agenda-permisos-api.test.ts` sin cambios · commit `feat(075): eventos de cita por sede y por profesional`
   - **Qué hacer**
     1. `src/server/agenda/acceso.ts`: añade `filtroCitasDelActor`
        ([plan § 7 «Lectura de citas»](plan.md#lectura-de-citas-srcserveragendaaccesots)).
@@ -2378,12 +2422,12 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: `tests/unit/agenda-permisos-api.test.ts` pasa (ajusta
     solo los `vi.mock` que necesiten la función nueva).
 
-- [ ] **T40** [S6] · Aviso «misma hora, otro doctor». *Necesita: T01, T04*
+- [x] **T40** [S6] · Aviso «misma hora, otro doctor». *Necesita: T01, T04*
   - **Entrega**, en 4 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T40a** · pasos 1–3 · `src/lib/recordatorios.ts`, `src/lib/recordatorios-formulario.ts`, `src/server/recordatorios/estado.ts`, `tests/unit/recordatorios-formulario.test.ts` · prueba: `formularioDe(…, true)` con cuarto bloque; sin él, no; el `it.each` con el tipo nuevo · commit `feat(075): cuarta plantilla, misma hora otro profesional`
-    - [ ] **T40b** · paso 4 · `src/server/recordatorios/variables.ts`, `src/server/recordatorios/envio.ts`, `tests/unit/recordatorios-variables.test.ts` · prueba: `valoresDePlantilla(["profesional"])` con y sin nombre; `["ubicacion"]`: cita → sede → por defecto · commit `feat(075): variables Quién atiende y dirección de la sede`
-    - [ ] **T40c** · pasos 5 y 6 · `src/server/recordatorios/ajustes.ts`, `src/app/api/calendar/recordatorios/route.ts`, `src/components/settings/recordatorios-plantilla.tsx` (solo si el paso lo nombra) · prueba: `pnpm test` verde; la ruta acepta `plantillaCambioProfesionalId` (caso en `recordatorios-avisos.test.ts` de T40d) · commit `feat(075): ajustes de recordatorios con la cuarta plantilla`
-    - [ ] **T40d** · paso 7 · `src/server/recordatorios/avisos.ts`, `tests/unit/recordatorios-avisos.test.ts` · prueba: con la bandera simulada, `cambio_profesional` con `disponible: false` y `ELIGE_PLANTILLA`; apagada, la prueba de hoy sin tocar · commit `feat(075): disponibilidad del aviso de cambio de profesional`
+    - [x] **T40a** · pasos 1–3 · `src/lib/recordatorios.ts`, `src/lib/recordatorios-formulario.ts`, `src/server/recordatorios/estado.ts`, `tests/unit/recordatorios-formulario.test.ts` · prueba: `formularioDe(…, true)` con cuarto bloque; sin él, no; el `it.each` con el tipo nuevo · commit `feat(075): cuarta plantilla, misma hora otro profesional`
+    - [x] **T40b** · paso 4 · `src/server/recordatorios/variables.ts`, `src/server/recordatorios/envio.ts`, `tests/unit/recordatorios-variables.test.ts` · prueba: `valoresDePlantilla(["profesional"])` con y sin nombre; `["ubicacion"]`: cita → sede → por defecto · commit `feat(075): variables Quién atiende y dirección de la sede`
+    - [x] **T40c** · pasos 5 y 6 · `src/server/recordatorios/ajustes.ts`, `src/app/api/calendar/recordatorios/route.ts`, `src/components/settings/recordatorios-plantilla.tsx` (solo si el paso lo nombra) · prueba: `pnpm test` verde; la ruta acepta `plantillaCambioProfesionalId` (caso en `recordatorios-avisos.test.ts` de T40d) · commit `feat(075): ajustes de recordatorios con la cuarta plantilla`
+    - [x] **T40d** · paso 7 · `src/server/recordatorios/avisos.ts`, `tests/unit/recordatorios-avisos.test.ts` · prueba: con la bandera simulada, `cambio_profesional` con `disponible: false` y `ELIGE_PLANTILLA`; apagada, la prueba de hoy sin tocar · commit `feat(075): disponibilidad del aviso de cambio de profesional`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 S6 sin plantilla el aviso de cambio de profesional no está disponible` (T40d, `tests/unit/recordatorios-avisos.test.ts`).
   - **Qué hacer** (tabla de [plan § 9](plan.md#9-avisos-al-cliente)):
     1. `src/lib/recordatorios.ts`: añade `"cambio_profesional"` a
@@ -2445,10 +2489,10 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: con la bandera apagada, la respuesta de
     `GET /api/calendar/recordatorios` no cambia.
 
-- [ ] **T41** [A4] · Reasignar una cita. *Necesita: T30, T39*
+- [x] **T41** [A4] · Reasignar una cita. *Necesita: T30, T39*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T41a** · paso 1 · `src/server/agenda/profesionales/reserva.ts`, `tests/unit/profesionales-reasignar.test.ts` · prueba: `quienesPueden` (cinco casos) y `reasignarCita` con destino fuera de opciones → `slot_taken` · commit `feat(075): quién puede atender una cita a su hora`
-    - [ ] **T41b** · paso 2 · `src/app/api/bookings/[id]/opciones/route.ts`, `tests/unit/profesionales-reasignar.test.ts` · prueba: 403/404 como `reassign`; 200 con `profesionales` y `salas` · commit `feat(075): GET /api/bookings/{id}/opciones`
+    - [x] **T41a** · paso 1 · `src/server/agenda/profesionales/reserva.ts`, `tests/unit/profesionales-reasignar.test.ts` · prueba: `quienesPueden` (cinco casos) y `reasignarCita` con destino fuera de opciones → `slot_taken` · commit `feat(075): quién puede atender una cita a su hora`
+    - [x] **T41b** · paso 2 · `src/app/api/bookings/[id]/opciones/route.ts`, `tests/unit/profesionales-reasignar.test.ts` · prueba: 403/404 como `reassign`; 200 con `profesionales` y `salas` · commit `feat(075): GET /api/bookings/{id}/opciones`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 A4 opciones lista solo a quien puede a esa hora` (T41a, `tests/unit/profesionales-reasignar.test.ts`).
   - **Qué hacer**
     1. En `reserva.ts`: `opcionesDeReasignacion` y `reasignarCita`
