@@ -30,6 +30,7 @@
     "test:e2e:revisar-meta": "node --env-file=.env scripts/e2e-revisar-meta.mjs",
     "test:e2e:meta-lenta": "node --env-file=.env scripts/e2e-meta-lenta.mjs",
     "test:e2e:panel-contacto": "node --env-file=.env scripts/e2e-panel-contacto.mjs",
+    "test:e2e:profesionales-migracion": "node --env-file=.env scripts/e2e-profesionales-migracion.mjs",
     "test:e2e:embedded-signup": "node --env-file=.env scripts/e2e-embedded-signup.mjs",
     "eval:silencios": "esbuild scripts/eval-silencios.ts --bundle --platform=node --format=esm --outfile=.tmp-eval-silencios.mjs --alias:@=./src --log-level=warning && node --env-file=.env .tmp-eval-silencios.mjs",
     "test:watch": "vitest",
