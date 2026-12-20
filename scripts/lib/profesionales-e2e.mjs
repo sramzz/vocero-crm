@@ -342,21 +342,30 @@ const ROL_DEL_EQUIPO = { operador: "member" };
 
 /**
  * `crearOperador` de e2e-recordatorios.mjs: `POST /api/settings/team` como
- * propietario; si la cuenta ya existe (`409`), solo inicia sesión. El `POST`
+ * propietario; si la cuenta ya existe (se mira antes en `GET /api/settings/team`
+ * o responde `409`), solo inicia sesión. El `POST`
  * responde `{ ok: true }`: el `memberId` sale de `GET /api/settings/team`
  * (`members`, por `email`). `rol` es el del equipo (`supervisor`, `member`,
  * `profesional`…; «operador» vale por `member`). Devuelve `{ sesion, memberId }`.
  */
 export async function cuentaDeEquipo(email, rol, sedeIds) {
   const nombre = email.split("@")[0] ?? email;
-  const alta = await api("/api/settings/team", {
-    method: "POST",
-    body: { email, password: CLAVE, nombre, apellido: "Prueba", role: ROL_DEL_EQUIPO[rol] ?? rol, sedeIds },
-  });
-  if (alta.status >= 400 && alta.status !== 409) {
-    throw new Error(`no se creó la cuenta ${email}: ${alta.status} ${JSON.stringify(alta.json?.error)}`);
+  const buscar = async () => ((await api("/api/settings/team")).json?.members ?? []).find((m) => m.email === email)?.id ?? null;
+  // Si la cuenta ya existe no se vuelve a pedir el alta: el servidor da de alta
+  // con el registro interno, que cuenta cada intento (también el que choca por
+  // duplicado) en el límite de 10 cada 10 minutos de una sola IP («local»).
+  // Pedirla cada corrida agotaba el límite a la sexta corrida seguida.
+  let memberId = await buscar();
+  if (!memberId) {
+    const alta = await api("/api/settings/team", {
+      method: "POST",
+      body: { email, password: CLAVE, nombre, apellido: "Prueba", role: ROL_DEL_EQUIPO[rol] ?? rol, sedeIds },
+    });
+    if (alta.status >= 400 && alta.status !== 409) {
+      throw new Error(`no se creó la cuenta ${email}: ${alta.status} ${JSON.stringify(alta.json?.error)}`);
+    }
+    memberId = await buscar();
   }
-  const memberId = ((await api("/api/settings/team")).json?.members ?? []).find((m) => m.email === email)?.id ?? null;
   if (!memberId) throw new Error(`la cuenta ${email} no aparece en el equipo`);
   const sesion = await nuevaSesion(75, { email, password: CLAVE, nombre });
   return { sesion, memberId };
