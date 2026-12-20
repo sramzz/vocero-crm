@@ -33,6 +33,8 @@ vi.mock("@/server/imagenes/banco", () => ({
 }));
 
 import { POST } from "@/app/api/agent/imagenes/albumes/[id]/imagenes/route";
+import { DELETE, PATCH } from "@/app/api/agent/imagenes/[imagenId]/route";
+import { GET as VER } from "@/app/api/agent/imagenes/[imagenId]/archivo/route";
 
 // El PNG de 1×1 (70 bytes), como en banco-imagenes-lib.
 const PNG = Buffer.from(
@@ -107,5 +109,90 @@ describe("banco de imágenes: subir una imagen", () => {
     const [org, album, archivo] = h.subirImagen.mock.calls[0]!;
     expect([org, album, archivo.userId]).toEqual(["org_a", "alb_1", "usr_1"]);
     expect(Buffer.compare(Buffer.from(archivo.data), PNG)).toBe(0);
+  });
+});
+
+const ctxImg = (imagenId = "img_1") => ({ params: Promise.resolve({ imagenId }) });
+const patchImg = (cuerpo: unknown) =>
+  new Request("http://localhost/api/agent/imagenes/img_1", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(cuerpo),
+  });
+const reqImg = (method: string, ruta = "img_1") =>
+  new Request(`http://localhost/api/agent/imagenes/${ruta}`, { method });
+
+describe("banco de imágenes: una imagen", () => {
+  it("076 imagen: un operador → 403 en PATCH, DELETE y archivo", async () => {
+    sesion.actor = OPERADOR;
+    const p = await PATCH(patchImg({ pie: "x" }), ctxImg());
+    const d = await DELETE(reqImg("DELETE"), ctxImg());
+    const a = await VER(reqImg("GET", "img_1/archivo"), ctxImg());
+    for (const r of [p, d, a]) {
+      expect(r.status).toBe(403);
+      expect((await r.json()).error.code).toBe("forbidden");
+    }
+    expect(h.editarImagen).not.toHaveBeenCalled();
+    expect(h.borrarImagen).not.toHaveBeenCalled();
+    expect(h.leerImagen).not.toHaveBeenCalled();
+  });
+
+  it("076 PATCH del pie → 200; de otra organización → 404", async () => {
+    h.editarImagen.mockResolvedValue({ imagen: { id: "img_1", pie: "Caso 1" } });
+    const ok = await PATCH(patchImg({ pie: "Caso 1" }), ctxImg());
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ imagen: { id: "img_1", pie: "Caso 1" } });
+    const [org, id, cambios] = h.editarImagen.mock.calls[0]!;
+    expect([org, id]).toEqual(["org_a", "img_1"]);
+    expect(Object.entries(cambios).filter(([, v]) => v !== undefined)).toEqual([["pie", "Caso 1"]]);
+
+    h.editarImagen.mockResolvedValue("no_encontrada");
+    const no = await PATCH(patchImg({ mover: "arriba" }), ctxImg("img_ajena"));
+    expect(no.status).toBe(404);
+    expect((await no.json()).error).toEqual({ code: "not_found", message: "Esa imagen no existe" });
+
+    const vacio = await PATCH(patchImg({}), ctxImg());
+    expect(vacio.status).toBe(422);
+    expect((await vacio.json()).error.code).toBe("invalid_body");
+  });
+
+  it("076 DELETE → 200; si no existe → 404", async () => {
+    h.borrarImagen.mockResolvedValue("ok");
+    const ok = await DELETE(reqImg("DELETE"), ctxImg());
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ ok: true });
+    expect(h.borrarImagen).toHaveBeenCalledWith("org_a", "img_1");
+
+    h.borrarImagen.mockResolvedValue("no_encontrada");
+    const no = await DELETE(reqImg("DELETE", "img_x"), ctxImg("img_x"));
+    expect(no.status).toBe(404);
+    expect((await no.json()).error.code).toBe("not_found");
+  });
+
+  it("076 archivo: bytes con su tipo, nosniff, sandbox y caché privada de una hora", async () => {
+    h.leerImagen.mockResolvedValue({ data: PNG, mimeType: "image/png" });
+    const r = await VER(reqImg("GET", "img_1/archivo"), ctxImg());
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toBe("image/png");
+    expect(r.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(r.headers.get("content-security-policy")).toContain("sandbox");
+    expect(r.headers.get("cache-control")).toBe("private, max-age=3600");
+    expect(Buffer.compare(Buffer.from(await r.arrayBuffer()), PNG)).toBe(0);
+    expect(h.leerImagen).toHaveBeenCalledWith("org_a", "img_1");
+  });
+
+  it("076 archivo de otra organización o sin archivo → 404", async () => {
+    h.leerImagen.mockResolvedValue(null);
+    const r = await VER(reqImg("GET", "img_x/archivo"), ctxImg("img_x"));
+    expect(r.status).toBe(404);
+    expect((await r.json()).error.code).toBe("not_found");
+  });
+
+  it("076 archivo sin sesión → 401", async () => {
+    sesion.actor = null;
+    const r = await VER(reqImg("GET", "img_1/archivo"), ctxImg());
+    expect(r.status).toBe(401);
+    expect((await r.json()).error.code).toBe("unauthorized");
+    expect(h.leerImagen).not.toHaveBeenCalled();
   });
 });
