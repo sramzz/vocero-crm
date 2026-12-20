@@ -10,6 +10,8 @@
  *              citas fuera (solicitud y pendientes del supervisor).
  *   modo     — el interruptor «Agendar por doctor»: lo que falta para
  *              encenderlo, el paso de las horas y el servicio por defecto.
+ *   motor    — qué horas ofrece el motor (doctor, consultorio, sede, regla,
+ *              ausencias) y qué se agenda cuando faltan consultorios.
  *
  * Cada fila de la tabla del diseño es UNA llamada a `ok(`; las etiquetas no se
  * cambian sin cambiar la tabla. Se puede repetir: lo que crea lleva nombres
@@ -24,6 +26,7 @@ import {
   CORRIDA,
   DATOS,
   api,
+  asumir,
   cuentaDeEquipo,
   elegir,
   encenderModo,
@@ -31,6 +34,7 @@ import {
   limpiarEstado,
   navegador,
   ok,
+  pacienteNuevo,
   prepararBase,
   prepararCatalogo,
   prepararHorarios,
@@ -40,7 +44,7 @@ import {
 } from "./lib/profesionales-e2e.mjs";
 import { semana, utcDe } from "./lib/profesionales-fechas.mjs";
 
-const SECCIONES = ["catalogo", "horario", "modo"];
+const SECCIONES = ["catalogo", "horario", "modo", "motor"];
 const FECHAS = semana(new Date());
 
 /** Las cuentas que usan las secciones; las crea `main` una sola vez. */
@@ -501,8 +505,256 @@ async function seccionModo() {
 }
 
 // ---------------------------------------------------------------------------
+// motor
+// ---------------------------------------------------------------------------
 
-const SECCION = { catalogo: seccionCatalogo, horario: seccionHorario, modo: seccionModo };
+/** `GET /api/calendar/availability?<q>` como propietario → `{ status, slots }`. */
+async function horas(q) {
+  const r = await api(`/api/calendar/availability?${q}`);
+  return { status: r.status, slots: r.json?.slots ?? [] };
+}
+
+/** `from=D&to=D` de un solo día. */
+const unDia = (dia) => `from=${dia}&to=${dia}`;
+
+/** La franja de un doctor tal como la manda `PUT …/franjas`. */
+const franja = (dia, inicio, fin, sedeId = C.sedes.poblado, servicioIds = null) => ({ dia, inicio, fin, sedeId, servicioIds });
+
+/** Una ausencia de `desde` a `hasta` (instantes ISO); lanza si no se aplica. */
+async function ausentar(clave, desde, hasta) {
+  const r = await api("/api/agenda/ausencias", {
+    method: "POST",
+    body: { profesionalId: C.prof[clave], desdeUtc: desde, hastaUtc: hasta },
+  });
+  if (r.status !== 200 || r.json?.estado !== "aplicado") throw new Error(`no se aplicó la ausencia de ${clave}: ${visto(r)}`);
+}
+
+/** Todo el día (hora de Bogotá) de un doctor. */
+const ausentarElDia = (clave, dia) => ausentar(clave, utcDe(dia, "00:00"), utcDe(dia, "23:59"));
+
+/** Borra las ausencias de los tres doctores: `limpiarEstado()` no las toca (no son citas). */
+async function quitarAusencias() {
+  for (const clave of Object.keys(DATOS.profesionales)) {
+    for (const a of (await franjasDe(C.prof[clave]))?.ausencias ?? []) {
+      await api(`/api/agenda/ausencias/${a.id}`, { method: "DELETE" });
+    }
+  }
+}
+
+/** `POST /api/bookings` como propietario, de un paciente de `pacienteNuevo`. */
+const agendar = (paciente, startUtc, extra = {}) =>
+  api("/api/bookings", {
+    method: "POST",
+    body: { kind: "session", contactId: paciente.contactId, conversationId: paciente.conversationId, startUtc, ...extra },
+  });
+
+/** Lo que la base guardó de una cita: doctor, consultorio y tipo. */
+async function filaDeCita(id) {
+  const [fila] = await sql`SELECT profesional_id, sala_id, servicio_id FROM booking WHERE id = ${id}`;
+  return fila ?? null;
+}
+
+async function seccionMotor() {
+  console.log("== motor ==");
+  await limpiarEstado();
+  await quitarAusencias();
+  await encenderModo();
+  const { LUN, MAR, MIE, JUE, VIE, SAB } = FECHAS;
+  const { srv, prof } = C;
+  // Todas las horas que ve la sección: AO1 las revisa al final.
+  const todas = [];
+  const consultar = async (q) => {
+    const r = await horas(q);
+    todas.push(...r.slots);
+    return r;
+  };
+  const pacientes = [await pacienteNuevo(0), await pacienteNuevo(1)];
+  for (const p of pacientes) {
+    const r = await asumir(p.conversationId);
+    if (r.status >= 400) throw new Error(`no se tomó el hilo de ${p.telefono}: ${visto(r)}`);
+  }
+  const [uno, otro] = pacientes;
+
+  try {
+    // -- Qué horas salen y con quién ----------------------------------------
+    const valoracion = await consultar(`${unDia(LUN)}&servicioId=${srv.valoracion}`);
+    const primera = valoracion.slots[0];
+    ok(
+      "M1 la Valoración del lunes empieza a las 08:00 con la Dra. Ruiz",
+      primera?.time === "08:00" && primera.profesional?.id === prof.ruiz && primera.motivo === "orden",
+      JSON.stringify(primera)
+    );
+
+    const sonrisa = await consultar(`${unDia(LUN)}&servicioId=${srv.sonrisa}`);
+    ok(
+      "M4 la duración sale del servicio",
+      sonrisa.slots.length > 0 && sonrisa.slots.every((h) => Date.parse(h.endUtc) - Date.parse(h.startUtc) === 60 * 60 * 1000),
+      `${sonrisa.slots.length} horas; ${JSON.stringify(sonrisa.slots.slice(0, 2).map((h) => [h.startUtc, h.endUtc]))}`
+    );
+    const de = (hhmm) => sonrisa.slots.find((h) => h.time === hhmm);
+    const deRuiz = ["08:00", "08:30", "09:00", "09:30", "10:00", "10:30", "11:00"];
+    ok(
+      "M2 de 08:00 a 11:00 el Diseño de sonrisa es de la Dra. Ruiz",
+      deRuiz.every((t) => de(t)?.profesional?.id === prof.ruiz),
+      deRuiz.map((t) => `${t}:${de(t)?.profesional?.nombre ?? "—"}`).join(" ")
+    );
+    ok(
+      "M1 a las 11:30 y 12:00 solo puede el Dr. Gómez",
+      de("11:30")?.profesional?.id === prof.gomez && de("12:00")?.profesional?.id === prof.gomez,
+      `11:30:${de("11:30")?.profesional?.nombre ?? "—"} 12:00:${de("12:00")?.profesional?.nombre ?? "—"}`
+    );
+
+    const endodoncia = await consultar(`${unDia(LUN)}&servicioId=${srv.endodoncia}`);
+    ok(
+      "M1 la Endodoncia solo la hace Gómez",
+      endodoncia.slots.length > 0 && endodoncia.slots.every((h) => h.profesional?.id === prof.gomez && h.motivo === "unico"),
+      `${endodoncia.slots.length} horas; ${JSON.stringify([...new Set(endodoncia.slots.map((h) => `${h.profesional?.nombre}/${h.motivo}`))])}`
+    );
+
+    const ortodoncia = await consultar(`from=${LUN}&to=${SAB}&servicioId=${srv.ortodoncia}`);
+    ok(
+      "M1 la Ortodoncia solo sale los sábados",
+      ortodoncia.slots.length > 0 && ortodoncia.slots.every((h) => h.dayIso === SAB),
+      `${ortodoncia.slots.length} horas; días ${JSON.stringify([...new Set(ortodoncia.slots.map((h) => h.dayIso))])}`
+    );
+
+    const radiografia = await consultar(`from=${LUN}&to=${SAB}&servicioId=${srv.radiografia}`);
+    ok(
+      "M1 la Radiografía solo sale en Laureles el martes",
+      radiografia.slots.length > 0 && radiografia.slots.every((h) => h.dayIso === MAR && h.sede?.id === C.sedes.laureles),
+      `${radiografia.slots.length} horas; ${JSON.stringify([...new Set(radiografia.slots.map((h) => `${h.dayIso}/${h.sede?.nombre}`))])}`
+    );
+    ok(
+      "D2 el jueves no hay Radiografía",
+      radiografia.slots.length > 0 && !radiografia.slots.some((h) => h.dayIso === JUE),
+      `${radiografia.slots.length} horas`
+    );
+
+    // -- Los consultorios (M1, M3) -------------------------------------------
+    const a = await agendar(uno, utcDe(LUN, "10:00"), { servicioId: srv.valoracion });
+    const b = await agendar(otro, utcDe(LUN, "10:00"), { servicioId: srv.valoracion });
+    const llenos = await consultar(`${unDia(LUN)}&servicioId=${srv.valoracion}`);
+    ok(
+      "M1 con los dos consultorios ocupados la hora no se ofrece",
+      a.status === 201 && b.status === 201 && llenos.slots.length > 0 && !llenos.slots.some((h) => h.time === "10:00"),
+      `${visto(a)} ${visto(b)} 10:00 sale=${llenos.slots.some((h) => h.time === "10:00")}`
+    );
+    await limpiarEstado();
+
+    const primera10 = await agendar(uno, utcDe(MAR, "10:00"), { servicioId: srv.valoracion });
+    const segunda1030 = await agendar(otro, utcDe(MAR, "10:30"), { servicioId: srv.valoracion });
+    const fila1 = await filaDeCita(primera10.json?.booking?.id);
+    const fila2 = await filaDeCita(segunda1030.json?.booking?.id);
+    ok(
+      "M3 la limpieza ocupa la sala pero no al doctor",
+      primera10.status === 201 && segunda1030.status === 201 &&
+        fila1?.sala_id === C.salas.c1 && fila2?.sala_id === C.salas.c2 &&
+        fila1?.profesional_id === fila2?.profesional_id && fila1?.profesional_id === prof.ruiz,
+      `${visto(primera10)} ${visto(segunda1030)} ${JSON.stringify({ fila1, fila2 })}`
+    );
+    await limpiarEstado();
+
+    // -- El paso y la regla (M4, M2) -----------------------------------------
+    try {
+      const quince = await ajustar({ slotMinutes: 15 });
+      const conPaso = await consultar(`${unDia(MIE)}&servicioId=${srv.valoracion}`);
+      const tiempos = new Set(conPaso.slots.map((h) => h.time));
+      ok(
+        "M4 con paso de 15 las horas van cada 15 min",
+        quince.status === 200 && ["08:00", "08:15", "08:30"].every((t) => tiempos.has(t)),
+        `${visto(quince)} ${[...tiempos].slice(0, 5).join(" ")}`
+      );
+    } finally {
+      const vuelta = await ajustar({ slotMinutes: 30 });
+      if (vuelta.status !== 200) throw new Error(`el paso no volvió a 30: ${visto(vuelta)}`);
+    }
+
+    try {
+      const regla = await ajustar({ reglaProfesional: "menos_citas" });
+      const citaDeRuiz = await agendar(uno, utcDe(MIE, "08:00"), { servicioId: srv.sonrisa, profesionalId: prof.ruiz });
+      const reglaMenos = await consultar(`${unDia(MIE)}&servicioId=${srv.sonrisa}`);
+      const alas10 = reglaMenos.slots.find((h) => h.time === "10:00");
+      ok(
+        "M2 con la regla menos citas gana quien tiene menos ese día",
+        regla.status === 200 && citaDeRuiz.status === 201 &&
+          alas10?.profesional?.id === prof.gomez && alas10.motivo === "menos_citas",
+        `${visto(regla)} ${visto(citaDeRuiz)} 10:00=${JSON.stringify(alas10)}`
+      );
+    } finally {
+      await ajustar({ reglaProfesional: "orden" });
+      await limpiarEstado();
+    }
+
+    // -- El horario del negocio y las ausencias (D4, D3) ----------------------
+    try {
+      const fuera = await api(`/api/agenda/profesionales/${prof.perez}/franjas`, {
+        method: "PUT",
+        body: { franjas: [franja("sat", "07:00", "12:00")] },
+      });
+      const sabado = await consultar(`${unDia(SAB)}&servicioId=${srv.ortodoncia}`);
+      ok(
+        "D4 nunca sale una hora fuera del horario del negocio",
+        es(fuera, 200) && sabado.slots[0]?.time === "08:00",
+        `${visto(fuera)} primera=${sabado.slots[0]?.time ?? "—"}`
+      );
+    } finally {
+      await prepararHorarios();
+    }
+
+    try {
+      await ausentar("ruiz", utcDe(VIE, "08:00"), utcDe(VIE, "12:00"));
+      const viernes = await consultar(`${unDia(VIE)}&servicioId=${srv.valoracion}`);
+      const deRuizAntes = viernes.slots.filter((h) => h.profesional?.id === prof.ruiz && h.time < "12:00");
+      ok(
+        "D3 la ausencia quita esas horas",
+        viernes.slots.length > 0 && deRuizAntes.length === 0,
+        `${viernes.slots.length} horas; de Ruiz antes de 12:00: ${deRuizAntes.map((h) => h.time).join(" ")}`
+      );
+    } finally {
+      await quitarAusencias();
+    }
+
+    // -- Otra sede solo cuando la pedida no tiene horas (O1) ------------------
+    try {
+      for (const dia of [LUN, MAR, MIE, JUE, VIE]) await ausentarElDia("ruiz", dia);
+      for (const dia of [LUN, MIE, VIE]) await ausentarElDia("gomez", dia);
+      const enPoblado = await consultar(`from=${LUN}&to=${VIE}&servicioId=${srv.valoracion}&sedeId=${C.sedes.poblado}`);
+      ok(
+        "O1 sin horas en Poblado se ofrecen las de Laureles",
+        enPoblado.slots.length > 0 && enPoblado.slots.every((h) => h.sede?.id === C.sedes.laureles && h.dayIso === MAR),
+        `${enPoblado.slots.length} horas; ${JSON.stringify([...new Set(enPoblado.slots.map((h) => `${h.dayIso}/${h.sede?.nombre}`))])}`
+      );
+      ok(
+        "O1 cada hora dice su sede",
+        enPoblado.slots.length > 0 && enPoblado.slots.every((h) => h.sede?.nombre === "Laureles"),
+        JSON.stringify([...new Set(enPoblado.slots.map((h) => h.sede))])
+      );
+    } finally {
+      await quitarAusencias();
+    }
+    const conPoblado = await consultar(`${unDia(LUN)}&servicioId=${srv.valoracion}&sedeId=${C.sedes.poblado}`);
+    ok(
+      "O1 con horas en Poblado no se ofrece Laureles",
+      conPoblado.slots.length > 0 && conPoblado.slots.every((h) => h.sede?.id === C.sedes.poblado),
+      `${conPoblado.slots.length} horas; ${JSON.stringify([...new Set(conPoblado.slots.map((h) => h.sede?.nombre))])}`
+    );
+
+    // -- Ninguna hora sin doctor ni sede (AO1) --------------------------------
+    ok(
+      "AO1 ninguna hora sale sin doctor ni sede",
+      todas.length > 0 && todas.every((h) => h.profesional?.id && h.sede?.id),
+      `${todas.length} horas; sin doctor o sede: ${todas.filter((h) => !h.profesional?.id || !h.sede?.id).length}`
+    );
+  } finally {
+    await ajustar({ slotMinutes: 30, reglaProfesional: "orden" });
+    await quitarAusencias();
+    await limpiarEstado();
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+const SECCION = { catalogo: seccionCatalogo, horario: seccionHorario, modo: seccionModo, motor: seccionMotor };
 
 async function main() {
   await guardias({ profesionales: true });
