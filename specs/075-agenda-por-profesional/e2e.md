@@ -262,8 +262,8 @@ En el `finally`: borra `org_otra_…` y sus filas.
 | `R4 sin doctores con horario dice qué falta` | desactiva a los tres con `confirmarConCitas: true`, pide el `GET` y, en el `finally`, los reactiva | `requisitos` incluye «Falta un profesional activo con horario.» (texto neutro, [plan § 4](plan.md)) |
 | `R4 encender sin requisitos responde 422` | con los tres inactivos, `PUT { agendarPorProfesional: true }` | `422 invalid_body` |
 | `M4 el paso baja hasta 5` | `PUT { slotMinutes: 5 }`, después `{ slotMinutes: 4 }`, y vuelta a 30 | `200` y `settings.slotMinutes === 5` las dos veces (un valor fuera de rango se recorta, no se rechaza: `clampInt` de `src/server/agenda/settings.ts`) |
-| `C3 el servicio por defecto no se desactiva` | `PATCH` Valoración `{ activo: false }` | `409 es_predeterminado` |
 | `R4 el modo enciende` | `encenderModo()` y `GET` | `settings.agendarPorProfesional === true` |
+| `C3 el servicio por defecto no se desactiva` | **con el modo ya encendido** (el [contrato § 2.6](contracts/agenda-profesionales.md) solo lo impide entonces): `PATCH` Valoración `{ activo: false }` | `409 es_predeterminado` |
 
 **`motor`** — `limpiarEstado()`, `encenderModo()`. Todo con
 `horas(from=D&to=D&servicioId=…)`.
@@ -309,7 +309,7 @@ con una reserva que luego cancela.
 | Etiqueta | Cómo | Esperado |
 |---|---|---|
 | `M6 una cita de prueba no quita la hora a un paciente real` | por SQL, como `citaDeLaboratorio` de `e2e-recordatorios.mjs`: contacto, conversación y cita `is_test = true` de Ruiz en Consultorio 1, `LUN` 10:00; `horas` Valoración `LUN` | 10:00 sigue, con Ruiz |
-| `AO7 la cita de prueba no cuenta en Citas` | `GET /api/bookings?from=&to=` (rango de `LUN`) | no la trae |
+| `AO7 la cita de prueba no cuenta en Citas` | `GET /api/bookings?from=&to=` (rango de `LUN`) | si la trae, es con `isTest: true` (desde la 015 Citas lista las del Laboratorio con su marca de prueba); nunca como una cita real |
 | `M6 la cita de prueba nunca llega al conector` | conector Google (mock) como en `e2e-calendario.mjs`; `GET /api/bot/availability` y `POST /api/bot/bookings` sobre la conversación `is_test`; `GET /api/dev/google-mock/_state` | ningún evento con su hora |
 
 **`agendar`** — `limpiarEstado()`, `encenderModo()`; un paciente y el operador

@@ -1474,6 +1474,54 @@ cargados por los guiones con `prepararBase()` y compañía
 >   descarta y el valor coincide).
 > - **Números al cerrar el bloque**: 203 archivos y 2.888 pruebas, con la
 >   bandera apagada y con `AGENDA=on PROFESIONALES=on`.
+>
+> **Construido el 20 de diciembre (T30–T33, T70, T71). Lo que deben saber
+> las tareas siguientes (T34, T35, T22d, T72, T73 y las fases 5–7):**
+>
+> - **Archivos nuevos**: `profesionales/reserva.ts` y
+>   `profesionales/habitual.ts`. `service.ts` gana `isExclusionViolation`
+>   (`23P01`), `recursosParaRespuesta` y `profesionalActivo`.
+> - **Con `profesionalId`, el hueco tiene que ser de ese profesional**: no se
+>   cambia de doctor en silencio. Sin él vale cualquier apto a esa hora (lo
+>   que se confirma es la hora que la persona eligió) y el preferido o el
+>   habitual solo desempatan.
+> - **Tras un choque**, las alternativas del operador conservan al
+>   profesional que pidió; las del agente no fijan ninguno. Al mover, las
+>   alternativas excluyen la propia cita y mantienen su duración.
+> - **`rescheduleBooking` va por el motor nuevo solo si** la cita es
+>   `session`, tiene profesional **y el modo está encendido**; si no, por el
+>   camino de hoy (que ahora también acepta `23P01`). El `activo` del
+>   profesional se lee en una consulta aparte, no en la de la cita.
+> - **`fijarHabitualAlAsistir` no hace nada** si el profesional de la cita
+>   está inactivo. `cambiarHabitual` no comprueba que el contacto exista
+>   (lo comprueba quien lo llama: T47).
+> - **Títulos**: un servicio sin nombre de contacto sale solo; los nombres
+>   en blanco se omiten. Los nombres para el título del evento y para
+>   `recursos` se leen con tolerancia: un fallo ahí no rompe una cita ya
+>   creada.
+> - **`BookingListItem` trae las llaves nuevas** (`null`, `0`, `false`)
+>   también con la bandera apagada.
+> - **`GET /api/calendar/availability`**: un `excludeBookingId` que el actor
+>   no puede leer se ignora; el servicio de la cita que se mueve gana al
+>   parámetro `servicioId`. **Hueco abierto, para la T39/T49**: `contactId` y
+>   `conversationId` no pasan por el filtro de lectura del actor, así que
+>   `preferido` puede decir quién es el doctor habitual de un paciente que
+>   el actor no ve.
+> - **Dos filas de e2e.md contradecían lo construido y se corrigieron**:
+>   `C3 el servicio por defecto no se desactiva` solo vale con el modo
+>   encendido (contrato § 2.6) y va después de `R4 el modo enciende`;
+>   `AO7 la cita de prueba no cuenta en Citas` acepta que Citas la traiga
+>   con `isTest: true` (así es desde la 015), nunca como cita real.
+> - **Los guiones**: `modo` empieza apagando el interruptor; `quitarAusencias`
+>   vive en el guion, no en la biblioteca; `carrera` cancela a la ganadora de
+>   cada ronda para reutilizar las horas. Al terminar `modo`, `motor`,
+>   `carrera` y `laboratorio` el modo queda **encendido**.
+> - **Primera corrida del motor contra Postgres real**: la consulta de
+>   `pg_constraint` y la ventana con `make_interval` funcionan. `modo` 6/6,
+>   `motor` 18/18, `carrera` 5/5, `laboratorio` 3/3; el guion entero 73/73,
+>   dos veces sobre una base nueva; regresión con la bandera encendida y el
+>   interruptor apagado: 75/75, 98/98, 438/438, bajas en verde y 298/298.
+>   206 archivos y 3.001 pruebas, con la bandera apagada y encendida.
 
 - [x] **T23** [P] [M1, M4] · Motor: aptos, ventanas, inicios y libre. *Necesita: T02*
   - **Entrega** · archivos: `src/server/agenda/profesionales/motor.ts`, `tests/unit/profesionales-motor-base.test.ts` · commit `feat(075): motor, aptos, ventanas, inicios y libre`
@@ -1699,10 +1747,10 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: todas las llamadas existentes a `replaceOffers`
     compilan sin cambios.
 
-- [ ] **T30** [M1, M5, M6, A1] · Reservar con recursos. *Necesita: T28, T29, T21*
+- [x] **T30** [M1, M5, M6, A1] · Reservar con recursos. *Necesita: T28, T29, T21*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T30a** · paso 1 · `src/server/agenda/profesionales/reserva.ts`, `tests/unit/profesionales-reserva.test.ts` · prueba: `resolverRecursos`: los casos de la Prueba que no tocan `service.ts`, y un `profesionalId` que no hace el servicio → `invalid` · commit `feat(075): resolver los recursos de una cita`
-    - [ ] **T30b** · pasos 2–4 · `src/server/agenda/service.ts`, `tests/unit/profesionales-reserva.test.ts` · prueba: modo apagado = hoy; operador; agente con oferta; `23P01` → `slot_taken` con `slots`; servicio de recepción → `invalid`. `agenda-sede.test.ts`, `booking-race.test.ts` y `agenda-*.test.ts` siguen verdes sin tocarlos · commit `feat(075): reservar con profesional, sala y servicio`
+    - [x] **T30a** · paso 1 · `src/server/agenda/profesionales/reserva.ts`, `tests/unit/profesionales-reserva.test.ts` · prueba: `resolverRecursos`: los casos de la Prueba que no tocan `service.ts`, y un `profesionalId` que no hace el servicio → `invalid` · commit `feat(075): resolver los recursos de una cita`
+    - [x] **T30b** · pasos 2–4 · `src/server/agenda/service.ts`, `tests/unit/profesionales-reserva.test.ts` · prueba: modo apagado = hoy; operador; agente con oferta; `23P01` → `slot_taken` con `slots`; servicio de recepción → `invalid`. `agenda-sede.test.ts`, `booking-race.test.ts` y `agenda-*.test.ts` siguen verdes sin tocarlos · commit `feat(075): reservar con profesional, sala y servicio`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 M5 una violación 23P01 es slot_taken con alternativas` (T30b, `tests/unit/profesionales-reserva.test.ts`); `075 A1 la cita del operador lleva profesional, sala, servicio y duración` (T30b, `tests/unit/profesionales-reserva.test.ts`); `075 A2 el agente no agenda un servicio de recepción` (T30b, `tests/unit/profesionales-reserva.test.ts`); `075 M1 pedir un profesional que no hace el servicio es invalid` (T30a, `tests/unit/profesionales-reserva.test.ts`).
   - **Qué hacer**
     1. `src/server/agenda/profesionales/reserva.ts`: el tipo `RecursosDeCita`
@@ -1757,10 +1805,10 @@ cargados por los guiones con `prepararBase()` y compañía
     pasan sin cambiar sus aserciones (si alguno falla por un `vi.mock` al
     que le falta un módulo nuevo, añade solo ese `vi.mock`).
 
-- [ ] **T31** [A3, A5] · Mover, asistencia y profesional habitual. *Necesita: T30*
+- [x] **T31** [A3, A5] · Mover, asistencia y profesional habitual. *Necesita: T30*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T31a** · paso 1 · `src/server/agenda/profesionales/habitual.ts`, `tests/unit/profesionales-mover.test.ts` · prueba: `fijarHabitualAlAsistir` con `realizada` sí y con `no_show` no · commit `feat(075): profesional habitual`
-    - [ ] **T31b** · paso 2 · `src/server/agenda/service.ts`, `tests/unit/profesionales-mover.test.ts` · prueba: mover con `excludeBookingId` y su duración; conserva profesional; inactivo → `profesionalId: null`; sin profesional → camino de hoy · commit `feat(075): mover una cita conserva su profesional`
+    - [x] **T31a** · paso 1 · `src/server/agenda/profesionales/habitual.ts`, `tests/unit/profesionales-mover.test.ts` · prueba: `fijarHabitualAlAsistir` con `realizada` sí y con `no_show` no · commit `feat(075): profesional habitual`
+    - [x] **T31b** · paso 2 · `src/server/agenda/service.ts`, `tests/unit/profesionales-mover.test.ts` · prueba: mover con `excludeBookingId` y su duración; conserva profesional; inactivo → `profesionalId: null`; sin profesional → camino de hoy · commit `feat(075): mover una cita conserva su profesional`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 A3 mover conserva el profesional` (T31b, `tests/unit/profesionales-mover.test.ts`); `075 A5 marcar realizada fija el habitual` (T31a, `tests/unit/profesionales-mover.test.ts`).
   - **Qué hacer**
     1. `src/server/agenda/profesionales/habitual.ts`: `fijarHabitualAlAsistir`
@@ -1793,10 +1841,10 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: un fallo de `fijarHabitualAlAsistir` no cambia la
     respuesta de `markBookingStatus`.
 
-- [ ] **T32** [V3] · Título y lectura de la cita. *Necesita: T04*
+- [x] **T32** [V3] · Título y lectura de la cita. *Necesita: T04*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T32a** · paso 1 · `src/server/agenda/titulo.ts`, `tests/unit/agenda-titulo.test.ts` · prueba: los tres casos de la Prueba · commit `feat(075): el título de la cita lleva profesional y sala`
-    - [ ] **T32b** · pasos 2 y 3 · `src/server/agenda/queries.ts`, `tests/unit/agenda-titulo.test.ts` · prueba: `toListItem` devuelve `profesional`, `sala`, `servicio`, `limpiezaMinutos` (prueba con una fila simulada) · commit `feat(075): la cita se lee con profesional, sala y servicio`
+    - [x] **T32a** · paso 1 · `src/server/agenda/titulo.ts`, `tests/unit/agenda-titulo.test.ts` · prueba: los tres casos de la Prueba · commit `feat(075): el título de la cita lleva profesional y sala`
+    - [x] **T32b** · pasos 2 y 3 · `src/server/agenda/queries.ts`, `tests/unit/agenda-titulo.test.ts` · prueba: `toListItem` devuelve `profesional`, `sala`, `servicio`, `limpiezaMinutos` (prueba con una fila simulada) · commit `feat(075): la cita se lee con profesional, sala y servicio`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 V3 el título lleva servicio, profesional y sala` (T32a, `tests/unit/agenda-titulo.test.ts`).
   - **Qué hacer**
     1. `src/server/agenda/titulo.ts`: las reglas de
@@ -1822,10 +1870,10 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: una cita de antes (sin profesional) se lee igual que
     antes, con los tres campos en `null`.
 
-- [ ] **T33** [A1] · API interna: horas y agendar. *Necesita: T30, T32*
+- [x] **T33** [A1] · API interna: horas y agendar. *Necesita: T30, T32*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T33a** · paso 1 · `src/app/api/calendar/availability/route.ts`, `tests/unit/profesionales-api-interna.test.ts` · prueba: modo apagado = hoy + `modoProfesional: false`; encendido, cada hora con `profesional` · commit `feat(075): horas por profesional en la API interna`
-    - [ ] **T33b** · pasos 2 y 3 · `src/app/api/bookings/route.ts`, `src/server/agenda/http.ts`, `tests/unit/agenda-contract.test.ts` · prueba: `POST` pasa `servicioId` y `profesionalId`; `bookingPayload` sin `recursos` = llaves de hoy (el caso de `profesionales-api-interna.test.ts` también) · commit `feat(075): agendar con servicio y profesional desde la API interna`
+    - [x] **T33a** · paso 1 · `src/app/api/calendar/availability/route.ts`, `tests/unit/profesionales-api-interna.test.ts` · prueba: modo apagado = hoy + `modoProfesional: false`; encendido, cada hora con `profesional` · commit `feat(075): horas por profesional en la API interna`
+    - [x] **T33b** · pasos 2 y 3 · `src/app/api/bookings/route.ts`, `src/server/agenda/http.ts`, `tests/unit/agenda-contract.test.ts` · prueba: `POST` pasa `servicioId` y `profesionalId`; `bookingPayload` sin `recursos` = llaves de hoy (el caso de `profesionales-api-interna.test.ts` también) · commit `feat(075): agendar con servicio y profesional desde la API interna`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 R3 sin recursos el cuerpo de la cita es el de hoy` (T33b, `tests/unit/agenda-contract.test.ts`).
   - **Qué hacer**
     1. `src/app/api/calendar/availability/route.ts`
@@ -1936,17 +1984,17 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: la cita creada aparece en el hilo con su título nuevo
     y el diálogo de mover de Citas sigue funcionando.
 
-- [ ] **T70** · Guion `e2e-profesionales.mjs`: secciones `modo` y `motor`. *Necesita: T68, T26, T33*
+- [x] **T70** · Guion `e2e-profesionales.mjs`: secciones `modo` y `motor`. *Necesita: T68, T26, T33*
   - **Entrega**, en 2 commits:
-    - [ ] **T70a** · `modo` · `scripts/e2e-profesionales.mjs` · commit `test(075): guion E2E del interruptor del modo`
-    - [ ] **T70b** · `motor` · `scripts/e2e-profesionales.mjs` · commit `test(075): guion E2E del motor`
+    - [x] **T70a** · `modo` · `scripts/e2e-profesionales.mjs` · commit `test(075): guion E2E del interruptor del modo`
+    - [x] **T70b** · `motor` · `scripts/e2e-profesionales.mjs` · commit `test(075): guion E2E del motor`
   - **Qué hacer**: las secciones `modo` (6 filas) y `motor` (18 filas) de
     [e2e.md § 4.2](e2e.md#42-scriptse2e-profesionalesmjs--catálogo-horario-modo-motor).
     Las fechas, siempre de `semana()`. Lo que la sección cambia en los
     ajustes (paso, regla) vuelve a su valor en un `finally`.
   - **Prueba**: `node --check` y `pnpm lint`; lo corre Q05.
 
-- [ ] **T71** · Guion `e2e-profesionales.mjs`: secciones `carrera` y `laboratorio`. *Necesita: T70, T30*
+- [x] **T71** · Guion `e2e-profesionales.mjs`: secciones `carrera` y `laboratorio`. *Necesita: T70, T30*
   - **Entrega** · archivos: `scripts/e2e-profesionales.mjs` · commit `test(075): guion E2E de la carrera y el Laboratorio`
   - **Qué hacer**: las secciones `carrera` (5 filas) y `laboratorio` (3 filas).
     Antes de la primera carrera, **calienta** `POST /api/bookings` (regla 4).
@@ -2138,6 +2186,14 @@ cargados por los guiones con `prepararBase()` y compañía
 ## Fase 6 · Permisos de cita y avisos, en el servidor [A4, A6, S6, S7]
 
 - [ ] **T39** [A6, V1] · Quién lee y quién gestiona cada cita. *Necesita: T06, T32*
+  - **Añadido tras construir la T33a (20 de diciembre)**: en
+    `GET /api/calendar/availability`, con el modo encendido, `contactId` y
+    `conversationId` deben pasar por el mismo filtro de lectura del actor
+    antes de llegar a `huecosProfesional`; uno que el actor no puede ver se
+    ignora (como ya se hace con `excludeBookingId`), para que `preferido`
+    no revele el doctor habitual de un paciente ajeno. Con prueba en
+    `tests/unit/profesionales-api-interna.test.ts`:
+    `075 A6 las horas no revelan el habitual de un paciente que no veo`.
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
     - [ ] **T39a** · pasos 1 y 2 · `src/server/agenda/acceso.ts`, `src/server/agenda/queries.ts`, `tests/unit/profesionales-lectura.test.ts` · prueba: filtros de propietario, operador, supervisor y profesional; `puedoGestionar` · commit `feat(075): quién lee y quién gestiona cada cita`
     - [ ] **T39b** · pasos 3 y 4 · `src/server/events/visibilidad.ts`, `tests/unit/profesionales-lectura.test.ts` · prueba: `booking.updated` visible para el profesional de la cita y no para otro. `agenda-permisos-api.test.ts` sin cambios · commit `feat(075): eventos de cita por sede y por profesional`
