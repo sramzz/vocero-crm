@@ -16,7 +16,7 @@
  * Requiere: app local viva con WA_MOCK_ENABLED=true, META_GRAPH_BASE_URL → wa-mock, BOT_API_KEY,
  * MEDIA_DIR y una BD local migrada. Se puede repetir sobre la misma base.
  */
-import { existsSync, readFileSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { request } from "playwright";
 import postgres from "postgres";
@@ -200,6 +200,8 @@ const nombreDe = (clave) => `${clave[0].toUpperCase()}${clave.slice(1)} 076 ${RU
 /** Lo que el guion cambia fuera de lo suyo (el canal de Fede, `is_test` de Eva): el `finally` lo deshace si algo lanza. */
 let fedeCambiada = null;
 let evaCambiada = null;
+/** Los archivos que el guion escribió a mano en `MEDIA_DIR` (sección 6): el `finally` los quita. */
+const archivosAjenos = [];
 
 try {
   console.log("== 076: el banco de imágenes por API ==");
@@ -950,6 +952,22 @@ try {
   await sql`INSERT INTO imagen_banco (id, organization_id, album_id, mime_type, file_size, orden)
             VALUES (${imgAjena}, ${orgAjena}, ${albAjeno}, 'image/png', 70, 0)`;
 
+  // La imagen ajena tiene archivo de verdad. Sin él, leerla daría 404 con o sin el alcance de la organización.
+  // Está en la carpeta de la ajena y también en la de la organización de la sesión: allí es donde
+  // `readMediaFile(<organización de la sesión>, id)` lo buscaría si la lectura de la fila no filtrara
+  // por organización; con el alcance, ni se llega a buscarlo.
+  for (const carpeta of [path.resolve(process.env.MEDIA_DIR ?? "./.dev-media", orgAjena), path.dirname(rutaArchivo(imgAjena))]) {
+    mkdirSync(carpeta, { recursive: true });
+    const archivoAjeno = path.join(carpeta, imgAjena);
+    writeFileSync(archivoAjeno, PNG);
+    archivosAjenos.push(archivoAjeno);
+  }
+  ok(
+    "R5.1 la imagen ajena tiene su archivo en el disco: su 404 es por la organización, no por faltar el archivo",
+    archivosAjenos.length === 2 && archivosAjenos.every((f) => existsSync(f)),
+    archivosAjenos.join(", "),
+  );
+
   ok("R5.1 la lista no trae lo de otra organización", !(await albumes()).some((a) => a.id === albAjeno));
   const aPatch = await api(`/api/agent/imagenes/albumes/${albAjeno}`, { method: "PATCH", body: { nombre: "Mío" } });
   const aDelete = await borrarAlbum(albAjeno);
@@ -984,6 +1002,18 @@ try {
   await colgar([]).catch(() => {});
   if (fedeCambiada) await sql`UPDATE conversation SET channel = 'whatsapp' WHERE id = ${fedeCambiada}`.catch(() => {});
   if (evaCambiada) await sql`UPDATE conversation SET is_test = false WHERE id = ${evaCambiada}`.catch(() => {});
+  for (const archivo of archivosAjenos) {
+    try {
+      unlinkSync(archivo);
+    } catch {
+      /* ya no estaba */
+    }
+  }
+  try {
+    rmdirSync(path.resolve(process.env.MEDIA_DIR ?? "./.dev-media", `org_e2e076_${RUN}`));
+  } catch {
+    /* no existe o no está vacía */
+  }
   await sql`DELETE FROM organization WHERE id LIKE 'org_e2e076_%'`.catch(() => {});
   await sql.end().catch(() => {});
   await req.dispose().catch(() => {});

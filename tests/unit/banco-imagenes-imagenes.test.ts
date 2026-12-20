@@ -10,6 +10,8 @@ const h = vi.hoisted(() => ({
   /** La próxima escritura de ese tipo lanza este error (una sola vez). */
   fallaEscritura: null as null | { op: "insert" | "update" | "delete"; error: unknown },
   transacciones: 0,
+  /** La condición (`where`) de cada `select`, tal como la recibió la base. */
+  condiciones: [] as unknown[],
 }));
 
 vi.mock("@/lib/db", async (importOriginal) => {
@@ -41,10 +43,12 @@ vi.mock("@/lib/db", async (importOriginal) => {
   const db = {
     select: (_campos?: unknown) => {
       const filas = h.lecturas.shift() ?? [];
-      return cadena(async () => {
+      const c = cadena(async () => {
         if (filas instanceof Error) throw filas;
         return filas;
       });
+      c.where = (condicion: unknown) => (h.condiciones.push(condicion), c);
+      return c;
     },
     insert: (t: unknown) => escritura("insert", t),
     update: (t: unknown) => escritura("update", t),
@@ -57,6 +61,8 @@ vi.mock("@/lib/db", async (importOriginal) => {
   return { ...original, getDb: () => db };
 });
 
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
 import { schema } from "@/lib/db";
 
 const h2 = vi.hoisted(() => ({
@@ -98,6 +104,7 @@ beforeEach(() => {
   h.devueltas = [];
   h.fallaEscritura = null;
   h.transacciones = 0;
+  h.condiciones = [];
   h2.llamadas = [];
   for (const nombre of ["saveMediaFile", "readMediaFile", "deleteMediaFile"] as const) {
     h2[nombre].mockReset();
@@ -201,6 +208,18 @@ describe("banco de imágenes: subir, leer y borrar", () => {
     h2.readMediaFile.mockResolvedValue(PNG);
     expect(await leerImagen("org_1", "img_1")).toEqual({ data: PNG, mimeType: "image/png" });
     expect(h2.readMediaFile).toHaveBeenCalledWith("org_1", "img_1");
+  });
+
+  it("076 leerImagen: la lectura de la fila lleva la organización en su condición", async () => {
+    h.lecturas = [[{ mimeType: "image/png" }]];
+    h2.readMediaFile.mockResolvedValue(PNG);
+    await leerImagen("org_1", "img_1");
+    expect(h.condiciones).toHaveLength(1);
+    // La condición tal como la mandaría Postgres: sin la organización, otra podría leer esta imagen.
+    const { sql, params } = new PgDialect().sqlToQuery(h.condiciones[0] as SQL);
+    expect(sql).toContain('"imagen_banco"."organization_id" = $');
+    expect(sql).toContain('"imagen_banco"."id" = $');
+    expect(params).toEqual(["org_1", "img_1"]);
   });
 
   it("076 leerImagen: sin fila → null, sin leer el disco", async () => {
