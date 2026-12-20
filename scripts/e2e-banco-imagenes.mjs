@@ -800,6 +800,14 @@ try {
       (await imagenesA(tel(P.carla))).length === 0,
     `asumir=${tomada.status} status=${rCarla.status} ${JSON.stringify(rCarla.json)}`,
   );
+  // La guarda va antes de buscar el álbum: con el hilo tomado, un álbum que no existe también es `ai_paused`.
+  // (Sin la guarda en el envío, `escribirEnHilo` pondría el mismo código, pero más tarde: antes saldría el 404.)
+  const rCarlaSinAlbum = await enviarImagenes(carla.id, `alb_e2e076_no_existe_${RUN}`, 1);
+  ok(
+    "E6.1 con el chat tomado, un álbum que no existe → 409 ai_paused (la guarda va antes de buscar el álbum)",
+    rCarlaSinAlbum.status === 409 && rCarlaSinAlbum.json?.error?.code === "ai_paused",
+    `status=${rCarlaSinAlbum.status} ${JSON.stringify(rCarlaSinAlbum.json)}`,
+  );
   // Con el hilo tomado, el operador adjunta a mano. Es multipart: `api` fija `content-type: application/json`.
   const resMano = await req.fetch(`${BASE}/api/conversations/${carla.id}/messages/media`, {
     method: "POST",
@@ -878,6 +886,34 @@ try {
   ok(
     "E6.4 nada sale a WhatsApp",
     (await imagenesA(tel(P.eva))).length === 0 && (await subidas()).length === subidasAntes,
+  );
+
+  // Una conversación de prueba con la IA en pausa tampoco recibe nada. El Laboratorio no pasa por
+  // `escribirEnHilo`, así que solo la guarda del envío lo impide (si no, saldrían las líneas de texto, 200).
+  // «Tomar» (`asumir`) no existe para una conversación de prueba (404): la pausa se pone como la pone el
+  // Laboratorio, con el traspaso del cerebro (`/api/bot/handoff`, aiEnabled=false y handoff_at).
+  const cuentaEva = async () =>
+    (await sql`SELECT count(*)::int AS n FROM message WHERE conversation_id = ${eva.id} AND direction = 'out'`)[0].n;
+  const lineasAntesEva = await cuentaEva();
+  let pausaEva;
+  let rEvaPausada;
+  evaCambiada = eva.id;
+  try {
+    await sql`UPDATE conversation SET is_test = true WHERE id = ${eva.id}`;
+    pausaEva = await bot("/api/bot/handoff", { conversationId: eva.id, reason: "cliente" });
+    rEvaPausada = await enviarImagenes(eva.id, albA.id, 1);
+  } finally {
+    await sql`UPDATE conversation SET is_test = false, ai_enabled = true, handoff_at = NULL, handoff_reason = NULL WHERE id = ${eva.id}`;
+    evaCambiada = null;
+  }
+  const lineasDespuesEva = await cuentaEva();
+  ok(
+    "E6.1 una conversación de prueba con la IA en pausa → 409 ai_paused y no queda ninguna línea",
+    pausaEva?.status === 200 &&
+      rEvaPausada?.status === 409 &&
+      rEvaPausada.json?.error?.code === "ai_paused" &&
+      lineasDespuesEva === lineasAntesEva,
+    `handoff=${pausaEva?.status} status=${rEvaPausada?.status} ${JSON.stringify(rEvaPausada?.json)} líneas ${lineasAntesEva}→${lineasDespuesEva}`,
   );
 
   // ------------------------------------------------------------------------------------------
@@ -1001,7 +1037,7 @@ try {
 } finally {
   await colgar([]).catch(() => {});
   if (fedeCambiada) await sql`UPDATE conversation SET channel = 'whatsapp' WHERE id = ${fedeCambiada}`.catch(() => {});
-  if (evaCambiada) await sql`UPDATE conversation SET is_test = false WHERE id = ${evaCambiada}`.catch(() => {});
+  if (evaCambiada) await sql`UPDATE conversation SET is_test = false, ai_enabled = true, handoff_at = NULL, handoff_reason = NULL WHERE id = ${evaCambiada}`.catch(() => {});
   for (const archivo of archivosAjenos) {
     try {
       unlinkSync(archivo);
