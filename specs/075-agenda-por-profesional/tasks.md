@@ -2385,6 +2385,48 @@ cargados por los guiones con `prepararBase()` y compañía
 >   89/89 y `e2e-profesionales-cerebro` 28/28, dos veces cada uno;
 >   regresión igual que la línea base salvo `recordatorios` (437/438, por
 >   lo de arriba).
+>
+> **Construido el 20 de diciembre (T42, T43, T75, T76) y Q07 cerrada. Lo
+> que deben saber las fases 7–10:**
+>
+> - **Qué depende de qué**: los permisos nuevos del `PATCH` de la cita (el
+>   supervisor gestiona las de sus sedes, el profesional marca el resultado
+>   de la suya) dependen de la **bandera**; `aviso`, `pendienteId` y el
+>   pendiente, del **modo**. `avisos.cambio_profesional` en el detalle de la
+>   cita y el cuarto bloque de plantilla en Ajustes aparecen solo con el
+>   **modo** encendido (los dos se construyeron primero con la bandera y los
+>   cazó `e2e-recordatorios`). Con la bandera encendida y el modo apagado,
+>   `GET /api/calendar/recordatorios` trae `plantillaCambioProfesionalId` y
+>   `variablesCambioProfesional` (llaves aditivas, ninguna pantalla cambia).
+> - **Arreglo del orquestador (`7c4dcd8`)**: con la bandera **apagada**,
+>   `filtroCitasDelActor` devuelve el filtro de hoy sin consultar nada,
+>   `sedesGestionables(actor)` (nueva, en `src/server/agenda/acceso.ts`; la
+>   usan las tres lecturas de citas) devuelve `[]` y `puedoGestionar` es
+>   `false` para todos. Antes, un supervisor leía las citas de sus sedes
+>   aunque la instancia no tuviera la feature (el rol tiene
+>   `agenda.operar: "sedes"` siempre).
+> - **`PATCH /api/bookings/{id}`**: reasignar una cita sin profesional es
+>   422 `invalid_body`; reasignar a quien no hace el tipo de cita es
+>   `slot_taken`; una cita `is_test` con `aviso: "crm"` responde
+>   `omitido: cita_de_prueba` y nunca crea pendiente. `MODOS_DE_AVISO` vive
+>   en `src/server/recordatorios/tipos.ts`.
+> - **Guion nuevo `scripts/e2e-profesionales-gestion.mjs`**: `permisos` 21
+>   filas y `avisos` 11 (más 3 `SKIP`: dos esperan la T54 y una la T44a).
+>   Las secciones `solicitud`, `pendientes` y `baja` aún no existen (T82,
+>   T83). La carrera de reasignaciones usa un cuarto doctor temporal que se
+>   da de baja en el `finally`. `booking.updated` se comprueba leyendo
+>   `/api/events` de verdad.
+> - **Primera corrida de T39–T41 contra Postgres y el mock de WhatsApp**:
+>   sin fallos de producto.
+> - **Sin cubrir todavía**: que una cita `is_test` no avise al **reasignar**
+>   (solo se probó al cancelar).
+> - **Q07, corrida del orquestador sobre bases nuevas**: 214 archivos y
+>   3.374 pruebas con la bandera apagada y encendida; las 7 unitarias de la
+>   Q, 291 pruebas; `pnpm build` en 0; `e2e-profesionales-gestion`
+>   (`permisos,avisos`) 32/32 dos veces; pantallas
+>   (`ajustes,horario,agendar`) 36/36 dos veces; `e2e-profesionales` 89/89 y
+>   `e2e-profesionales-cerebro` 28/28, dos veces cada uno; ningún 500 en el
+>   registro; regresión igual que la línea base (recordatorios 438/438).
 
 - [x] **T39** [A6, V1] · Quién lee y quién gestiona cada cita. *Necesita: T06, T32*
   - **Añadido tras construir la T33a (20 de diciembre)**: en
@@ -2527,10 +2569,10 @@ cargados por los guiones con `prepararBase()` y compañía
     destino que no está en las opciones → `slot_taken`.
   - **Hecho cuando**: reasignar nunca cambia `scheduled_at`.
 
-- [ ] **T42** [A4, A6, S5, S7] · `PATCH /api/bookings/{id}`: permiso, reasignar y aviso. *Necesita: T20, T31, T40, T41*
+- [x] **T42** [A4, A6, S5, S7] · `PATCH /api/bookings/{id}`: permiso, reasignar y aviso. *Necesita: T20, T31, T40, T41*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T42a** · pasos 1 y 2 (permiso y `reassign`) · `src/app/api/bookings/[id]/route.ts`, `tests/unit/profesionales-patch-cita.test.ts` · prueba: supervisor cancela en Poblado (200) y no en Laureles (403); operador sin chat → 403 con el texto de hoy; `reassign` solo de sala no avisa; el profesional marca `status` y no `cancel` · commit `feat(075): el supervisor opera las citas de sus sedes y reasigna`
-    - [ ] **T42b** · pasos 3–5 (aviso) · `src/app/api/bookings/[id]/route.ts`, `src/server/recordatorios/tipos.ts`, `tests/unit/profesionales-patch-cita.test.ts` · prueba: `notificar: true` sigue; `aviso: "recepcion"` crea pendiente sin enviar; `aviso: "crm"` con `omitido` crea pendiente. `agenda-permisos-api.test.ts` sin cambiar aserciones · commit `feat(075): cómo se avisa al mover, cancelar o reasignar`
+    - [x] **T42a** · pasos 1 y 2 (permiso y `reassign`) · `src/app/api/bookings/[id]/route.ts`, `tests/unit/profesionales-patch-cita.test.ts` · prueba: supervisor cancela en Poblado (200) y no en Laureles (403); operador sin chat → 403 con el texto de hoy; `reassign` solo de sala no avisa; el profesional marca `status` y no `cancel` · commit `feat(075): el supervisor opera las citas de sus sedes y reasigna`
+    - [x] **T42b** · pasos 3–5 (aviso) · `src/app/api/bookings/[id]/route.ts`, `src/server/recordatorios/tipos.ts`, `tests/unit/profesionales-patch-cita.test.ts` · prueba: `notificar: true` sigue; `aviso: "recepcion"` crea pendiente sin enviar; `aviso: "crm"` con `omitido` crea pendiente. `agenda-permisos-api.test.ts` sin cambiar aserciones · commit `feat(075): cómo se avisa al mover, cancelar o reasignar`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 A6 el supervisor cancela sin el chat en su sede` (T42a, `tests/unit/profesionales-patch-cita.test.ts`); `075 S7 aviso crm omitido crea pendiente` (T42b, `tests/unit/profesionales-patch-cita.test.ts`); `075 R8 un aviso que falla no deshace el cambio` (T42b, `tests/unit/profesionales-patch-cita.test.ts`).
   - **Qué hacer**, en `src/app/api/bookings/[id]/route.ts`
     ([contrato § 3.3](contracts/agenda-profesionales.md#33-patch-apibookingsid)):
@@ -2583,7 +2625,7 @@ cargados por los guiones con `prepararBase()` y compañía
     aserciones.
   - **Hecho cuando**: el propietario conserva lo que podía hacer antes.
 
-- [ ] **T43** [S6, S7] · Ajustes → recordatorios: cuarta plantilla y avisos automáticos. *Necesita: T40, T26, T14*
+- [x] **T43** [S6, S7] · Ajustes → recordatorios: cuarta plantilla y avisos automáticos. *Necesita: T40, T26, T14*
   - **Entrega** · archivos: `src/components/settings/recordatorios-card.tsx` · commit `feat(075): Ajustes → recordatorios con el aviso de cambio de profesional`
   - **Qué hacer**
     1. `src/components/settings/recordatorios-card.tsx` y
@@ -2601,7 +2643,7 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: la plantilla sugerida se puede crear desde el botón
     que ya existe para las otras.
 
-- [ ] **T75** · Guion `e2e-profesionales-gestion.mjs`: sección `permisos`. *Necesita: T65, T39, T41, T42*
+- [x] **T75** · Guion `e2e-profesionales-gestion.mjs`: sección `permisos`. *Necesita: T65, T39, T41, T42*
   - **Entrega** · archivos: `scripts/e2e-profesionales-gestion.mjs`, `package.json` · commit `test(075): guion E2E de permisos de cita`
   - **Qué hacer**: esqueleto con las secciones de [e2e.md § 4.4](e2e.md#44-scriptse2e-profesionales-gestionmjs--permisos-avisos-solicitudes)
     y la sección `permisos` (10 filas; la de «bandera apagada» la hace la
@@ -2609,17 +2651,17 @@ cargados por los guiones con `prepararBase()` y compañía
     `"test:e2e:profesionales-gestion": "node --env-file=.env scripts/e2e-profesionales-gestion.mjs"`.
   - **Prueba**: `node --check` y `pnpm lint`; lo corre Q07.
 
-- [ ] **T76** · Guion de gestión: sección `avisos`; y el bloque de la cuarta plantilla en pantalla. *Necesita: T75, T40, T43*
+- [x] **T76** · Guion de gestión: sección `avisos`; y el bloque de la cuarta plantilla en pantalla. *Necesita: T75, T40, T43*
   - **Entrega**, en 2 commits:
-    - [ ] **T76a** · `avisos` · `scripts/e2e-profesionales-gestion.mjs` · commit `test(075): guion E2E de los avisos de cambio`
-    - [ ] **T76b** · fila `S6` de `ajustes` · `scripts/e2e-profesionales-pantallas.mjs` · commit `test(075): la cuarta plantilla se ve en Ajustes`
+    - [x] **T76a** · `avisos` · `scripts/e2e-profesionales-gestion.mjs` · commit `test(075): guion E2E de los avisos de cambio`
+    - [x] **T76b** · fila `S6` de `ajustes` · `scripts/e2e-profesionales-pantallas.mjs` · commit `test(075): la cuarta plantilla se ve en Ajustes`
   - **Qué hacer**: la sección `avisos` (10 filas). Las plantillas llevan el
     sufijo de la corrida y se aprueban con `aprobar()` (un `reason` nuevo
     cada vez). El recordatorio se dispara con `POST /api/dev/recordatorios/barrer`
     con la forma de `barrer` de `scripts/e2e-recordatorios.mjs`.
   - **Prueba**: `node --check` y `pnpm lint`; lo corre Q07.
 
-- [ ] **Q07** · Permisos y avisos por API. *Necesita: T39–T43, T75, T76*
+- [x] **Q07** · Permisos y avisos por API. *Necesita: T39–T43, T75, T76*
   1. `sh scratch/commits-075.sh T39 T40 T41 T42 T43 T75 T76` → nada.
   2. `pnpm typecheck && pnpm lint && pnpm test; echo "exit=$?"` → `exit=0`.
   3. `pnpm test tests/unit/profesionales-lectura.test.ts tests/unit/recordatorios-variables.test.ts tests/unit/recordatorios-formulario.test.ts tests/unit/recordatorios-avisos.test.ts tests/unit/profesionales-reasignar.test.ts tests/unit/profesionales-patch-cita.test.ts tests/unit/agenda-permisos-api.test.ts`
