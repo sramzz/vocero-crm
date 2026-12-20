@@ -7,6 +7,8 @@ archivos, como el del sistema al arrastrar desde el escritorio.
 
 ## Guion
 
+0. La persona operadora toma el hilo («Tomar») antes de operarlo; sin eso, el
+   envío de la imagen soltada sería 403.
 1. Arrastrar un archivo sobre el chat. **Esperado:** «Suelta la imagen para
    adjuntarla». Pasar por una burbuja no lo quita; salir del área sí.
    Arrastrar texto no lo enseña.
