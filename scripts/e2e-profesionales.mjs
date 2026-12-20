@@ -8,6 +8,8 @@
  *              vocabulario, permisos y baja con citas.
  *   horario  — franjas de cada doctor, ausencias, y los cambios que dejan
  *              citas fuera (solicitud y pendientes del supervisor).
+ *   modo     — el interruptor «Agendar por doctor»: lo que falta para
+ *              encenderlo, el paso de las horas y el servicio por defecto.
  *
  * Cada fila de la tabla del diseño es UNA llamada a `ok(`; las etiquetas no se
  * cambian sin cambiar la tabla. Se puede repetir: lo que crea lleva nombres
@@ -24,6 +26,7 @@ import {
   api,
   cuentaDeEquipo,
   elegir,
+  encenderModo,
   guardias,
   limpiarEstado,
   navegador,
@@ -37,7 +40,7 @@ import {
 } from "./lib/profesionales-e2e.mjs";
 import { semana, utcDe } from "./lib/profesionales-fechas.mjs";
 
-const SECCIONES = ["catalogo", "horario"];
+const SECCIONES = ["catalogo", "horario", "modo"];
 const FECHAS = semana(new Date());
 
 /** Las cuentas que usan las secciones; las crea `main` una sola vez. */
@@ -408,8 +411,98 @@ async function seccionHorario() {
 }
 
 // ---------------------------------------------------------------------------
+// modo
+// ---------------------------------------------------------------------------
 
-const SECCION = { catalogo: seccionCatalogo, horario: seccionHorario };
+/** `PUT /api/calendar/settings` como propietario. */
+const ajustar = (body) => api("/api/calendar/settings", { method: "PUT", body });
+
+/** `GET /api/calendar/settings` → `{ settings, profesionales: { requisitos } }`. */
+const leerAjustes = async () => (await api("/api/calendar/settings")).json;
+
+async function seccionModo() {
+  console.log("== modo ==");
+  await limpiarEstado();
+  // La sección anterior (o la corrida anterior) pudo dejar el interruptor
+  // encendido: aquí se parte del apagado, que es donde se exige lo que falta.
+  const apagado = await ajustar({ agendarPorProfesional: false, slotMinutes: 30, reglaProfesional: "orden" });
+  if (apagado.status !== 200) throw new Error(`no se apagó Agendar por doctor: ${visto(apagado)}`);
+
+  // -- Con todo cargado (R4) --------------------------------------------------
+  const completo = await leerAjustes();
+  ok(
+    "R4 con todo cargado no falta nada para encender",
+    Array.isArray(completo?.profesionales?.requisitos) && completo.profesionales.requisitos.length === 0,
+    JSON.stringify(completo?.profesionales)
+  );
+
+  // -- Sin doctores con horario (R4) ------------------------------------------
+  const claves = Object.keys(DATOS.profesionales);
+  try {
+    const bajas = [];
+    for (const clave of claves) {
+      bajas.push(
+        await api(`/api/agenda/profesionales/${C.prof[clave]}`, { method: "PATCH", body: { activo: false, confirmarConCitas: true } })
+      );
+    }
+    if (!bajas.every((r) => r.status === 200)) throw new Error(`no se dieron de baja los doctores: ${bajas.map((r) => r.status).join(" ")}`);
+
+    const sinDoctores = await leerAjustes();
+    const faltan = sinDoctores?.profesionales?.requisitos ?? [];
+    ok(
+      "R4 sin doctores con horario dice qué falta",
+      faltan.includes("Falta un profesional activo con horario."),
+      JSON.stringify(faltan)
+    );
+
+    const encender = await ajustar({ agendarPorProfesional: true });
+    const despues = await leerAjustes();
+    ok(
+      "R4 encender sin requisitos responde 422",
+      es(encender, 422, "invalid_body") && despues?.settings?.agendarPorProfesional === false,
+      `${visto(encender)} agendarPorProfesional=${despues?.settings?.agendarPorProfesional}`
+    );
+  } finally {
+    for (const clave of claves) {
+      await api(`/api/agenda/profesionales/${C.prof[clave]}`, { method: "PATCH", body: { activo: true } });
+    }
+  }
+
+  // -- El paso de las horas (M4) ----------------------------------------------
+  try {
+    const cinco = await ajustar({ slotMinutes: 5 });
+    const cuatro = await ajustar({ slotMinutes: 4 });
+    ok(
+      "M4 el paso baja hasta 5",
+      es(cinco, 200) && cinco.json?.settings?.slotMinutes === 5 && es(cuatro, 200) && cuatro.json?.settings?.slotMinutes === 5,
+      `${visto(cinco)} paso=${cinco.json?.settings?.slotMinutes}; ${visto(cuatro)} paso=${cuatro.json?.settings?.slotMinutes}`
+    );
+  } finally {
+    const vuelta = await ajustar({ slotMinutes: 30 });
+    if (vuelta.status !== 200 || vuelta.json?.settings?.slotMinutes !== 30) {
+      throw new Error(`el paso no volvió a 30: ${visto(vuelta)}`);
+    }
+  }
+
+  // -- Encender (R4) -----------------------------------------------------------
+  const prende = await encenderModo();
+  const encendido = await leerAjustes();
+  ok(
+    "R4 el modo enciende",
+    prende.status === 200 && encendido?.settings?.agendarPorProfesional === true,
+    `${visto(prende)} agendarPorProfesional=${encendido?.settings?.agendarPorProfesional}`
+  );
+
+  // -- El servicio por defecto (C3) -------------------------------------------
+  // El contrato (§ 2.6) lo rechaza solo con el modo encendido: con el modo
+  // apagado la Valoración sí se puede desactivar. Por eso va después de encender.
+  const baja = await api(`/api/agenda/servicios/${C.srv.valoracion}`, { method: "PATCH", body: { activo: false } });
+  ok("C3 el servicio por defecto no se desactiva", es(baja, 409, "es_predeterminado"), visto(baja));
+}
+
+// ---------------------------------------------------------------------------
+
+const SECCION = { catalogo: seccionCatalogo, horario: seccionHorario, modo: seccionModo };
 
 async function main() {
   await guardias({ profesionales: true });
