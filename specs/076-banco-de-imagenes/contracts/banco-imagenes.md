@@ -159,7 +159,7 @@ type AlbumDto = { id: string; nombre: string; cuando: string | null; activo: boo
 | `POST /api/agent/imagenes/albumes/{id}/imagenes?autorizo=1` | el archivo, **crudo**, con su `content-type` | `201 { "imagen": ImagenDto }` · ver abajo |
 | `PATCH /api/agent/imagenes/{imagenId}` | `{ "pie"?: string \| null, "mover"?: "arriba" \| "abajo" }` | `200 { "imagen": ImagenDto }` · `404` · `422 invalid_body` |
 | `DELETE /api/agent/imagenes/{imagenId}` | — | `200 { "ok": true }` · `404` |
-| `GET /api/agent/imagenes/{imagenId}/archivo` | — | el binario · `404` |
+| `GET /api/agent/imagenes/{imagenId}/archivo` | — | el binario · `404` (no existe, es de otra organización o su archivo se perdió) · `500` (el almacenamiento falló al leerlo) |
 
 Reglas de texto: `nombre` de 1 a 60 caracteres, sin espacios al inicio ni al
 final; `cuando` y `pie` hasta 300; una cadena vacía se guarda como `null`.

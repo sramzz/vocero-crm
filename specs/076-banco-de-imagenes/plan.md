@@ -259,8 +259,13 @@ Reglas:
   (`deleteMediaFile(...).catch(() => null)`): un archivo huérfano es
   inofensivo; una fila sin archivo, no. `borrarAlbum` lee antes los ids de sus
   imágenes para poder borrar los archivos.
-- **`leerImagen`**: `readMediaFile` dentro de un `try`; si el archivo no está,
-  `null`.
+- **`leerImagen`**: `readMediaFile` dentro de un `try`. Si el archivo no
+  está (`ENOENT`), `null`: es una imagen perdida. Cualquier otro fallo del
+  almacenamiento (permisos, disco) **no** es una imagen perdida: se registra
+  con `console.error("[076] no se pudo leer el archivo de la imagen", id, …)`
+  y se lanza `ErrorLecturaImagen`. Quien llama no lo toma por un 404: la ruta
+  del archivo responde 500, y el envío lo trata como «cualquier otro error»
+  (abajo).
 
 ### `envio.ts`
 
@@ -316,6 +321,12 @@ del [contrato § 1.2](contracts/banco-imagenes.md#12-post-apibotimages):
      enviado (si no es `EscrituraHiloError`, antes
      `console.error("[076] error tras enviar", err)`). **Regla**: en cuanto
      sale una imagen, la respuesta es 200.
+   - anotar no puede cambiar la respuesta: si la imagen salió y el `insert`
+     de `imagen_envio` falla, se registra
+     (`"[076] la imagen salió pero no se pudo anotar el envío"`) y la imagen
+     cuenta como enviada; si Meta no contestó y el `insert` falla, se
+     registra (`"[076] la imagen en duda no se pudo anotar"`) y la respuesta
+     sigue siendo la del tiempo agotado, no un 500.
    - `restantes` = el de `elegirImagenes` más las elegidas que no salieron,
      salvo la que quedó anotada por tiempo agotado.
 
