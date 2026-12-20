@@ -654,8 +654,9 @@ debajo de `"test:e2e:revisar-meta"`. Guion escrito: `tests/e2e/us-meta-lenta.md`
 Guion nuevo, con Playwright. Copia de `scripts/e2e-recordatorios.mjs` los
 mismos bloques que § 8.2 (guarda local, `ok`, `sleep`, `until`, lanzar
 Chromium) y además, tal cual: `seVe`, `retenerDeContacto`, `loLeidoAlPedir` y
-`elegirHilo`. Su `api` es la de § 8.2 (con `ctx.request`). Entra igual que
-§ 8.2, paso 1.
+`elegirHilo`. De § 8.2 toma también `BASE`, `RUN` y `ctx` (con su
+`x-forwarded-for`). Su `api` es la de § 8.2 (con `ctx.request`). Entra igual
+que § 8.2, paso 1.
 
 Datos:
 
@@ -727,9 +728,14 @@ Secciones:
    Clic en `getByRole("button", { name: "Guardar notas del contacto" })`.
    `ok("P2.2 si guardar las notas falla, el motivo sale en un role=alert", …)`:
    `getByRole("alert").filter({ hasText: "Sin conexión con el servidor (prueba 072)" })`
-   visible en menos de 15 s. Quita la ruta, clic otra vez y
-   `ok("P2.2 y desaparece al guardar bien", …)`: el `alert` con ese texto ya no
-   está (espera hasta 15 s) y `GET /api/contacts/{ana}` trae
+   visible en menos de 15 s. Quita la ruta y haz el segundo clic **esperando
+   su respuesta**:
+   `Promise.all([pagina.waitForResponse((x) => x.request().method() === "PATCH" && new URL(x.url()).pathname === \`/api/contacts/${ana.contactId}\`, { timeout: 15000 }), pagina.getByRole("button", { name: "Guardar notas del contacto" }).click()])`.
+   Hace falta: al hacer clic, el panel borra el aviso antes de guardar, así
+   que «ya no está» se cumple enseguida y un `GET` inmediato puede leer las
+   notas de antes (comprobado el 19 de diciembre). Después,
+   `ok("P2.2 y desaparece al guardar bien", …)`: esa respuesta es 200, el
+   `alert` con ese texto ya no está y `GET /api/contacts/{ana}` trae
    `contact.notes === \`nota 072 ${RUN}\``.
 5. **Cajón del trato (P1.4, P2.1 cajón).**
    `pagina.goto(\`${BASE}/pipeline\`, { waitUntil: "domcontentloaded", timeout: 90000 })`;

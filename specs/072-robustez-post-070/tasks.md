@@ -30,7 +30,7 @@
   3. `pnpm typecheck && pnpm lint && pnpm test` en verde.
   4. **Un commit** con el mensaje exacto de la tarea, en español, que termina
      con una línea en blanco y
-     `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Solo los
+     `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`. Solo los
      archivos que la tarea nombra (`git add <archivos>`, nunca `git add -A`).
   5. Si la tarea no se pudo cerrar, no hagas commit: deja escrito qué falló.
 - **Ritual de cada `Q`**: corre los comandos en orden. Cada uno dice qué debe
@@ -339,7 +339,9 @@ todas existen.
     - Casos nuevos, en un `describe("072 tiempo límite de Meta")`. Ayudas en
       el archivo: `colgadoEnCabeceras` (la implementación de `fetchMock` del
       primer caso de la 074) y `colgadoEnCuerpo` (la del tercero).
-      1. «072 con timeoutMs, manda el que se pide»: `timeoutMs: 8000` →
+      1. «072 con timeoutMs, manda el que se pide»: espía de
+         `AbortSignal.timeout` y `fetchMock` que responde como en el caso
+         reemplazado; `graphRequest("123", { token: "t", timeoutMs: 8000 })` →
          `AbortSignal.timeout` llamado con `8000`.
       2. «072 un fetch colgado agota el tiempo y se reconoce»:
          `colgadoEnCabeceras`, `timeoutMs: 50` → `MetaApiError`, `status 0`,
@@ -366,8 +368,10 @@ todas existen.
          `META_TIEMPO_LIMITE_ARCHIVOS_MS === 60000`,
          `TIEMPO_LIMITE_ESCRIBIENDO_MS === 5000`.
   - **Hecho cuando**: `pnpm test tests/unit/graph-timeout.test.ts` pasa con
-    11 casos y `grep -n "opts.timeoutMs ?" src/lib/meta/client.ts` no
-    devuelve nada.
+    11 casos, `grep -n "opts.timeoutMs ? {" src/lib/meta/client.ts` no
+    devuelve nada y
+    `grep -n "opts.timeoutMs ?? META_TIEMPO_LIMITE_MS" src/lib/meta/client.ts`
+    devuelve una línea.
   - **Commit**: `feat(072): límite de 15 s por defecto en las llamadas a Meta`
 
 - [ ] **T02** [P] · Adjuntos con límite. *Necesita: T01*
@@ -380,8 +384,11 @@ todas existen.
     con `env = { META_GRAPH_BASE_URL: "https://graph.facebook.com", META_GRAPH_API_VERSION: "v25.0" }`
     en `vi.hoisted` (comprobado el 19 de diciembre: así se importan
     `@/server/whatsapp/media` y `@/server/instagram/send` sin base).
-    `fetch` con `vi.stubGlobal` como en `graph-timeout.test.ts`. Credenciales:
-    `{ phoneNumberId: "PN", token: "t" } as never`.
+    `fetch` con `vi.stubGlobal` como en `graph-timeout.test.ts`. Las ayudas de
+    T01 no se exportan: define en este archivo `colgadoEnCabeceras` y
+    `colgadoEnCuerpo` (las mismas de `graph-timeout.test.ts`) y, en cada caso
+    que la use, `const real = AbortSignal.timeout.bind(AbortSignal);` antes del
+    espía. Credenciales: `{ phoneNumberId: "PN", token: "t" } as never`.
     1. «072 subir un adjunto lleva el límite de archivos»:
        `vi.spyOn(AbortSignal, "timeout")`; `fetchMock` responde
        `new Response(JSON.stringify({ id: "media-1" }))`;
@@ -407,7 +414,8 @@ todas existen.
     `tests/unit/meta-tiempo-instagram.test.ts` (nuevo).
   - **Qué hacer**: [plan § 3.2 y § 3.3](plan.md#32-srcserverinstagramsendts).
   - **Prueba primero** (`tests/unit/meta-tiempo-instagram.test.ts`), con la
-    misma simulación de `@/lib/env` que T02. Credenciales:
+    misma simulación de `@/lib/env` y las mismas ayudas locales que T02.
+    Credenciales:
     `{ source: "meta", igUserId: "1", token: "t" } as never`. Entrada:
     `{ credentials, recipient: "2", threadRef: null, text: "hola" }`.
     1. «072 enviar por Instagram lleva el límite de 15 s»: espía de
@@ -500,7 +508,19 @@ todas existen.
   - **Commit**: `test(072): ninguna llamada a Meta con fetch va sin límite`
 
 - [ ] **Q02** · Verificar la fase 1. *Necesita: T01–T06*
-  1. `git log --oneline -6` → los seis commits de T01–T06, con sus mensajes.
+  1. Cada commit de T01–T06 está en la rama, por su mensaje (puede haber
+     otros commits, por ejemplo de T07, T10, T15 o correcciones `docs(072)`):
+     ```bash
+     for m in "feat(072): límite de 15 s por defecto en las llamadas a Meta" \
+       "fix(072): límite de tiempo al subir y bajar adjuntos de Meta" \
+       "fix(072): límite de tiempo en Instagram y su verificación" \
+       "fix(072): la bandeja avisa si Meta no respondió y «escribiendo…» espera 5 s" \
+       "fix(072): el barrido no sigue reclamando recordatorios si Meta no contesta" \
+       "test(072): ninguna llamada a Meta con fetch va sin límite"; do
+       git log --format=%s codex/coolify-deploy..HEAD | grep -qxF "$m" || echo "falta: $m"
+     done
+     ```
+     → no imprime nada.
   2. ```bash
      pnpm test tests/unit/graph-timeout.test.ts && pnpm test tests/unit/meta-tiempo-adjuntos.test.ts \
        && pnpm test tests/unit/meta-tiempo-instagram.test.ts && pnpm test tests/unit/meta-tiempo-bandeja.test.ts \
@@ -633,8 +653,9 @@ todas existen.
         no contiene `Agregar` ni `Todavía vacía`.
       - «072 FichaPanel sin estado sigue como hoy»: `ficha {}` sin `estado` →
         contiene `Todavía vacía` y `Agregar`.
-      - «072 FichaPanel conserva el aviso mientras carga»: `estado "cargando"`
-        y `aviso: createElement("p", { role: "alert" }, "motivo x")` →
+      - «072 FichaPanel conserva el aviso mientras carga»: `ficha {}`,
+        `estado "cargando"` y
+        `aviso: createElement("p", { role: "alert" }, "motivo x")` →
         contiene `motivo x`.
   - **Commit**: `feat(072): la ficha dice cuándo carga o no se pudo leer`
 
@@ -667,7 +688,9 @@ todas existen.
     En `pipeline-client.tsx`, `key={abierto.contact.id}` va como **primera**
     prop de `<LeadDrawer`.
   - **Prueba primero** (`tests/unit/ficha-cajon-trato.test.ts`), comprobado
-    el 19 de diciembre:
+    el 19 de diciembre. `LeadDrawer` sale de
+    `@/components/pipeline/lead-drawer` y el tipo, con
+    `import type { BoardLead } from "@/components/pipeline/pipeline-client"`:
     `const LEAD = { id: "ld_1", stageId: "st_1", position: 0, lastActivityAt: "2026-12-19T12:00:00.000Z", contact: { id: "ct_1", name: "Ana Pérez", phone: "573000000001" }, conversationId: "cv_1", amountCents: null, currency: null, priority: null } as unknown as BoardLead`;
     `renderToStaticMarkup(createElement(LeadDrawer, { lead: LEAD, stages: [], currency: "MXN", onClose: () => {}, onMoveStage: () => {}, onAmount: () => {}, onPriority: () => {}, onFallo: () => {} }))`.
     1. «072 el cajón dice «Cargando la ficha…» hasta leer el contacto»:
@@ -685,8 +708,8 @@ todas existen.
     [plan § 8.3](plan.md#83-scriptse2e-panel-contactomjs-p1-p2), con la
     preparación y las secciones 1 a 4 (P1.1, P1.2, P1.3, P2.1 del panel y
     P2.2), y el final (paso 6). Las etiquetas de `ok(` tal como en el plan.
-    Deja la sección 5 para T14: termina `main` con un comentario
-    `// 5 · Cajón del trato (T14)` en su sitio. El `.md`, como en T08. **No
+    Deja la sección 5 para T14: después de la sección 4, dentro del mismo
+    `try`, deja el comentario `// 5 · Cajón del trato (T14)` en su sitio. El `.md`, como en T08. **No
     toques `package.json`.**
   - **Prueba**: `node --check scripts/e2e-panel-contacto.mjs` → salida 0. La
     verificación es Q04.
@@ -767,8 +790,31 @@ todas existen.
   - **Commit**: `docs(072): changelog, ADR-003 y comandos de los guiones nuevos`
 
 - [ ] **Q06** · Verificación final del Tramo A. *Necesita: T16*
-  1. `git log --oneline codex/coolify-deploy..HEAD | wc -l` → el commit de
-     documentos de la 072 más los 16 de T01–T16 (17). Cada mensaje empieza por
+  1. Los 16 commits de T01–T16 están en la rama, cada uno por su mensaje
+     (además están los commits `docs(072)` de los documentos y de sus
+     correcciones; cuántos, no importa):
+     ```bash
+     for m in "feat(072): límite de 15 s por defecto en las llamadas a Meta" \
+       "fix(072): límite de tiempo al subir y bajar adjuntos de Meta" \
+       "fix(072): límite de tiempo en Instagram y su verificación" \
+       "fix(072): la bandeja avisa si Meta no respondió y «escribiendo…» espera 5 s" \
+       "fix(072): el barrido no sigue reclamando recordatorios si Meta no contesta" \
+       "test(072): ninguna llamada a Meta con fetch va sin límite" \
+       "test(072): el wa-mock cuelga también los envíos de un número sembrado" \
+       "test(072): guion E2E de la bandeja cuando Meta no contesta" \
+       "test(072): el guion de recordatorios prueba un Meta que no contesta" \
+       "feat(072): la ficha dice cuándo carga o no se pudo leer" \
+       "fix(072): el panel del contacto no muestra ni guarda la ficha del anterior" \
+       "fix(072): el cajón del trato no muestra ni guarda la ficha del anterior" \
+       "test(072): guion E2E de la ficha y las notas al cambiar de contacto" \
+       "test(072): el guion del panel prueba también el cajón del trato" \
+       "fix(072): el contexto del cerebro conserva la cita si no se leen sus recordatorios" \
+       "docs(072): changelog, ADR-003 y comandos de los guiones nuevos"; do
+       git log --format=%s codex/coolify-deploy..HEAD | grep -qxF "$m" || echo "falta: $m"
+     done
+     git log --format=%s codex/coolify-deploy..HEAD | grep -vE '^(feat|fix|test|docs)\(072\): '
+     ```
+     → no imprime nada: ningún commit falta y todos empiezan por
      `feat(072)`, `fix(072)`, `test(072)` o `docs(072)`.
   2. App parada. `pnpm typecheck && pnpm lint && pnpm build && pnpm test` →
      salida 0; 180 archivos de prueba (172 + 8 nuevos) y ninguno `skipped`.
