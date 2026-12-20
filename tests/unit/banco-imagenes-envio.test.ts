@@ -314,6 +314,26 @@ describe("076 envío del cerebro: cuando algo falla", () => {
     expect(enviosAnotados()).toHaveLength(0);
   });
 
+  it("076 envío: falla el almacenamiento al leer la única elegida → el error sube y nada se anota", async () => {
+    preparar();
+    const causa = new Error("EACCES: permission denied");
+    h2.leer.mockRejectedValueOnce(causa);
+    await expect(llamar(1)).rejects.toBe(causa);
+    expect(h2.send).not.toHaveBeenCalled();
+    expect(enviosAnotados()).toHaveLength(0);
+  });
+
+  it("076 envío: falla el almacenamiento al leer la segunda → 200 con la primera y fallidas 1", async () => {
+    preparar();
+    const causa = new Error("EACCES: permission denied");
+    h2.leer.mockResolvedValueOnce({ data: PNG, mimeType: "image/png" }).mockRejectedValueOnce(causa);
+    const res = await llamar(2);
+    expect(res).toMatchObject({ ok: true, fallidas: 1 });
+    if (res.ok) expect(res.enviadas.map((e) => e.imagenId)).toEqual(["img_1"]);
+    expect(errores).toHaveBeenCalledWith("[076] error tras enviar", causa);
+    expect(enviosAnotados()).toHaveLength(1);
+  });
+
   it("076 envío: falta el archivo de la primera, la segunda sale", async () => {
     preparar();
     h2.leer.mockResolvedValueOnce(null);

@@ -226,6 +226,18 @@ describe("banco de imágenes: una imagen", () => {
     expect((await r.json()).error.code).toBe("not_found");
   });
 
+  it("076 archivo: un fallo del almacenamiento → 500, no 404", async () => {
+    h.leerImagen.mockRejectedValue(new Error("EACCES: permission denied"));
+    const errores = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const r = await VER(reqImg("GET", "img_1/archivo"), ctxImg());
+      expect(r.status).toBe(500);
+      expect((await r.json()).error.code).toBe("internal");
+    } finally {
+      errores.mockRestore();
+    }
+  });
+
   it("076 archivo sin sesión → 401", async () => {
     sesion.actor = null;
     const r = await VER(reqImg("GET", "img_1/archivo"), ctxImg());

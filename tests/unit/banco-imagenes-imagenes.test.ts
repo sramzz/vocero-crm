@@ -79,7 +79,7 @@ vi.mock("@/server/whatsapp/media", () => ({
   deleteMediaFile: h2.deleteMediaFile,
 }));
 
-import { borrarImagen, editarImagen, leerImagen, subirImagen } from "@/server/imagenes/banco";
+import { borrarImagen, editarImagen, ErrorLecturaImagen, leerImagen, subirImagen } from "@/server/imagenes/banco";
 
 // El PNG de 1×1 (70 bytes) y un JPEG mínimo, como en banco-imagenes-lib.
 const PNG = Buffer.from(
@@ -230,8 +230,34 @@ describe("banco de imágenes: subir, leer y borrar", () => {
 
   it("076 leerImagen: el archivo no está → null", async () => {
     h.lecturas = [[{ mimeType: "image/png" }]];
-    h2.readMediaFile.mockRejectedValue(new Error("ENOENT"));
-    expect(await leerImagen("org_1", "img_1")).toBeNull();
+    // Como lo lanza el sistema de archivos: `code: "ENOENT"`.
+    h2.readMediaFile.mockRejectedValue(Object.assign(new Error("ENOENT: no such file or directory"), { code: "ENOENT" }));
+    const errores = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      expect(await leerImagen("org_1", "img_1")).toBeNull();
+      expect(errores).not.toHaveBeenCalled();
+    } finally {
+      errores.mockRestore();
+    }
+  });
+
+  it("076 leerImagen: otro error del almacenamiento → lanza ErrorLecturaImagen y lo registra con su causa", async () => {
+    h.lecturas = [[{ mimeType: "image/png" }], [{ mimeType: "image/png" }]];
+    const causa = Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+    h2.readMediaFile.mockRejectedValue(causa);
+    const errores = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await expect(leerImagen("org_1", "img_1")).rejects.toMatchObject({
+        name: "ErrorLecturaImagen",
+        imagenId: "img_1",
+        cause: causa,
+      });
+      await expect(leerImagen("org_1", "img_1")).rejects.toBeInstanceOf(ErrorLecturaImagen);
+      // Una línea con el id y la causa; nunca los bytes ni el error entero.
+      expect(errores).toHaveBeenCalledWith("[076] no se pudo leer el archivo de la imagen", "img_1", "EACCES: permission denied");
+    } finally {
+      errores.mockRestore();
+    }
   });
 });
 

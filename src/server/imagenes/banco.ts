@@ -226,7 +226,24 @@ export async function borrarImagen(organizationId: string, id: string): Promise<
   return "ok";
 }
 
-/** Los bytes y el tipo guardado; `null` si no hay fila o el archivo ya no está. */
+/**
+ * El almacenamiento falló al leer el archivo de una imagen que sí existe (permisos, disco o bucket
+ * caídos): no es lo mismo que «el archivo ya no está». La causa original queda en `cause`.
+ */
+export class ErrorLecturaImagen extends Error {
+  readonly imagenId: string;
+  constructor(imagenId: string, cause: unknown) {
+    super(`No se pudo leer el archivo de la imagen ${imagenId}`, { cause });
+    this.name = "ErrorLecturaImagen";
+    this.imagenId = imagenId;
+  }
+}
+
+/**
+ * Los bytes y el tipo guardado; `null` si no hay fila o el archivo ya no está (ENOENT). Cualquier
+ * otro fallo al leer el archivo se registra (id y causa, nunca los bytes) y se lanza como
+ * `ErrorLecturaImagen`: quien llama no debe tomarlo por una imagen borrada.
+ */
 export async function leerImagen(
   organizationId: string,
   id: string
@@ -238,8 +255,14 @@ export async function leerImagen(
   if (!fila) return null;
   try {
     return { data: await readMediaFile(organizationId, id), mimeType: fila.mimeType };
-  } catch {
-    return null;
+  } catch (err) {
+    if ((err as { code?: unknown } | null)?.code === "ENOENT") return null;
+    console.error(
+      "[076] no se pudo leer el archivo de la imagen",
+      id,
+      err instanceof Error ? err.message : String(err)
+    );
+    throw new ErrorLecturaImagen(id, err);
   }
 }
 
