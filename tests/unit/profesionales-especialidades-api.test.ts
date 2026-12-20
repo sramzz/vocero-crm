@@ -42,6 +42,7 @@ vi.mock("@/lib/db", async (importOriginal) => {
 });
 
 import { GET, POST } from "@/app/api/agenda/especialidades/route";
+import { DELETE, PATCH } from "@/app/api/agenda/especialidades/[id]/route";
 
 const unica = Object.assign(new Error("duplicate key"), { code: "23505" });
 const json = (metodo: string, cuerpo?: unknown) =>
@@ -49,6 +50,8 @@ const json = (metodo: string, cuerpo?: unknown) =>
     method: metodo,
     body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
   });
+
+const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 
 beforeEach(() => {
   falsa.reset();
@@ -106,5 +109,61 @@ describe("GET y POST /api/agenda/especialidades", () => {
   it("POST: cuerpo inválido → 422", async () => {
     const res = await POST(json("POST", { nombre: "" }));
     expect(res.status).toBe(422);
+  });
+});
+
+describe("PATCH y DELETE /api/agenda/especialidades/{id}", () => {
+  it("PATCH renombra (200)", async () => {
+    falsa.retornosUpdate.push([{ id: "esp_1", nombre: "Endodoncia" }]);
+    const res = await PATCH(json("PATCH", { nombre: "Endodoncia" }), ctx("esp_1"));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ especialidad: { id: "esp_1", nombre: "Endodoncia" } });
+  });
+
+  it("PATCH con un nombre repetido → 409 duplicada", async () => {
+    falsa.fallos.update.push(unica);
+    const res = await PATCH(json("PATCH", { nombre: "Ortodoncia" }), ctx("esp_1"));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("duplicada");
+  });
+
+  it("PATCH de una que no existe o no es de la organización → 404", async () => {
+    const res = await PATCH(json("PATCH", { nombre: "Otra" }), ctx("esp_x"));
+    expect(res.status).toBe(404);
+    expect((await res.json()).error.code).toBe("not_found");
+  });
+
+  it("DELETE: 409 en_uso si un profesional la tiene", async () => {
+    falsa.con(schema.especialidad, [{ id: "esp_1" }]);
+    falsa.con(schema.profesionalEspecialidad, [{ id: 1 }]);
+    const res = await DELETE(json("DELETE"), ctx("esp_1"));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("en_uso");
+    expect(falsa.de(schema.especialidad, "delete")).toHaveLength(0);
+  });
+
+  it("DELETE: 409 en_uso si un servicio la usa", async () => {
+    falsa.con(schema.especialidad, [{ id: "esp_1" }]);
+    falsa.con(schema.servicio, [{ id: "srv_1" }]);
+    const res = await DELETE(json("DELETE"), ctx("esp_1"));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("en_uso");
+  });
+
+  it("DELETE: sin uso la borra (200 ok)", async () => {
+    falsa.con(schema.especialidad, [{ id: "esp_1" }]);
+    const res = await DELETE(json("DELETE"), ctx("esp_1"));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(falsa.de(schema.especialidad, "delete")).toHaveLength(1);
+  });
+
+  it("DELETE: el operador no borra (403); la bandera apagada responde 404", async () => {
+    h.rol = "member";
+    expect((await DELETE(json("DELETE"), ctx("esp_1"))).status).toBe(403);
+    h.rol = "owner";
+    h.on = false;
+    expect((await DELETE(json("DELETE"), ctx("esp_1"))).status).toBe(404);
+    expect((await PATCH(json("PATCH", { nombre: "A" }), ctx("esp_1"))).status).toBe(404);
   });
 });
