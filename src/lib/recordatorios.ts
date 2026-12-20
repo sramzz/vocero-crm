@@ -13,18 +13,22 @@ export type VariableCita =
   | "sede"
   | "ubicacion"
   | "negocio"
+  /** 075 — quién atiende la cita; solo con la bandera `PROFESIONALES`. */
+  | "profesional"
   | "fecha_anterior"
   | "hora_anterior";
 
 export type Unidad = "minutos" | "horas" | "dias" | "semanas";
 
-export type TipoEnvio = "recordatorio" | "cancelacion" | "reprogramacion";
+/** `cambio_profesional` (075): «misma hora, otro profesional»; solo con la bandera `PROFESIONALES`. */
+export type TipoEnvio = "recordatorio" | "cancelacion" | "reprogramacion" | "cambio_profesional";
 
 /** Dónde guardan los ajustes la plantilla de cada tipo de envío y sus variables. */
 export const CAMPOS_DE_TIPO = {
   recordatorio: { plantilla: "plantillaRecordatorioId", variables: "variablesRecordatorio" },
   cancelacion: { plantilla: "plantillaCancelacionId", variables: "variablesCancelacion" },
   reprogramacion: { plantilla: "plantillaReprogramacionId", variables: "variablesReprogramacion" },
+  cambio_profesional: { plantilla: "plantillaCambioProfesionalId", variables: "variablesCambioProfesional" },
 } as const satisfies Record<TipoEnvio, object>;
 
 export const ELIGE_PLANTILLA = "Elige la plantilla en Ajustes → Agenda → Recordatorios";
@@ -37,7 +41,11 @@ export const MIN_MINUTOS = 15;
 /** 8 semanas. */
 export const MAX_MINUTOS = 80_640;
 
-export const ETIQUETA_VARIABLE: Record<VariableCita, string> = {
+/**
+ * Las variables de siempre. Sin «profesional» (075): es la lista que valida la
+ * API y la que ofrece la pantalla con la bandera apagada, y no cambia.
+ */
+export const ETIQUETA_VARIABLE: Record<Exclude<VariableCita, "profesional">, string> = {
   nombre: "Nombre del paciente",
   fecha: "Fecha",
   hora: "Hora",
@@ -47,6 +55,17 @@ export const ETIQUETA_VARIABLE: Record<VariableCita, string> = {
   fecha_anterior: "Fecha anterior",
   hora_anterior: "Hora anterior",
 };
+
+/** 075 — las de siempre más «Quién atiende», para quien tiene la bandera `PROFESIONALES`. */
+export const ETIQUETA_VARIABLE_CON_PROFESIONAL: Record<VariableCita, string> = {
+  ...ETIQUETA_VARIABLE,
+  profesional: "Quién atiende",
+};
+
+/** El texto de una variable en la pantalla, también «Quién atiende». */
+export function etiquetaDeVariable(variable: VariableCita): string {
+  return ETIQUETA_VARIABLE_CON_PROFESIONAL[variable];
+}
 
 const MINUTOS_POR_UNIDAD: Record<Unidad, number> = {
   minutos: 1,

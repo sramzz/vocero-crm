@@ -87,6 +87,9 @@ function valorDe(variable: VariableCita, datos: DatosCita, opciones: Opciones): 
       return primeroConTexto(datos.ubicacion, opciones.ubicacionPorDefecto, negocio);
     case "negocio":
       return primeroConTexto(negocio);
+    case "profesional":
+      // 075 T40b le pone el nombre de quien atiende; hasta entonces, el negocio.
+      return primeroConTexto(negocio);
     case "fecha_anterior":
       return fechaParaPlantilla(anterior, timezone);
     case "hora_anterior":

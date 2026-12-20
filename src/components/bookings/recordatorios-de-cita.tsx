@@ -42,6 +42,7 @@ export const MOTIVO_DE_ENVIO: Record<string, string> = {
 const NOMBRE_DEL_AVISO = {
   cancelacion: "Aviso de cancelación",
   reprogramacion: "Aviso de reprogramación",
+  cambio_profesional: "Aviso de cambio de profesional",
 };
 
 export function motivoDeEnvio(motivo: string | null | undefined): string {

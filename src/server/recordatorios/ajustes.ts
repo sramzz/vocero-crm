@@ -40,6 +40,12 @@ export type AjustesRecordatorios = {
   nombreRespaldo: string;
   /** Si la cita no trae `ubicacion`. */
   ubicacionPorDefecto: string | null;
+  /**
+   * 075 — el aviso «misma hora, otro profesional». Solo existen con la bandera
+   * `PROFESIONALES`: apagada, no se leen, no se guardan y no salen en la respuesta.
+   */
+  plantillaCambioProfesionalId?: string | null;
+  variablesCambioProfesional?: VariableCita[];
 };
 
 type Codigo =
@@ -61,7 +67,9 @@ export class AjustesRecordatoriosError extends Error {
 
 const NOMBRE_RESPALDO_POR_DEFECTO = "paciente";
 
-const TIPOS = Object.keys(CAMPOS) as TipoEnvio[];
+/** Los tres envíos de siempre; el cuarto (075) entra con la T40c, solo con la bandera. */
+type TipoDeAjustes = Exclude<TipoEnvio, "cambio_profesional">;
+const TIPOS: TipoDeAjustes[] = ["recordatorio", "cancelacion", "reprogramacion"];
 
 type DatosPlantilla = { name: string; status: string; body: string };
 
@@ -71,7 +79,7 @@ const comoError = (fallo: FalloDePlantilla | null) =>
 const NO_EXISTE = "La plantilla elegida ya no existe: elige otra";
 
 /** ¿Este guardado enciende lo que ese tipo envía? Solo los recordatorios tienen interruptor. */
-function enciende(antes: AjustesRecordatorios, a: AjustesRecordatorios, tipo: TipoEnvio): boolean {
+function enciende(antes: AjustesRecordatorios, a: AjustesRecordatorios, tipo: TipoDeAjustes): boolean {
   return tipo === "recordatorio" && a.activos && !antes.activos;
 }
 
@@ -79,7 +87,7 @@ function enciende(antes: AjustesRecordatorios, a: AjustesRecordatorios, tipo: Ti
  * ¿Este guardado tiene que revisar la plantilla de ese tipo? Solo si cambia la
  * elegida o su mapeo o, la de recordatorio, si enciende los recordatorios.
  */
-function tocaPlantilla(antes: AjustesRecordatorios, a: AjustesRecordatorios, tipo: TipoEnvio): boolean {
+function tocaPlantilla(antes: AjustesRecordatorios, a: AjustesRecordatorios, tipo: TipoDeAjustes): boolean {
   const { plantilla, variables } = CAMPOS[tipo];
   return enciende(antes, a, tipo) || a[plantilla] !== antes[plantilla] || a[variables].join() !== antes[variables].join();
 }

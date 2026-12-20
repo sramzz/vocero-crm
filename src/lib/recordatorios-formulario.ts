@@ -7,7 +7,7 @@ import {
   aMinutos,
   CAMPOS_DE_TIPO,
   deMinutos,
-  ETIQUETA_VARIABLE,
+  ETIQUETA_VARIABLE_CON_PROFESIONAL,
   motivoPlantillaNoLista,
   revisarVariables,
   validarMinutos,
@@ -24,7 +24,16 @@ import type { AjustesRecordatorios } from "@/server/recordatorios/ajustes";
 /** Los ajustes como los usa la pantalla: `vigentesDesde` lo decide el servidor. */
 export type AjustesGuardados = Omit<AjustesRecordatorios, "vigentesDesde">;
 
-export const TIPOS_DE_ENVIO = Object.keys(CAMPOS_DE_TIPO) as TipoEnvio[];
+/**
+ * Los tres envíos de siempre, en el orden de la pantalla. `cambio_profesional`
+ * (075) no va aquí: solo existe con la bandera `PROFESIONALES`, y entonces el
+ * formulario trae su bloque aparte (`formularioDe(…, true)`).
+ */
+export const TIPOS_DE_ENVIO: readonly Exclude<TipoEnvio, "cambio_profesional">[] = [
+  "recordatorio",
+  "cancelacion",
+  "reprogramacion",
+];
 
 /** Un recordatorio de la lista, tal como se está escribiendo. */
 export type Fila = { cantidad: string; unidad: Unidad };
@@ -34,7 +43,8 @@ export type Bloque = { plantillaId: string | null; variables: Asignacion[] };
 export type Formulario = {
   activos: boolean;
   filas: Fila[];
-  bloques: Record<TipoEnvio, Bloque>;
+  /** El cuarto bloque (075) existe solo si `formularioDe` se llamó con `conProfesionales`. */
+  bloques: Record<Exclude<TipoEnvio, "cambio_profesional">, Bloque> & { cambio_profesional?: Bloque };
   nombreRespaldo: string;
   ubicacionPorDefecto: string;
 };
@@ -92,6 +102,11 @@ export const PLANTILLAS_SUGERIDAS: Record<
     body: "Hola {{1}}, tu cita cambió: ahora es a las {{2}} del {{3}}. Si no te sirve, respóndenos por aquí.",
     variables: ["nombre", "hora", "fecha"],
   },
+  cambio_profesional: {
+    name: "cita_cambio_profesional",
+    body: "Hola {{1}}, tu cita sigue a las {{2}} del {{3}}. Ahora te atiende {{4}}. Si no te sirve, respóndenos por aquí.",
+    variables: ["nombre", "hora", "fecha", "profesional"],
+  },
 };
 
 /** La que ya usa el nombre de la sugerida en su idioma: Meta no admite otra igual. */
@@ -100,9 +115,15 @@ export function sugeridaExistente(plantillas: TemplateDto[], tipo: TipoEnvio): T
   return plantillas.find((p) => p.name === name && p.language === IDIOMA_SUGERIDO);
 }
 
-/** Lo que se puede elegir para una `{{n}}` en ese tipo de envío. */
-export function variablesDe(tipo: TipoEnvio): VariableCita[] {
-  return (Object.keys(ETIQUETA_VARIABLE) as VariableCita[]).filter((v) => !revisarVariables([v], tipo));
+/**
+ * Lo que se puede elegir para una `{{n}}` en ese tipo de envío. «Quién atiende»
+ * (075) solo se ofrece con `conProfesionales`: sin la bandera, la lista es la
+ * de siempre.
+ */
+export function variablesDe(tipo: TipoEnvio, conProfesionales = false): VariableCita[] {
+  return (Object.keys(ETIQUETA_VARIABLE_CON_PROFESIONAL) as VariableCita[]).filter(
+    (v) => (conProfesionales || v !== "profesional") && !revisarVariables([v], tipo)
+  );
 }
 
 /**
@@ -120,7 +141,7 @@ export function asignacionPara(
   const sugerida = PLANTILLAS_SUGERIDAS[tipo];
   const base =
     plantilla.id === guardado[campos.plantilla]
-      ? guardado[campos.variables]
+      ? (guardado[campos.variables] ?? [])
       : plantilla.body.trim() === sugerida.body
         ? sugerida.variables
         : [];
@@ -202,6 +223,7 @@ export function valoresDeEjemplo(negocio: string, ubicacionPorDefecto: string): 
     sede: "Centro",
     ubicacion: ubicacionPorDefecto.trim() || negocio,
     negocio,
+    profesional: "Dra. Ruiz",
     fecha_anterior: "jueves 10 de diciembre",
     hora_anterior: hora12(10 * 60),
   };
@@ -222,24 +244,37 @@ export function vistaPrevia(body: string, variables: Asignacion[], valores: Reco
 
 function bloqueGuardado(guardado: AjustesGuardados, tipo: TipoEnvio, plantillas: TemplateDto[]): Bloque {
   const campos = CAMPOS_DE_TIPO[tipo];
-  const plantillaId = guardado[campos.plantilla];
+  // Los campos del cuarto tipo (075) no vienen con la bandera apagada.
+  const plantillaId = guardado[campos.plantilla] ?? null;
   const elegida = plantillas.find((p) => p.id === plantillaId);
   return {
     plantillaId,
-    variables: elegida ? asignacionPara(elegida, tipo, guardado) : [...guardado[campos.variables]],
+    variables: elegida ? asignacionPara(elegida, tipo, guardado) : [...(guardado[campos.variables] ?? [])],
   };
 }
 
-export function formularioDe(guardado: AjustesGuardados, plantillas: TemplateDto[]): Formulario {
+/**
+ * `conProfesionales` (075, la bandera `PROFESIONALES`) añade el cuarto bloque,
+ * «misma hora, otro profesional». Es pura y no lee la bandera: quien la llama
+ * en el servidor le pasa `profesionalesEnabled()`. Sin él, el formulario es el
+ * de siempre.
+ */
+export function formularioDe(
+  guardado: AjustesGuardados,
+  plantillas: TemplateDto[],
+  conProfesionales = false
+): Formulario {
   const bloque = (tipo: TipoEnvio) => bloqueGuardado(guardado, tipo, plantillas);
+  const bloques: Formulario["bloques"] = {
+    recordatorio: bloque("recordatorio"),
+    cancelacion: bloque("cancelacion"),
+    reprogramacion: bloque("reprogramacion"),
+  };
+  if (conProfesionales) bloques.cambio_profesional = bloque("cambio_profesional");
   return {
     activos: guardado.activos,
     filas: guardado.minutos.map(filaDeMinutos),
-    bloques: {
-      recordatorio: bloque("recordatorio"),
-      cancelacion: bloque("cancelacion"),
-      reprogramacion: bloque("reprogramacion"),
-    },
+    bloques,
     nombreRespaldo: guardado.nombreRespaldo,
     ubicacionPorDefecto: guardado.ubicacionPorDefecto ?? "",
   };
@@ -271,8 +306,13 @@ export function cuerpoDeGuardado(form: Formulario, guardado: AjustesGuardados, p
   if (!listaSinGuardar) cuerpo.minutos = form.filas.map((f) => minutosDeFila(f) || 0);
 
   const omitidos: Envio["omitidos"] = [];
-  for (const tipo of TIPOS_DE_ENVIO) {
+  // Sin el cuarto bloque (bandera apagada), el cuerpo es el de siempre.
+  const tipos: TipoEnvio[] = form.bloques.cambio_profesional
+    ? [...TIPOS_DE_ENVIO, "cambio_profesional"]
+    : [...TIPOS_DE_ENVIO];
+  for (const tipo of tipos) {
     const bloque = form.bloques[tipo];
+    if (!bloque) continue;
     const antes = bloqueGuardado(guardado, tipo, plantillas);
     if (bloque.plantillaId === antes.plantillaId && bloque.variables.join() === antes.variables.join()) continue;
     const aMedias =
@@ -297,7 +337,11 @@ export function formularioTrasGuardar(
   plantillas: TemplateDto[],
   envio: Envio
 ): Formulario {
-  const nuevo = formularioDe(guardado, plantillas);
-  for (const { tipo } of envio.omitidos) nuevo.bloques[tipo] = form.bloques[tipo];
+  // El cuarto bloque (075) sigue en la pantalla si ya estaba.
+  const nuevo = formularioDe(guardado, plantillas, form.bloques.cambio_profesional !== undefined);
+  for (const { tipo } of envio.omitidos) {
+    const escrito = form.bloques[tipo];
+    if (escrito) nuevo.bloques[tipo] = escrito;
+  }
   return envio.listaSinGuardar ? { ...nuevo, filas: form.filas } : nuevo;
 }

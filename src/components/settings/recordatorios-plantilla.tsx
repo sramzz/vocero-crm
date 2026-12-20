@@ -6,7 +6,7 @@ import { SELECT } from "@/components/settings/recordatorios-lista";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { ETIQUETA_VARIABLE, type TipoEnvio } from "@/lib/recordatorios";
+import { etiquetaDeVariable, type TipoEnvio } from "@/lib/recordatorios";
 import {
   asignacionPara,
   avisoDePendiente,
@@ -27,6 +27,10 @@ export const BLOQUES: Record<TipoEnvio, { titulo: string; ayuda: string }> = {
   recordatorio: { titulo: "Recordatorio", ayuda: "Lo que le llega al paciente antes de su cita." },
   cancelacion: { titulo: "Cancelación", ayuda: "El aviso de que su cita se canceló, cuando se decide notificarle." },
   reprogramacion: { titulo: "Reprogramación", ayuda: "El aviso de que su cita cambió, cuando se decide notificarle." },
+  cambio_profesional: {
+    titulo: "Misma hora, otro profesional",
+    ayuda: "El aviso de que su cita sigue a la misma hora, pero con otro profesional.",
+  },
 };
 
 /** `entre` es el estado dentro de una frase: «Meta» conserva su mayúscula. */
@@ -120,7 +124,7 @@ export function BloquePlantilla({
               >
                 <option value="">Elige…</option>
                 {variablesDe(tipo).map((v) => (
-                  <option key={v} value={v}>{ETIQUETA_VARIABLE[v]}</option>
+                  <option key={v} value={v}>{etiquetaDeVariable(v)}</option>
                 ))}
               </select>
             </div>

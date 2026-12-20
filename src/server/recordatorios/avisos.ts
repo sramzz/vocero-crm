@@ -16,7 +16,8 @@ import type { ClaveEnvio, MotivoDeAviso, ResultadoEnvio, TipoEnvio } from "./tip
 
 export type DisponibilidadAviso = { disponible: boolean; motivo: string | null };
 
-type TipoAviso = Exclude<TipoEnvio, "recordatorio">;
+/** Cancelar y mover; el aviso de cambio de profesional (075) entra con la T40d. */
+type TipoAviso = Exclude<TipoEnvio, "recordatorio" | "cambio_profesional">;
 
 /** Por qué no se le puede avisar de esa cita, lo primero que aplique. Pura. */
 export function disponibilidad(input: {
