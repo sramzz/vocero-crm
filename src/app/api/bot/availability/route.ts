@@ -9,9 +9,12 @@ import {
   buildCandidateSlots,
   computeAvailability,
 } from "@/server/agenda/availability";
-import { getSettings } from "@/server/agenda/settings";
+import { getSettings, type CalendarSettings } from "@/server/agenda/settings";
 import { armarHuecos, daysWithAgenda } from "@/server/agenda/spread";
 import { replaceOffers } from "@/server/agenda/offers";
+import { huecosProfesional } from "@/server/agenda/profesionales/disponibilidad";
+import { modoProfesional } from "@/server/agenda/profesionales/modo";
+import { listarServicios } from "@/server/agenda/profesionales/servicios";
 
 export const dynamic = "force-dynamic";
 
@@ -81,7 +84,7 @@ export async function GET(req: Request) {
 
   const db = getDb();
   const rows = await db
-    .select({ id: schema.conversation.id })
+    .select({ id: schema.conversation.id, contactId: schema.conversation.contactId })
     .from(schema.conversation)
     .where(
       scoped(
@@ -103,6 +106,28 @@ export async function GET(req: Request) {
   // Un día fuera de lo agendable ni se calcula: no hay nada que buscar.
   const dentro =
     !date || (date >= hoy && date <= addDaysISO(hoy, settings.maxDaysAhead));
+
+  // 075 — Con el modo por profesional (bandera y interruptor encendidos) la
+  // ruta pide las horas al motor nuevo. Apagado, lo de abajo es el código de
+  // hoy, sin tocar.
+  if (await modoProfesional(organizationId, settings)) {
+    return await ofrecerPorProfesional({
+      organizationId,
+      conversationId,
+      contactId: rows[0].contactId,
+      settings,
+      now,
+      date,
+      dentro,
+      limit,
+      perDay,
+      days,
+      servicioId: url.searchParams.get("servicioId"),
+      agendaId: url.searchParams.get("agendaId"),
+      cualquierProfesional: url.searchParams.get("cualquierProfesional"),
+    });
+  }
+
   const todos = dentro
     ? await computeAvailability(organizationId, {
         settings,
@@ -157,4 +182,125 @@ function fechaValida(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const d = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
+
+/* ------------------------------------------------------------------ */
+/* 075 — el modo por profesional                                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Un id pedido por el cerebro: `null` si falta o viene vacío. Cualquier otro
+ * texto —larguísimo, con bytes nulos— se compara EN MEMORIA contra el catálogo
+ * activo y simplemente no existe: nunca se usa como parámetro de una consulta,
+ * así que no hay nada que lo haga reventar.
+ */
+function leerId(raw: string | null): string | null {
+  return raw?.trim() || null;
+}
+
+type PorProfesional = {
+  organizationId: string;
+  conversationId: string;
+  contactId: string;
+  settings: CalendarSettings;
+  now: Date;
+  date: string | null;
+  dentro: boolean;
+  limit: number;
+  perDay: number;
+  days: number;
+  servicioId: string | null;
+  agendaId: string | null;
+  cualquierProfesional: string | null;
+};
+
+type ServicioOfrecido = { id: string; name: string; durationMinutes: number };
+
+async function ofrecerPorProfesional(p: PorProfesional): Promise<Response> {
+  const { settings, now, date, dentro } = p;
+  const candidatosDelDia = date && dentro ? buildCandidateSlots(settings, date, date).length : 0;
+
+  /**
+   * Un `200` sin horas (contrato § 1.2). Con `motivo` dice por qué; sin él
+   * (un día fuera de lo agendable) `query.status` lo explica. NO toca la oferta
+   * vigente: el cliente que oyó «ese servicio lo agenda el equipo» todavía
+   * puede quedarse con lo que se le ofreció antes.
+   */
+  const vacio = (motivo: string | null, servicio: ServicioOfrecido | null): Response => {
+    const { query } = armarHuecos({
+      todos: [],
+      timezone: settings.timezone,
+      now,
+      maxDaysAhead: settings.maxDaysAhead,
+      limit: p.limit,
+      perDay: p.perDay,
+      days: p.days,
+      date,
+      candidatosDelDia,
+    });
+    return Response.json({
+      slots: [],
+      diasConAgenda: [],
+      query: { ...query, servicio, agendaPreferida: null, motivoVacio: motivo },
+    });
+  };
+
+  // El servicio pedido, o el que se agenda por defecto. Solo los activos.
+  const pedido = leerId(p.servicioId);
+  const activos = await listarServicios(p.organizationId, { incluirInactivos: false });
+  const elegido = pedido === null ? activos.find((s) => s.predeterminado) : activos.find((s) => s.id === pedido);
+  if (!elegido) return vacio("servicio_invalido", null);
+  const servicio: ServicioOfrecido = { id: elegido.id, name: elegido.nombre, durationMinutes: elegido.duracionMinutos };
+  if (!elegido.agendablePorAgente) return vacio("servicio_solo_personal", servicio);
+
+  const agendaId = leerId(p.agendaId);
+
+  // Un día fuera de lo agendable ni se calcula.
+  if (!dentro) return vacio(null, servicio);
+
+  const cualquiera = /^(true|1)$/i.test(p.cualquierProfesional?.trim() ?? "");
+  const { huecos, motivoVacio } = await huecosProfesional(p.organizationId, {
+    servicioId: servicio.id,
+    profesionalId: agendaId,
+    contactId: p.contactId,
+    conversationId: p.conversationId,
+    cualquierProfesional: cualquiera,
+    now,
+    settings,
+    ...(date ? { fromISO: date, toISO: date } : {}),
+  });
+  if (motivoVacio) return vacio(motivoVacio, servicio);
+
+  const { slots, query } = armarHuecos({
+    todos: huecos,
+    timezone: settings.timezone,
+    now,
+    maxDaysAhead: settings.maxDaysAhead,
+    limit: p.limit,
+    perDay: p.perDay,
+    days: p.days,
+    date,
+    candidatosDelDia,
+  });
+
+  if (!date || slots.length > 0) {
+    await replaceOffers(
+      p.organizationId,
+      p.conversationId,
+      slots.map((s) => ({ startUtc: s.startUtc, label: s.label }))
+    );
+  }
+
+  return Response.json({
+    slots: slots.map((s) => ({
+      startUtc: s.startUtc,
+      endUtc: s.endUtc,
+      label: s.label,
+      dayIso: s.dayIso,
+      dayLabel: s.dayLabel,
+      time: s.time,
+    })),
+    diasConAgenda: daysWithAgenda(slots),
+    query,
+  });
 }
