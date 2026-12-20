@@ -1830,7 +1830,7 @@ Cada tarea de guion: `node --check scripts/<guion>.mjs` → salida 0. Si el
 puerto está libre, puedes correr el guion con el entorno de Q01 (pasos 6, 8
 y 9) antes del commit; la verificación oficial es de su `Q`.
 
-- [ ] **T24** · Guion por API: preparación y el banco. *Necesita: Q04, Q05*
+- [x] **T24** · Guion por API: preparación y el banco. *Necesita: Q04, Q05*
   - **Archivos**: `scripts/e2e-banco-imagenes.mjs` (nuevo),
     `tests/e2e/us-banco-imagenes.md` (nuevo).
   - **Qué hacer**: el comentario de cabecera (qué prueba, cómo se corre:
@@ -1846,13 +1846,13 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
     `package.json`** (va en T31).
   - **Commit**: `test(076): guion E2E del banco de imágenes por API`
 
-- [ ] **T25** · Guion por API: el perfil y el envío. *Necesita: T24*
+- [x] **T25** · Guion por API: el perfil y el envío. *Necesita: T24*
   - **Archivos**: `scripts/e2e-banco-imagenes.mjs`, `tests/e2e/us-banco-imagenes.md`.
   - **Qué hacer**: las secciones **2** y **3** de § 12.2 en el sitio de sus
     comentarios, y sus líneas en el `.md`.
   - **Commit**: `test(076): el guion prueba el perfil del cerebro y el envío`
 
-- [ ] **T26** · Guion por API: guardas, fallos y otra organización. *Necesita: T25*
+- [x] **T26** · Guion por API: guardas, fallos y otra organización. *Necesita: T25*
   - **Archivos**: `scripts/e2e-banco-imagenes.mjs`, `tests/e2e/us-banco-imagenes.md`.
   - **Qué hacer**: las secciones **4**, **5** y **6** de § 12.2, y sus
     líneas en el `.md`. En el `finally`, además: `colgar([])`, el
@@ -1895,7 +1895,7 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
      → `organizaciones 1 ajenos 0 cambiadas 0` (el guion limpió lo suyo).
   5. Para la app (Q01, paso 9). `git status --short` → vacío.
 
-- [ ] **T27** · Guion de la pantalla: preparación y álbumes. *Necesita: Q06, T24*
+- [x] **T27** · Guion de la pantalla: preparación y álbumes. *Necesita: Q06, T24*
   - **Archivos**: `scripts/e2e-banco-imagenes-pantalla.mjs` (nuevo),
     `tests/e2e/us-banco-imagenes-pantalla.md` (nuevo).
   - **Qué hacer**: cabecera, lo común de § 12.1 (copiado del guion de T24),
@@ -1906,7 +1906,7 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
     `browser.close()`. El `.md`, como en T24.
   - **Commit**: `test(076): guion E2E de la pantalla de imágenes`
 
-- [ ] **T28** · Guion de la pantalla: la subida. *Necesita: T27*
+- [x] **T28** · Guion de la pantalla: la subida. *Necesita: T27*
   - **Archivos**: `scripts/e2e-banco-imagenes-pantalla.mjs`,
     `tests/e2e/us-banco-imagenes-pantalla.md`.
   - **Qué hacer**: la sección **2 · Subida** de § 12.3. El escucha de
@@ -1914,14 +1914,14 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
     el álbum, como dice el plan. El único `sleep` es el del paso 2.
   - **Commit**: `test(076): el guion de la pantalla prueba la subida`
 
-- [ ] **T29** · Guion de la pantalla: pie, orden, borrado y la herramienta. *Necesita: T28*
+- [x] **T29** · Guion de la pantalla: pie, orden, borrado y la herramienta. *Necesita: T28*
   - **Archivos**: `scripts/e2e-banco-imagenes-pantalla.mjs`,
     `tests/e2e/us-banco-imagenes-pantalla.md`.
   - **Qué hacer**: la sección **3** de § 12.3. El escucha de `PATCH`
     (`patches`), después de la recarga. El único `sleep` es el del paso 2.
   - **Commit**: `test(076): el guion de la pantalla prueba pie, orden, borrado y la herramienta`
 
-- [ ] **T30** · Guion de la pantalla: el hilo. *Necesita: T29*
+- [x] **T30** · Guion de la pantalla: el hilo. *Necesita: T29*
   - **Archivos**: `scripts/e2e-banco-imagenes-pantalla.mjs`,
     `tests/e2e/us-banco-imagenes-pantalla.md`.
   - **Qué hacer**: la sección **4** de § 12.3.
