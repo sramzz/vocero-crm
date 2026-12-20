@@ -609,7 +609,25 @@ async function seccionAvisos() {
     );
 
     // -- Los ajustes llegan a las pantallas ------------------------------------------
-    omitir("S7 el ajuste de avisos automáticos viaja a las pantallas (espera T44a: `recursos` en GET /api/bookings)");
+    // Citas lee el ajuste de `recursos` en GET /api/bookings (con el modo por doctor encendido).
+    const ajusteInicial = (await api("/api/calendar/settings")).json?.settings?.avisosAutomaticos === true;
+    const recursosCon = async (valor) => {
+      const guardado = await api("/api/calendar/settings", { method: "PUT", body: { avisosAutomaticos: valor } });
+      const lista = await api(`/api/bookings?from=${LUN}&to=${MIE}`);
+      return { guardado: guardado.status, visto: lista.json?.recursos?.avisosAutomaticos, estado: lista.status };
+    };
+    try {
+      const encendido = await recursosCon(true);
+      const apagado = await recursosCon(false);
+      ok(
+        "S7 el ajuste de avisos automáticos viaja a las pantallas",
+        encendido.guardado === 200 && encendido.estado === 200 && encendido.visto === true &&
+          apagado.guardado === 200 && apagado.estado === 200 && apagado.visto === false,
+        `encendido=${JSON.stringify(encendido)} apagado=${JSON.stringify(apagado)}`
+      );
+    } finally {
+      await api("/api/calendar/settings", { method: "PUT", body: { avisosAutomaticos: ajusteInicial } });
+    }
 
     // -- Una cita de prueba nunca avisa -------------------------------------------------
     await sql`UPDATE booking SET is_test = true WHERE id = ${h.citaId}`;
