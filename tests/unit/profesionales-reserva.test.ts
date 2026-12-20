@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { schema } from "@/lib/db";
-import { DEFAULT_CALENDAR_SETTINGS, type CalendarSettings } from "@/server/agenda/settings";
+import type { CalendarSettings } from "@/server/agenda/settings";
 import type { HuecoProfesional } from "@/server/agenda/profesionales/disponibilidad";
 import { falsa } from "./helpers/db-falsa-075";
 
@@ -55,10 +55,10 @@ vi.mock("@/server/agenda/profesionales/disponibilidad", () => ({
     return { huecos: h.alternativas, preferido: null, motivoVacio: null };
   },
 }));
-vi.mock("@/server/agenda/settings", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/server/agenda/settings")>()),
-  getSettings: async () => h.ajustes,
-}));
+// Sin `importOriginal`: `settings.ts` importa `modo.ts` y éste a `settings.ts`
+// (un ciclo que en producción no estorba). Con el original a medio cargar,
+// `modo.ts` se quedaría con el `getSettings` verdadero y no con éste.
+vi.mock("@/server/agenda/settings", () => ({ getSettings: async () => h.ajustes }));
 vi.mock("@/server/agenda/availability", () => ({
   findSlot: async () => {
     h.llamadasHoy.findSlot++;
@@ -111,12 +111,18 @@ import { resolverRecursos } from "@/server/agenda/profesionales/reserva";
 import { BookingError, createSessionBooking } from "@/server/agenda/service";
 
 const SLOT = "2026-12-21T15:00:00.000Z";
-const ajustes: CalendarSettings = {
-  ...DEFAULT_CALENDAR_SETTINGS,
-  timezone: "America/Bogota",
+const ajustes = {
+  weeklyHours: { mon: [{ start: "08:00", end: "18:00" }], tue: [{ start: "08:00", end: "18:00" }] },
+  slotMinutes: 30,
   bufferMinutes: 10,
+  minNoticeHours: 0,
+  maxDaysAhead: 14,
+  timezone: "America/Bogota",
+  connector: "enlace-fijo",
+  meetingLink: null,
   agendarPorProfesional: true,
-};
+  reglaProfesional: "orden",
+} as unknown as CalendarSettings;
 
 const servicioValoracion = {
   id: "sv_val", nombre: "Valoración", descripcion: null, duracionMinutos: 30,

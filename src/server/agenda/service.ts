@@ -33,6 +33,7 @@ import {
 import { resolverSedeDeCita, sedesActivas } from "@/server/agenda/sede";
 import { tituloDeCita } from "@/server/agenda/titulo";
 import { huecosProfesional } from "@/server/agenda/profesionales/disponibilidad";
+import { fijarHabitualAlAsistir } from "@/server/agenda/profesionales/habitual";
 import { modoProfesional } from "@/server/agenda/profesionales/modo";
 import { resolverRecursos, type RecursosDeCita } from "@/server/agenda/profesionales/reserva";
 import { servicioPredeterminado } from "@/server/agenda/profesionales/servicios";
@@ -422,6 +423,11 @@ export async function rescheduleBooking(input: {
   bookingId: string;
   startUtc: string;
   now?: Date;
+  /**
+   * 075 — mover Y cambiar de profesional. Omitido (o `null`) ⇒ el de la cita.
+   * Solo cuenta para una cita que ya tiene profesional.
+   */
+  profesionalId?: string | null;
 }): Promise<BookingResult & { anteriorUtc: string }> {
   const db = getDb();
   const booking = await getOwnBooking(input.organizationId, input.bookingId);
@@ -430,26 +436,72 @@ export async function rescheduleBooking(input: {
   }
 
   const settings = await getSettings(input.organizationId);
-  // excludeBookingId: la propia cita no debe bloquearse a sí misma.
-  const slot = await findSlot(input.organizationId, input.startUtc, {
-    excludeBookingId: booking.id,
-    now: input.now,
-    settings,
-  });
-  if (!slot) {
-    throw new BookingError("slot_taken", "Ese horario ya no está disponible");
+
+  // 075: una cita con profesional se mueve con el motor nuevo; una de antes
+  // (sin profesional), o con el modo apagado, por el camino de hoy.
+  let recursos: RecursosDeCita | null = null;
+  let inicioUtc: string;
+  let etiqueta: string;
+  if (
+    booking.kind === "session" &&
+    booking.profesionalId &&
+    (await modoProfesional(input.organizationId, settings))
+  ) {
+    // Si quien la atendía ya no atiende y nadie pidió otro, vale cualquier
+    // apto (`null`), no el suyo.
+    const suyoSigueActivo = await profesionalActivo(input.organizationId, booking.profesionalId);
+    recursos = await resolverRecursos({
+      organizationId: input.organizationId,
+      startUtc: input.startUtc,
+      servicioId: booking.servicioId,
+      profesionalId: input.profesionalId ?? (suyoSigueActivo ? booking.profesionalId : null),
+      sedeId: booking.sedeId,
+      contactId: booking.contactId ?? "",
+      conversationId: booking.conversationId,
+      porAgente: false,
+      excludeBookingId: booking.id,
+      duracionMinutos: booking.durationMinutes,
+      now: input.now,
+      settings,
+    });
+    inicioUtc = recursos.hueco.startUtc;
+    etiqueta = recursos.hueco.label;
+  } else {
+    // excludeBookingId: la propia cita no debe bloquearse a sí misma.
+    const slot = await findSlot(input.organizationId, input.startUtc, {
+      excludeBookingId: booking.id,
+      now: input.now,
+      settings,
+    });
+    if (!slot) {
+      throw new BookingError("slot_taken", "Ese horario ya no está disponible");
+    }
+    inicioUtc = slot.startUtc;
+    etiqueta = labelInTz(slot.startUtc, settings.timezone);
   }
 
   let next: BookingRow;
   try {
     const updated = await db
       .update(schema.booking)
-      .set({ scheduledAt: new Date(slot.startUtc), horarioFijadoAt: new Date(), updatedAt: new Date() })
+      .set({
+        scheduledAt: new Date(inicioUtc),
+        horarioFijadoAt: new Date(),
+        updatedAt: new Date(),
+        ...(recursos
+          ? {
+              profesionalId: recursos.profesionalId,
+              salaId: recursos.salaId,
+              sedeId: recursos.sedeId,
+              limpiezaMinutos: recursos.limpiezaMinutos,
+            }
+          : {}),
+      })
       .where(eq(schema.booking.id, booking.id))
       .returning();
     next = updated[0]!;
   } catch (err) {
-    if (isUniqueViolation(err)) {
+    if (isUniqueViolation(err) || isExclusionViolation(err)) {
       throw new BookingError("slot_taken", "Ese horario acaba de ocuparse");
     }
     throw err;
@@ -463,7 +515,7 @@ export async function rescheduleBooking(input: {
   if (next.externalRef) {
     await withConnector(next, settings, async (conn, externalRef) => {
       await conn.updateMeeting(externalRef, {
-        startUtc: slot.startUtc,
+        startUtc: inicioUtc,
         durationMinutes: next.durationMinutes,
         timezone: settings.timezone,
       });
@@ -478,7 +530,7 @@ export async function rescheduleBooking(input: {
     booking: next,
     meetingLink: next.meetingLink,
     linkPending: next.linkPending,
-    label: labelInTz(slot.startUtc, settings.timezone),
+    label: etiqueta,
     anteriorUtc: booking.scheduledAt.toISOString(),
   };
 }
@@ -513,7 +565,8 @@ export async function rescheduleForConversation(input: {
 
   // Mismas reglas que al crear: el instante nuevo tiene que haberse ofrecido.
   const offers = await getOffers(input.organizationId, input.conversationId);
-  if (!findOffered(offers, input.startUtc)) {
+  const oferta = findOffered(offers, input.startUtc);
+  if (!oferta) {
     throw new BookingError(
       "slot_not_offered",
       "Ese horario no se ofreció en esta conversación",
@@ -544,12 +597,43 @@ export async function rescheduleForConversation(input: {
     throw new BookingError("not_found", "No hay una cita activa que mover");
   }
 
-  const result = await rescheduleBooking({
-    organizationId: input.organizationId,
-    bookingId: target.id,
-    startUtc: input.startUtc,
-    now: input.now,
-  });
+  let result: BookingResult;
+  try {
+    result = await rescheduleBooking({
+      organizationId: input.organizationId,
+      bookingId: target.id,
+      startUtc: input.startUtc,
+      now: input.now,
+      // 075: la cita toma el profesional de la oferta que se aceptó.
+      profesionalId: oferta.profesionalId,
+    });
+  } catch (err) {
+    // 075: con el modo por profesional, un choque al mover lleva alternativas
+    // (las del mismo servicio, ya guardadas como la nueva oferta). Con una cita
+    // de antes, o con el modo apagado, sigue sin ellas, como hoy.
+    if (
+      err instanceof BookingError &&
+      err.code === "slot_taken" &&
+      err.slots.length === 0 &&
+      target.kind === "session" &&
+      target.profesionalId &&
+      (await modoProfesional(input.organizationId))
+    ) {
+      throw new BookingError(
+        "slot_taken",
+        err.message,
+        await refreshOffer(input.organizationId, input.conversationId, {
+          now: input.now,
+          servicioId: target.servicioId,
+          profesionalId: null,
+          contactId: conv.contactId,
+          excludeBookingId: target.id,
+          duracionMinutos: target.durationMinutes,
+        })
+      );
+    }
+    throw err;
+  }
   await clearOffers(input.organizationId, input.conversationId).catch(() => {});
   return result;
 }
@@ -593,10 +677,17 @@ export async function markBookingStatus(input: {
       .where(eq(schema.booking.id, booking.id));
   } catch (err) {
     // Reactivar a `realizada` un instante que otra cita ya ocupa.
-    if (isUniqueViolation(err)) {
+    if (isUniqueViolation(err) || isExclusionViolation(err)) {
       throw new BookingError("slot_taken", "Ese horario ya está ocupado");
     }
     throw err;
+  }
+  // 075: quien asistió pasa a ser el profesional habitual. No puede tumbar la
+  // acción: la cita ya quedó marcada.
+  if (input.status === "realizada") {
+    await fijarHabitualAlAsistir(input.organizationId, booking.id).catch((e) =>
+      console.warn("[075] habitual", e)
+    );
   }
   publish(input.organizationId, {
     type: "booking.updated",
@@ -840,6 +931,9 @@ async function refreshOffer(
     /** 075 — el profesional que se pidió: las alternativas son solo de él. */
     profesionalId?: string | null;
     contactId?: string;
+    /** 075 — al mover: la propia cita cuenta como libre y se respeta su duración. */
+    excludeBookingId?: string;
+    duracionMinutos?: number;
   }
 ): Promise<OfferedSlot[]> {
   let offers: OfferedSlot[] = [];
@@ -853,6 +947,8 @@ async function refreshOffer(
         profesionalId: opts.profesionalId ?? null,
         contactId: opts.contactId ?? null,
         conversationId: conversationId ?? null,
+        excludeBookingId: opts.excludeBookingId,
+        duracionMinutos: opts.duracionMinutos,
         now: opts.now,
         settings,
       });
@@ -879,6 +975,17 @@ async function refreshOffer(
     });
   }
   return offers;
+}
+
+/** 075 — ¿el profesional de una cita sigue atendiendo? */
+async function profesionalActivo(organizationId: string, profesionalId: string): Promise<boolean> {
+  const { profesional } = schema;
+  const [fila] = await getDb()
+    .select({ activo: profesional.activo })
+    .from(profesional)
+    .where(scoped(profesional.organizationId, organizationId, eq(profesional.id, profesionalId)))
+    .limit(1);
+  return fila?.activo === true;
 }
 
 async function getOwnBooking(
