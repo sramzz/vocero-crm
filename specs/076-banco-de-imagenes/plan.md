@@ -154,8 +154,9 @@ export const imagenEnvio = pgTable("imagen_envio", {
 
 - Las tres tablas se declaran **después** de `conversation` y de `user` en
   `schema.ts` (las referencian).
-- Migración: `pnpm db:generate --name banco_de_imagenes`. Es solo `CREATE
-  TABLE` + índices; no lleva SQL a mano.
+- Migración: `drizzle-kit generate --name banco_de_imagenes`. Es solo `CREATE
+  TABLE` + índices + claves, sin SQL añadido; lo único que se hace a mano es
+  poner los índices antes de las claves foráneas que los usan (T05).
 - Borrar una imagen borra sus filas de `imagen_envio` (cascada): esa imagen ya
   no existe, así que no hace falta recordar a quién se envió. Los mensajes ya
   enviados no se tocan: cada uno tiene su propia copia en `media_asset`.

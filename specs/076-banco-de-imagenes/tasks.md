@@ -628,7 +628,7 @@ Lo revisa el dueño en O03 y O04, o queda anotado como riesgo:
 
 Unitarias. Sin app ni base.
 
-- [ ] **T01** [P] · Límites y reglas puras. *Necesita: Q01*
+- [x] **T01** [P] · Límites y reglas puras. *Necesita: Q01*
   - **Archivos**: `src/lib/banco-imagenes.ts` (nuevo),
     `tests/unit/banco-imagenes-lib.test.ts` (nuevo).
   - **Qué hacer**: todo lo de [plan § 5](plan.md#5-srclibbanco-imagenests),
@@ -672,7 +672,7 @@ Unitarias. Sin app ni base.
     no devuelve nada.
   - **Commit**: `feat(076): límites y reglas puras del banco de imágenes`
 
-- [ ] **T02** [P] · La herramienta en el catálogo. *Necesita: Q01*
+- [x] **T02** [P] · La herramienta en el catálogo. *Necesita: Q01*
   - **Archivos**: `src/lib/agent-roles.ts`, `tests/unit/roles-como-datos.test.ts`,
     `docs/openapi.json`.
   - **Qué hacer**:
@@ -712,7 +712,7 @@ Unitarias. Sin app ni base.
     `pnpm test tests/unit/openapi.test.ts` pasan.
   - **Commit**: `feat(076): herramienta «Enviar imágenes» en el catálogo del agente`
 
-- [ ] **T03** [P] · Un adjunto de la IA. *Necesita: Q01*
+- [x] **T03** [P] · Un adjunto de la IA. *Necesita: Q01*
   - **Archivos**: `src/server/inbox/send.ts`, `tests/unit/responder-citando.test.ts`.
   - **Qué hacer**: [plan § 6, «`sendMediaMessage`»](plan.md#sendmediamessage).
     En el tipo del parámetro, `aiGenerated?: boolean;` con el comentario
@@ -788,7 +788,7 @@ Unitarias. Sin app ni base.
 
 ## Fase 2 · Modelo de datos [R5]
 
-- [ ] **T04** [P] · Las tablas en el esquema. *Necesita: Q01*
+- [x] **T04** [P] · Las tablas en el esquema. *Necesita: Q01*
   - **Archivos**: `src/lib/db/schema.ts`, `src/lib/db/ids.ts`,
     `tests/unit/banco-imagenes-esquema.test.ts` (nuevo).
   - **Qué hacer**: [plan § 4](plan.md#4-modelo-de-datos).
@@ -824,14 +824,22 @@ Unitarias. Sin app ni base.
     pasa con 4 casos y `pnpm typecheck` en verde.
   - **Commit**: `feat(076): tablas del banco de imágenes en el esquema`
 
-- [ ] **T05** · La migración. *Necesita: T04*
+- [x] **T05** · La migración. *Necesita: T04*
   - **Archivos**: `drizzle/00NN_banco_de_imagenes.sql` (nuevo; hoy, `0047`),
     `drizzle/meta/_journal.json`, `drizzle/meta/00NN_snapshot.json` (nuevo).
   - **Qué hacer**:
     `node --env-file=.env.e2e-076 node_modules/drizzle-kit/bin.cjs generate --name banco_de_imagenes`
     (no necesita la base; `pnpm db:generate` leería `.env`, que un worktree
-    no tiene). No edites el `.sql` a mano. Si trae cambios de otras tablas,
-    tu rama está desactualizada: no lo edites; descarta lo generado y avisa.
+    no tiene). Si trae cambios de otras tablas, tu rama está
+    desactualizada: no lo edites; descarta lo generado y avisa.
+    **Un solo cambio a mano, obligatorio** (visto al construirla el 20 de
+    diciembre): drizzle-kit escribe las claves foráneas compuestas antes que
+    los índices únicos `(organization_id, id)` a los que apuntan, Postgres
+    las rechaza y `drizzle-kit migrate` sale con código 1 sin decir por qué.
+    Reordena las sentencias, sin cambiar ninguna: primero las tablas,
+    después los índices, al final las claves; y deja arriba un comentario
+    que lo diga. Si la migración se regenera con otro número (porque la 075
+    entró antes), hay que repetirlo.
   - **Prueba**: la cubre Q03.
     ```bash
     f=$(ls drizzle/*_banco_de_imagenes.sql); echo "$f"
