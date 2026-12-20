@@ -197,6 +197,10 @@ const M = { nombre: "Muchas", cuando: null, pies: ["M1", "M2", "M3", "M4", "M5",
 const P = { ana: 1, beto: 2, carla: 3, dora: 4, eva: 5, fede: 6, gabi: 7, hugo: 8 };
 const nombreDe = (clave) => `${clave[0].toUpperCase()}${clave.slice(1)} 076 ${RUN}`;
 
+/** Lo que el guion cambia fuera de lo suyo (el canal de Fede, `is_test` de Eva): el `finally` lo deshace si algo lanza. */
+let fedeCambiada = null;
+let evaCambiada = null;
+
 try {
   console.log("== 076: el banco de imágenes por API ==");
 
@@ -778,15 +782,208 @@ try {
     `status=${e5.status} ${JSON.stringify(e5.json)}`,
   );
 
-  // 4 · Las guardas (T26)
+  // ------------------------------------------------------------------------------------------
+  // 4 · Las guardas [E6, E4.2]
+  console.log("\n-- 4 · Las guardas --");
 
-  // 5 · Cuando algo falla (T26)
+  // 1. Una persona tomó el chat.
+  const carla = await nueva("carla");
+  const tomada = await asumir(carla.id);
+  const rCarla = await enviarImagenes(carla.id, albA.id, 1);
+  ok(
+    "E6.1 una persona tomó el chat → 409 ai_paused y no sale nada",
+    tomada.status === 200 &&
+      rCarla.status === 409 &&
+      rCarla.json?.error?.code === "ai_paused" &&
+      (await imagenesA(tel(P.carla))).length === 0,
+    `asumir=${tomada.status} status=${rCarla.status} ${JSON.stringify(rCarla.json)}`,
+  );
+  // Con el hilo tomado, el operador adjunta a mano. Es multipart: `api` fija `content-type: application/json`.
+  const resMano = await req.fetch(`${BASE}/api/conversations/${carla.id}/messages/media`, {
+    method: "POST",
+    headers: { origin: BASE },
+    multipart: { file: { name: "a-mano.png", mimeType: "image/png", buffer: PNG } },
+    failOnStatusCode: false,
+    timeout: 60000,
+  });
+  const mensajesCarla = await mensajesDe(carla.id);
+  const ultimoCarla = mensajesCarla.filter((m) => m.direction === "out").at(-1);
+  ok(
+    "E4.2 un adjunto mandado a mano sigue siendo del operador",
+    resMano.status() === 201 &&
+      ultimoCarla?.type === "image" &&
+      ultimoCarla?.origin === "operator" &&
+      ultimoCarla?.aiGenerated === false,
+    `status=${resMano.status()} ${JSON.stringify(ultimoCarla)}`,
+  );
+  await devolverALaIA(carla.id);
 
-  // 6 · Otra organización (T26)
+  // 2. La ventana de 24 h.
+  const dora = await nueva("dora");
+  await sql`UPDATE conversation SET last_inbound_at = last_inbound_at - interval '25 hours' WHERE id = ${dora.id}`;
+  const rDora = await enviarImagenes(dora.id, albA.id, 1);
+  ok(
+    "E6.2 ventana de 24 h cerrada → 409 window_closed y no sale nada",
+    rDora.status === 409 && rDora.json?.error?.code === "window_closed" && (await imagenesA(tel(P.dora))).length === 0,
+    `status=${rDora.status} ${JSON.stringify(rDora.json)}`,
+  );
+
+  // 3. Un canal que no admite adjuntos (se devuelve a WhatsApp enseguida, pase lo que pase).
+  const fede = await nueva("fede");
+  let rFede;
+  fedeCambiada = fede.id;
+  try {
+    await sql`UPDATE conversation SET channel = 'instagram' WHERE id = ${fede.id}`;
+    rFede = await enviarImagenes(fede.id, albA.id, 1);
+  } finally {
+    await sql`UPDATE conversation SET channel = 'whatsapp' WHERE id = ${fede.id}`;
+    fedeCambiada = null;
+  }
+  ok(
+    "E6.3 un canal que no admite adjuntos → 409 canal_sin_imagenes",
+    rFede?.status === 409 && rFede.json?.error?.code === "canal_sin_imagenes",
+    `status=${rFede?.status} ${JSON.stringify(rFede?.json)}`,
+  );
+
+  // 4. Una conversación de prueba responde como siempre, sin tocar WhatsApp.
+  const eva = await nueva("eva");
+  const subidasAntes = (await subidas()).length;
+  let rEva;
+  evaCambiada = eva.id;
+  try {
+    await sql`UPDATE conversation SET is_test = true WHERE id = ${eva.id}`;
+    rEva = await enviarImagenes(eva.id, albA.id, 2);
+  } finally {
+    await sql`UPDATE conversation SET is_test = false WHERE id = ${eva.id}`;
+    evaCambiada = null;
+  }
+  ok(
+    "E6.4 en una conversación de prueba responde como siempre",
+    rEva?.status === 200 && JSON.stringify(pies(rEva)) === JSON.stringify(["Caso 1", "Caso 2"]),
+    `status=${rEva?.status} ${JSON.stringify(rEva?.json)}`,
+  );
+  const lineasEva = await sql`
+    SELECT text, origin FROM message WHERE conversation_id = ${eva.id} AND direction = 'out' ORDER BY created_at`;
+  ok(
+    "E6.4 en el hilo queda la línea de texto de cada imagen",
+    JSON.stringify(lineasEva.map((l) => l.text)) ===
+      JSON.stringify([
+        "🖼 Imagen del álbum «Diseño de sonrisa»: Caso 1",
+        "🖼 Imagen del álbum «Diseño de sonrisa»: Caso 2",
+      ]) && lineasEva.every((l) => l.origin === "ai"),
+    JSON.stringify(lineasEva),
+  );
+  ok(
+    "E6.4 nada sale a WhatsApp",
+    (await imagenesA(tel(P.eva))).length === 0 && (await subidas()).length === subidasAntes,
+  );
+
+  // ------------------------------------------------------------------------------------------
+  // 5 · Cuando algo falla [N2.3, N2.4]
+  console.log("\n-- 5 · Cuando algo falla --");
+
+  // 1. Falta el archivo en el disco.
+  const hugo = await nueva("hugo");
+  const rP = await crear({ nombre: "Perdida" });
+  const albP = rP.json?.album;
+  const imgP = (await subir(albP?.id, PNG)).json?.imagen;
+  await patchImagen(imgP?.id, { pie: "Sin archivo" });
+  unlinkSync(rutaArchivo(imgP?.id));
+  const rHugo = await enviarImagenes(hugo.id, albP?.id, 1);
+  ok(
+    "N2.4 si falta el archivo → 200 con fallidas 1, sin 500 y sin enviar",
+    rHugo.status === 200 &&
+      (rHugo.json?.enviadas ?? null)?.length === 0 &&
+      rHugo.json?.fallidas === 1 &&
+      rHugo.json?.motivo === null &&
+      (await imagenesA(tel(P.hugo))).length === 0,
+    `status=${rHugo.status} ${JSON.stringify(rHugo.json)}`,
+  );
+  await borrarAlbum(albP?.id);
+
+  // 2. Meta no contesta al enviar. La ruta ya se llamó muchas veces en este proceso: no hay compilación en la medición.
+  const gabi = await nueva("gabi");
+  await colgar([PN]);
+  const rGabi = await enviarImagenes(gabi.id, albA.id, 2);
+  ok(
+    "N2.3 Meta no contesta al enviar la primera → 502 meta_unavailable con el aviso, en menos de 20 s",
+    rGabi.status === 502 &&
+      rGabi.json?.error?.code === "meta_unavailable" &&
+      rGabi.json?.error?.message === MENSAJE &&
+      rGabi.ms < 20000,
+    `status=${rGabi.status} ${JSON.stringify(rGabi.json)} ${rGabi.ms} ms`,
+  );
+  ok(
+    "N2.3 la imagen pudo haber salido: el wa-mock la tiene, y no se intentó la segunda",
+    (await imagenesA(tel(P.gabi))).length === 1,
+    `en el wa-mock: ${(await imagenesA(tel(P.gabi))).length}`,
+  );
+  const burbuja = (await mensajesDe(gabi.id)).filter((m) => m.direction === "out").at(-1);
+  ok(
+    "N2.3 en el hilo queda la burbuja fallida con el aviso",
+    burbuja?.type === "image" && burbuja?.status === "failed" && String(burbuja?.error ?? "").includes("Meta no respondió a tiempo"),
+    JSON.stringify(burbuja),
+  );
+  const filasGabi = await sql`SELECT imagen_id, message_id FROM imagen_envio WHERE conversation_id = ${gabi.id}`;
+  ok(
+    "N2.3 la imagen en duda queda anotada con su burbuja",
+    filasGabi.length === 1 && filasGabi[0].imagen_id === idsA[0] && filasGabi[0].message_id === burbuja?.id,
+    JSON.stringify(filasGabi),
+  );
+  await colgar([]);
+  const rVuelta = await enviarImagenes(gabi.id, albA.id, 1);
+  ok(
+    "N2.3 con Meta de vuelta, sale la siguiente y no repite la que pudo haber salido",
+    rVuelta.status === 200 && (rVuelta.json?.enviadas ?? []).length === 1 && rVuelta.json.enviadas[0].pie === "Caso 2",
+    `status=${rVuelta.status} ${JSON.stringify(rVuelta.json)}`,
+  );
+
+  // ------------------------------------------------------------------------------------------
+  // 6 · Otra organización [R5]
+  // La organización de la instancia ya quedó fijada en el proceso de la app: por eso esta sección va al final.
+  console.log("\n-- 6 · Otra organización --");
+  const orgAjena = `org_e2e076_${RUN}`;
+  const albAjeno = `alb_e2e076_${RUN}`;
+  const imgAjena = `img_e2e076_${RUN}`;
+  await sql`INSERT INTO organization (id, name) VALUES (${orgAjena}, 'Otra 076')`;
+  await sql`INSERT INTO album_imagenes (id, organization_id, nombre, orden) VALUES (${albAjeno}, ${orgAjena}, 'Ajeno', 0)`;
+  await sql`INSERT INTO imagen_banco (id, organization_id, album_id, mime_type, file_size, orden)
+            VALUES (${imgAjena}, ${orgAjena}, ${albAjeno}, 'image/png', 70, 0)`;
+
+  ok("R5.1 la lista no trae lo de otra organización", !(await albumes()).some((a) => a.id === albAjeno));
+  const aPatch = await api(`/api/agent/imagenes/albumes/${albAjeno}`, { method: "PATCH", body: { nombre: "Mío" } });
+  const aDelete = await borrarAlbum(albAjeno);
+  ok(
+    "R5.1 editar o borrar el álbum ajeno → 404",
+    aPatch.status === 404 && aDelete.status === 404,
+    `patch=${aPatch.status} delete=${aDelete.status}`,
+  );
+  const aSubir = await subir(albAjeno, PNG);
+  ok("R5.1 subir al álbum ajeno → 404", aSubir.status === 404, `status=${aSubir.status}`);
+  const iPatch = await patchImagen(imgAjena, { pie: "mío" });
+  const iDelete = await api(`/api/agent/imagenes/${imgAjena}`, { method: "DELETE" });
+  const iGet = await req.fetch(`${BASE}/api/agent/imagenes/${imgAjena}/archivo`, { failOnStatusCode: false, timeout: 60000 });
+  ok(
+    "R5.1 editar, borrar o leer la imagen ajena → 404",
+    iPatch.status === 404 && iDelete.status === 404 && iGet.status() === 404,
+    `patch=${iPatch.status} delete=${iDelete.status} get=${iGet.status()}`,
+  );
+  const rAjeno = await enviarImagenes(ana.id, albAjeno, 1);
+  ok(
+    "R5.1 el cerebro no puede enviar un álbum ajeno → 404 album_no_encontrado",
+    rAjeno.status === 404 && rAjeno.json?.error?.code === "album_no_encontrado",
+    `status=${rAjeno.status} ${JSON.stringify(rAjeno.json)}`,
+  );
+  const [{ a: filasAlbum }] = await sql`SELECT count(*)::int AS a FROM album_imagenes WHERE id = ${albAjeno}`;
+  const [{ i: filasImagen }] = await sql`SELECT count(*)::int AS i FROM imagen_banco WHERE id = ${imgAjena}`;
+  ok("R5.1 lo ajeno sigue intacto", filasAlbum === 1 && filasImagen === 1, `álbum=${filasAlbum} imagen=${filasImagen}`);
+  await sql`DELETE FROM organization WHERE id = ${orgAjena}`;
 } catch (err) {
   ok("el guion corre sin excepciones", false, err?.stack ?? String(err));
 } finally {
   await colgar([]).catch(() => {});
+  if (fedeCambiada) await sql`UPDATE conversation SET channel = 'whatsapp' WHERE id = ${fedeCambiada}`.catch(() => {});
+  if (evaCambiada) await sql`UPDATE conversation SET is_test = false WHERE id = ${evaCambiada}`.catch(() => {});
   await sql`DELETE FROM organization WHERE id LIKE 'org_e2e076_%'`.catch(() => {});
   await sql.end().catch(() => {});
   await req.dispose().catch(() => {});
