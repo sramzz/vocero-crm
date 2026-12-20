@@ -227,7 +227,9 @@ export async function listBookingsInRange(
   const start = zonedWallClockToUtc(range.from, "00:00", tz)!;
   const end = zonedWallClockToUtc(addDaysISO(range.to, 1), "00:00", tz)!;
 
-  const filtro = await filtroCitasDelActor(actor);
+  // `bloqueosLargos` lo pide solo el modo por doctor encendido: con él, el
+  // supervisor ve también las ausencias de los doctores de sus sedes.
+  const filtro = await filtroCitasDelActor(actor, { ausenciasDeMisDoctores: opciones.bloqueosLargos === true });
   const rows = await baseQuery(actor)
     .where(
       scoped(

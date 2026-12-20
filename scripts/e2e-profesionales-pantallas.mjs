@@ -977,6 +977,47 @@ async function seccionCitas() {
     const enLasOtras = await page.locator(`[data-recurso="${prof.gomez}"], [data-recurso="${prof.perez}"]`).getByText("No atiende", { exact: true }).count();
     ok("V1 la ausencia se ve como No atiende", veLaAusencia && enLasOtras === 0, `ruiz=${veLaAusencia} deLosDemás=${enLasOtras}`);
 
+    // -- V1: el supervisor ve la ausencia de un doctor de su sede, y no la de otro ---------------
+    // La ausencia se guarda con el doctor y SIN sede: el supervisor la ve por quién la ve, no por dónde está.
+    const paginaSupervisor = await cuentas.supervisor.sesion.newPage();
+    let deLaureles = null;
+    try {
+      const nuevo = await api("/api/agenda/profesionales", {
+        method: "POST",
+        body: { nombre: `Dr. Laureles ${CORRIDA}`, especialidadIds: [C.esp.general], orden: 30 },
+      });
+      if (nuevo.status !== 201) throw new Error(`no se creó el doctor de Laureles: ${nuevo.status}`);
+      deLaureles = nuevo.json.profesional.id;
+      rellenos.push(deLaureles);
+      const franjas = await api(`/api/agenda/profesionales/${deLaureles}/franjas`, {
+        method: "PUT",
+        body: { franjas: [{ dia: "mon", inicio: "08:00", fin: "12:00", sedeId: C.sedes.laureles, servicioIds: null }] },
+      });
+      if (franjas.status !== 200) throw new Error(`no se cargó el horario del doctor de Laureles: ${franjas.status}`);
+      const ausenciaLaureles = await api("/api/agenda/ausencias", {
+        method: "POST",
+        body: { profesionalId: deLaureles, desdeUtc: utcDe(LUN, "16:00"), hastaUtc: utcDe(LUN, "18:00"), motivo: `Laureles ${CORRIDA}` },
+      });
+      if (ausenciaLaureles.status !== 200) throw new Error(`no se cargó la ausencia del doctor de Laureles: ${ausenciaLaureles.status}`);
+      const delSupervisor = await api(`/api/bookings?from=${LUN}&to=${LUN}`, {}, cuentas.supervisor.sesion);
+      const ausencias = (delSupervisor.json?.bookings ?? []).filter((b) => b.kind === "block" && b.profesional);
+      const deQuienes = ausencias.map((b) => b.profesional.id);
+      await abrirDiaPorRecurso(paginaSupervisor, LUN);
+      const enRuizSup = paginaSupervisor.locator(`[data-recurso="${prof.ruiz}"]`).getByText("No atiende", { exact: true });
+      const laVe = await until(() => enRuizSup.first().isVisible(), 30000);
+      const columnasDelSupervisor = await columnasEnPantalla(paginaSupervisor);
+      await capturar(paginaSupervisor, "citas-ausencia-del-supervisor");
+      ok(
+        "V1 el supervisor ve las ausencias de los doctores de su sede y no las de otra",
+        delSupervisor.status === 200 && deQuienes.includes(prof.ruiz) && !deQuienes.includes(deLaureles) && laVe &&
+          !columnasDelSupervisor.includes(`Dr. Laureles ${CORRIDA}`),
+        `status=${delSupervisor.status} ausenciasDe=${JSON.stringify(deQuienes)} ruiz=${prof.ruiz} laureles=${deLaureles} enLaColumnaDeRuiz=${laVe}`
+      );
+    } finally {
+      if (deLaureles) await api(`/api/agenda/profesionales/${deLaureles}`, { method: "PATCH", body: { activo: false, confirmarConCitas: true } });
+      await paginaSupervisor.close();
+    }
+
     // -- V1: por consultorio se ve la limpieza ------------------------------------
     await porConsultorio.click();
     const columnasSala = await until(async () => (await columnasEnPantalla(page)).length === 3, 15000);

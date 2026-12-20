@@ -106,9 +106,9 @@ vi.mock("@/server/agenda/acceso", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/server/agenda/acceso")>();
   return {
     ...real,
-    filtroCitasDelActor: async (actor: SessionContext) => {
+    filtroCitasDelActor: async (actor: SessionContext, opciones?: { ausenciasDeMisDoctores?: boolean }) => {
       h.llamadasFiltro += 1;
-      return h.centinela ? sql.raw(SENTINELA) : real.filtroCitasDelActor(actor);
+      return h.centinela ? sql.raw(SENTINELA) : real.filtroCitasDelActor(actor, opciones);
     },
   };
 });
@@ -678,5 +678,80 @@ describe("listBookingsInRange — los bloqueos largos (ausencias de hasta 31 dí
     ];
     const r = await listBookingsInRange("org_a", RANGO, actor("owner"), AJUSTES, { bloqueosLargos: true });
     expect(r.bookings.map((b) => b.id)).toEqual(["bk_larga"]);
+  });
+});
+
+/* ───────── La ausencia de un doctor la ve quien ve su columna ───────── */
+
+describe("las ausencias de los doctores (filtro con ausenciasDeMisDoctores)", () => {
+  const FRANJA = '"franja_profesional"';
+  const RANGO = { from: "2026-12-21", to: "2026-12-21" };
+
+  it("075 V1 el supervisor ve las ausencias de los doctores de sus sedes y no las de otros", async () => {
+    h.sedes = ["sede_poblado"];
+    const supervisor = actor("supervisor");
+    const hoy = compilado(filtroLecturaCitas(supervisor));
+    const ahora = compilado(await filtroCitasDelActor(supervisor, { ausenciasDeMisDoctores: true }));
+    // Se SUMA a lo que ya leía: lo de hoy y las citas de sus sedes siguen dentro.
+    expect(ahora.sql).toContain(hoy.sql);
+    expect(ahora.sql).toContain(`${SEDE} in (`);
+    // Solo un bloqueo (la ausencia) con profesional, de un doctor con franja en SUS sedes.
+    expect(ahora.sql).toContain('"booking"."kind" = $');
+    expect(ahora.params).toContain("block");
+    expect(ahora.sql).toContain(`"booking"."profesional_id" in (select`);
+    expect(ahora.sql).toContain(FRANJA);
+    expect(ahora.sql).toContain(`${FRANJA}."sede_id" in (`);
+    expect(ahora.params).toContain("sede_poblado");
+    expect(ahora.params).not.toContain("sede_laureles");
+  });
+
+  it("sin la opción el filtro es el de siempre: ninguna franja, ningún bloqueo", async () => {
+    h.sedes = ["sede_poblado"];
+    const ahora = compilado(await filtroCitasDelActor(actor("supervisor")));
+    expect(ahora.sql).not.toContain(FRANJA);
+    expect(ahora.params).not.toContain("block");
+  });
+
+  it("el operador no gana ausencias, ni con la opción", async () => {
+    h.sedes = ["sede_poblado"];
+    const operador = actor("member");
+    const ahora = compilado(await filtroCitasDelActor(operador, { ausenciasDeMisDoctores: true }));
+    expect(ahora).toEqual(compilado(filtroLecturaCitas(operador)));
+  });
+
+  it("un supervisor sin sedes no gana ausencias (y no rompe con la lista vacía)", async () => {
+    h.sedes = [];
+    const supervisor = actor("supervisor");
+    const ahora = compilado(await filtroCitasDelActor(supervisor, { ausenciasDeMisDoctores: true }));
+    expect(ahora).toEqual(compilado(filtroLecturaCitas(supervisor)));
+  });
+
+  it("el propietario sigue sin filtro; el doctor lee las suyas por su perfil, como antes", async () => {
+    h.sedes = "todas";
+    expect(await filtroCitasDelActor(actor("owner"), { ausenciasDeMisDoctores: true })).toBeUndefined();
+    h.perfil = { id: "pr_ruiz", nombre: "Dra. Ruiz" };
+    const profesional = compilado(await filtroCitasDelActor(actor("profesional"), { ausenciasDeMisDoctores: true }));
+    expect(profesional.sql).toContain(`${PROFESIONAL} = $`);
+    expect(profesional.sql).not.toContain(FRANJA);
+  });
+
+  it("con la bandera apagada no cambia nada, ni con la opción", async () => {
+    h.bandera = false;
+    h.sedes = ["sede_poblado"];
+    const supervisor = actor("supervisor");
+    expect(compilado(await filtroCitasDelActor(supervisor, { ausenciasDeMisDoctores: true }))).toEqual(
+      compilado(filtroLecturaCitas(supervisor))
+    );
+  });
+
+  it("listBookingsInRange la pide solo con bloqueosLargos (lo que enciende el modo por doctor)", async () => {
+    h.conFilas = true;
+    h.sedes = ["sede_poblado"];
+    await listBookingsInRange("org_a", RANGO, actor("supervisor"), AJUSTES);
+    expect(h.consultas[0]!.sql).not.toContain(FRANJA);
+    h.consultas = [];
+    await listBookingsInRange("org_a", RANGO, actor("supervisor"), AJUSTES, { bloqueosLargos: true });
+    expect(h.consultas[0]!.sql).toContain(FRANJA);
+    expect(h.consultas[0]!.params).toContain("sede_poblado");
   });
 });

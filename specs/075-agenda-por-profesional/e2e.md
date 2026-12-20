@@ -625,6 +625,7 @@ una ausencia de Ruiz `LUN` 16:00–18:00.
 | `V1 la vista Día viene por doctor` | `/bookings?vista=dia&fecha=LUN` | selector «Por doctor / Por consultorio» con «Por doctor» activo; una columna por doctor activo |
 | `V1 cada cita está en la columna de su doctor` | — | cada nombre de paciente dentro de la columna de su doctor |
 | `V1 la ausencia se ve como No atiende` | — | «No atiende» en la columna de Ruiz |
+| `V1 el supervisor ve las ausencias de los doctores de su sede y no las de otra` | un doctor con franja solo en Laureles y una ausencia suya; el supervisor de Poblado, `GET /api/bookings` y Día | la ausencia de Ruiz sí (API y «No atiende» en su columna); la del doctor de Laureles no |
 | `V1 por consultorio se ve la limpieza` | «Por consultorio» | una columna por consultorio y «Limpieza» tras una cita |
 | `V1 con dos sedes hay selector de sede` | — | selector «Sede» con Poblado y Laureles |
 | `V2 el filtro de doctor vale en Semana, Mes y Lista` | elegir Dra. Ruiz en cada vista | solo se ven pacientes de Ruiz |

@@ -1,4 +1,4 @@
-import { eq, inArray, or, type SQL } from "drizzle-orm";
+import { and, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -25,8 +25,18 @@ export function filtroLecturaCitas(actor: SessionContext) {
  * Solo el alcance «sedes» suma por sede: una política que algún día tenga
  * `agenda.operar` de toda la organización sin leer todos los tramos no gana
  * lectura por eso (ante la duda, no enseñar).
+ *
+ * `ausenciasDeMisDoctores` (solo con el modo por profesional encendido, lo
+ * decide quien llama): la ausencia de un doctor se guarda con su
+ * `profesional_id` y SIN sede, así que «las citas de mis sedes» no la
+ * alcanza. Quien ve la columna de un doctor —el supervisor de una sede donde
+ * ese doctor tiene franjas— ve sus ausencias. Al propietario no hace falta
+ * (lee todo) y al doctor lo cubre su propio perfil.
  */
-export async function filtroCitasDelActor(actor: SessionContext): Promise<SQL | undefined> {
+export async function filtroCitasDelActor(
+  actor: SessionContext,
+  opciones: { ausenciasDeMisDoctores?: boolean } = {}
+): Promise<SQL | undefined> {
   const base = filtroLecturaCitas(actor);
   if (base === undefined) return undefined;
   // Con la bandera apagada la lectura es exactamente la de hoy: nadie gana
@@ -39,12 +49,21 @@ export async function filtroCitasDelActor(actor: SessionContext): Promise<SQL | 
   const enMisSedes = Array.isArray(sedes) && sedes.length > 0
     ? inArray(schema.booking.sedeId, sedes)
     : undefined;
+  const { franjaProfesional } = schema;
+  const ausenciasDeMisDoctores = opciones.ausenciasDeMisDoctores && Array.isArray(sedes) && sedes.length > 0
+    ? and(
+        eq(schema.booking.kind, "block"),
+        sql`${schema.booking.profesionalId} in (select ${franjaProfesional.profesionalId} from ${franjaProfesional}
+          where ${franjaProfesional.organizationId} = ${schema.booking.organizationId}
+            and ${inArray(franjaProfesional.sedeId, sedes)})`
+      )
+    : undefined;
 
   const perfil = await perfilDelActor(actor);
   const soyElProfesional = perfil ? eq(schema.booking.profesionalId, perfil.id) : undefined;
 
   if (!enMisSedes && !soyElProfesional) return base;
-  return or(base, enMisSedes, soyElProfesional);
+  return or(base, enMisSedes, ausenciasDeMisDoctores, soyElProfesional);
 }
 
 /**
