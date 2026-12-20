@@ -12,7 +12,9 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import { etiquetasDelPaso, textoDelInterruptor, type ReglaProfesional } from "@/lib/agenda-profesionales";
 import {
   CONNECTOR_META,
   CONNECTOR_ORDER,
@@ -43,6 +45,9 @@ type Settings = {
   connector: ConnectorId;
   meetingLink: string | null;
   googleMeetPorDefecto: boolean;
+  /** 075 — «Agendar por {profesional}» y la regla de a quién se ofrece una hora. */
+  agendarPorProfesional?: boolean;
+  reglaProfesional?: ReglaProfesional;
 };
 
 const DAYS: { key: DayKey; label: string }[] = [
@@ -173,6 +178,113 @@ function PalabrasCard() {
   );
 }
 
+const REGLAS: { valor: ReglaProfesional; texto: string }[] = [
+  { valor: "orden", texto: "Seguir el orden de la lista" },
+  { valor: "menos_citas", texto: "Quien tenga menos citas ese día" },
+];
+
+/**
+ * 075 — «Agendar por {profesional}» (T34): el interruptor del modo y la regla
+ * de a quién se ofrece una hora. Cada cambio se guarda al momento (no espera
+ * al «Guardar» de más arriba) y solo toca esas dos llaves; el servidor decide
+ * si se puede encender y, si no, dice qué falta.
+ */
+function ModoProfesionalCard({
+  settings,
+  requisitos,
+  onGuardado,
+}: {
+  settings: Settings;
+  requisitos: string[];
+  onGuardado: (cambio: Pick<Settings, "agendarPorProfesional" | "reglaProfesional">) => void;
+}) {
+  const vocabulario = useVocabulario();
+  const [guardando, setGuardando] = useState(false);
+  const [guardado, setGuardado] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const encendido = settings.agendarPorProfesional === true;
+  const regla = settings.reglaProfesional ?? "orden";
+  const textos = textoDelInterruptor(vocabulario);
+  // Apagarlo siempre se puede; encenderlo, solo con todo lo necesario cargado.
+  const sinRequisitos = !encendido && requisitos.length > 0;
+
+  async function guardar(cambio: { agendarPorProfesional?: boolean; reglaProfesional?: ReglaProfesional }) {
+    setGuardando(true);
+    setGuardado(false);
+    setError(null);
+    const res = await fetch("/api/calendar/settings", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(cambio),
+    }).catch(() => null);
+    setGuardando(false);
+    if (!res?.ok) {
+      const data = (await res?.json().catch(() => null)) as { error?: { message?: string } } | null;
+      setError(data?.error?.message ?? "No se pudo guardar");
+      return;
+    }
+    const data = (await res.json()) as { settings: Settings };
+    onGuardado({
+      agendarPorProfesional: data.settings.agendarPorProfesional,
+      reglaProfesional: data.settings.reglaProfesional,
+    });
+    setGuardado(true);
+  }
+
+  return (
+    <Card role="region" aria-labelledby="modo-profesional-titulo">
+      <CardHeader>
+        <CardTitle id="modo-profesional-titulo">{textos.titulo}</CardTitle>
+        <CardDescription>
+          {encendido ? textos.ayuda : "Apagado, las citas se agendan como siempre."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm font-medium">{encendido ? "Encendido" : "Apagado"}</p>
+          <Switch
+            label={textos.titulo}
+            checked={encendido}
+            disabled={guardando || sinRequisitos}
+            onCheckedChange={(siguiente) => void guardar({ agendarPorProfesional: siguiente })}
+          />
+        </div>
+        {sinRequisitos && (
+          <div className="space-y-1 text-sm text-text-2">
+            <p>Para encenderlo falta:</p>
+            <ul className="list-disc space-y-0.5 pl-5">
+              {requisitos.map((frase) => (
+                <li key={frase}>{frase}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div className="space-y-1.5">
+          <Label htmlFor="regla-profesional">Cuando varios pueden atender</Label>
+          <select
+            id="regla-profesional"
+            value={regla}
+            disabled={guardando}
+            onChange={(e) => void guardar({ reglaProfesional: e.target.value as ReglaProfesional })}
+            className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft disabled:opacity-50"
+          >
+            {REGLAS.map((r) => (
+              <option key={r.valor} value={r.valor}>
+                {r.texto}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-wrap items-center gap-3" aria-live="polite">
+          {guardando && <span className="text-sm text-text-3">Guardando…</span>}
+          {guardado && <span role="status" className="text-sm text-brand-text">Guardado</span>}
+          {error && <span role="alert" className="text-sm text-destructive">{error}</span>}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function AgendaClient({
   esPropietario,
   profesionales = false,
@@ -182,6 +294,9 @@ export function AgendaClient({
   profesionales?: boolean;
 }) {
   const [settings, setSettings] = useState<Settings | null>(null);
+  // 075 — Lo que falta para encender el modo; solo viene con la bandera PROFESIONALES.
+  const [requisitos, setRequisitos] = useState<string[] | null>(null);
+  const vocabulario = useVocabulario();
   const [slots, setSlots] = useState<{ label: string }[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -194,8 +309,9 @@ export function AgendaClient({
         fetch("/api/calendar/availability").catch(() => null),
       ]);
       if (cfg?.ok) {
-        const data = (await cfg.json()) as { settings: Settings };
+        const data = (await cfg.json()) as { settings: Settings; profesionales?: { requisitos?: string[] } };
         setSettings(data.settings);
+        if (data.profesionales) setRequisitos(data.profesionales.requisitos ?? []);
       }
       if (avail?.ok) {
         const data = (await avail.json()) as { slots: { label: string }[] };
@@ -292,6 +408,10 @@ export function AgendaClient({
 
   if (!settings) return <p className="text-sm text-text-3">Cargando…</p>;
 
+  // 075 — Con la bandera, el paso y la limpieza cambian de nombre si el modo está encendido.
+  const modulo = requisitos !== null;
+  const etiquetas = etiquetasDelPaso(modulo && settings.agendarPorProfesional === true, vocabulario);
+
   return (
     <div className="max-w-2xl space-y-4">
       <Card>
@@ -373,18 +493,19 @@ export function AgendaClient({
         </CardHeader>
         <CardContent className="grid grid-cols-2 gap-4">
           <div className="space-y-1.5">
-            <Label htmlFor="slot">Duración de la cita (min)</Label>
+            <Label htmlFor="slot">{etiquetas.paso}</Label>
             <Input
               id="slot"
               type="number"
-              min={10}
+              min={modulo ? 5 : 10}
               max={240}
               value={settings.slotMinutes}
               onChange={(e) => patch({ slotMinutes: Number(e.target.value) })}
             />
+            {etiquetas.pasoAyuda && <p className="text-xs text-text-3">{etiquetas.pasoAyuda}</p>}
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="buffer">Respiro entre citas (min)</Label>
+            <Label htmlFor="buffer">{etiquetas.limpieza}</Label>
             <Input
               id="buffer"
               type="number"
@@ -393,6 +514,7 @@ export function AgendaClient({
               value={settings.bufferMinutes}
               onChange={(e) => patch({ bufferMinutes: Number(e.target.value) })}
             />
+            {etiquetas.limpiezaAyuda && <p className="text-xs text-text-3">{etiquetas.limpiezaAyuda}</p>}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="notice">Aviso mínimo (horas)</Label>
@@ -573,6 +695,14 @@ export function AgendaClient({
       </Card>
 
       <RecordatoriosCard />
+
+      {requisitos !== null && (
+        <ModoProfesionalCard
+          settings={settings}
+          requisitos={requisitos}
+          onGuardado={(cambio) => setSettings((s) => (s ? { ...s, ...cambio } : s))}
+        />
+      )}
 
       {profesionales && <PalabrasCard />}
     </div>

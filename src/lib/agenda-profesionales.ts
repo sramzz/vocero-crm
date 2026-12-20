@@ -1,4 +1,5 @@
 import type { WeekdayKey } from "@/lib/time/slots";
+import { enFrase, type Vocabulario } from "@/lib/vocabulario";
 
 export const DIAS: WeekdayKey[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 export const ETIQUETA_DIA: Record<WeekdayKey, string> = {
@@ -137,4 +138,38 @@ export function textoCitasFuera(n: number): string {
 /** Normaliza una etiqueta de equipamiento para compararla. */
 export function claveEquipamiento(texto: string): string {
   return texto.trim().replace(/\s+/g, " ").toLocaleLowerCase("es");
+}
+
+/**
+ * Ajustes → Agenda (T34): cómo se llaman el paso y la limpieza. Con «Agendar
+ * por {profesional}» encendido el paso es cada cuánto empieza una cita (la
+ * duración sale de cada tipo de cita) y la limpieza puede ser propia de cada
+ * sala; apagado, las etiquetas de siempre y sin ayuda.
+ */
+export function etiquetasDelPaso(
+  encendido: boolean,
+  v: Pick<Vocabulario, "sala" | "servicio">
+): { paso: string; pasoAyuda: string | null; limpieza: string; limpiezaAyuda: string | null } {
+  if (!encendido) {
+    return {
+      paso: "Duración de la cita (min)",
+      pasoAyuda: null,
+      limpieza: "Respiro entre citas (min)",
+      limpiezaAyuda: null,
+    };
+  }
+  return {
+    paso: "Cada cuánto empieza una cita",
+    pasoAyuda: `La duración sale de cada ${enFrase(v.servicio.uno)}.`,
+    limpieza: "Limpieza tras cada cita",
+    limpiezaAyuda: `Cada ${enFrase(v.sala.uno)} puede tener la suya.`,
+  };
+}
+
+/** El título y la ayuda del interruptor «Agendar por {profesional}». */
+export function textoDelInterruptor(v: Vocabulario): { titulo: string; ayuda: string } {
+  return {
+    titulo: `Agendar por ${enFrase(v.profesional.uno)}`,
+    ayuda: `Cada cita lleva ${enFrase(v.profesional.uno)}, ${enFrase(v.sala.uno)} y ${enFrase(v.servicio.uno)}.`,
+  };
 }
