@@ -45,10 +45,13 @@ vi.mock("@/lib/db", async (importOriginal) => {
 });
 
 import { GET, POST } from "@/app/api/agenda/salas/route";
+import { PATCH } from "@/app/api/agenda/salas/[id]/route";
 
 const unica = Object.assign(new Error("duplicate key"), { code: "23505" });
 const peticion = (metodo: string, cuerpo?: unknown, url = "http://localhost/api/agenda/salas") =>
   new Request(url, { method: metodo, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
+
+const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 
 const salaFila = (id: string, sedeId: string, extra: Record<string, unknown> = {}) => ({
   id, sedeId, sedeNombre: sedeId === "sede_poblado" ? "Poblado" : "Laureles", nombre: `Sala ${id}`,
@@ -181,5 +184,95 @@ describe("POST /api/agenda/salas", () => {
     const res = await POST(peticion("POST", { sedeId: "sede_poblado", nombre: "C1" }));
     expect(res.status).toBe(409);
     expect((await res.json()).error.code).toBe("limite");
+  });
+});
+
+describe("PATCH /api/agenda/salas/{id}", () => {
+  const patch = (cuerpo: unknown, id = "sala_1") =>
+    PATCH(peticion("PATCH", cuerpo, `http://localhost/api/agenda/salas/${id}`), ctx(id));
+
+  it("sin sesión, 401; la bandera apagada, 404; el operador, 403", async () => {
+    h.sesion = false;
+    expect((await patch({ nombre: "X" })).status).toBe(401);
+    h.sesion = true;
+    h.on = false;
+    expect((await patch({ nombre: "X" })).status).toBe(404);
+    h.on = true;
+    h.rol = "member";
+    expect((await patch({ nombre: "X" })).status).toBe(403);
+    expect(falsa.escrituras).toHaveLength(0);
+  });
+
+  it("una sala que no existe o es de otra organización → 404 not_found", async () => {
+    const res = await patch({ nombre: "X" }, "sala_x");
+    expect(res.status).toBe(404);
+    expect((await res.json()).error.code).toBe("not_found");
+  });
+
+  it("el supervisor de Poblado no edita una sala de Laureles (403) y sí una de Poblado", async () => {
+    h.rol = "supervisor";
+    h.sedes = [{ id: "sede_poblado" }];
+    falsa.con(schema.sala, [salaFila("sala_1", "sede_laureles")]);
+    const res = await patch({ nombre: "X" });
+    expect(res.status).toBe(403);
+    expect(falsa.escrituras).toHaveLength(0);
+
+    falsa.con(schema.sala, [salaFila("sala_1", "sede_poblado")]);
+    expect((await patch({ nombre: "X" })).status).toBe(200);
+  });
+
+  it("edita nombre, equipamiento y limpieza; la limpieza null vuelve al valor del negocio", async () => {
+    falsa.con(schema.sala, [salaFila("sala_1", "sede_poblado", { limpiezaMinutos: 5 })]);
+    falsa.retornosUpdate.push([salaFila("sala_1", "sede_poblado", { nombre: "C1", equipamiento: ["Rayos X"], limpiezaMinutos: null })]);
+    const res = await patch({ nombre: "C1", equipamiento: ["Rayos X", " rayos x"], limpiezaMinutos: null });
+    expect(res.status).toBe(200);
+    expect((await res.json()).sala).toMatchObject({ nombre: "C1", sedeNombre: "Poblado", limpiezaMinutos: null });
+    expect(falsa.de(schema.sala, "update")[0]?.valores).toMatchObject({
+      nombre: "C1", equipamiento: ["Rayos X"], limpiezaMinutos: null,
+    });
+  });
+
+  it("la sede no se puede cambiar: el cuerpo con sedeId no la mueve", async () => {
+    falsa.con(schema.sala, [salaFila("sala_1", "sede_poblado")]);
+    expect((await patch({ sedeId: "sede_laureles", nombre: "X" })).status).toBe(200);
+    expect(falsa.de(schema.sala, "update")[0]?.valores).not.toHaveProperty("sedeId");
+  });
+
+  it("nombre repetido en la sede → 409 duplicada", async () => {
+    falsa.con(schema.sala, [salaFila("sala_1", "sede_poblado")]);
+    falsa.fallos.update.push(unica);
+    const res = await patch({ nombre: "Consultorio 2" });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("duplicada");
+  });
+
+  it("activa: false → 200 cuando no hay citas por venir", async () => {
+    falsa.con(schema.sala, [salaFila("sala_1", "sede_poblado")]);
+    falsa.con(schema.booking, [{ n: 0 }]);
+    falsa.retornosUpdate.push([salaFila("sala_1", "sede_poblado", { activa: false })]);
+    const res = await patch({ activa: false });
+    expect(res.status).toBe(200);
+    expect((await res.json()).sala.activa).toBe(false);
+  });
+
+  it("con citas por venir pide confirmar (409 con_citas) y con la confirmación no toca booking", async () => {
+    falsa.con(schema.sala, [salaFila("sala_1", "sede_poblado")]);
+    falsa.con(schema.booking, [{ n: 2 }]);
+    const res = await patch({ activa: false });
+    expect(res.status).toBe(409);
+    const cuerpo = await res.json();
+    expect(cuerpo.error.code).toBe("con_citas");
+    expect(cuerpo.citas).toBe(2);
+    expect(falsa.escrituras).toHaveLength(0);
+
+    expect((await patch({ activa: false, confirmarConCitas: true })).status).toBe(200);
+    expect(falsa.de(schema.booking)).toHaveLength(0);
+  });
+
+  it("limpieza 121 → 422 invalid_body", async () => {
+    falsa.con(schema.sala, [salaFila("sala_1", "sede_poblado")]);
+    const res = await patch({ limpiezaMinutos: 121 });
+    expect(res.status).toBe(422);
+    expect((await res.json()).error.code).toBe("invalid_body");
   });
 });
