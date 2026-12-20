@@ -6,6 +6,8 @@
  * Secciones (en este orden; `SECCIONES=a,b` corre solo esas):
  *   ajustes — el menú con el vocabulario, y las pantallas Doctores,
  *             Consultorios, Tipos de cita y Sedes de Ajustes.
+ *   horario — el editor del horario de un doctor y sus ausencias
+ *             (/settings/profesionales/{id}).
  *
  * Cada sección prepara sus datos por API y usa el navegador solo para lo que
  * se ve. Selectores por rol y texto. Cada página se visita una vez en
@@ -35,10 +37,14 @@ import {
   secciones,
   sesionDelPropietario,
   sql,
+  prepararHorarios,
   until,
 } from "./lib/profesionales-e2e.mjs";
+import { semana, utcDe } from "./lib/profesionales-fechas.mjs";
 
-const SECCIONES = ["ajustes"];
+const SECCIONES = ["ajustes", "horario"];
+
+const FECHAS = semana(new Date());
 
 const GENERAL = {
   profesional: { uno: "Profesional", varios: "Profesionales" },
@@ -298,8 +304,191 @@ async function seccionAjustes() {
 }
 
 // ---------------------------------------------------------------------------
+// horario
+// ---------------------------------------------------------------------------
 
-const SECCION = { ajustes: seccionAjustes };
+/** Las franjas de un día tal como las ve la API: `["08:00-12:00", …]`, por hora de inicio. */
+const franjasDelDia = async (profesionalId, dia) =>
+  ((await api(`/api/agenda/profesionales/${profesionalId}/franjas`)).json?.franjas ?? [])
+    .filter((f) => f.dia === dia)
+    .sort((a, b) => a.inicio.localeCompare(b.inicio))
+    .map((f) => `${f.inicio}-${f.fin}`);
+
+/** Abre el editor de un doctor y espera a que termine de cargar («No atiende» solo existe ya cargado). */
+async function abrirEditor(page, profesionalId) {
+  await visitar(page, `/settings/profesionales/${profesionalId}`);
+  await page.getByRole("heading", { name: "No atiende", exact: true }).waitFor({ timeout: 90000 });
+}
+
+const campo = (page, etiqueta) => page.getByLabel(etiqueta, { exact: true });
+const botonGuardar = (page) => page.getByRole("button", { name: "Guardar", exact: true });
+const esElPutDeFranjas = (profesionalId) => (r) =>
+  r.url().includes(`/api/agenda/profesionales/${profesionalId}/franjas`) && r.request().method() === "PUT";
+
+async function seccionHorario() {
+  console.log("== horario ==");
+  await limpiarEstado();
+  const propietario = sesionDelPropietario();
+  const page = await propietario.newPage();
+  const contacto = `ct_pant${CORRIDA}`;
+  const cita = `bk_pant${CORRIDA}`;
+
+  try {
+    // -- D1: el turno partido ------------------------------------------------
+    await abrirEditor(page, C.prof.ruiz);
+    await page.getByRole("group", { name: "Lunes, franja 2", exact: true }).waitFor({ timeout: 30000 });
+    const lunes = {
+      inicio1: await campo(page, "Lunes, franja 1: inicio").inputValue(),
+      fin1: await campo(page, "Lunes, franja 1: fin").inputValue(),
+      inicio2: await campo(page, "Lunes, franja 2: inicio").inputValue(),
+      fin2: await campo(page, "Lunes, franja 2: fin").inputValue(),
+      sede1: await campo(page, "Lunes, franja 1: sede").evaluate((el) => el.selectedOptions[0]?.textContent),
+      sede2: await campo(page, "Lunes, franja 2: sede").evaluate((el) => el.selectedOptions[0]?.textContent),
+      tercera: await campo(page, "Lunes, franja 3: inicio").count(),
+    };
+    ok(
+      "D1 el editor muestra el turno partido",
+      lunes.inicio1 === "08:00" && lunes.fin1 === "12:00" && lunes.inicio2 === "14:00" && lunes.fin2 === "18:00" &&
+        lunes.sede1 === DATOS.sedes.poblado.nombre && lunes.sede2 === DATOS.sedes.poblado.nombre && lunes.tercera === 0,
+      JSON.stringify(lunes)
+    );
+    await capturar(page, "horario-turno-partido");
+
+    // -- D1: dos franjas cruzadas no se guardan ------------------------------
+    await campo(page, "Lunes, franja 2: inicio").fill("11:00");
+    const respuestaCruce = page.waitForResponse(esElPutDeFranjas(C.prof.ruiz));
+    await botonGuardar(page).click();
+    const cruce = await respuestaCruce;
+    const cuerpoCruce = await cruce.json().catch(() => null);
+    const mensajeCruce = cuerpoCruce?.error?.message ?? "";
+    const mensajeVisible =
+      mensajeCruce !== "" && (await until(() => page.getByRole("alert").filter({ hasText: mensajeCruce }).isVisible(), 15000));
+    const lunesTrasCruce = await franjasDelDia(C.prof.ruiz, "mon");
+    ok(
+      "D1 dos franjas cruzadas muestran el error y no se guarda",
+      cruce.status() === 422 && cuerpoCruce?.error?.code === "franjas_invalidas" && mensajeVisible &&
+        lunesTrasCruce.join(",") === "08:00-12:00,14:00-18:00",
+      `PUT=${cruce.status()} código=${cuerpoCruce?.error?.code} visible=${mensajeVisible} servidor=${lunesTrasCruce.join(",")}`
+    );
+
+    // -- D4: una franja fuera del horario del negocio avisa ------------------
+    try {
+      await abrirEditor(page, C.prof.perez);
+      await campo(page, "Sábado, franja 1: inicio").waitFor({ timeout: 30000 });
+      await campo(page, "Sábado, franja 1: inicio").fill("07:00");
+      const respuestaFuera = page.waitForResponse(esElPutDeFranjas(C.prof.perez));
+      await botonGuardar(page).click();
+      // El primer PUT es `?simular=1`; el segundo es el definitivo.
+      await respuestaFuera;
+      const guardado = await until(() => page.getByText("Horario guardado.").isVisible(), 20000);
+      const aviso = await until(
+        () => page.getByText("Hay horas fuera del horario de atención: no se ofrecerán.", { exact: true }).isVisible(),
+        15000
+      );
+      const tramo = await page.getByText("Sábado de 07:00 a 08:00", { exact: true }).isVisible();
+      ok("D4 una franja fuera del horario avisa", guardado && aviso && tramo, `guardado=${guardado} aviso=${aviso} tramo=${tramo}`);
+      await capturar(page, "horario-fuera-del-horario");
+    } finally {
+      await prepararHorarios();
+    }
+
+    // -- D2: «Solo algunos» se guarda y se conserva al recargar --------------
+    try {
+      // Punto de partida: el jueves de Gómez atiende todo (el de la tabla de datos ya es solo Endodoncia).
+      const deGomez = (await api(`/api/agenda/profesionales/${C.prof.gomez}/franjas`)).json?.franjas ?? [];
+      await api(`/api/agenda/profesionales/${C.prof.gomez}/franjas`, {
+        method: "PUT",
+        body: { franjas: deGomez.map((f) => (f.dia === "thu" ? { ...f, servicioIds: null } : f)) },
+      });
+      await abrirEditor(page, C.prof.gomez);
+      await campo(page, "Jueves, franja 1: Atiende").selectOption({ label: "Solo algunos…" });
+      const delJueves = page.getByRole("group", { name: "Jueves, franja 1", exact: true });
+      await delJueves.getByLabel(DATOS.servicios.endodoncia.nombre, { exact: true }).check();
+      await botonGuardar(page).click();
+      await page.getByText("Horario guardado.").waitFor({ timeout: 30000 });
+      await abrirEditor(page, C.prof.gomez);
+      await campo(page, "Jueves, franja 1: Atiende").waitFor({ timeout: 30000 });
+      const modo = await campo(page, "Jueves, franja 1: Atiende").inputValue();
+      const marcados = [];
+      for (const [clave, servicio] of Object.entries(DATOS.servicios)) {
+        if (await delJueves.getByLabel(servicio.nombre, { exact: true }).isChecked().catch(() => false)) marcados.push(clave);
+      }
+      const jueves = ((await api(`/api/agenda/profesionales/${C.prof.gomez}/franjas`)).json?.franjas ?? []).find((f) => f.dia === "thu");
+      ok(
+        "D2 Solo algunos se guarda y se conserva al recargar",
+        modo === "algunos" && marcados.join(",") === "endodoncia" &&
+          JSON.stringify(jueves?.servicioIds) === JSON.stringify([C.srv.endodoncia]),
+        `modo=${modo} marcados=${marcados.join(",")} servidor=${JSON.stringify(jueves?.servicioIds)}`
+      );
+    } finally {
+      await prepararHorarios();
+    }
+
+    // -- S2: un cambio que deja una cita fuera avisa y cambia el botón -------
+    await sql`INSERT INTO contact (id, organization_id, wa_identity, name)
+      VALUES (${contacto}, ${C.organizationId}, ${`57300${CORRIDA}8`}, ${`Paciente hor ${CORRIDA}`})`;
+    await sql`INSERT INTO booking (id, organization_id, kind, status, source, contact_id, scheduled_at, duration_minutes,
+                                   profesional_id, servicio_id, sede_id)
+      VALUES (${cita}, ${C.organizationId}, 'session', 'agendada', 'manual', ${contacto},
+              ${utcDe(FECHAS.LUN, "15:00")}::timestamp, 30, ${C.prof.ruiz}, ${C.srv.valoracion}, ${C.sedes.poblado})`;
+    await abrirEditor(page, C.prof.ruiz);
+    await campo(page, "Lunes, franja 2: inicio").waitFor({ timeout: 30000 });
+    await page.getByRole("button", { name: "Quitar franja 2 del lunes", exact: true }).click();
+    await botonGuardar(page).click();
+    const dialogo = page.getByRole("dialog", { name: "1 cita queda fuera del nuevo horario", exact: true });
+    const avisoDeCita = await until(() => dialogo.isVisible(), 30000);
+    const conContinuar = await dialogo.getByRole("button", { name: "Continuar", exact: true }).isVisible().catch(() => false);
+    const nombraAlPaciente = (await dialogo.innerText().catch(() => "")).includes(`Paciente hor ${CORRIDA}`);
+    // Mientras se decide, el servidor no cambió.
+    const lunesConElDialogo = await franjasDelDia(C.prof.ruiz, "mon");
+    ok(
+      "S2 un cambio que deja citas fuera avisa y cambia el botón",
+      avisoDeCita && conContinuar && nombraAlPaciente && lunesConElDialogo.join(",") === "08:00-12:00,14:00-18:00",
+      `aviso=${avisoDeCita} continuar=${conContinuar} paciente=${nombraAlPaciente} servidor=${lunesConElDialogo.join(",")}`
+    );
+    await capturar(page, "horario-citas-fuera");
+    if (avisoDeCita) await dialogo.getByRole("button", { name: "Cancelar", exact: true }).click();
+
+    // -- D3: «No atiende» crea una ausencia y «Quitar» la borra --------------
+    await abrirEditor(page, C.prof.ruiz);
+    const motivo = `Congreso ${CORRIDA}`;
+    await campo(page, "Fecha").fill(FECHAS.LUN);
+    await campo(page, "Desde").fill("10:00");
+    await campo(page, "Hasta").fill("12:00");
+    await campo(page, "Motivo").fill(motivo);
+    await page.getByRole("button", { name: "Guardar ausencia", exact: true }).click();
+    const fila = page.getByRole("listitem").filter({ hasText: motivo });
+    const aparece = await until(() => fila.isVisible(), 30000);
+    const enApi = ((await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`)).json?.ausencias ?? []).filter((a) => a.motivo === motivo);
+    const textoFila = aparece ? (await fila.innerText()).replace(/\s+/g, " ") : "";
+    await capturar(page, "horario-ausencia");
+    await fila.getByRole("button", { name: "Quitar", exact: true }).click();
+    const desaparece = await until(async () => (await fila.count()) === 0, 30000);
+    const sobrante = ((await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`)).json?.ausencias ?? []).filter((a) => a.motivo === motivo);
+    ok(
+      "D3 No atiende crea una ausencia y Quitar la borra",
+      aparece && enApi.length === 1 && textoFila.includes("10:00 a 12:00") && desaparece && sobrante.length === 0,
+      `aparece=${aparece} enApi=${enApi.length} fila="${textoFila}" desaparece=${desaparece} sobrante=${sobrante.length}`
+    );
+
+    // -- D1: cabe en 390 px --------------------------------------------------
+    await page.setViewportSize({ width: 390, height: 844 });
+    const cabe = [];
+    for (const [nombre, id] of [["ruiz", C.prof.ruiz], ["gomez", C.prof.gomez]]) {
+      await abrirEditor(page, id);
+      cabe.push(`${nombre}=${await ancho(page)}`);
+    }
+    ok("D1 el editor cabe en 390 px", cabe.every((x) => x.endsWith("true")), cabe.join(" "));
+  } finally {
+    // Lo que la sección dejó fuera de sus datos: la cita, la ausencia y las solicitudes se cancelan y el horario vuelve al de la tabla.
+    await limpiarEstado();
+    await page.close();
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+const SECCION = { ajustes: seccionAjustes, horario: seccionHorario };
 
 async function main() {
   await guardias({ profesionales: true });
