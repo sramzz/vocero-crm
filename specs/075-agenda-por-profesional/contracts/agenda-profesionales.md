@@ -13,9 +13,26 @@ en UTC con `Z`, crear responde `201` y mover `200`.
 | Estado | Rutas nuevas (`/api/agenda/*`, `/api/settings/vocabulario`) | Campos nuevos en rutas que ya existen |
 |---|---|---|
 | `AGENDA` apagada | 404 | las rutas no existen |
-| `AGENDA` encendida, `PROFESIONALES` apagada | **404** | no aparecen; los parámetros nuevos se ignoran |
-| las dos encendidas, interruptor apagado («modo de hoy») | existen (para cargar el catálogo) | no aparecen; los parámetros nuevos se ignoran |
+| `AGENDA` encendida, `PROFESIONALES` apagada | **404** | no aparecen (salvo las dos lecturas de abajo); los parámetros nuevos se ignoran |
+| las dos encendidas, interruptor apagado («modo de hoy») | existen (para cargar el catálogo) | no aparecen (salvo las dos lecturas de abajo); los parámetros nuevos se ignoran |
 | las dos encendidas, interruptor encendido («modo por profesional») | existen | aparecen |
+
+**Las dos lecturas que siempre traen llaves nuevas.** Sea cual sea el estado
+(también con la bandera o el interruptor apagados), dos lecturas añaden llaves
+con un valor neutro; son aditivas y quien las ignora no nota nada:
+
+- `GET /api/bookings` (y `GET /api/bookings/{id}`): cada cita trae siempre
+  `profesional: null`, `sala: null`, `servicio: null`, `limpiezaMinutos: 0` y
+  `puedoGestionar: false` mientras no haya nada que mostrar. Lo que **sí**
+  depende del estado es `recursos` (§ 3.5) y los valores reales.
+- `GET /api/calendar/settings`: `settings` trae siempre `agendarPorProfesional`
+  (`false`), `reglaProfesional` (`"orden"`) y `avisosAutomaticos` (`false`). Lo
+  que **sí** depende de la bandera es la llave `profesionales` (§ 3.6): sin la
+  bandera, no aparece.
+
+En las demás rutas existentes (disponibilidad, `/api/bot/*`, contactos…) las
+llaves nuevas **no aparecen** hasta que el modo por profesional esté
+encendido.
 
 En cada ruta nueva de sesión la bandera es la primera línea del handler,
 dentro de `withAuth`, igual que en `/api/bookings`:
