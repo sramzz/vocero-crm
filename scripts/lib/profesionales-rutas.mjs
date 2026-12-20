@@ -101,3 +101,117 @@ export const RUTAS_ROL_PROFESIONAL = {
   "/api/settings/zoom": "403",
   "/api/templates": "403",
 };
+
+/**
+ * 075 · T49 (mutaciones) — Qué responde cada `POST`, `PUT`, `PATCH` y `DELETE`
+ * de la API a la cuenta del doctor. La llave es `"METODO /api/ruta"`; las
+ * mismas rutas que `RUTAS_ROL_PROFESIONAL` (sin `dev/`, `bot/`, `webhooks/` ni
+ * `auth/` de nivel superior). La prueba `profesionales-rutas-rol.test.ts` la
+ * compara con el disco: ni falta ni sobra una.
+ *
+ * La cuenta del doctor solo puede mutar tres cosas:
+ *
+ * - `"propia"`: el resultado de SUS citas (`PATCH /api/bookings/[id]` con
+ *   `status`), SU disponibilidad (franjas y ausencias; lo que no tiene citas
+ *   encima se aplica, lo demás queda como solicitud) y, fuera de esta lista,
+ *   su cuenta (`/api/auth/*`, que no es de este directorio).
+ * - `"403"`: todo lo demás. Responde 403, o 404 donde la ruta ya oculta así lo
+ *   ajeno (un contacto, una conversación, una cita de otro doctor). Nunca 2xx
+ *   y nunca 500, con un cuerpo válido mínimo.
+ *
+ * Dentro de `"propia"`, lo que NO es suyo también se cierra (la cita de otro
+ * doctor, el horario de otro, mover o cancelar): lo prueban las secciones
+ * `marcar` y `horario-propio` del guion de la cuenta.
+ */
+export const MUTACIONES_ROL_PROFESIONAL = {
+  "POST /api/agenda/ausencias": "propia",
+  "DELETE /api/agenda/ausencias/[id]": "propia",
+  "POST /api/agenda/especialidades": "403",
+  "DELETE /api/agenda/especialidades/[id]": "403",
+  "PATCH /api/agenda/especialidades/[id]": "403",
+  "PATCH /api/agenda/pendientes/[id]": "403",
+  "POST /api/agenda/profesionales": "403",
+  "PATCH /api/agenda/profesionales/[id]": "403",
+  "PUT /api/agenda/profesionales/[id]/franjas": "propia",
+  "POST /api/agenda/salas": "403",
+  "PATCH /api/agenda/salas/[id]": "403",
+  "POST /api/agenda/servicios": "403",
+  "PATCH /api/agenda/servicios/[id]": "403",
+  "PUT /api/agent/profile": "403",
+  "POST /api/agent/profile/preset": "403",
+  "POST /api/bookings": "403",
+  "PATCH /api/bookings/[id]": "propia",
+  "PUT /api/calendar/recordatorios": "403",
+  "PUT /api/calendar/settings": "403",
+  "POST /api/contacts": "403",
+  "PATCH /api/contacts/[id]": "403",
+  "PATCH /api/contacts/[id]/sede": "403",
+  "POST /api/contacts/[id]/start-conversation": "403",
+  "POST /api/contacts/import": "403",
+  "DELETE /api/conversations/[id]": "403",
+  "PATCH /api/conversations/[id]": "403",
+  "POST /api/conversations/[id]/messages": "403",
+  "POST /api/conversations/[id]/messages/forward": "403",
+  "POST /api/conversations/[id]/messages/forward-image": "403",
+  "POST /api/conversations/[id]/messages/media": "403",
+  "POST /api/conversations/[id]/messages/template": "403",
+  "POST /api/conversations/[id]/notes": "403",
+  "DELETE /api/conversations/[id]/notes/[noteId]": "403",
+  "POST /api/conversations/[id]/oportunidad": "403",
+  "POST /api/conversations/[id]/sede": "403",
+  "POST /api/conversations/[id]/trabajo": "403",
+  "POST /api/kb": "403",
+  "DELETE /api/kb/[id]": "403",
+  "PATCH /api/kb/[id]": "403",
+  "POST /api/lab/runs": "403",
+  "POST /api/lab/suggestions/apply": "403",
+  "PATCH /api/pipeline/leads/[id]": "403",
+  "POST /api/pipeline/stages": "403",
+  "DELETE /api/pipeline/stages/[id]": "403",
+  "PATCH /api/pipeline/stages/[id]": "403",
+  "PUT /api/presencia": "403",
+  "POST /api/presencia/finalizar": "403",
+  "POST /api/quick-replies": "403",
+  "DELETE /api/quick-replies/[id]": "403",
+  "PATCH /api/quick-replies/[id]": "403",
+  "POST /api/seed/demo": "403",
+  "DELETE /api/settings/ai": "403",
+  "PUT /api/settings/ai": "403",
+  "POST /api/settings/ai/models": "403",
+  "POST /api/settings/ai/test": "403",
+  "PUT /api/settings/appearance": "403",
+  "PUT /api/settings/branding": "403",
+  "DELETE /api/settings/branding/favicon": "403",
+  "PUT /api/settings/branding/favicon": "403",
+  "DELETE /api/settings/capi": "403",
+  "PUT /api/settings/capi": "403",
+  "POST /api/settings/channels": "403",
+  "DELETE /api/settings/google": "403",
+  "PUT /api/settings/google": "403",
+  "POST /api/settings/google/test": "403",
+  "PUT /api/settings/instagram": "403",
+  "PUT /api/settings/messenger": "403",
+  "PUT /api/settings/operacion": "403",
+  "POST /api/settings/sedes": "403",
+  "DELETE /api/settings/sedes/[id]": "403",
+  "PATCH /api/settings/sedes/[id]": "403",
+  "POST /api/settings/team": "403",
+  "DELETE /api/settings/team/[memberId]": "403",
+  "PATCH /api/settings/team/[memberId]": "403",
+  "PATCH /api/settings/team/[memberId]/estado": "403",
+  "PATCH /api/settings/team/recepcion": "403",
+  "PUT /api/settings/tiktok": "403",
+  "PUT /api/settings/vocabulario": "403",
+  "POST /api/settings/webhook": "403",
+  "POST /api/settings/webhook/eventos": "403",
+  "DELETE /api/settings/whatsapp": "403",
+  "PUT /api/settings/whatsapp": "403",
+  "POST /api/settings/whatsapp/embedded": "403",
+  "PUT /api/settings/whatsapp/routing": "403",
+  "POST /api/settings/whatsapp/test": "403",
+  "DELETE /api/settings/zoom": "403",
+  "PUT /api/settings/zoom": "403",
+  "POST /api/settings/zoom/test": "403",
+  "POST /api/templates": "403",
+  "POST /api/templates/sync": "403",
+};

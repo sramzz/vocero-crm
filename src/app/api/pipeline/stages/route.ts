@@ -24,6 +24,8 @@ const createSchema = z.object({
 });
 
 export const POST = withAuth(async (session, req: Request) => {
+  const cerrada = noParaProfesional(session);
+  if (cerrada) return cerrada;
   const body = await parseBody(req, createSchema);
   if (!body.ok) return body.response;
 

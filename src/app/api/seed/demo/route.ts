@@ -1,4 +1,4 @@
-import { apiError, withAuth } from "@/lib/api";
+import { apiError, noParaProfesional, withAuth } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { isDomainEmpty, seedDemo } from "@/server/seed/demo";
 
@@ -9,6 +9,8 @@ export const dynamic = "force-dynamic";
  * versión por script (`pnpm seed:demo`) permite recargar con --force.
  */
 export const POST = withAuth(async (session) => {
+  const cerrada = noParaProfesional(session);
+  if (cerrada) return cerrada;
   const db = getDb();
   const empty = await isDomainEmpty(db, session.organizationId);
   if (!empty) {

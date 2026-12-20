@@ -173,6 +173,18 @@ const RUTAS_CERRADAS: Ruta[] = [
   { nombre: "GET /api/templates", metodo: "GET", url: "/api/templates", cargar: () => import("@/app/api/templates/route") as never },
   { nombre: "GET /api/presencia/finalizar", metodo: "GET", url: "/api/presencia/finalizar", cargar: () => import("@/app/api/presencia/finalizar/route") as never },
   { nombre: "GET /api/settings/team", metodo: "GET", url: "/api/settings/team", cargar: () => import("@/app/api/settings/team/route") as never },
+  // Las mutaciones que no miraban el rol (ni una capacidad, ni la visibilidad de un hilo).
+  { nombre: "POST /api/pipeline/stages", metodo: "POST", url: "/api/pipeline/stages", cuerpo: { name: "Etapa nueva" }, cargar: () => import("@/app/api/pipeline/stages/route") as never },
+  { nombre: "PATCH /api/pipeline/stages/[id]", metodo: "PATCH", url: "/api/pipeline/stages/stage_1", cuerpo: { name: "Otro nombre" }, cargar: () => import("@/app/api/pipeline/stages/[id]/route") as never },
+  { nombre: "DELETE /api/pipeline/stages/[id]", metodo: "DELETE", url: "/api/pipeline/stages/stage_1", cargar: () => import("@/app/api/pipeline/stages/[id]/route") as never },
+  {
+    nombre: "POST /api/presencia/finalizar",
+    metodo: "POST",
+    url: "/api/presencia/finalizar",
+    cuerpo: { version: "a".repeat(64), nuevoResponsable: null },
+    cargar: () => import("@/app/api/presencia/finalizar/route") as never,
+  },
+  { nombre: "POST /api/seed/demo", metodo: "POST", url: "/api/seed/demo", cargar: () => import("@/app/api/seed/demo/route") as never },
 ];
 
 function pedir(ruta: Ruta): Request {

@@ -16,6 +16,8 @@ export const GET = withAuth(async (actor) => {
 });
 
 export const POST = withAuth(async (actor, req: Request) => {
+  const cerrada = noParaProfesional(actor);
+  if (cerrada) return cerrada;
   const body = await parseBody(req, cuerpo);
   if (!body.ok) return body.response;
   const res = await finalizarTurno(actor, body.data.version, body.data.nuevoResponsable);
