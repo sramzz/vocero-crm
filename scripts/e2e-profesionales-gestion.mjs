@@ -9,8 +9,10 @@
  *              otra sede; las opciones de reasignación y `reassign` (a otro
  *              doctor, a otro consultorio, a quien no puede) y la carrera de
  *              dos reasignaciones a la vez.
- *   avisos   — (T76a) los avisos de cambio: plantillas, pendientes y la
- *              dirección de la sede en el recordatorio.
+ *   avisos   — los avisos de cambio al cliente: sin plantilla, con ella, por
+ *              recepción, el mismo cambio dos veces, cancelar y mover como
+ *              siempre, una cita de prueba y la dirección de la sede en el
+ *              recordatorio.
  *   solicitud, pendientes, baja — (T77 en adelante) todavía no existen: pedirlas
  *              con `SECCIONES=` falla; sin la variable no corren.
  *
@@ -28,13 +30,17 @@ import {
   C,
   CORRIDA,
   api,
+  aprobar,
   asumir,
+  crearPlantilla,
   cuentaDeEquipo,
   encenderModo,
   guardias,
   limpiarEstado,
   navegador,
   ok,
+  omitir,
+  outbox,
   pacienteNuevo,
   prepararBase,
   prepararCatalogo,
@@ -45,11 +51,11 @@ import {
   sql,
   until,
 } from "./lib/profesionales-e2e.mjs";
-import { semana, utcDe } from "./lib/profesionales-fechas.mjs";
+import { diaDe, semana, utcDe } from "./lib/profesionales-fechas.mjs";
 
 const TODAS = ["permisos", "avisos", "solicitud", "pendientes", "baja"];
 /** Las que todavía no están construidas: pedirlas es un FAIL, y sin `SECCIONES` no corren. */
-const POR_HACER = new Set(["avisos", "solicitud", "pendientes", "baja"]);
+const POR_HACER = new Set(["solicitud", "pendientes", "baja"]);
 const FECHAS = semana(new Date());
 
 /** El código de error de una respuesta: `json.error.code`. */
@@ -440,9 +446,229 @@ async function seccionPermisos() {
 }
 
 // ---------------------------------------------------------------------------
+// avisos
+// ---------------------------------------------------------------------------
+
+/** Los cuerpos de `PLANTILLAS_SUGERIDAS` (src/lib/recordatorios-formulario.ts). */
+const CUERPOS = {
+  cancelacion: "Hola {{1}}, tu cita de las {{2}} del {{3}} quedó cancelada. Si quieres agendar otra, escríbenos por aquí.",
+  reprogramacion: "Hola {{1}}, tu cita cambió: ahora es a las {{2}} del {{3}}. Si no te sirve, respóndenos por aquí.",
+  cambio_profesional: "Hola {{1}}, tu cita sigue a las {{2}} del {{3}}. Ahora te atiende {{4}}. Si no te sirve, respóndenos por aquí.",
+};
+const VARIABLES_DE_AVISO = ["nombre", "hora", "fecha"];
+
+const ajustesDeRecordatorios = async () => (await api("/api/calendar/recordatorios")).json?.ajustes ?? {};
+const guardarAjustes = (cuerpo) => api("/api/calendar/recordatorios", { method: "PUT", body: cuerpo });
+/** Las plantillas (de WhatsApp) que salieron: lo que el wa-mock recibió de tipo `template`. */
+const plantillasEnviadas = async () => (await outbox()).filter((m) => m.type === "template");
+const parametrosDe = (envio) => (envio?.body?.template?.components?.[0]?.parameters ?? []).map((p) => p.text);
+const pendiente = async (id) =>
+  id ? ((await sql`SELECT tipo, estado, booking_id, detalle FROM pendiente_agenda WHERE id = ${id}`)[0] ?? null) : null;
+
+async function seccionAvisos() {
+  console.log("== avisos ==");
+  await limpiarEstado();
+  await encenderModo();
+  const { LUN, MIE } = FECHAS;
+  const { prof } = C;
+  const original = await ajustesDeRecordatorios();
+
+  /** Un paciente nuevo con su chat y una cita de Ruiz con ese chat; el hilo se suelta al terminar de agendar. */
+  async function pacienteConCita(n, dia, hora, doctor = prof.ruiz) {
+    const paciente = await pacienteNuevo(n);
+    const tomado = await asumir(paciente.conversationId);
+    if (tomado.status >= 400) throw new Error(`no se tomó el hilo del paciente ${n}: ${visto(tomado)}`);
+    const r = await api("/api/bookings", {
+      method: "POST",
+      body: {
+        kind: "session",
+        contactId: paciente.contactId,
+        conversationId: paciente.conversationId,
+        startUtc: utcDe(dia, hora),
+        servicioId: C.srv.valoracion,
+        profesionalId: doctor,
+      },
+    });
+    await soltar(paciente.conversationId);
+    if (r.status !== 201) throw new Error(`no se agendó el paciente ${n}: ${visto(r)}`);
+    return { ...paciente, citaId: r.json.booking.id, inicio: utcDe(dia, hora) };
+  }
+
+  try {
+    // Las plantillas de los avisos, aprobadas en el wa-mock; el cambio de doctor todavía sin elegir.
+    const cancelada = await crearPlantilla("cita_cancelada", CUERPOS.cancelacion);
+    const reprogramada = await crearPlantilla("cita_reprogramada", CUERPOS.reprogramacion);
+    const cambio = await crearPlantilla("cita_cambio_profesional", CUERPOS.cambio_profesional);
+    for (const t of [cancelada, reprogramada, cambio]) {
+      if (!(await aprobar(t.name))) throw new Error(`no se aprobó ${t.name}`);
+    }
+    const base = await guardarAjustes({
+      activos: false,
+      plantillaCancelacionId: cancelada.id,
+      variablesCancelacion: VARIABLES_DE_AVISO,
+      plantillaReprogramacionId: reprogramada.id,
+      variablesReprogramacion: VARIABLES_DE_AVISO,
+      plantillaCambioProfesionalId: null,
+      variablesCambioProfesional: [],
+    });
+    if (base.status !== 200) throw new Error(`no se dejaron las plantillas de aviso: ${visto(base)}`);
+
+    // Siete pacientes con su cita del lunes (todas con Ruiz): una por cada fila que cambia algo.
+    const a = await pacienteConCita(0, LUN, "08:00");
+    const b = await pacienteConCita(1, LUN, "09:00");
+    const c = await pacienteConCita(2, LUN, "10:00");
+    const d = await pacienteConCita(3, LUN, "11:00");
+    const e = await pacienteConCita(4, LUN, "14:00");
+    const f = await pacienteConCita(5, LUN, "15:00");
+    const h = await pacienteConCita(6, LUN, "17:00");
+
+    // -- Sin la plantilla de cambio de doctor ------------------------------------
+    const antesA = (await plantillasEnviadas()).length;
+    const rA = await reasignar(a.citaId, { profesionalId: prof.gomez, aviso: "crm" });
+    const fA = await fila(a.citaId);
+    const pA = await pendiente(rA.json?.pendienteId);
+    ok(
+      "S6 sin plantilla de cambio de doctor el aviso del CRM se omite",
+      rA.status === 200 && rA.json?.aviso?.estado === "omitido" && typeof rA.json.aviso.motivo === "string" &&
+        typeof rA.json.pendienteId === "string" && (await plantillasEnviadas()).length === antesA,
+      `${visto(rA)} aviso=${JSON.stringify(rA.json?.aviso)} pendienteId=${rA.json?.pendienteId}`
+    );
+    ok("R8 un aviso que no sale no deshace el cambio", fA?.profesional_id === prof.gomez && fA.inicio === a.inicio, `doctor=${fA?.profesional_id} inicio=${fA?.inicio}`);
+    ok(
+      "S7 el aviso que no salió queda como pendiente abierto de esa cita",
+      pA?.tipo === "avisar_cliente" && pA.estado === "abierto" && pA.booking_id === a.citaId,
+      JSON.stringify(pA)
+    );
+
+    // -- Con la plantilla elegida -------------------------------------------------
+    const elegida = await guardarAjustes({
+      plantillaCambioProfesionalId: cambio.id,
+      variablesCambioProfesional: [...VARIABLES_DE_AVISO, "profesional"],
+    });
+    if (elegida.status !== 200) throw new Error(`no se eligió la plantilla de cambio de doctor: ${visto(elegida)}`);
+    const antesB = (await plantillasEnviadas()).length;
+    const rB = await reasignar(b.citaId, { profesionalId: prof.gomez, aviso: "crm" });
+    const nuevasB = (await plantillasEnviadas()).slice(antesB);
+    const envioB = nuevasB.at(-1);
+    const valoresB = parametrosDe(envioB);
+    ok(
+      "S6 con la plantilla aprobada sale el aviso con el doctor nuevo",
+      rB.status === 200 && rB.json?.aviso?.estado === "enviado" && rB.json.pendienteId === null &&
+        nuevasB.length === 1 && envioB.to === b.telefono && envioB.body?.template?.name === cambio.name &&
+        valoresB.length === 4 && valoresB[3] === "Dr. Gómez" && valoresB[0] === `Paciente ${CORRIDA}-1`,
+      `${visto(rB)} envíos=${nuevasB.length} valores=${JSON.stringify(valoresB)}`
+    );
+
+    // -- Recepción avisa a mano -----------------------------------------------------
+    const antesC = (await plantillasEnviadas()).length;
+    const rC = await api(`/api/bookings/${c.citaId}`, { method: "PATCH", body: { action: "cancel", aviso: "recepcion" } });
+    const pC = await pendiente(rC.json?.pendienteId);
+    ok(
+      "S7 aviso recepción crea pendiente y no envía",
+      rC.status === 200 && typeof rC.json?.pendienteId === "string" && !("aviso" in (rC.json ?? {})) &&
+        pC?.tipo === "avisar_cliente" && pC.estado === "abierto" && (await plantillasEnviadas()).length === antesC,
+      `${visto(rC)} pendiente=${JSON.stringify(pC)}`
+    );
+    omitir("S7 desde el pendiente se envía el aviso (espera T54: la acción `avisar` del pendiente)");
+
+    // -- El mismo cambio dos veces ------------------------------------------------
+    const antesD = (await plantillasEnviadas()).length;
+    const d1 = await reasignar(d.citaId, { profesionalId: prof.gomez, aviso: "crm" });
+    const entre = (await plantillasEnviadas()).length;
+    const d2 = await reasignar(d.citaId, { profesionalId: prof.ruiz, aviso: "crm" });
+    ok(
+      "S7 un segundo cambio de doctor a la misma hora no reenvía",
+      d1.json?.aviso?.estado === "enviado" && entre === antesD + 1 &&
+        d2.status === 200 && d2.json?.aviso?.estado === "ya_reclamado" && typeof d2.json.pendienteId === "string" &&
+        (await plantillasEnviadas()).length === entre,
+      `1=${JSON.stringify(d1.json?.aviso)} 2=${JSON.stringify(d2.json?.aviso)} pendiente=${d2.json?.pendienteId}`
+    );
+    const [{ n: registrados }] = await sql`SELECT count(*)::int AS n FROM envio_cita
+      WHERE organization_id = ${C.organizationId} AND booking_id = ${d.citaId} AND tipo = 'cambio_profesional'`;
+    ok("S7 el aviso de un mismo cambio queda una sola vez en el registro de envíos", registrados === 1, `filas=${registrados}`);
+    omitir("S7 ese pendiente no ofrece enviar otra vez (espera T54: `avisoDisponible` del pendiente)");
+
+    // -- Cancelar y mover avisan como siempre ------------------------------------------
+    const antesE = (await plantillasEnviadas()).length;
+    const rE = await api(`/api/bookings/${e.citaId}`, { method: "PATCH", body: { action: "cancel", notificar: true } });
+    const nuevasE = (await plantillasEnviadas()).slice(antesE);
+    ok(
+      "S6 cancelar con notificar sigue avisando con la plantilla de cancelación",
+      rE.status === 200 && rE.json?.aviso?.estado === "enviado" && nuevasE.length === 1 &&
+        nuevasE[0].body?.template?.name === cancelada.name && nuevasE[0].to === e.telefono,
+      `${visto(rE)} envíos=${nuevasE.map((m) => m.body?.template?.name)}`
+    );
+    const antesF = (await plantillasEnviadas()).length;
+    const rF = await api(`/api/bookings/${f.citaId}`, { method: "PATCH", body: { action: "reschedule", startUtc: utcDe(LUN, "16:00"), notificar: true } });
+    const nuevasF = (await plantillasEnviadas()).slice(antesF);
+    ok(
+      "S6 mover con notificar sigue avisando con la plantilla de reprogramación",
+      rF.status === 200 && rF.json?.aviso?.estado === "enviado" && nuevasF.length === 1 &&
+        nuevasF[0].body?.template?.name === reprogramada.name && nuevasF[0].to === f.telefono,
+      `${visto(rF)} envíos=${nuevasF.map((m) => m.body?.template?.name)}`
+    );
+
+    // -- Los ajustes llegan a las pantallas ------------------------------------------
+    omitir("S7 el ajuste de avisos automáticos viaja a las pantallas (espera T44a: `recursos` en GET /api/bookings)");
+
+    // -- Una cita de prueba nunca avisa -------------------------------------------------
+    await sql`UPDATE booking SET is_test = true WHERE id = ${h.citaId}`;
+    const antesH = (await plantillasEnviadas()).length;
+    const rH = await api(`/api/bookings/${h.citaId}`, { method: "PATCH", body: { action: "cancel", aviso: "crm" } });
+    const envioH = (await sql`SELECT count(*)::int AS n FROM envio_cita WHERE organization_id = ${C.organizationId} AND booking_id = ${h.citaId}`)[0].n;
+    ok(
+      "R5 una cita de prueba no dispara avisos",
+      rH.status === 200 && (await plantillasEnviadas()).length === antesH && envioH === 0 && !rH.json?.pendienteId,
+      `${visto(rH)} aviso=${JSON.stringify(rH.json?.aviso)} registros=${envioH}`
+    );
+
+    // -- La dirección de la sede en el recordatorio -----------------------------------------
+    // Nada más en la agenda: el barrido mira todas las citas de la organización.
+    await limpiarEstado();
+    const recordatorio = await crearPlantilla("recordatorio_dir", "Tu cita es en {{1}}. Te esperamos.");
+    if (!(await aprobar(recordatorio.name))) throw new Error(`no se aprobó ${recordatorio.name}`);
+    const encendido = await guardarAjustes({
+      activos: true,
+      minutos: [1440],
+      plantillaRecordatorioId: recordatorio.id,
+      variablesRecordatorio: ["ubicacion"],
+    });
+    if (encendido.status !== 200) throw new Error(`no se encendieron los recordatorios: ${visto(encendido)}`);
+    const g = await pacienteConCita(7, MIE, "15:00");
+    const antesG = (await plantillasEnviadas()).length;
+    const barrido = await api("/api/dev/recordatorios/barrer", { method: "POST", body: { ahora: new Date(Date.parse(g.inicio) - 24 * 3600 * 1000).toISOString() } });
+    const nuevasG = (await plantillasEnviadas()).slice(antesG).filter((m) => m.body?.template?.name === recordatorio.name);
+    const direccion = "Cra 43A # 1-50";
+    ok(
+      "C4 el recordatorio usa la dirección de la sede",
+      barrido.status === 200 && nuevasG.length === 1 && nuevasG[0].to === g.telefono &&
+        parametrosDe(nuevasG[0]).some((v) => v.includes(direccion)) && diaDe(g.inicio) === MIE,
+      `barrido=${barrido.status} envíos=${nuevasG.length} valores=${JSON.stringify(parametrosDe(nuevasG[0]))}`
+    );
+  } finally {
+    // Los recordatorios, como estaban; las plantillas de aviso se quedan (cambian de nombre cada corrida).
+    await guardarAjustes({ activos: false });
+    await guardarAjustes({
+      activos: original.activos ?? false,
+      minutos: original.minutos,
+      plantillaRecordatorioId: original.plantillaRecordatorioId ?? null,
+      variablesRecordatorio: original.variablesRecordatorio ?? [],
+      plantillaCancelacionId: original.plantillaCancelacionId ?? null,
+      variablesCancelacion: original.variablesCancelacion ?? [],
+      plantillaReprogramacionId: original.plantillaReprogramacionId ?? null,
+      variablesReprogramacion: original.variablesReprogramacion ?? [],
+      plantillaCambioProfesionalId: original.plantillaCambioProfesionalId ?? null,
+      variablesCambioProfesional: original.variablesCambioProfesional ?? [],
+    });
+    await limpiarEstado();
+  }
+}
+
+// ---------------------------------------------------------------------------
 
 const SECCION = {
   permisos: seccionPermisos,
+  avisos: seccionAvisos,
 };
 
 async function main() {

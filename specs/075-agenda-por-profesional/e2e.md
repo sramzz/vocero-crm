@@ -422,14 +422,20 @@ Todas: `limpiarEstado()`, `encenderModo()`.
 |---|---|---|
 | `S6 sin plantilla de cambio de doctor el aviso del CRM se omite` | `PUT /api/calendar/recordatorios` sin `plantillaCambioProfesionalId`; `reassign` con `aviso: "crm"` | `200`, la cita cambia, `aviso.estado === "omitido"`, `pendienteId` no nulo |
 | `R8 un aviso que no sale no deshace el cambio` | `select profesional_id` | es el nuevo |
+| `S7 el aviso que no salió queda como pendiente abierto de esa cita` | `select` del pendiente que devolvió `pendienteId` | `tipo = avisar_cliente`, `estado = abierto`, de esa cita |
 | `S6 con la plantilla aprobada sale el aviso con el doctor nuevo` | asigna las tres plantillas; `reassign` de **otra** cita con `aviso: "crm"` | `aviso.estado === "enviado"`, `pendienteId: null`, el último envío del `outbox` lleva «Dr. Gómez» |
 | `S7 aviso recepción crea pendiente y no envía` | `cancel` con `aviso: "recepcion"` | `pendienteId` no nulo; el `outbox` no crece |
 | `S7 desde el pendiente se envía el aviso` | `PATCH /api/agenda/pendientes/{id} { accion: "avisar" }` (la cita reprogramada con aviso recepción) | `estado: "enviado"`; el pendiente queda resuelto |
 | `S7 un segundo cambio de doctor a la misma hora no reenvía` | A → B → A con `aviso: "crm"` | el segundo `aviso.estado === "ya_reclamado"` y hay pendiente |
+| `S7 el aviso de un mismo cambio queda una sola vez en el registro de envíos` | `select count(*)` de `envio_cita` de esa cita, tipo `cambio_profesional` | `1` |
 | `S7 ese pendiente no ofrece enviar otra vez` | `GET /api/agenda/pendientes` | `avisoDisponible: false` |
 | `S7 el ajuste de avisos automáticos viaja a las pantallas` | `PUT /api/calendar/settings { avisosAutomaticos: true }`; `GET /api/bookings?from=&to=` | `recursos.avisosAutomaticos === true`; después `false` |
 | `C4 el recordatorio usa la dirección de la sede` | plantilla propia `recordatorio_dir_${CORRIDA}` con `{{1}}` = «Ubicación»; recordatorios encendidos (forma de `guardarAjustes` de `e2e-recordatorios.mjs`); cita sin ubicación en Poblado; `POST /api/dev/recordatorios/barrer { ahora }` con `ahora` dentro de la ventana del recordatorio | el envío del `outbox` lleva «Cra 43A # 1-50» |
+| `S6 cancelar con notificar sigue avisando con la plantilla de cancelación` | `cancel` con `notificar: true` (el parámetro de 070) | `aviso.estado === "enviado"`; el `outbox` suma una plantilla `cita_cancelada_${CORRIDA}` al teléfono del paciente |
+| `S6 mover con notificar sigue avisando con la plantilla de reprogramación` | `reschedule` con `notificar: true` | igual, con `cita_reprogramada_${CORRIDA}` |
 | `R5 una cita de prueba no dispara avisos` | cita `is_test` (SQL) cancelada con `aviso: "crm"` por API | el `outbox` no crece |
+
+Las filas `S7 desde el pendiente se envía el aviso` y `S7 ese pendiente no ofrece enviar otra vez` dependen de la acción `avisar` del pendiente (T54) y `S7 el ajuste de avisos automáticos viaja a las pantallas` de `recursos` en `GET /api/bookings` (T44a): hasta entonces el guion las imprime como `SKIP` (con la tarea que las espera) y no cuentan. Cada paciente de la sección lleva su cita del lunes con Ruiz (08:00 a 17:00) y la del recordatorio, el miércoles 15:00; la clave de un aviso es una por cita, tipo y hora, por eso cada fila usa una cita distinta.
 
 **`solicitud`** — cuenta `ruiz` (`cuentaDeEquipo` con rol `profesional` y
 `PATCH` de Ruiz con `memberId`). Gómez atiende los lunes 08:00–13:00 en
