@@ -448,6 +448,10 @@ En `agent-client.tsx`, dentro de la rejilla, después de `<KbSection … />`:
   compartido que ya usa la pantalla), «Editar» y «Borrar álbum» (con
   confirmación: «Se borran sus {n} imágenes. Las ya enviadas siguen en sus
   chats.»).
+  Con una sola imagen el contador dice «1 imagen» y la confirmación «Se
+  borra su imagen. Las ya enviadas siguen en sus chats.»; con el álbum
+  vacío, «Se borra el álbum. No tiene imágenes.» (`cuentaDeImagenes` y
+  `avisoDeBorrarAlbum`, en `src/lib/banco-imagenes.ts`).
 - «Cuándo enviarlas», en texto gris.
 - Subida: casilla «Tengo permiso para compartir estas imágenes con clientes»
   + botón «Subir imágenes» (un `<input type="file" multiple accept="image/jpeg,image/png,image/webp">`)
@@ -476,7 +480,7 @@ tres `aria-label` de agrupación. Se escriben **exactamente** así:
 | La sección | `<section aria-label="Imágenes">` alrededor de la tarjeta |
 | Un álbum | `<section aria-label={\`Álbum ${album.nombre}\`}>` como raíz de `AlbumCard` |
 | Diálogo de crear / editar | `<dialog aria-label="Nuevo álbum">` o `"Editar álbum"`, abierto con `showModal()`; campos con `<label>` «Nombre» y «Cuándo enviarlas» (la ayuda va fuera del `<label>`: el nombre accesible es exactamente ese); botones «Guardar» y «Cancelar»; el error del servidor en `<p role="alert">` |
-| Contador | el texto `{n} imágenes` |
+| Contador | el texto `{n} imágenes` (`1 imagen` con una sola: `cuentaDeImagenes`) |
 | Pausar | `<Switch label="Enviar" …/>` dentro del álbum |
 | Editar y borrar el álbum | botones «Editar» y «Borrar álbum» dentro del álbum |
 | Confirmaciones | `window.confirm(texto)`, como «Cargar el rol» en `agent-client.tsx`, con los textos de arriba |

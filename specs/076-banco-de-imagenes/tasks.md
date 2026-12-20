@@ -1604,7 +1604,7 @@ el guion de la pantalla (fase 6) los busca tal cual. Estilos: copia las
 clases de `KbSection` en `agent-client.tsx` (tarjeta, botones, textos); los
 avisos usan `text-warning-text` (no hay clases `amber` en el repo).
 
-- [ ] **T20** · Tarjeta de álbum: cabecera y diálogo. *Necesita: T01*
+- [x] **T20** · Tarjeta de álbum: cabecera y diálogo. *Necesita: T01*
   - **Archivos**: `src/components/agent/album-card.tsx` (nuevo),
     `tests/unit/banco-imagenes-pantalla.test.ts` (nuevo).
   - **Qué hacer** (`"use client"`):
@@ -1656,7 +1656,7 @@ avisos usan `text-warning-text` (no hay clases `amber` en el repo).
     interruptor).
   - **Commit**: `feat(076): tarjeta de álbum con pausa, edición y borrado`
 
-- [ ] **T21** · La sección «Imágenes». *Necesita: T02, T20*
+- [x] **T21** · La sección «Imágenes». *Necesita: T02, T20*
   - **Archivos**: `src/components/agent/imagenes-section.tsx` (nuevo),
     `src/components/agent/agent-client.tsx`,
     `tests/unit/banco-imagenes-pantalla.test.ts`.
@@ -1695,7 +1695,7 @@ avisos usan `text-warning-text` (no hay clases `amber` en el repo).
   - **Hecho cuando**: el archivo pasa con 8 casos.
   - **Commit**: `feat(076): sección Imágenes en la pantalla Agente`
 
-- [ ] **T22** · Subir imágenes a un álbum. *Necesita: T21*
+- [x] **T22** · Subir imágenes a un álbum. *Necesita: T21*
   - **Archivos**: `src/components/agent/album-card.tsx`,
     `tests/unit/banco-imagenes-pantalla.test.ts`.
   - **Qué hacer**, en `AlbumCard`:
@@ -1745,7 +1745,7 @@ avisos usan `text-warning-text` (no hay clases `amber` en el repo).
   - **Hecho cuando**: el archivo pasa con 12 casos.
   - **Commit**: `feat(076): subir imágenes a un álbum, con permiso y sus rechazos`
 
-- [ ] **T23** · Pie, orden y borrado de cada imagen. *Necesita: T22*
+- [x] **T23** · Pie, orden y borrado de cada imagen. *Necesita: T22*
   - **Archivos**: `src/components/agent/album-card.tsx`,
     `tests/unit/banco-imagenes-pantalla.test.ts`.
   - **Qué hacer**, en `AlbumCard`: `<ul aria-label="Imágenes del álbum">`
