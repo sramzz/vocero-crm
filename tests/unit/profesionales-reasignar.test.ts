@@ -121,8 +121,14 @@ vi.mock("@/server/agenda/profesionales/acceso", () => ({
   },
 }));
 
+// T61: lo que `reasignarCita` le pide al servicio al terminar. Llama a la verdadera.
+vi.mock("@/server/agenda/service", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/server/agenda/service")>();
+  return { ...original, sincronizarTituloDeCita: vi.fn(original.sincronizarTituloDeCita) };
+});
+
 import { opcionesDeReasignacion, quienesPueden, reasignarCita } from "@/server/agenda/profesionales/reserva";
-import { BookingError } from "@/server/agenda/service";
+import { BookingError, sincronizarTituloDeCita } from "@/server/agenda/service";
 
 const ms = (dia: string, hhmm: string): number => {
   const fecha = zonedWallClockToUtc(dia, hhmm, TZ);
@@ -430,6 +436,28 @@ describe("reasignarCita", () => {
     expect(escritura?.valores).toEqual({ profesionalId: "pr_gomez" });
     expect(resultado).toEqual({ booking: FILA, profesionalAnterior: "pr_ruiz" });
     expect(h.eventos).toEqual([{ organizationId: "org_1", evento: { type: "booking.updated", data: { bookingId: "bk_1" } } }]);
+  });
+
+  it("075 V3 al reasignar pide poner al día el título del evento, sin esperarlo", async () => {
+    vi.mocked(sincronizarTituloDeCita).mockClear();
+    // El evento externo tarda para siempre: la reasignación responde igual.
+    vi.mocked(sincronizarTituloDeCita).mockReturnValueOnce(new Promise<void>(() => {}));
+
+    const resultado = await reasignarCita({ organizationId: "org_1", bookingId: "bk_1", profesionalId: "pr_gomez" });
+
+    expect(resultado.profesionalAnterior).toBe("pr_ruiz");
+    expect(sincronizarTituloDeCita).toHaveBeenCalledTimes(1);
+    expect(sincronizarTituloDeCita).toHaveBeenCalledWith("org_1", "bk_1");
+  });
+
+  it("un destino rechazado no toca el evento", async () => {
+    vi.mocked(sincronizarTituloDeCita).mockClear();
+
+    await expect(
+      reasignarCita({ organizationId: "org_1", bookingId: "bk_1", profesionalId: "pr_perez" })
+    ).rejects.toMatchObject({ code: "slot_taken" });
+
+    expect(sincronizarTituloDeCita).not.toHaveBeenCalled();
   });
 
   it("solo cambia la sala: se actualiza su limpieza y el profesional no cambia", async () => {

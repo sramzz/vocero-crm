@@ -24,7 +24,7 @@ import {
 } from "@/server/agenda/profesionales/motor";
 import { servicioPredeterminado } from "@/server/agenda/profesionales/servicios";
 import { publish } from "@/server/events/bus";
-import { BookingError } from "@/server/agenda/service";
+import { BookingError, sincronizarTituloDeCita } from "@/server/agenda/service";
 import { getSettings, type CalendarSettings } from "@/server/agenda/settings";
 
 const MS_POR_MINUTO = 60_000;
@@ -347,8 +347,8 @@ function esChoque(err: unknown): boolean {
  * base lo rechaza por choque, `slot_taken` (no se cambia a otro en silencio).
  * Lo que ya tiene la cita no cuenta como cambio. Si cambia solo el
  * profesional, la sala se conserva; si cambia la sala, la cita toma su
- * limpieza. `scheduled_at` y la duración no se tocan. El título del evento del
- * calendario no se actualiza aquí (T61).
+ * limpieza. `scheduled_at` y la duración no se tocan. Al final se pone al día
+ * el título del evento del calendario (`sincronizarTituloDeCita`, T61).
  */
 export async function reasignarCita(input: {
   organizationId: string;
@@ -398,5 +398,8 @@ export async function reasignarCita(input: {
   if (!actualizada) throw new BookingError("not_found", "La cita no existe");
 
   publish(organizationId, { type: "booking.updated", data: { bookingId } });
+  // El título del evento externo dice quién y dónde: se pone al día sin
+  // esperarlo (nunca lanza; una caída del proveedor no deshace lo guardado).
+  void sincronizarTituloDeCita(organizationId, bookingId);
   return { booking: actualizada, profesionalAnterior: fila.profesionalId };
 }

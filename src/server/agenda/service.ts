@@ -909,6 +909,54 @@ async function tituloDelEvento(booking: BookingRow, contactName: string): Promis
   });
 }
 
+/**
+ * 075 — Al reasignar (profesional o sala) el título del evento externo debe
+ * decir lo nuevo: hoy solo se escribe al crear. Lee la cita ya guardada,
+ * calcula el mismo título que Citas y se lo manda al conector con la hora y la
+ * duración de siempre.
+ *
+ * Best-effort, como todo efecto sobre un proveedor: NUNCA lanza (una caída de
+ * Google no deshace una reasignación ya guardada). Una cita del Laboratorio no
+ * llega ni a resolver el conector; sin evento externo —enlace fijo, o un
+ * evento de Google aún por confirmar, que el reintento crea ya con el título
+ * vigente— no hay nada que actualizar.
+ */
+export async function sincronizarTituloDeCita(
+  organizationId: string,
+  bookingId: string
+): Promise<void> {
+  try {
+    const [booking] = await getDb()
+      .select()
+      .from(schema.booking)
+      .where(
+        scoped(
+          schema.booking.organizationId,
+          organizationId,
+          eq(schema.booking.id, bookingId)
+        )
+      )
+      .limit(1);
+    if (!booking || booking.isTest || !booking.externalRef) return;
+
+    const settings = await getSettings(organizationId);
+    const contactName = booking.contactId
+      ? await getContactName(organizationId, booking.contactId)
+      : "";
+    const topic = await tituloDelEvento(booking, contactName);
+    await withConnector(booking, settings, async (conn, externalRef) => {
+      await conn.updateMeeting(externalRef, {
+        topic,
+        startUtc: booking.scheduledAt.toISOString(),
+        durationMinutes: booking.durationMinutes,
+        timezone: settings.timezone,
+      });
+    });
+  } catch (e) {
+    console.warn("[075] titulo", e);
+  }
+}
+
 async function persistDelivery(
   booking: Pick<BookingRow, "id" | "organizationId">,
   values: {
