@@ -18,7 +18,7 @@ y su salida esperada. En resumen:
 | Archivos de entorno | `.env.e2e-076` y `.env.e2e-076-kb` (23 variables, secretos generados al crearlos; ignorados por git) |
 | App | `http://localhost:3260`, con `WA_MOCK_ENABLED=true` y los mocks de Meta y de la IA |
 | Adjuntos | `MEDIA_DIR=./.dev-media/e2e-076` (ignorado por git) |
-| Navegador | `PLAYWRIGHT_CHROMIUM_EXECUTABLE` del Chromium en caché (Q01, paso 10) |
+| Navegador | `PLAYWRIGHT_CHROMIUM_EXECUTABLE` del Chromium en caché y `PLAYWRIGHT_BROWSERS_PATH=scratch/pw-browsers` para los guiones de la 042 (Q01, paso 10) |
 
 Los tres comandos que se repiten (en Q01, con su salida esperada):
 

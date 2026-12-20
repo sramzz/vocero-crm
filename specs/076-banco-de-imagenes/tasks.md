@@ -593,10 +593,18 @@ Lo revisa el dueño en O03 y O04, o queda anotado como riesgo:
 
       ```bash
       export PLAYWRIGHT_CHROMIUM_EXECUTABLE=$HOME/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell
+      mkdir -p scratch/pw-browsers && ln -sfn "$HOME/Library/Caches/ms-playwright/chromium_headless_shell-1248" scratch/pw-browsers/chromium_headless_shell-1228
+      export PLAYWRIGHT_BROWSERS_PATH=$PWD/scratch/pw-browsers
       for g in imagenes arrastrar-imagen etapa meta-lenta; do
         node --env-file=.env.e2e-076 scripts/e2e-$g.mjs > scratch/q01-$g.log 2>&1; echo "$g exit=$?"; tail -1 scratch/q01-$g.log
       done
       ```
+
+      Los guiones `e2e-imagenes` y `e2e-arrastrar-imagen` llaman a
+      `chromium.launch()` sin leer `PLAYWRIGHT_CHROMIUM_EXECUTABLE` y buscan
+      el Chromium `1228`, que no está en la caché: por eso el enlace y
+      `PLAYWRIGHT_BROWSERS_PATH`. Sin ellos mueren con
+      `browserType.launch: Executable doesn't exist`.
 
       → cuatro `exit=0`, cada uno con una última línea `N/N …` (los dos
       números iguales). **Anota los cuatro `N/N`**: Q09 espera los mismos.
@@ -2017,7 +2025,8 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
      salida 0; `191 passed` en archivos (180 + 11 nuevos) y ningún
      `skipped`.
   3. Base nueva (Q01, paso 6); arranca la app (Q01, paso 8); exporta
-     `PLAYWRIGHT_CHROMIUM_EXECUTABLE`. Los dos guiones de la 076, dos veces,
+     `PLAYWRIGHT_CHROMIUM_EXECUTABLE` y `PLAYWRIGHT_BROWSERS_PATH` (con el
+     enlace de Q01, paso 10). Los dos guiones de la 076, dos veces,
      y las regresiones, **sobre la misma base**:
      ```bash
      n=0
