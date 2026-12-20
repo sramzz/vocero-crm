@@ -34,6 +34,7 @@ const state = vi.hoisted(() => ({
   /** T33b: lo que recibe `createSessionBooking`. */
   creaciones: [] as Record<string, unknown>[],
   resultadoCreacion: null as unknown,
+  errorCreacion: null as unknown,
 }));
 
 vi.mock("@/lib/auth/session", () => ({
@@ -101,11 +102,13 @@ vi.mock("@/server/agenda/service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/agenda/service")>()),
   createSessionBooking: async (input: Record<string, unknown>) => {
     state.creaciones.push(input);
+    if (state.errorCreacion) throw state.errorCreacion;
     return state.resultadoCreacion;
   },
 }));
 
 const disponibilidad = await import("@/app/api/calendar/availability/route");
+const reservas = await import("@/app/api/bookings/route");
 const { BookingError } = await import("@/server/agenda/service");
 
 const SLOT = "2026-12-21T15:00:00.000Z";
@@ -143,6 +146,7 @@ beforeEach(() => {
   state.llamadasCita = [];
   state.creaciones = [];
   state.resultadoCreacion = null;
+  state.errorCreacion = null;
 });
 
 describe("GET /api/calendar/availability — con el modo apagado es la agenda de hoy", () => {
@@ -306,5 +310,97 @@ describe("GET /api/calendar/availability — con el modo por profesional", () =>
     expect(state.llamadasMotor[0]?.profesionalId).toBeFalsy();
     expect(state.llamadasMotor[0]?.contactId).toBeFalsy();
     expect(state.llamadasMotor[0]?.sedeId).toBeFalsy();
+  });
+});
+
+/* ───────────────────────── T33b · POST /api/bookings ───────────────────────── */
+
+const alta = (extra: Record<string, unknown> = {}) =>
+  reservas.POST(
+    new Request("http://localhost/api/bookings", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: "session", contactId: "ct_1", startUtc: SLOT, ...extra }),
+    })
+  );
+
+const resultadoDeCita = (extra: Record<string, unknown> = {}) => ({
+  booking: { id: "bk_1", calendarSyncPending: false, incluyeGoogleMeet: null },
+  meetingLink: null, linkPending: false, label: "lun 21 dic, 10:00",
+  ...extra,
+});
+
+describe("POST /api/bookings — servicio y profesional", () => {
+  beforeEach(() => {
+    state.resultadoCreacion = resultadoDeCita();
+  });
+
+  it("pasa servicioId y profesionalId a createSessionBooking", async () => {
+    const res = await alta({ servicioId: "sv_dis", profesionalId: "pr_ruiz" });
+    expect(res.status).toBe(201);
+    expect(state.creaciones[0]).toMatchObject({
+      organizationId: "org_a", contactId: "ct_1", startUtc: SLOT, source: "manual", requireOffer: false,
+      servicioId: "sv_dis", profesionalId: "pr_ruiz",
+    });
+  });
+
+  it("sin ellos (o en null) no se inventa ninguno", async () => {
+    await alta();
+    expect(state.creaciones[0]?.servicioId).toBeUndefined();
+    expect(state.creaciones[0]?.profesionalId).toBeUndefined();
+    await alta({ servicioId: null, profesionalId: null });
+    expect(state.creaciones[1]?.servicioId ?? null).toBeNull();
+    expect(state.creaciones[1]?.profesionalId ?? null).toBeNull();
+  });
+
+  it("un servicioId o profesionalId vacío o que no es texto es 422 y no agenda", async () => {
+    expect((await alta({ servicioId: "" })).status).toBe(422);
+    expect((await alta({ profesionalId: 7 })).status).toBe(422);
+    expect(state.creaciones).toHaveLength(0);
+  });
+
+  it("la respuesta de una cita sin profesional es la de hoy: ni agenda, ni servicio, ni lugar", async () => {
+    const cuerpo = await (await alta()).json();
+    expect(Object.keys(cuerpo).sort()).toEqual([
+      "booking", "bookingId", "calendarSyncPending", "includeGoogleMeet", "label", "linkPending", "meetingLink",
+    ]);
+  });
+
+  it("la respuesta de una cita con profesional trae agenda, servicio y lugar", async () => {
+    state.resultadoCreacion = resultadoDeCita({
+      recursos: {
+        agenda: { id: "pr_ruiz", name: "Dra. Ruiz" },
+        servicio: { id: "sv_dis", name: "Diseño de sonrisa" },
+        lugar: { name: "Poblado", address: "Cra 43A # 1-50", mapsUrl: null },
+      },
+    });
+    const cuerpo = await (await alta({ servicioId: "sv_dis" })).json();
+    expect(cuerpo).toMatchObject({
+      booking: { id: "bk_1" },
+      agenda: { id: "pr_ruiz", name: "Dra. Ruiz" },
+      servicio: { id: "sv_dis", name: "Diseño de sonrisa" },
+      lugar: { name: "Poblado", address: "Cra 43A # 1-50", mapsUrl: null },
+    });
+  });
+
+  it("un profesional que no hace el servicio es 422 invalid_body y un hueco ocupado es 409 con slots", async () => {
+    const original = state.resultadoCreacion;
+    (state as { resultadoCreacion: unknown }).resultadoCreacion = null;
+    // El servicio simulado lanza según `errorCreacion`.
+    state.errorCreacion = new BookingError("invalid", "Ese profesional no hace ese servicio.");
+    const invalido = await alta({ profesionalId: "pr_ruiz", servicioId: "sv_endo" });
+    expect(invalido.status).toBe(422);
+    expect((await invalido.json()).error).toEqual({ code: "invalid_body", message: "Ese profesional no hace ese servicio." });
+
+    state.errorCreacion = new BookingError("slot_taken", "Ese horario acaba de ocuparse", [
+      { startUtc: SLOT, label: "lun 21 dic, 10:00", profesionalId: "pr_ruiz" },
+    ]);
+    const ocupado = await alta();
+    expect(ocupado.status).toBe(409);
+    const cuerpo = await ocupado.json();
+    expect(cuerpo.error.code).toBe("slot_taken");
+    expect(cuerpo.slots).toHaveLength(1);
+    state.errorCreacion = null;
+    (state as { resultadoCreacion: unknown }).resultadoCreacion = original;
   });
 });

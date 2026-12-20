@@ -88,6 +88,15 @@ export type BookingResult = {
   meetingLink: string | null;
   linkPending: boolean;
   label: string;
+  /**
+   * 075 — con el modo por profesional: quién atiende, qué y dónde, para la
+   * respuesta de la API. Ausente en una cita sin profesional.
+   */
+  recursos?: {
+    agenda: { id: string; name: string };
+    servicio: { id: string; name: string };
+    lugar: { name: string; address: string | null; mapsUrl: string | null };
+  };
 };
 
 /** Cuántas alternativas se devuelven cuando el hueco se ocupó. */
@@ -373,6 +382,7 @@ export async function createSessionBooking(input: {
     meetingLink: delivered.meetingLink,
     linkPending: delivered.linkPending,
     label: recursos ? recursos.hueco.label : labelInTz(inicioUtc, settings.timezone),
+    ...(recursos ? { recursos: await recursosParaRespuesta(input.organizationId, recursos) } : {}),
   };
 }
 
@@ -532,6 +542,7 @@ export async function rescheduleBooking(input: {
     linkPending: next.linkPending,
     label: etiqueta,
     anteriorUtc: booking.scheduledAt.toISOString(),
+    ...(recursos ? { recursos: await recursosParaRespuesta(input.organizationId, recursos) } : {}),
   };
 }
 
@@ -992,6 +1003,40 @@ async function refreshOffer(
     });
   }
   return offers;
+}
+
+/**
+ * 075 — Con quién, qué y dónde, para la respuesta de la API (contrato § 1.3).
+ * Corre DESPUÉS de crear o mover la cita: un fallo al leer el nombre del
+ * servicio o la dirección de la sede no puede tumbar una cita que ya existe,
+ * así que cae a lo que el motor ya sabía (la dirección y el enlace, en `null`).
+ */
+async function recursosParaRespuesta(
+  organizationId: string,
+  recursos: RecursosDeCita
+): Promise<NonNullable<BookingResult["recursos"]>> {
+  const respuesta = {
+    agenda: { id: recursos.profesionalId, name: recursos.hueco.profesional.nombre },
+    servicio: { id: recursos.servicioId, name: "" },
+    lugar: { name: recursos.hueco.sede.nombre, address: null as string | null, mapsUrl: null as string | null },
+  };
+  try {
+    const { servicio, sede } = schema;
+    const db = getDb();
+    const [[elServicio], [laSede]] = await Promise.all([
+      db.select({ nombre: servicio.nombre }).from(servicio)
+        .where(scoped(servicio.organizationId, organizationId, eq(servicio.id, recursos.servicioId))).limit(1),
+      db.select({ nombre: sede.nombre, direccion: sede.direccion, mapsUrl: sede.mapsUrl }).from(sede)
+        .where(scoped(sede.organizationId, organizationId, eq(sede.id, recursos.sedeId))).limit(1),
+    ]);
+    if (elServicio) respuesta.servicio.name = elServicio.nombre;
+    if (laSede) {
+      respuesta.lugar = { name: laSede.nombre, address: laSede.direccion ?? null, mapsUrl: laSede.mapsUrl ?? null };
+    }
+  } catch (err) {
+    console.warn(`[agenda] no pude leer el servicio y la sede de la respuesta: ${err}`);
+  }
+  return respuesta;
 }
 
 /** 075 — ¿el profesional de una cita sigue atendiendo? */

@@ -265,6 +265,21 @@ describe("rescheduleBooking — la cita con profesional", () => {
     expect(resultado.anteriorUtc).toBe(ANTES);
   });
 
+  it("la respuesta de mover lleva con quién, qué y dónde; una cita de antes, nada", async () => {
+    falsa.con(schema.servicio, [{ nombre: "Diseño de sonrisa" }]);
+    falsa.con(schema.sede, [{ nombre: "Poblado", direccion: "Cra 43A", mapsUrl: null }]);
+    const resultado = await mover();
+    expect(resultado.recursos).toEqual({
+      agenda: { id: "pr_ruiz", name: "Dra. Ruiz" },
+      servicio: { id: "sv_dis", name: "Diseño de sonrisa" },
+      lugar: { name: "Poblado", address: "Cra 43A", mapsUrl: null },
+    });
+
+    falsa.con(schema.booking, [filaDeCita({ profesionalId: null, salaId: null, servicioId: null })]);
+    falsa.retornosUpdate.push([filaDeCita({ scheduledAt: new Date(NUEVA), profesionalId: null })]);
+    expect((await mover()).recursos).toBeUndefined();
+  });
+
   it("un profesionalId nuevo en la petición gana al de la cita (mover y cambiar de profesional)", async () => {
     falsa.con(schema.profesional, [{ id: "pr_ruiz", activo: true }]);
     h.recursos = recursosDe({ profesionalId: "pr_gomez" });

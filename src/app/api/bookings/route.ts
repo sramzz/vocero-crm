@@ -61,6 +61,9 @@ const postSchema = z.discriminatedUnion("kind", [
     notes: z.string().nullish(),
     /** 070 — sede de la cita; omitida ⇒ la del hilo. El cerebro no la elige. */
     sedeId: z.string().min(1).nullish(),
+    /** 075 — qué se agenda y con quién (solo el modo por profesional; si no, se ignoran). */
+    servicioId: z.string().min(1).nullish(),
+    profesionalId: z.string().min(1).nullish(),
     ...camposCitaShape,
   }),
   z.object({
@@ -121,6 +124,8 @@ export const POST = withAuth(async (session, req: Request) => {
       title: body.data.title,
       location: body.data.location,
       sedeId: body.data.sedeId,
+      servicioId: body.data.servicioId,
+      profesionalId: body.data.profesionalId,
       source: "manual",
       requireOffer: false,
     });

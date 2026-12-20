@@ -515,6 +515,26 @@ describe("createSessionBooking — el modo por profesional", () => {
     expect(h.temas).toEqual(["Valoración — Ana · Dra. Ruiz · Consultorio 1"]);
   });
 
+  it("la respuesta lleva con quién, qué y dónde (la dirección y el enlace de la sede)", async () => {
+    falsa.con(schema.sede, [{ nombre: "Poblado", direccion: "Cra 43A # 1-50, Medellín", mapsUrl: "https://maps.app.goo.gl/x" }]);
+    h.hueco = huecoDe({ profesional: { id: "pr_ruiz", nombre: "Dra. Ruiz" } });
+    const resultado = await agendar();
+    expect(resultado.recursos).toEqual({
+      agenda: { id: "pr_ruiz", name: "Dra. Ruiz" },
+      servicio: { id: "sv_val", name: "Valoración" },
+      lugar: { name: "Poblado", address: "Cra 43A # 1-50, Medellín", mapsUrl: "https://maps.app.goo.gl/x" },
+    });
+  });
+
+  it("una sede sin dirección ni enlace los deja en null; una sede que no se lee cae al nombre del motor", async () => {
+    falsa.con(schema.sede, [{ nombre: "Poblado", direccion: null, mapsUrl: null }]);
+    expect((await agendar()).recursos?.lugar).toEqual({ name: "Poblado", address: null, mapsUrl: null });
+
+    falsa.retornosUpdate.push([{ id: "bk_1", organizationId: "org_1", scheduledAt: new Date(SLOT), meetingLink: null, linkPending: false, isTest: false }]);
+    falsa.con(schema.sede, []);
+    expect((await agendar()).recursos?.lugar).toEqual({ name: "Poblado", address: null, mapsUrl: null });
+  });
+
   it("con el modo apagado el evento se llama «Cita — nombre», como siempre", async () => {
     h.ajustes = { ...ajustes, agendarPorProfesional: false };
     await agendar();
@@ -568,6 +588,11 @@ describe("createSessionBooking — con el modo apagado es la agenda de hoy", () 
     expect(h.llamadasAlternativas).toHaveLength(0);
     // La oferta que se guarda no lleva profesional ni servicio.
     expect(error.slots[0]).not.toHaveProperty("profesionalId");
+  });
+
+  it("con el modo apagado la respuesta no trae recursos", async () => {
+    h.ajustes = { ...ajustes, agendarPorProfesional: false };
+    expect((await agendar()).recursos).toBeUndefined();
   });
 
   it("la violación única de hoy (23505) sigue siendo slot_taken", async () => {

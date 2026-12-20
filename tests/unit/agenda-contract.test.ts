@@ -44,6 +44,44 @@ describe("cuerpo de una reserva creada", () => {
   });
 });
 
+describe("075 — recursos en el cuerpo de una reserva", () => {
+  const DE_HOY = ["bookingId", "calendarSyncPending", "includeGoogleMeet", "label", "linkPending", "meetingLink"];
+  const conBooking = {
+    booking: { id: "bk_123", calendarSyncPending: false, incluyeGoogleMeet: null },
+    meetingLink: null,
+    linkPending: false,
+    label: "lun 21 dic, 10:00",
+  };
+
+  it("075 R3 sin recursos el cuerpo de la cita es el de hoy", () => {
+    // Las seis llaves de siempre, ni una más: ni `agenda`, ni `servicio`, ni `lugar`.
+    expect(Object.keys(bookingPayload(conBooking as never)).sort()).toEqual(DE_HOY);
+    expect(Object.keys(bookingPayload({ ...conBooking, recursos: undefined } as never)).sort()).toEqual(DE_HOY);
+  });
+
+  it("con recursos (la cita tiene profesional) gana agenda, servicio y lugar", () => {
+    const recursos = {
+      agenda: { id: "pr_ruiz", name: "Dra. Ruiz" },
+      servicio: { id: "sv_val", name: "Valoración" },
+      lugar: { name: "Poblado", address: "Cra 43A # 1-50, Medellín", mapsUrl: "https://maps.app.goo.gl/x" },
+    };
+    const cuerpo = bookingPayload({ ...conBooking, recursos } as never);
+    expect(Object.keys(cuerpo).sort()).toEqual([...DE_HOY, "agenda", "lugar", "servicio"].sort());
+    expect(cuerpo).toMatchObject(recursos);
+  });
+
+  it("una dirección o un enlace sin cargar viajan como null, no se omiten", () => {
+    const recursos = {
+      agenda: { id: "pr_ruiz", name: "Dra. Ruiz" },
+      servicio: { id: "sv_val", name: "Valoración" },
+      lugar: { name: "Poblado", address: null, mapsUrl: null },
+    };
+    expect(bookingPayload({ ...conBooking, recursos } as never)).toMatchObject({
+      lugar: { name: "Poblado", address: null, mapsUrl: null },
+    });
+  });
+});
+
 describe("códigos de estado", () => {
   it("los conflictos de hueco son 409, no 400", () => {
     expect(bookingErrorStatus("slot_taken")).toBe(409);
