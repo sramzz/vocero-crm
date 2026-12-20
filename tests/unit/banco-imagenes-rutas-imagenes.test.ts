@@ -88,6 +88,44 @@ describe("banco de imágenes: subir una imagen", () => {
     expect(h.subirImagen).not.toHaveBeenCalled();
   });
 
+  it("076 subir sin content-length y de más → 413 sin leer el cuerpo hasta el final", async () => {
+    // Un cuerpo en trozos de 1 MB (100 MB en total, sin tamaño declarado). Si la ruta lo lee entero antes de
+    // mirar el tamaño, el contador llega a 100; con tope, se detiene a poco de pasar los 5 MB.
+    const MB = 1024 * 1024;
+    const TROZOS = 100;
+    let leidos = 0;
+    let cancelado = false;
+    const cuerpo = new ReadableStream<Uint8Array>({
+      pull(controlador) {
+        if (leidos >= TROZOS) return controlador.close();
+        leidos++;
+        controlador.enqueue(new Uint8Array(MB));
+      },
+      cancel() {
+        cancelado = true;
+      },
+    });
+    const peticion = new Request("http://localhost/api/agent/imagenes/albumes/alb_1/imagenes?autorizo=1", {
+      method: "POST",
+      body: cuerpo,
+      duplex: "half",
+    } as RequestInit);
+    expect(peticion.headers.get("content-length")).toBeNull();
+    // Si la ruta no se detuviera, `subirImagen` diría lo mismo: lo que se mide es hasta dónde se leyó.
+    h.subirImagen.mockResolvedValue("tamano");
+
+    const r = await POST(peticion, ctx());
+    expect(r.status).toBe(413);
+    expect((await r.json()).error).toEqual({
+      code: "tamano",
+      message: "La imagen pasa del límite de 5 MB de WhatsApp",
+    });
+    expect(leidos).toBeLessThan(TROZOS);
+    expect(leidos).toBeLessThanOrEqual(8);
+    expect(cancelado).toBe(true);
+    expect(h.subirImagen).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["vacio", 422, "vacio", "La imagen llegó vacía"],
     ["tamano", 413, "tamano", "La imagen pasa del límite de 5 MB de WhatsApp"],

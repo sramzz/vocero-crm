@@ -25,8 +25,12 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
     return apiError(413, "tamano", mensajeTamano());
   }
 
+  // Sin tamaño declarado (transferencia en trozos) el cuerpo se lee con tope: en cuanto pasa del límite se corta.
+  const data = await leerCuerpoConTope(req, LIMITES_BANCO.maxBytes);
+  if (data === "tamano") return apiError(413, "tamano", mensajeTamano());
+
   const r = await subirImagen(session.organizationId, id, {
-    data: new Uint8Array(await req.arrayBuffer()),
+    data,
     userId: session.userId,
   });
   if (r === "vacio") return apiError(422, "vacio", "La imagen llegó vacía");
@@ -38,6 +42,34 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
   }
   return Response.json({ imagen: r.imagen }, { status: 201 });
 });
+
+/**
+ * Lee el cuerpo a trozos y se detiene (cancelando el resto) en cuanto lleva más de `maxBytes`:
+ * `"tamano"`. Así un cuerpo sin `content-length` no se guarda entero en memoria antes de rechazarlo.
+ */
+async function leerCuerpoConTope(req: Request, maxBytes: number): Promise<Uint8Array | "tamano"> {
+  if (!req.body) return new Uint8Array(0);
+  const lector = req.body.getReader();
+  const trozos: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await lector.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await lector.cancel().catch(() => undefined);
+      return "tamano";
+    }
+    trozos.push(value);
+  }
+  const data = new Uint8Array(total);
+  let desde = 0;
+  for (const trozo of trozos) {
+    data.set(trozo, desde);
+    desde += trozo.byteLength;
+  }
+  return data;
+}
 
 function mensajeTamano(): string {
   return `La imagen pasa del límite de ${LIMITES_BANCO.maxBytes / 1024 / 1024} MB de WhatsApp`;
