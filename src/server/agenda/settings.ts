@@ -1,6 +1,8 @@
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
+import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
+import { requisitosDelModo } from "@/server/agenda/profesionales/modo";
 import type { ReglaProfesional } from "@/lib/agenda-profesionales";
 import {
   DEFAULT_CONNECTOR,
@@ -165,6 +167,19 @@ export async function upsertSettings(
     throw new CalendarSettingsError(`Regla desconocida: ${String(reglaProfesional)}`);
   }
 
+  // 075: el interruptor «Agendar por doctor».
+  // - Con la bandera apagada no se enciende (pedirlo no es un error: la
+  //   pantalla ni lo muestra), pero tampoco se borra uno que ya estaba
+  //   encendido al guardar otros ajustes.
+  // - Pasar de apagado a encendido exige los requisitos del modo. Apagarlo, o
+  //   seguir encendido, nunca los exige.
+  const pedido = input.agendarPorProfesional ?? current.agendarPorProfesional;
+  const agendarPorProfesional = profesionalesEnabled() ? pedido : pedido && current.agendarPorProfesional;
+  if (agendarPorProfesional && !current.agendarPorProfesional) {
+    const faltan = await requisitosDelModo(organizationId);
+    if (faltan.length > 0) throw new CalendarSettingsError(faltan.join(" "));
+  }
+
   const next: CalendarSettings = {
     weeklyHours: normalizeWeeklyHours(
       input.weeklyHours !== undefined ? input.weeklyHours : current.weeklyHours
@@ -196,8 +211,7 @@ export async function upsertSettings(
     ),
     googleMeetPorDefecto:
       input.googleMeetPorDefecto ?? current.googleMeetPorDefecto,
-    agendarPorProfesional:
-      input.agendarPorProfesional ?? current.agendarPorProfesional,
+    agendarPorProfesional,
     reglaProfesional,
     avisosAutomaticos: input.avisosAutomaticos ?? current.avisosAutomaticos,
   };
