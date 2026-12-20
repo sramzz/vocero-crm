@@ -10,6 +10,7 @@ import type {
   PriorityValue,
   StageDto,
 } from "@/lib/types";
+import { conParche, estadoDeFicha } from "@/lib/ficha";
 import { guardarCambio } from "@/lib/guardar-cambio";
 import { formatMoneyCents, parseMoneyToCents } from "@/lib/money";
 import { cn, formatPhone } from "@/lib/utils";
@@ -51,7 +52,9 @@ export function LeadDrawer({
   /** Por qué no se guardó un dato de la ficha; `null` al guardarse. */
   onFallo: (motivo: string | null) => void;
 }) {
-  const [ficha, setFicha] = useState<FichaDto>({});
+  // 072 — `null` hasta leer el contacto a la vista: sin leer no se enseña ni se escribe.
+  const [ficha, setFicha] = useState<FichaDto | null>(null);
+  const [fichaFallo, setFichaFallo] = useState(false);
   // 018: de qué anuncio llegó; null si escribió por su cuenta.
   const [anuncio, setAnuncio] = useState<AnuncioDto | null>(null);
   const [monto, setMonto] = useState("");
@@ -64,7 +67,13 @@ export function LeadDrawer({
     const detail = await fetch(`/api/contacts/${contactId}`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
-    setFicha(detail?.contact?.ficha ?? {});
+    if (detail) {
+      setFicha(detail.contact?.ficha ?? {});
+      setFichaFallo(false);
+    } else {
+      // Si ya estaba leída, se queda: un fallo no la borra.
+      setFichaFallo(true);
+    }
     setAnuncio(detail?.anuncio ?? null);
   }, [contactId]);
 
@@ -88,14 +97,8 @@ export function LeadDrawer({
   }, [onClose]);
 
   async function guardarFicha(patch: Record<string, FichaValue | null>) {
-    setFicha((prev) => {
-      const next = { ...prev };
-      for (const [k, v] of Object.entries(patch)) {
-        if (v === null) delete next[k];
-        else next[k] = v;
-      }
-      return next;
-    });
+    if (ficha === null) return; // sin leer no se escribe
+    setFicha((prev) => (prev === null ? prev : conParche(prev, patch)));
     onFallo(await guardarCambio(`/api/contacts/${contactId}`, { ficha: patch }));
     void cargarFicha();
   }
@@ -273,7 +276,11 @@ export function LeadDrawer({
           </section>
 
           {/* Qué se sabe */}
-          <FichaPanel ficha={ficha} onSave={guardarFicha} />
+          <FichaPanel
+            ficha={ficha ?? {}}
+            estado={estadoDeFicha(ficha, fichaFallo)}
+            onSave={guardarFicha}
+          />
         </div>
       </aside>
     </>
