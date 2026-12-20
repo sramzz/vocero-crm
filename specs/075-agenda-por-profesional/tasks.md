@@ -669,7 +669,33 @@ cargados por los guiones con `prepararBase()` y compañía
 
 ## Fase 2 · Catálogo [C1–C5] — hito H1
 
-- [ ] **T06** · Permisos del módulo: `src/server/agenda/profesionales/acceso.ts`. *Necesita: T01, T03, T04*
+> **Construido el 20 de diciembre (T06–T13). Lo que quedó distinto del texto y
+> deben saber las tareas siguientes:**
+>
+> - **Archivos de apoyo nuevos**: `src/server/agenda/profesionales/errores.ts`
+>   (`esViolacionUnica`, `esViolacionDeLlave`, `restriccionViolada`,
+>   `respuestaDeError`, con la tabla de códigos del catálogo) y
+>   `tests/unit/helpers/db-falsa-075.ts` (la base simulada de las pruebas de
+>   este módulo). Las tareas siguientes los **reutilizan**; no crean otros.
+> - **`confirmarConCitas` también existe al editar una sala** (T10 decía
+>   «igual que en la T09», pero el esquema de T07 no lo traía).
+> - **`GET /api/agenda/salas?todas=1` filtra por las sedes del actor**: un
+>   supervisor recibe solo las salas de sus sedes (T16 lo aprovecha).
+> - **`ProfesionalDto.sedes` ya se lee de `franja_profesional`**; sale vacío
+>   hasta que la T21 escriba franjas.
+> - **Desactivar un profesional no retira su solicitud pendiente ni resuelve
+>   sus pendientes**: eso sigue siendo de la T62.
+> - **Sedes (T12)**: `editarSede` no edita una sede retirada
+>   (`sede_inexistente`); `""` en dirección o enlace se guarda como `null`;
+>   el botón «Editar» de `sedes-client.tsx` se muestra con la prop
+>   `puedeCrear`.
+> - **`sinSala`** sigue el contrato: un servicio que no pide equipamiento no
+>   aparece en `sinSala` aunque no haya ninguna sala.
+> - **`GET /api/settings/vocabulario`** responde 404 con la bandera apagada.
+> - **Unitarias con la máquina cargada**: `vitest.config.ts` sube el tiempo
+>   límite a 20 s; antes, pruebas ajenas caían por los 5 s al importar rutas.
+
+- [x] **T06** · Permisos del módulo: `src/server/agenda/profesionales/acceso.ts`. *Necesita: T01, T03, T04*
   - **Entrega** · archivos: `src/server/agenda/profesionales/acceso.ts`, `tests/unit/profesionales-acceso.test.ts` · commit `feat(075): permisos del módulo de profesionales`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 P3 el profesional edita solo su propio horario` (T06, `tests/unit/profesionales-acceso.test.ts`).
   - **Qué hacer**: implementa las seis funciones de
@@ -701,7 +727,7 @@ cargados por los guiones con `prepararBase()` y compañía
     horario con una franja en Laureles (`"no"`).
   - **Hecho cuando**: ninguna función lee `process.env`.
 
-- [ ] **T07** · Validación del catálogo: `src/server/agenda/profesionales/validacion.ts`. *Necesita: T02*
+- [x] **T07** · Validación del catálogo: `src/server/agenda/profesionales/validacion.ts`. *Necesita: T02*
   - **Entrega** · archivos: `src/server/agenda/profesionales/validacion.ts`, `tests/unit/profesionales-validacion.test.ts` · commit `feat(075): validación del catálogo`
   - **Qué hacer**: esquemas Zod, usando `LIMITES_075`:
     - `nombreSchema`: `z.string().trim().min(1).max(LIMITES_075.nombre)`.
@@ -723,10 +749,10 @@ cargados por los guiones con `prepararBase()` y compañía
     `normalizarEquipamiento(["Rayos X", " rayos  x ", ""])` → `["Rayos X"]`.
   - **Hecho cuando**: el archivo solo importa `zod` y `@/lib/*`.
 
-- [ ] **T08** [P] [C1] · Especialidades: servidor y rutas. *Necesita: T06, T07*
+- [x] **T08** [P] [C1] · Especialidades: servidor y rutas. *Necesita: T06, T07*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T08a** · paso 1 y el `GET`/`POST` del paso 2 · `src/server/agenda/profesionales/especialidades.ts`, `src/app/api/agenda/especialidades/route.ts`, `tests/unit/profesionales-especialidades-api.test.ts` · prueba: 404 sin bandera; 403 al operador en `POST`; 201; 409 `duplicada` · commit `feat(075): especialidades, servidor y ruta`
-    - [ ] **T08b** · `PATCH` y `DELETE` del paso 2 · `src/app/api/agenda/especialidades/[id]/route.ts`, `tests/unit/profesionales-especialidades-api.test.ts` · prueba: 409 `en_uso`; `PATCH` con nombre repetido → 409 `duplicada` · commit `feat(075): editar y borrar especialidades`
+    - [x] **T08a** · paso 1 y el `GET`/`POST` del paso 2 · `src/server/agenda/profesionales/especialidades.ts`, `src/app/api/agenda/especialidades/route.ts`, `tests/unit/profesionales-especialidades-api.test.ts` · prueba: 404 sin bandera; 403 al operador en `POST`; 201; 409 `duplicada` · commit `feat(075): especialidades, servidor y ruta`
+    - [x] **T08b** · `PATCH` y `DELETE` del paso 2 · `src/app/api/agenda/especialidades/[id]/route.ts`, `tests/unit/profesionales-especialidades-api.test.ts` · prueba: 409 `en_uso`; `PATCH` con nombre repetido → 409 `duplicada` · commit `feat(075): editar y borrar especialidades`
   - **Qué hacer**
     1. `src/server/agenda/profesionales/especialidades.ts`:
        `listarEspecialidades(organizationId)`, `crearEspecialidad`,
@@ -745,10 +771,10 @@ cargados por los guiones con `prepararBase()` y compañía
     con sesión y la bandera apagada; 403 para un operador en POST; 201 para el propietario; 409 `duplicada`; 409 `en_uso`.
   - **Hecho cuando**: las cinco respuestas del contrato están cubiertas.
 
-- [ ] **T09** [P] [C1] · Profesionales: servidor y rutas (sin horario). *Necesita: T06, T07*
+- [x] **T09** [P] [C1] · Profesionales: servidor y rutas (sin horario). *Necesita: T06, T07*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T09a** · paso 1 y el `GET`/`POST` del paso 2 · `src/server/agenda/profesionales/profesionales.ts`, `src/app/api/agenda/profesionales/route.ts`, `tests/unit/profesionales-catalogo-api.test.ts` · prueba: 404 sin bandera; `?todos=1` → 403 al operador; 422 `cuenta_invalida` (miembro `member` y miembro desactivado) · commit `feat(075): profesionales, servidor y ruta`
-    - [ ] **T09b** · `PATCH` del paso 2 · `src/app/api/agenda/profesionales/[id]/route.ts`, `tests/unit/profesionales-catalogo-api.test.ts` · prueba: 409 `con_citas` con `citas`; con `confirmarConCitas: true` → 200 sin escribir en `booking` · commit `feat(075): editar y desactivar profesionales`
+    - [x] **T09a** · paso 1 y el `GET`/`POST` del paso 2 · `src/server/agenda/profesionales/profesionales.ts`, `src/app/api/agenda/profesionales/route.ts`, `tests/unit/profesionales-catalogo-api.test.ts` · prueba: 404 sin bandera; `?todos=1` → 403 al operador; 422 `cuenta_invalida` (miembro `member` y miembro desactivado) · commit `feat(075): profesionales, servidor y ruta`
+    - [x] **T09b** · `PATCH` del paso 2 · `src/app/api/agenda/profesionales/[id]/route.ts`, `tests/unit/profesionales-catalogo-api.test.ts` · prueba: 409 `con_citas` con `citas`; con `confirmarConCitas: true` → 200 sin escribir en `booking` · commit `feat(075): editar y desactivar profesionales`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 C1 ?todos=1 es solo para quien configura` (T09a, `tests/unit/profesionales-catalogo-api.test.ts`); `075 C6 desactivar con citas pide confirmar` (T09b, `tests/unit/profesionales-catalogo-api.test.ts`).
   - **Qué hacer**
     1. `src/server/agenda/profesionales/profesionales.ts`:
@@ -785,10 +811,10 @@ cargados por los guiones con `prepararBase()` y compañía
     `cuenta_invalida` con un miembro de rol `member` y con uno desactivado.
   - **Hecho cuando**: un doctor se crea sin `memberId`.
 
-- [ ] **T10** [P] [C2] · Salas: servidor y rutas. *Necesita: T06, T07*
+- [x] **T10** [P] [C2] · Salas: servidor y rutas. *Necesita: T06, T07*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T10a** · paso 1 y el `GET`/`POST` del paso 2 · `src/server/agenda/profesionales/salas.ts`, `src/app/api/agenda/salas/route.ts`, `tests/unit/profesionales-salas-api.test.ts` · prueba: supervisor de Poblado: 201 en Poblado, 403 en Laureles; limpieza 121 → 422 · commit `feat(075): salas, servidor y ruta`
-    - [ ] **T10b** · `PATCH` del paso 2 · `src/app/api/agenda/salas/[id]/route.ts`, `tests/unit/profesionales-salas-api.test.ts` · prueba: 409 `duplicada`; `activa: false` → 200 · commit `feat(075): editar y desactivar salas`
+    - [x] **T10a** · paso 1 y el `GET`/`POST` del paso 2 · `src/server/agenda/profesionales/salas.ts`, `src/app/api/agenda/salas/route.ts`, `tests/unit/profesionales-salas-api.test.ts` · prueba: supervisor de Poblado: 201 en Poblado, 403 en Laureles; limpieza 121 → 422 · commit `feat(075): salas, servidor y ruta`
+    - [x] **T10b** · `PATCH` del paso 2 · `src/app/api/agenda/salas/[id]/route.ts`, `tests/unit/profesionales-salas-api.test.ts` · prueba: 409 `duplicada`; `activa: false` → 200 · commit `feat(075): editar y desactivar salas`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 C2 el supervisor crea salas solo en su sede` (T10a, `tests/unit/profesionales-salas-api.test.ts`).
   - **Qué hacer**
     1. `src/server/agenda/profesionales/salas.ts`: `listarSalas`,
@@ -807,10 +833,10 @@ cargados por los guiones con `prepararBase()` y compañía
     409 `duplicada`.
   - **Hecho cuando**: `limpiezaMinutos: null` se guarda como `null`, no `0`.
 
-- [ ] **T11** [P] [C3] · Servicios: servidor y rutas. *Necesita: T06, T07*
+- [x] **T11** [P] [C3] · Servicios: servidor y rutas. *Necesita: T06, T07*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T11a** · paso 1 y el `GET`/`POST` del paso 2 · `src/server/agenda/profesionales/servicios.ts`, `src/app/api/agenda/servicios/route.ts`, `tests/unit/profesionales-servicios.test.ts` · prueba: los tres casos de `avisosDeServicios` · commit `feat(075): servicios, servidor y ruta`
-    - [ ] **T11b** · `PATCH` del paso 2 · `src/app/api/agenda/servicios/[id]/route.ts`, `tests/unit/profesionales-servicios.test.ts` · prueba: 409 `es_predeterminado`; `predeterminado: true` desmarca al anterior · commit `feat(075): editar servicios y el de por defecto`
+    - [x] **T11a** · paso 1 y el `GET`/`POST` del paso 2 · `src/server/agenda/profesionales/servicios.ts`, `src/app/api/agenda/servicios/route.ts`, `tests/unit/profesionales-servicios.test.ts` · prueba: los tres casos de `avisosDeServicios` · commit `feat(075): servicios, servidor y ruta`
+    - [x] **T11b** · `PATCH` del paso 2 · `src/app/api/agenda/servicios/[id]/route.ts`, `tests/unit/profesionales-servicios.test.ts` · prueba: 409 `es_predeterminado`; `predeterminado: true` desmarca al anterior · commit `feat(075): editar servicios y el de por defecto`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 C3 marcar otro por defecto desmarca el anterior` (T11b, `tests/unit/profesionales-servicios.test.ts`).
   - **Qué hacer**
     1. `src/server/agenda/profesionales/servicios.ts`: `listarServicios`,
@@ -836,11 +862,11 @@ cargados por los guiones con `prepararBase()` y compañía
     `es_predeterminado`.
   - **Hecho cuando**: nunca quedan dos servicios activos con `predeterminado`.
 
-- [ ] **T12** [P] [C4] · Sedes: nombre, dirección y enlace de Maps. *Necesita: T04*
+- [x] **T12** [P] [C4] · Sedes: nombre, dirección y enlace de Maps. *Necesita: T04*
   - **Entrega**, en 3 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T12a** · paso 1 · `src/server/equipo/gestion.ts`, `src/server/equipo/validacion.ts`, `tests/unit/sedes-editar-api.test.ts` · prueba: 422 con `mapsUrl: "http://…"`; nombre repetido → `duplicate` · commit `feat(075): editar nombre, dirección y Maps de una sede`
-    - [ ] **T12b** · paso 2 · `src/app/api/settings/sedes/[id]/route.ts`, `src/server/equipo/http.ts` (solo si el paso lo pide), `tests/unit/sedes-editar-api.test.ts` · prueba: 403 al supervisor; 200 con los campos de vuelta · commit `feat(075): PATCH /api/settings/sedes/{id}`
-    - [ ] **T12c** · pasos 3 y 4 · `src/server/equipo/acceso.ts`, `src/lib/equipo.ts`, `src/components/settings/sedes-client.tsx` · prueba: la cubre `e2e-profesionales-pantallas.mjs`, sección `ajustes` (`C4 Ajustes → Sedes edita la dirección`) · commit `feat(075): Ajustes → Sedes edita dirección y enlace de Maps`
+    - [x] **T12a** · paso 1 · `src/server/equipo/gestion.ts`, `src/server/equipo/validacion.ts`, `tests/unit/sedes-editar-api.test.ts` · prueba: 422 con `mapsUrl: "http://…"`; nombre repetido → `duplicate` · commit `feat(075): editar nombre, dirección y Maps de una sede`
+    - [x] **T12b** · paso 2 · `src/app/api/settings/sedes/[id]/route.ts`, `src/server/equipo/http.ts` (solo si el paso lo pide), `tests/unit/sedes-editar-api.test.ts` · prueba: 403 al supervisor; 200 con los campos de vuelta · commit `feat(075): PATCH /api/settings/sedes/{id}`
+    - [x] **T12c** · pasos 3 y 4 · `src/server/equipo/acceso.ts`, `src/lib/equipo.ts`, `src/components/settings/sedes-client.tsx` · prueba: la cubre `e2e-profesionales-pantallas.mjs`, sección `ajustes` (`C4 Ajustes → Sedes edita la dirección`) · commit `feat(075): Ajustes → Sedes edita dirección y enlace de Maps`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 C4 el enlace de Maps debe empezar por https` (T12a, `tests/unit/sedes-editar-api.test.ts`).
   - **Qué hacer**
     1. En `src/server/equipo/gestion.ts`, añade `editarSede(actor, sedeId, cambios)`
@@ -869,10 +895,10 @@ cargados por los guiones con `prepararBase()` y compañía
     repetido → 409 `duplicate`.
   - **Hecho cuando**: una sede se puede renombrar.
 
-- [ ] **T13** [C5] · Vocabulario: modelo, guardado y ruta. *Necesita: T01*
+- [x] **T13** [C5] · Vocabulario: modelo, guardado y ruta. *Necesita: T01*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T13a** · pasos 1 y 2 · `src/lib/vocabulario.ts`, `src/server/vocabulario.ts`, `tests/unit/vocabulario.test.ts` · prueba: metadata vacía; conserva `apariencia`; `enFrase` · commit `feat(075): vocabulario, modelo y guardado`
-    - [ ] **T13b** · paso 3 · `src/app/api/settings/vocabulario/route.ts`, `tests/unit/vocabulario.test.ts` · prueba: texto de 31 caracteres → 422; sin `negocio.configurar` → 403 · commit `feat(075): ruta del vocabulario`
+    - [x] **T13a** · pasos 1 y 2 · `src/lib/vocabulario.ts`, `src/server/vocabulario.ts`, `tests/unit/vocabulario.test.ts` · prueba: metadata vacía; conserva `apariencia`; `enFrase` · commit `feat(075): vocabulario, modelo y guardado`
+    - [x] **T13b** · paso 3 · `src/app/api/settings/vocabulario/route.ts`, `tests/unit/vocabulario.test.ts` · prueba: texto de 31 caracteres → 422; sin `negocio.configurar` → 403 · commit `feat(075): ruta del vocabulario`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 C5 guardar el vocabulario conserva la apariencia` (T13a, `tests/unit/vocabulario.test.ts`).
   - **Qué hacer**
     1. `src/lib/vocabulario.ts`: el bloque de
