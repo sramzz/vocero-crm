@@ -898,7 +898,7 @@ Unitarias. Sin app ni base.
 
 Unitarias. Sin app ni base.
 
-- [ ] **T06** [P] · Validación. *Necesita: T01*
+- [x] **T06** [P] · Validación. *Necesita: T01*
   - **Archivos**: `src/server/imagenes/validacion.ts` (nuevo),
     `tests/unit/banco-imagenes-validacion.test.ts` (nuevo).
   - **Qué hacer**, con Zod y `LIMITES_BANCO`:
@@ -936,7 +936,7 @@ Unitarias. Sin app ni base.
     `grep -n '@/lib/db' src/server/imagenes/validacion.ts` → nada.
   - **Commit**: `feat(076): validación de álbumes, imágenes y envíos`
 
-- [ ] **T07** · Álbumes en el servidor. *Necesita: T01, T04*
+- [x] **T07** · Álbumes en el servidor. *Necesita: T01, T04*
   - **Archivos**: `src/server/imagenes/banco.ts` (nuevo),
     `tests/unit/banco-imagenes-albumes.test.ts` (nuevo).
   - **Qué hacer**: la parte de álbumes de
@@ -1003,7 +1003,7 @@ Unitarias. Sin app ni base.
     `grep -c '\.where(scoped(' src/server/imagenes/banco.ts`.
   - **Commit**: `feat(076): álbumes del banco en el servidor`
 
-- [ ] **T08** [P] · Subir, leer y borrar imágenes. *Necesita: T07*
+- [x] **T08** [P] · Subir, leer y borrar imágenes. *Necesita: T07*
   - **Archivos**: `src/server/imagenes/banco.ts`,
     `tests/unit/banco-imagenes-imagenes.test.ts` (nuevo).
   - **Qué hacer**: `subirImagen`, `borrarImagen` y `leerImagen`, con las
@@ -1067,7 +1067,7 @@ Unitarias. Sin app ni base.
     y la comprobación de `scoped` de T07 sigue igual.
   - **Commit**: `feat(076): subir, leer y borrar imágenes del banco`
 
-- [ ] **T09** · Pie y orden. *Necesita: T08*
+- [x] **T09** · Pie y orden. *Necesita: T08*
   - **Archivos**: `src/server/imagenes/banco.ts`,
     `tests/unit/banco-imagenes-imagenes.test.ts`.
   - **Qué hacer**: `editarImagen`. Si llegan los dos, primero el pie.
@@ -1104,7 +1104,7 @@ Unitarias. Sin app ni base.
   - **Hecho cuando**: el archivo de pruebas pasa con 18 casos.
   - **Commit**: `feat(076): pie y orden de cada imagen`
 
-- [ ] **T10** [P] · Rutas: listar y crear álbumes. *Necesita: T06, T07*
+- [x] **T10** [P] · Rutas: listar y crear álbumes. *Necesita: T06, T07*
   - **Archivos**: `src/app/api/agent/imagenes/route.ts` (nuevo),
     `src/app/api/agent/imagenes/albumes/route.ts` (nuevo),
     `tests/unit/banco-imagenes-rutas-albumes.test.ts` (nuevo).
@@ -1143,7 +1143,7 @@ Unitarias. Sin app ni base.
     → nada.
   - **Commit**: `feat(076): rutas para listar y crear álbumes`
 
-- [ ] **T11** · Rutas: editar y borrar un álbum. *Necesita: T10*
+- [x] **T11** · Rutas: editar y borrar un álbum. *Necesita: T10*
   - **Archivos**: `src/app/api/agent/imagenes/albumes/[id]/route.ts` (nuevo),
     `tests/unit/banco-imagenes-rutas-albumes.test.ts`.
   - **Qué hacer**: `PATCH` (`albumEditarSchema`) y `DELETE`, con el mismo
@@ -1162,7 +1162,7 @@ Unitarias. Sin app ni base.
   - **Hecho cuando**: el archivo pasa con 11 casos.
   - **Commit**: `feat(076): rutas para editar y borrar un álbum`
 
-- [ ] **T12** · Ruta: subir una imagen. *Necesita: T08, T11*
+- [x] **T12** · Ruta: subir una imagen. *Necesita: T08, T11*
   - **Archivos**: `src/app/api/agent/imagenes/albumes/[id]/imagenes/route.ts` (nuevo),
     `tests/unit/banco-imagenes-rutas-imagenes.test.ts` (nuevo).
   - **Qué hacer**: `POST`, mismo permiso, cuerpo crudo como
@@ -1199,7 +1199,7 @@ Unitarias. Sin app ni base.
   - **Hecho cuando**: la prueba pasa con 9 casos (el `it.each` cuenta 5).
   - **Commit**: `feat(076): ruta para subir una imagen a un álbum`
 
-- [ ] **T13** · Rutas: editar, borrar y ver una imagen. *Necesita: T09, T12*
+- [x] **T13** · Rutas: editar, borrar y ver una imagen. *Necesita: T09, T12*
   - **Archivos**: `src/app/api/agent/imagenes/[imagenId]/route.ts` (nuevo),
     `src/app/api/agent/imagenes/[imagenId]/archivo/route.ts` (nuevo),
     `tests/unit/banco-imagenes-rutas-imagenes.test.ts`.
