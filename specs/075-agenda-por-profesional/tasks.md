@@ -694,6 +694,36 @@ cargados por los guiones con `prepararBase()` y compañía
 > - **`GET /api/settings/vocabulario`** responde 404 con la bandera apagada.
 > - **Unitarias con la máquina cargada**: `vitest.config.ts` sube el tiempo
 >   límite a 20 s; antes, pruebas ajenas caían por los 5 s al importar rutas.
+>
+> **Construido el 20 de diciembre (T14–T17, T65). Lo que deben saber quienes
+> escriben los guiones (T66, T67 y siguientes) y las pantallas que faltan:**
+>
+> - **`src/components/agenda/catalogo-ui.tsx`** trae `pedir()` (un `fetch`
+>   que no lanza) y `Dialogo` (un `<dialog>` con nombre accesible, `Esc` y
+>   foco de vuelta). Las pantallas siguientes los **reutilizan**.
+> - **Dos botones «Agregar» en el diálogo de Doctores**: el de «Otra
+>   especialidad» se ve «Agregar» pero su nombre accesible es **«Agregar
+>   especialidad»**; el que crea el doctor se llama «Agregar». En el guion,
+>   `getByRole("button", { name: "Agregar", exact: true })`.
+> - **Singular**: la confirmación de baja dice «tiene 1 cita por venir».
+> - **Consultorios y Tipos de cita también tienen «Desactivar» / «Activar»**
+>   (el texto de T16 y T17 no lo pedía; sin eso no se podían dar de baja
+>   desde la pantalla). La columna Estado dice «Activo» / «Inactivo» en las
+>   tres pantallas.
+> - **Aviso de T17**: «No hay {consultorio} con ese equipamiento: no se
+>   ofrecerá.» (la palabra sale del vocabulario; el plan la tenía fija).
+> - **El tipo de cita por defecto** tiene su interruptor deshabilitado, con
+>   la ayuda «Para cambiarlo, marca otro tipo de cita.».
+> - **La tarjeta «Palabras»** es `role="region"` con ese título; campos con
+>   `aria-label` «Quien atiende, singular», «Quien atiende, plural», etc.
+> - **Biblioteca (`scripts/lib/profesionales-e2e.mjs`)**: la sala de
+>   Laureles se llama «Consultorio L1»; `cuentaDeEquipo` acepta «operador»
+>   como alias de `member`; `pacienteNuevo(n)` pide `n` de 0 a 9 y no toma
+>   el hilo; `prepararHorarios` y `encenderModo` lanzan si no reciben 200.
+>   **Nada de la biblioteca se ha corrido todavía**: quien escribe T66 la
+>   corre por primera vez y la corrige si hace falta.
+> - **«Horario»** en la fila de un doctor enlaza a
+>   `/settings/profesionales/{id}`, que llega con la T22.
 
 - [x] **T06** · Permisos del módulo: `src/server/agenda/profesionales/acceso.ts`. *Necesita: T01, T03, T04*
   - **Entrega** · archivos: `src/server/agenda/profesionales/acceso.ts`, `tests/unit/profesionales-acceso.test.ts` · commit `feat(075): permisos del módulo de profesionales`
@@ -918,12 +948,12 @@ cargados por los guiones con `prepararBase()` y compañía
     `"doctor"`.
   - **Hecho cuando**: guardar no borra ninguna otra clave de `metadata`.
 
-- [ ] **T14** [C5] · Vocabulario en pantalla y entradas de menú. *Necesita: T13, T03*
+- [x] **T14** [C5] · Vocabulario en pantalla y entradas de menú. *Necesita: T13, T03*
   - **Entrega**, en 4 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T14a** · pasos 1 y 2 · `src/components/vocabulario.tsx`, `src/app/(app)/layout.tsx`, `src/components/app-shell.tsx` · prueba: `pnpm typecheck`; la pantalla la cubre la sección `ajustes` · commit `feat(075): el vocabulario llega a las pantallas`
-    - [ ] **T14b** · paso 3, la parte de `src/lib/nav.ts` · `src/lib/nav.ts`, `tests/unit/nav.test.ts` · prueba: los cuatro casos de la Prueba · commit `feat(075): entradas de menú del catálogo`
-    - [ ] **T14c** · paso 3, el menú de Ajustes · `src/components/settings/settings-nav.tsx`, `src/app/(app)/settings/layout.tsx` · prueba: sección `ajustes`: `C5 con Clínica el menú dice Doctores, Consultorios y Tipos de cita` · commit `feat(075): el menú de Ajustes usa el vocabulario`
-    - [ ] **T14d** · pasos 4 y 5 · `src/components/settings/agenda-client.tsx`, `src/app/(app)/settings/calendar/page.tsx` · prueba: sección `ajustes`: `C5 se elige el vocabulario en Ajustes → Agenda` · commit `feat(075): elegir el vocabulario en Ajustes → Agenda`
+    - [x] **T14a** · pasos 1 y 2 · `src/components/vocabulario.tsx`, `src/app/(app)/layout.tsx`, `src/components/app-shell.tsx` · prueba: `pnpm typecheck`; la pantalla la cubre la sección `ajustes` · commit `feat(075): el vocabulario llega a las pantallas`
+    - [x] **T14b** · paso 3, la parte de `src/lib/nav.ts` · `src/lib/nav.ts`, `tests/unit/nav.test.ts` · prueba: los cuatro casos de la Prueba · commit `feat(075): entradas de menú del catálogo`
+    - [x] **T14c** · paso 3, el menú de Ajustes · `src/components/settings/settings-nav.tsx`, `src/app/(app)/settings/layout.tsx` · prueba: sección `ajustes`: `C5 con Clínica el menú dice Doctores, Consultorios y Tipos de cita` · commit `feat(075): el menú de Ajustes usa el vocabulario`
+    - [x] **T14d** · pasos 4 y 5 · `src/components/settings/agenda-client.tsx`, `src/app/(app)/settings/calendar/page.tsx` · prueba: sección `ajustes`: `C5 se elige el vocabulario en Ajustes → Agenda` · commit `feat(075): elegir el vocabulario en Ajustes → Agenda`
   - **Qué hacer**
     1. `src/components/vocabulario.tsx` (`"use client"`):
        `VocabularioProvider({ value, children })` y `useVocabulario()`, que
@@ -965,10 +995,10 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: con el preajuste «Clínica», el menú de Ajustes dice
     «Doctores», «Consultorios» y «Tipos de cita».
 
-- [ ] **T15** [P] [C1] · Pantalla Ajustes → Doctores. *Necesita: T08, T09, T14*
+- [x] **T15** [P] [C1] · Pantalla Ajustes → Doctores. *Necesita: T08, T09, T14*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T15a** · pasos 1 y 2 · `src/app/(app)/settings/profesionales/page.tsx`, `src/components/agenda/profesionales-client.tsx` · prueba: sección `ajustes`: `C1 Ajustes → Doctores lista…`, `C1 Agregar doctor crea uno`, `C1 el diálogo se cierra con Esc…` · commit `feat(075): pantalla Ajustes → Doctores`
-    - [ ] **T15b** · paso 3 · `src/components/agenda/profesionales-client.tsx` · prueba: `e2e-profesionales-gestion.mjs`, sección `baja`, por API; en pantalla, `C6 Pendientes muestra las citas de doctores que ya no atienden` · commit `feat(075): desactivar y activar desde Ajustes → Doctores`
+    - [x] **T15a** · pasos 1 y 2 · `src/app/(app)/settings/profesionales/page.tsx`, `src/components/agenda/profesionales-client.tsx` · prueba: sección `ajustes`: `C1 Ajustes → Doctores lista…`, `C1 Agregar doctor crea uno`, `C1 el diálogo se cierra con Esc…` · commit `feat(075): pantalla Ajustes → Doctores`
+    - [x] **T15b** · paso 3 · `src/components/agenda/profesionales-client.tsx` · prueba: `e2e-profesionales-gestion.mjs`, sección `baja`, por API; en pantalla, `C6 Pendientes muestra las citas de doctores que ya no atienden` · commit `feat(075): desactivar y activar desde Ajustes → Doctores`
   - **Qué hacer**
     1. `src/app/(app)/settings/profesionales/page.tsx` (servidor): si
        `!profesionalesEnabled()` → `notFound()`; si el actor no puede
@@ -997,7 +1027,7 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Prueba**: no hay prueba unitaria de componente. La cubren los guiones (ver la entrega).
   - **Hecho cuando**: crear, editar y desactivar funcionan sin recargar.
 
-- [ ] **T16** [P] [C2] · Pantalla Ajustes → Consultorios. *Necesita: T10, T14*
+- [x] **T16** [P] [C2] · Pantalla Ajustes → Consultorios. *Necesita: T10, T14*
   - **Entrega** · archivos: `src/app/(app)/settings/salas/page.tsx`, `src/components/agenda/salas-client.tsx` · commit `feat(075): pantalla Ajustes → Consultorios`
   - **Qué hacer**
     1. `src/app/(app)/settings/salas/page.tsx`, igual que en la T15.
@@ -1014,7 +1044,7 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Prueba**: sección `ajustes`: `C2 Consultorios muestra equipamiento y limpieza`, `C2 el supervisor ve solo los consultorios de su sede`.
   - **Hecho cuando**: un supervisor solo ve y crea en sus sedes.
 
-- [ ] **T17** [P] [C3] · Pantalla Ajustes → Tipos de cita. *Necesita: T08, T10, T11, T14*
+- [x] **T17** [P] [C3] · Pantalla Ajustes → Tipos de cita. *Necesita: T08, T10, T11, T14*
   - **Entrega** · archivos: `src/app/(app)/settings/servicios/page.tsx`, `src/components/agenda/servicios-client.tsx` · commit `feat(075): pantalla Ajustes → Tipos de cita`
   - **Qué hacer**
     1. `src/app/(app)/settings/servicios/page.tsx`, igual que en la T15.
@@ -1036,10 +1066,10 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: marcar otro servicio como «Por defecto» mueve la
     etiqueta.
 
-- [ ] **T65** [P] · Biblioteca de los guiones: arnés y datos. *Necesita: T63*
+- [x] **T65** [P] · Biblioteca de los guiones: arnés y datos. *Necesita: T63*
   - **Entrega**, en 2 commits:
-    - [ ] **T65a** · arnés · `scripts/lib/profesionales-e2e.mjs` · prueba: `node --check` y `pnpm lint` · commit `test(075): arnés de los guiones de la agenda por profesional`
-    - [ ] **T65b** · datos · `scripts/lib/profesionales-e2e.mjs` · prueba: `node --check` y `pnpm lint`; los corre Q03 · commit `test(075): la clínica de prueba de los guiones`
+    - [x] **T65a** · arnés · `scripts/lib/profesionales-e2e.mjs` · prueba: `node --check` y `pnpm lint` · commit `test(075): arnés de los guiones de la agenda por profesional`
+    - [x] **T65b** · datos · `scripts/lib/profesionales-e2e.mjs` · prueba: `node --check` y `pnpm lint`; los corre Q03 · commit `test(075): la clínica de prueba de los guiones`
   - **Qué hacer**
     1. **T65a**: las piezas de la tabla de
        [e2e.md § 2](e2e.md#scriptslibprofesionales-e2emjs-arnés-y-datos)
