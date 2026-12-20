@@ -58,3 +58,14 @@ una lectura que se filtrara de uno al otro se vería.
    ✅ P2.2 · El motivo sale en un `role="alert"`.
 6. Se quita el fallo y se guarda otra vez.
    ✅ P2.2 · La respuesta es 200, el aviso desaparece y la nota queda guardada.
+
+## El cajón del trato (P1.4, P2.1)
+
+7. En el tablero (`/pipeline`) se abre el trato de Ana; con la lectura de Beto
+   retenida, se abre el de Beto con el teclado (el cajón abierto tapa el
+   tablero).
+   ✅ P1.4 · El cajón de Beto dice «Cargando la ficha…», sin `penicilina` y sin
+   botón «Agregar».
+8. La lectura de Ana responde 500 y se vuelve a abrir su trato.
+   ✅ P2.1 · El cajón dice «No pudimos leer la ficha. Recarga la página para
+   verla y editarla.»

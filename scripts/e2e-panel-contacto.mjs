@@ -306,7 +306,37 @@ try {
       `status=${respuesta.status()} alertas=${await avisoDeNotas.count()} notas=${JSON.stringify(notasGuardadas)}`
     );
 
-    // 5 · Cajón del trato (T14)
+    // 5 · Cajón del trato (P1.4, P2.1 del cajón).
+    console.log("-- El cajón del trato");
+    await pagina.goto(`${BASE}/pipeline`, { waitUntil: "domcontentloaded", timeout: 90000 });
+    await pagina.getByRole("button", { name: `Abrir el trato de ${ana.nombre}` }).click();
+    const cajonAna = pagina.getByRole("dialog", { name: `Trato de ${ana.nombre}` });
+    await seVe(region(cajonAna).getByText("penicilina"));
+    const lecturaDeBetoEnCajon = await retenerDeContacto(pagina, beto.contactId, "GET", loLeidoAlPedir);
+    // El cajón abierto tapa el tablero: se llega al trato de Beto con el teclado.
+    await pagina.getByRole("button", { name: `Abrir el trato de ${beto.nombre}` }).focus();
+    await pagina.keyboard.press("Enter");
+    await lecturaDeBetoEnCajon.interceptada();
+    const cajonBeto = pagina.getByRole("dialog", { name: `Trato de ${beto.nombre}` });
+    await seVe(region(cajonBeto));
+    const cajonCargando = await textoDe(region(cajonBeto));
+    const agregarEnCajon = await region(cajonBeto).getByRole("button", { name: "Agregar" }).count();
+    ok(
+      "P1.4 el cajón de Beto dice «Cargando la ficha…» y no muestra la de Ana",
+      cajonCargando.includes(CARGANDO) && !cajonCargando.includes("penicilina") && agregarEnCajon === 0,
+      `agregar=${agregarEnCajon} texto=${JSON.stringify(cajonCargando)}`
+    );
+    lecturaDeBetoEnCajon.soltar();
+    await seVe(region(cajonBeto).getByText("ninguna"));
+    await lecturaDeBetoEnCajon.quitar();
+    // Lectura que falla en el cajón.
+    await pagina.route(rutaDeAna, lecturaDeAnaFalla);
+    await pagina.getByRole("button", { name: `Abrir el trato de ${ana.nombre}` }).focus();
+    await pagina.keyboard.press("Enter");
+    await seVe(region(cajonAna).getByText(NO_LEIDA));
+    const cajonSinLeer = await textoDe(region(cajonAna));
+    ok("P2.1 en el cajón, si la lectura falla, la ficha lo dice", cajonSinLeer.includes(NO_LEIDA), JSON.stringify(cajonSinLeer));
+    await pagina.unroute(rutaDeAna, lecturaDeAnaFalla);
   }
 } catch (err) {
   ok("el guion corre sin excepciones", false, err?.stack ?? String(err));
