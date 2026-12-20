@@ -4,7 +4,7 @@ import { getDb, schema } from "@/lib/db";
 import { apiError, parseBody } from "@/lib/api";
 import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
 import { getCredentialsByOrg } from "@/server/whatsapp/credentials";
-import { graphRequest } from "@/lib/meta/client";
+import { TIEMPO_LIMITE_ESCRIBIENDO_MS, graphRequest } from "@/lib/meta/client";
 
 export const dynamic = "force-dynamic";
 
@@ -77,6 +77,7 @@ export async function POST(req: Request) {
     await graphRequest(`${creds.phoneNumberId}/messages`, {
       method: "POST",
       token: creds.token,
+      timeoutMs: TIEMPO_LIMITE_ESCRIBIENDO_MS,
       body: {
         messaging_product: "whatsapp",
         status: "read",
