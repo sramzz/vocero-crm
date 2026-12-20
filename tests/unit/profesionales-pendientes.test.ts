@@ -18,7 +18,34 @@ import { falsa } from "./helpers/db-falsa-075";
 const h = vi.hoisted(() => ({
   sedes: [] as { id: string }[],
   publicados: [] as { organizationId: string; event: unknown }[],
+  /** Para las rutas: bandera, sesión y rol de quien llama. */
+  on: true,
+  sesion: true,
+  rol: "owner",
 }));
+
+vi.mock("@/server/agenda/flag", () => ({
+  agendaEnabled: () => true,
+  agendaDisabledResponse: () => new Response(null, { status: 404 }),
+}));
+vi.mock("@/server/agenda/profesionales/flag", () => ({
+  profesionalesEnabled: () => h.on,
+  profesionalesDisabledResponse: () => new Response(null, { status: 404 }),
+}));
+vi.mock("@/lib/auth/session", async () => {
+  class UnauthorizedError extends Error {}
+  const { politicaDelRol } = await import("@/lib/auth/capacidades");
+  return {
+    UnauthorizedError,
+    requireSession: async () => {
+      if (!h.sesion) throw new UnauthorizedError("No autenticado");
+      return {
+        userId: `u_${h.rol}`, memberId: `mem_${h.rol}`, organizationId: "org_1",
+        role: h.rol, politica: politicaDelRol(h.rol),
+      };
+    },
+  };
+});
 
 vi.mock("@/lib/db", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/db")>();
@@ -38,6 +65,9 @@ vi.mock("@/server/events/bus", async (importOriginal) => ({
   },
 }));
 
+import { GET as listar } from "@/app/api/agenda/pendientes/route";
+import { GET as cuenta } from "@/app/api/agenda/pendientes/cuenta/route";
+import { PATCH as accionar } from "@/app/api/agenda/pendientes/[id]/route";
 import {
   contarPendientes,
   crearPendiente,
@@ -59,6 +89,9 @@ beforeEach(() => {
   falsa.reset();
   h.sedes = [];
   h.publicados = [];
+  h.on = true;
+  h.sesion = true;
+  h.rol = "owner";
 });
 
 describe("eventoVisible · agenda.pendientes", () => {
@@ -327,5 +360,95 @@ describe("resolverPendiente", () => {
     const f = fila("avisar_cliente", POBLADO);
     falsa.con(schema.pendienteAgenda, [f]);
     expect(await resolverPendiente(actorDe("profesional"), f.id)).toBe("no_encontrado");
+  });
+});
+
+// ── rutas (contrato § 2.8) ──────────────────────────────────────────────────
+
+const patch = (id: string, cuerpo: unknown) =>
+  accionar(
+    new Request(`http://localhost/api/agenda/pendientes/${id}`, {
+      method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(cuerpo),
+    }),
+    { params: Promise.resolve({ id }) }
+  );
+const codigo = async (r: Response) => ((await r.json()) as { error: { code: string } }).error.code;
+
+describe("rutas de pendientes", () => {
+  it("sin sesión responden 401 y con la bandera apagada 404", async () => {
+    h.sesion = false;
+    expect((await listar()).status).toBe(401);
+    expect((await cuenta()).status).toBe(401);
+    expect((await patch("pend_1", { accion: "resolver" })).status).toBe(401);
+    h.sesion = true;
+    h.on = false;
+    expect((await listar()).status).toBe(404);
+    expect((await cuenta()).status).toBe(404);
+    expect((await patch("pend_1", { accion: "resolver" })).status).toBe(404);
+  });
+
+  it("GET trae los pendientes que ve quien llama y los dos números", async () => {
+    const aviso = fila("avisar_cliente", POBLADO);
+    falsa.con(schema.pendienteAgenda, [aviso]);
+    const r = await listar();
+    expect(r.status).toBe(200);
+    const cuerpo = (await r.json()) as { pendientes: { id: string }[]; citasSinProfesional: number; citasDeInactivos: number };
+    expect(cuerpo.pendientes.map((p) => p.id)).toEqual([aviso.id]);
+    expect(cuerpo.citasSinProfesional).toBe(0);
+    expect(cuerpo.citasDeInactivos).toBe(0);
+  });
+
+  it("GET del rol profesional: lista vacía, no un error", async () => {
+    h.rol = "profesional";
+    falsa.con(schema.pendienteAgenda, [fila("avisar_cliente", POBLADO)]);
+    const r = await listar();
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as { pendientes: unknown[] }).pendientes).toEqual([]);
+  });
+
+  it("GET …/cuenta responde { total }", async () => {
+    falsa.con(schema.pendienteAgenda, [fila("avisar_cliente", POBLADO), fila("solicitud_cambio", LAURELES)]);
+    const r = await cuenta();
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ total: 2 });
+  });
+
+  it("PATCH resolver sobre un aviso → 200 { ok: true }", async () => {
+    const aviso = fila("avisar_cliente", POBLADO);
+    falsa.con(schema.pendienteAgenda, [aviso]);
+    falsa.retornosUpdate = [[{ id: aviso.id }]];
+    const r = await patch(aviso.id, { accion: "resolver" });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true });
+  });
+
+  it("PATCH resolver sobre un solicitud_cambio → 422 y no escribe", async () => {
+    const solicitud = fila("solicitud_cambio", POBLADO);
+    falsa.con(schema.pendienteAgenda, [solicitud]);
+    const r = await patch(solicitud.id, { accion: "resolver" });
+    expect(r.status).toBe(422);
+    expect(await codigo(r)).toBe("invalid_body");
+    expect(falsa.de(schema.pendienteAgenda, "update")).toEqual([]);
+  });
+
+  it("PATCH resolver de uno que no existe o que no ve → 404", async () => {
+    falsa.con(schema.pendienteAgenda, []);
+    const r = await patch("pend_nadie", { accion: "resolver" });
+    expect(r.status).toBe(404);
+    expect(await codigo(r)).toBe("not_found");
+  });
+
+  it("PATCH avisar → 422 hasta la T54, sin escribir", async () => {
+    const aviso = fila("avisar_cliente", POBLADO);
+    falsa.con(schema.pendienteAgenda, [aviso]);
+    const r = await patch(aviso.id, { accion: "avisar" });
+    expect(r.status).toBe(422);
+    expect(falsa.de(schema.pendienteAgenda, "update")).toEqual([]);
+  });
+
+  it("PATCH con una acción desconocida o sin cuerpo válido → 422 invalid_body", async () => {
+    const r = await patch("pend_1", { accion: "borrar" });
+    expect(r.status).toBe(422);
+    expect(await codigo(r)).toBe("invalid_body");
   });
 });
