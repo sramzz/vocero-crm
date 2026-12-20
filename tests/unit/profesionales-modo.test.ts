@@ -6,6 +6,7 @@ import { falsa } from "./helpers/db-falsa-075";
  * 075 T26 — El modo «Agendar por doctor»: cuándo corre el motor nuevo, qué
  * falta para poder encenderlo y qué hace `upsertSettings` con el interruptor.
  * La base es de mentira (regla 4); las dos banderas se simulan (regla 5).
+ * Al final, `GET` y `PUT /api/calendar/settings` (contrato § 3.6).
  */
 
 const h = vi.hoisted(() => ({
@@ -13,6 +14,8 @@ const h = vi.hoisted(() => ({
   /** Lo que devuelve `select count(*) … from pg_constraint`. */
   restricciones: [{ n: 2 }] as unknown[],
   consultasRestricciones: 0,
+  sesion: true,
+  rol: "owner",
 }));
 
 vi.mock("@/server/agenda/flag", () => ({
@@ -23,6 +26,20 @@ vi.mock("@/server/agenda/profesionales/flag", () => ({
   profesionalesEnabled: () => h.flag,
   profesionalesDisabledResponse: () => new Response(null, { status: 404 }),
 }));
+vi.mock("@/lib/auth/session", async () => {
+  class UnauthorizedError extends Error {}
+  const { politicaDelRol } = await import("@/lib/auth/capacidades");
+  return {
+    UnauthorizedError,
+    requireSession: async () => {
+      if (!h.sesion) throw new UnauthorizedError("No autenticado");
+      return {
+        userId: "u_1", memberId: "mem_1", organizationId: "org_1",
+        role: h.rol, politica: politicaDelRol(h.rol),
+      };
+    },
+  };
+});
 vi.mock("@/lib/db", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/db")>();
   const { dbFalsa } = await import("./helpers/db-falsa-075");
@@ -52,6 +69,7 @@ vi.mock("@/lib/db", async (importOriginal) => {
 
 import { modoProfesional, requisitosDelModo, restriccionesListas } from "@/server/agenda/profesionales/modo";
 import { CalendarSettingsError, DEFAULT_CALENDAR_SETTINGS, upsertSettings } from "@/server/agenda/settings";
+import { GET, PUT } from "@/app/api/calendar/settings/route";
 
 const FRASES = {
   restricciones: "La base de datos no tiene las restricciones de la agenda por profesional. Revisa el arranque de la app.",
@@ -84,6 +102,8 @@ beforeEach(() => {
   h.flag = true;
   h.restricciones = [{ n: 2 }];
   h.consultasRestricciones = 0;
+  h.sesion = true;
+  h.rol = "owner";
 });
 
 describe("modoProfesional", () => {
@@ -246,5 +266,121 @@ describe("upsertSettings con el interruptor «Agendar por doctor»", () => {
     falsa.con(schema.calendarSettings, [filaDeAjustes({ agendarPorProfesional: true })]);
     await upsertSettings("org_1", { maxDaysAhead: 20 });
     expect(guardado()).toMatchObject({ agendarPorProfesional: true, maxDaysAhead: 20 });
+  });
+});
+
+/** Lo que estas pruebas leen de la respuesta de la ruta. */
+type Respuesta = {
+  settings: { agendarPorProfesional: boolean; reglaProfesional: string; avisosAutomaticos: boolean; slotMinutes: number };
+  profesionales?: { disponible: boolean; requisitos: string[] };
+  error: { code: string; message: string };
+};
+
+describe("GET /api/calendar/settings", () => {
+  const pedirGet = async () => {
+    const res = await GET();
+    return { status: res.status, json: (await res.json().catch(() => null)) as Respuesta | null };
+  };
+
+  it("con la bandera encendida trae profesionales.requisitos con lo que falta, en orden", async () => {
+    falsa.con(schema.calendarSettings, [filaDeAjustes()]);
+    h.restricciones = [{ n: 0 }];
+    const { status, json } = await pedirGet();
+    expect(status).toBe(200);
+    expect(json!.profesionales).toEqual({
+      disponible: true,
+      requisitos: [FRASES.restricciones, FRASES.profesional, FRASES.sala, FRASES.servicio],
+    });
+    expect(json!.settings).toMatchObject({ agendarPorProfesional: false, reglaProfesional: "orden", avisosAutomaticos: false });
+  });
+
+  it("con todo listo, requisitos vacío (se puede encender)", async () => {
+    falsa.con(schema.calendarSettings, [filaDeAjustes()]);
+    todoListo();
+    const { json } = await pedirGet();
+    expect(json!.profesionales).toEqual({ disponible: true, requisitos: [] });
+  });
+
+  it("con la bandera apagada el GET no trae la llave «profesionales» ni consulta los requisitos", async () => {
+    h.flag = false;
+    falsa.con(schema.calendarSettings, [filaDeAjustes()]);
+    const { status, json } = await pedirGet();
+    expect(status).toBe(200);
+    expect(Object.keys(json!)).toEqual(["settings"]);
+    expect("profesionales" in json!).toBe(false);
+    expect(h.consultasRestricciones).toBe(0);
+  });
+
+  it("sin sesión, 401", async () => {
+    h.sesion = false;
+    const res = await GET();
+    expect(res.status).toBe(401);
+  });
+});
+
+describe("PUT /api/calendar/settings", () => {
+  const pedirPut = async (cuerpo: unknown) => {
+    const res = await PUT(new Request("http://localhost/api/calendar/settings", { method: "PUT", body: JSON.stringify(cuerpo) }));
+    return { status: res.status, json: (await res.json().catch(() => null)) as Respuesta | null };
+  };
+
+  it("PUT { agendarPorProfesional: true } con requisitos sin cumplir → 422 invalid_body con el mensaje que los lista", async () => {
+    falsa.con(schema.calendarSettings, [filaDeAjustes()]);
+    h.restricciones = [{ n: 0 }];
+    const { status, json } = await pedirPut({ agendarPorProfesional: true });
+    expect(status).toBe(422);
+    expect(json!.error.code).toBe("invalid_body");
+    expect(json!.error.message).toBe([FRASES.restricciones, FRASES.profesional, FRASES.sala, FRASES.servicio].join(" "));
+    expect(falsa.de(schema.calendarSettings, "insert")).toHaveLength(0);
+  });
+
+  it("PUT { agendarPorProfesional: true } con todo listo → 200 y el modo queda encendido", async () => {
+    falsa.con(schema.calendarSettings, [filaDeAjustes()]);
+    todoListo();
+    const { status, json } = await pedirPut({ agendarPorProfesional: true });
+    expect(status).toBe(200);
+    expect(json!.settings.agendarPorProfesional).toBe(true);
+  });
+
+  it("acepta la regla y los avisos automáticos", async () => {
+    falsa.con(schema.calendarSettings, [filaDeAjustes()]);
+    const { status, json } = await pedirPut({ reglaProfesional: "menos_citas", avisosAutomaticos: true });
+    expect(status).toBe(200);
+    expect(json!.settings).toMatchObject({ reglaProfesional: "menos_citas", avisosAutomaticos: true, agendarPorProfesional: false });
+  });
+
+  it("una regla que no existe → 422 invalid_body", async () => {
+    falsa.con(schema.calendarSettings, [filaDeAjustes()]);
+    const { status, json } = await pedirPut({ reglaProfesional: "al_azar" });
+    expect(status).toBe(422);
+    expect(json!.error.code).toBe("invalid_body");
+  });
+
+  it("un valor que no es booleano en el interruptor → 422 invalid_body", async () => {
+    falsa.con(schema.calendarSettings, [filaDeAjustes()]);
+    const { status } = await pedirPut({ agendarPorProfesional: "sí" });
+    expect(status).toBe(422);
+  });
+
+  it("slotMinutes: 5 se guarda como 5 y 4 se recorta a 5", async () => {
+    falsa.con(schema.calendarSettings, [filaDeAjustes()]);
+    expect((await pedirPut({ slotMinutes: 5 })).json!.settings.slotMinutes).toBe(5);
+    expect((await pedirPut({ slotMinutes: 4 })).json!.settings.slotMinutes).toBe(5);
+  });
+
+  it("con la bandera apagada, pedir encender responde 200 pero queda apagado", async () => {
+    h.flag = false;
+    falsa.con(schema.calendarSettings, [filaDeAjustes()]);
+    const { status, json } = await pedirPut({ agendarPorProfesional: true });
+    expect(status).toBe(200);
+    expect(json!.settings.agendarPorProfesional).toBe(false);
+  });
+
+  it("quien no administra el negocio recibe 403 y no cambia nada", async () => {
+    h.rol = "member";
+    falsa.con(schema.calendarSettings, [filaDeAjustes()]);
+    const { status } = await pedirPut({ agendarPorProfesional: false });
+    expect(status).toBe(403);
+    expect(falsa.de(schema.calendarSettings, "insert")).toHaveLength(0);
   });
 });

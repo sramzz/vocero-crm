@@ -2,6 +2,8 @@ import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { CONNECTOR_ORDER } from "@/lib/agenda-connectors";
 import { agendaDisabledResponse, agendaEnabled } from "@/server/agenda/flag";
+import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
+import { requisitosDelModo } from "@/server/agenda/profesionales/modo";
 import {
   CalendarSettingsError,
   getSettings,
@@ -18,6 +20,11 @@ export const dynamic = "force-dynamic";
  *
  * Jamás devuelve credenciales de un conector — esas viven en su propio
  * endpoint y solo salen como últimos 4 dígitos.
+ *
+ * 075: con la bandera `PROFESIONALES` encendida añade
+ * `profesionales: { disponible, requisitos }`, lo que falta para encender el
+ * interruptor «Agendar por doctor» (vacío ⇒ se puede). Apagada, la llave no
+ * existe.
  */
 export const GET = withAuth(async (session) => {
   if (!agendaEnabled()) return agendaDisabledResponse();
@@ -25,7 +32,9 @@ export const GET = withAuth(async (session) => {
     return apiError(403, "forbidden", "Solo quien administra configura la agenda del negocio");
   }
   const settings = await getSettings(session.organizationId);
-  return Response.json({ settings });
+  if (!profesionalesEnabled()) return Response.json({ settings });
+  const requisitos = await requisitosDelModo(session.organizationId);
+  return Response.json({ settings, profesionales: { disponible: true, requisitos } });
 });
 
 const intervalSchema = z.object({
@@ -50,6 +59,11 @@ const putSchema = z.object({
     .optional(),
   meetingLink: z.string().nullish(),
   googleMeetPorDefecto: z.boolean().optional(),
+  // 075: el interruptor «Agendar por doctor», la regla de a quién se ofrece
+  // una hora y si los avisos de cambio salen solos.
+  agendarPorProfesional: z.boolean().optional(),
+  reglaProfesional: z.enum(["orden", "menos_citas"]).optional(),
+  avisosAutomaticos: z.boolean().optional(),
 });
 
 /**
