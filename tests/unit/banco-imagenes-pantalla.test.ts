@@ -155,6 +155,17 @@ describe("076 pantalla: subir imágenes", () => {
     expect(rechazoEnNavegador({ type: "image/png", size: 5242881 }, max)).toBe("La imagen pasa del límite de 5 MB de WhatsApp");
     expect(rechazoEnNavegador({ type: "image/png", size: 100 }, max)).toBeNull();
   });
+
+  it("076 rechazoEnNavegador: un tipo vacío lo decide el servidor, uno declarado no admitido se rechaza", () => {
+    const max = 5242880;
+    // Algunos navegadores no dan `type` a una imagen válida: el servidor decide por los bytes.
+    expect(rechazoEnNavegador({ type: "", size: 100 }, max)).toBeNull();
+    // El tamaño se sigue mirando aunque el tipo venga vacío.
+    expect(rechazoEnNavegador({ type: "", size: 5242881 }, max)).toBe("La imagen pasa del límite de 5 MB de WhatsApp");
+    // Un tipo presente y no admitido se rechaza como antes.
+    expect(rechazoEnNavegador({ type: "text/plain", size: 100 }, max)).toBe("Formato no admitido. Usa JPEG, PNG o WebP");
+    expect(rechazoEnNavegador({ type: "image/gif", size: 100 }, max)).toBe("Formato no admitido. Usa JPEG, PNG o WebP");
+  });
 });
 
 describe("076 pantalla: la rejilla de imágenes", () => {

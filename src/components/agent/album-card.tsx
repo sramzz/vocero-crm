@@ -41,7 +41,9 @@ const claseTexto = "text-sm text-muted-foreground";
  * sube lo que se va a rechazar.
  */
 export function rechazoEnNavegador(file: { type: string; size: number }, maxBytes: number): string | null {
-  if (!IMAGEN_ADJUNTA.mimes.test(file.type)) return "Formato no admitido. Usa JPEG, PNG o WebP";
+  // Un `type` vacío no se rechaza aquí: algunos navegadores no lo dan para una imagen válida y el
+  // servidor decide por los bytes. Uno declarado y no admitido, sí.
+  if (file.type !== "" && !IMAGEN_ADJUNTA.mimes.test(file.type)) return "Formato no admitido. Usa JPEG, PNG o WebP";
   if (file.size > maxBytes) return `La imagen pasa del límite de ${maxBytes / 1024 / 1024} MB de WhatsApp`;
   return null;
 }
