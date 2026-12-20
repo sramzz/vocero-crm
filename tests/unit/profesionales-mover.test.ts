@@ -14,6 +14,8 @@ const h = vi.hoisted(() => ({
   /** Lo que devolverá `resolverRecursos`, o el error que lanzará. */
   recursos: null as unknown,
   errorRecursos: null as unknown,
+  /** Si hay algo aquí, cada llamada consume uno (un error se lanza) antes de caer en `recursos`. */
+  secuenciaRecursos: [] as unknown[],
   llamadasRecursos: [] as Record<string, unknown>[],
   /** `huecosProfesional`: las alternativas tras un `slot_taken`. */
   alternativas: [] as unknown[],
@@ -37,6 +39,11 @@ vi.mock("@/server/agenda/profesionales/flag", () => ({
 vi.mock("@/server/agenda/profesionales/reserva", () => ({
   resolverRecursos: async (entrada: Record<string, unknown>) => {
     h.llamadasRecursos.push(entrada);
+    if (h.secuenciaRecursos.length > 0) {
+      const siguiente = h.secuenciaRecursos.shift();
+      if (siguiente instanceof Error) throw siguiente;
+      return siguiente;
+    }
     if (h.errorRecursos) throw h.errorRecursos;
     return h.recursos;
   },
@@ -232,6 +239,7 @@ describe("rescheduleBooking — la cita con profesional", () => {
   beforeEach(() => {
     h.recursos = recursosDe();
     h.errorRecursos = null;
+    h.secuenciaRecursos = [];
     h.llamadasRecursos = [];
     h.alternativas = [];
     h.llamadasAlternativas = [];
@@ -343,9 +351,62 @@ describe("rescheduleBooking — la cita con profesional", () => {
   });
 
   it("una violación 23P01 al escribir es slot_taken", async () => {
-    falsa.fallos.update.push(Object.assign(new Error("exclusion"), { code: "23P01" }));
+    // Tres veces: el reintento (M5) agota sus dos vueltas y entonces es slot_taken.
+    for (let i = 0; i < 3; i++) falsa.fallos.update.push(Object.assign(new Error("exclusion"), { code: "23P01" }));
     const error = await falla(mover());
     expect(error).toMatchObject({ code: "slot_taken", message: "Ese horario acaba de ocuparse" });
+  });
+
+  const choque = (code: string) => Object.assign(new Error("choque en la base"), { code });
+  const updatesDeCita = () => falsa.de(schema.booking, "update");
+
+  it("075 M5 un deadlock 40P01 al mover no es un 500: reintenta y entra si aún cabe", async () => {
+    h.secuenciaRecursos = [
+      recursosDe(),
+      recursosDe({ salaId: "sl_c3", hueco: { ...recursosDe().hueco, salaId: "sl_c3" } }),
+    ];
+    falsa.fallos.update.push(choque("40P01"));
+
+    const resultado = await mover();
+
+    expect(resultado.anteriorUtc).toBe(ANTES);
+    expect(h.llamadasRecursos).toHaveLength(2);
+    expect(updatesDeCita()).toHaveLength(2);
+    expect(updatesDeCita()[1]?.valores).toMatchObject({ salaId: "sl_c3", scheduledAt: new Date(NUEVA) });
+  });
+
+  it("075 M5 al mover, tras dos reintentos fallidos responde slot_taken", async () => {
+    for (let i = 0; i < 4; i++) falsa.fallos.update.push(choque(i % 2 ? "23P01" : "40P01"));
+    const error = await falla(mover());
+    expect(error).toMatchObject({ code: "slot_taken", message: "Ese horario acaba de ocuparse" });
+    expect(updatesDeCita()).toHaveLength(3);
+    expect(h.llamadasRecursos).toHaveLength(3);
+  });
+
+  it("075 M5 al mover, si al volver a resolver ya no hay hueco, slot_taken y no se escribe más", async () => {
+    h.secuenciaRecursos = [recursosDe(), new BookingError("slot_taken", "Ese horario acaba de ocuparse.")];
+    falsa.fallos.update.push(choque("23P01"));
+    const error = await falla(mover());
+    expect(error.code).toBe("slot_taken");
+    expect(updatesDeCita()).toHaveLength(1);
+    expect(h.llamadasRecursos).toHaveLength(2);
+  });
+
+  it("075 M5 al mover, el reintento conserva al profesional pedido", async () => {
+    h.recursos = recursosDe({ profesionalId: "pr_gomez" });
+    falsa.fallos.update.push(choque("40P01"));
+    await mover({ profesionalId: "pr_gomez" });
+    expect(h.llamadasRecursos).toHaveLength(2);
+    for (const llamada of h.llamadasRecursos) expect(llamada).toMatchObject({ profesionalId: "pr_gomez" });
+  });
+
+  it("075 M5 con el camino de hoy un 40P01 al mover es slot_taken, sin reintento", async () => {
+    h.ajustes = { ...ajustes, agendarPorProfesional: false };
+    falsa.fallos.update.push(choque("40P01"));
+    const error = await falla(mover());
+    expect(error).toMatchObject({ code: "slot_taken", message: "Ese horario acaba de ocuparse" });
+    expect(updatesDeCita()).toHaveLength(1);
+    expect(h.llamadasRecursos).toHaveLength(0);
   });
 
   it("en el camino de hoy también se acepta 23P01 (una cita con recursos de antes de apagar el modo)", async () => {
@@ -367,6 +428,7 @@ describe("rescheduleForConversation — mover desde el chat", () => {
   beforeEach(() => {
     h.recursos = recursosDe();
     h.errorRecursos = null;
+    h.secuenciaRecursos = [];
     h.llamadasRecursos = [];
     h.alternativas = [];
     h.llamadasAlternativas = [];
@@ -468,6 +530,15 @@ describe("markBookingStatus — el habitual al asistir", () => {
     const error = await falla(markBookingStatus({ organizationId: "org_1", bookingId: "bk_1", status: "realizada" }));
     expect(error.code).toBe("slot_taken");
     expect(fijar).not.toHaveBeenCalled();
+  });
+
+  it("075 M5 un deadlock 40P01 al marcar la cita es slot_taken, no un 500", async () => {
+    falsa.fallos.update.push(Object.assign(new Error("deadlock detected"), { code: "40P01" }));
+    const error = await falla(markBookingStatus({ organizationId: "org_1", bookingId: "bk_1", status: "realizada" }));
+    expect(error.code).toBe("slot_taken");
+    expect(fijar).not.toHaveBeenCalled();
+    // Sin reintento: se intentó una sola vez.
+    expect(falsa.de(schema.booking, "update")).toHaveLength(1);
   });
 
   it("la unicidad de hoy (23505) sigue siendo slot_taken", async () => {

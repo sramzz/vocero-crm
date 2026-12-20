@@ -13,6 +13,8 @@ import { falsa } from "./helpers/db-falsa-075";
 const h = vi.hoisted(() => ({
   /** Lo que devolverá `buscarHueco`; `null` ⇒ ya no hay hora. */
   hueco: null as unknown,
+  /** Si hay algo aquí, cada llamada a `buscarHueco` consume uno antes de caer en `hueco`. */
+  secuenciaHuecos: [] as unknown[],
   llamadasHueco: [] as { whenISO: string; consulta: Record<string, unknown> }[],
   /** Lo que devolverá `huecosProfesional` (las alternativas tras un `slot_taken`). */
   alternativas: [] as unknown[],
@@ -50,7 +52,7 @@ vi.mock("@/server/agenda/profesionales/flag", () => ({
 vi.mock("@/server/agenda/profesionales/disponibilidad", () => ({
   buscarHueco: async (_org: string, whenISO: string, consulta: Record<string, unknown>) => {
     h.llamadasHueco.push({ whenISO, consulta });
-    return h.hueco;
+    return h.secuenciaHuecos.length > 0 ? h.secuenciaHuecos.shift() : h.hueco;
   },
   huecosProfesional: async (_org: string, consulta: Record<string, unknown>) => {
     h.llamadasAlternativas.push(consulta);
@@ -166,6 +168,7 @@ async function falla(promesa: Promise<unknown>) {
 beforeEach(() => {
   falsa.reset();
   h.hueco = huecoDe();
+  h.secuenciaHuecos = [];
   h.llamadasHueco = [];
   h.alternativas = [];
   h.llamadasAlternativas = [];
@@ -441,7 +444,10 @@ describe("createSessionBooking — el modo por profesional", () => {
 
   it("075 M5 una violación 23P01 es slot_taken con alternativas", async () => {
     h.alternativas = [alternativa(30), alternativa(60), alternativa(90), alternativa(120)];
-    falsa.fallos.insert.push(Object.assign(new Error("conflicting key value violates exclusion constraint"), { code: "23P01" }));
+    // Tres veces: el reintento (M5) agota sus dos vueltas y entonces es slot_taken.
+    for (let i = 0; i < 3; i++) {
+      falsa.fallos.insert.push(Object.assign(new Error("conflicting key value violates exclusion constraint"), { code: "23P01" }));
+    }
 
     const error = await falla(agendar({ profesionalId: undefined }));
 
@@ -457,10 +463,96 @@ describe("createSessionBooking — el modo por profesional", () => {
 
   it("la violación 23P01 envuelta por Drizzle (en `cause`) también es slot_taken", async () => {
     h.alternativas = [alternativa(30)];
-    falsa.fallos.insert.push(new Error("Failed query", { cause: { code: "23P01" } }));
+    // Tres veces: el reintento (M5) agota sus dos vueltas y entonces es slot_taken.
+    for (let i = 0; i < 3; i++) falsa.fallos.insert.push(new Error("Failed query", { cause: { code: "23P01" } }));
     const error = await falla(agendar());
     expect(error.code).toBe("slot_taken");
     expect(error.slots).toHaveLength(1);
+  });
+
+  const choque = (code: string) => Object.assign(new Error("choque en la base"), { code });
+  const insertsDeCita = () => falsa.de(schema.booking, "insert");
+
+  it("075 M5 un deadlock 40P01 no es un 500: reintenta y entra si aún cabe", async () => {
+    // La primera escritura pierde el deadlock; al volver a resolver, lo que
+    // cabe es otro doctor y otra sala, y ésa entra.
+    h.secuenciaHuecos = [
+      huecoDe(),
+      huecoDe({ profesional: { id: "pr_gomez", nombre: "Dr. Gómez" }, salaId: "sl_c2" }),
+    ];
+    falsa.fallos.insert.push(choque("40P01"));
+
+    const resultado = await agendar();
+
+    expect(resultado.booking).toBeDefined();
+    // Se resolvió dos veces y se escribió dos veces; solo la segunda quedó.
+    expect(h.llamadasHueco).toHaveLength(2);
+    expect(insertsDeCita()).toHaveLength(2);
+    expect(insertsDeCita()[0]?.valores).toMatchObject({ profesionalId: "pr_ruiz", salaId: "sl_c1" });
+    expect(insertsDeCita()[1]?.valores).toMatchObject({ profesionalId: "pr_gomez", salaId: "sl_c2" });
+  });
+
+  it("075 M5 un choque 23P01 también reintenta, y envuelto por Drizzle", async () => {
+    falsa.fallos.insert.push(new Error("Failed query", { cause: { code: "23P01" } }));
+    await agendar();
+    expect(h.llamadasHueco).toHaveLength(2);
+    expect(insertsDeCita()).toHaveLength(2);
+  });
+
+  it("075 M5 tras dos reintentos fallidos responde slot_taken con alternativas", async () => {
+    h.alternativas = [alternativa(30), alternativa(60)];
+    for (let i = 0; i < 4; i++) falsa.fallos.insert.push(choque(i % 2 ? "23P01" : "40P01"));
+
+    const error = await falla(agendar());
+
+    expect(error).toMatchObject({ code: "slot_taken", message: "Ese horario acaba de ocuparse" });
+    expect(error.slots).toHaveLength(2);
+    // La escritura original y dos reintentos: nunca un bucle sin tope.
+    expect(insertsDeCita()).toHaveLength(3);
+    expect(h.llamadasHueco).toHaveLength(3);
+  });
+
+  it("075 M5 si al volver a resolver ya no hay hueco, slot_taken con alternativas y sin más escrituras", async () => {
+    h.secuenciaHuecos = [huecoDe(), null];
+    h.alternativas = [alternativa(30)];
+    falsa.fallos.insert.push(choque("23P01"));
+
+    const error = await falla(agendar());
+
+    expect(error.code).toBe("slot_taken");
+    expect(error.slots).toHaveLength(1);
+    expect(insertsDeCita()).toHaveLength(1);
+    expect(h.llamadasHueco).toHaveLength(2);
+  });
+
+  it("075 M5 el reintento conserva al profesional pedido", async () => {
+    falsa.con(schema.profesional, [{ id: "pr_ruiz", nombre: "Dra. Ruiz", orden: 1, activo: true }]);
+    falsa.fallos.insert.push(choque("40P01"));
+
+    await agendar({ profesionalId: "pr_ruiz" });
+
+    expect(h.llamadasHueco).toHaveLength(2);
+    for (const llamada of h.llamadasHueco) expect(llamada.consulta).toMatchObject({ profesionalId: "pr_ruiz" });
+    expect(insertsDeCita()[1]?.valores).toMatchObject({ profesionalId: "pr_ruiz" });
+  });
+
+  it("075 M5 el reintento del agente conserva al profesional de la oferta", async () => {
+    falsa.con(schema.offeredSlot, [ofrecida({ profesionalId: "pr_gomez" })]);
+    falsa.con(schema.profesional, [{ id: "pr_gomez", nombre: "Dr. Gómez", orden: 2, activo: true }]);
+    h.hueco = huecoDe({ profesional: { id: "pr_gomez", nombre: "Dr. Gómez" } });
+    falsa.fallos.insert.push(choque("40P01"));
+
+    await agendar({ source: "ai", requireOffer: true });
+
+    expect(h.llamadasHueco).toHaveLength(2);
+    for (const llamada of h.llamadasHueco) expect(llamada.consulta).toMatchObject({ profesionalId: "pr_gomez" });
+  });
+
+  it("075 M5 un error que no es de choque no se reintenta", async () => {
+    falsa.fallos.insert.push(choque("57P01"));
+    await expect(agendar()).rejects.toMatchObject({ code: "57P01" });
+    expect(insertsDeCita()).toHaveLength(1);
+    expect(h.llamadasHueco).toHaveLength(1);
   });
 
   it("un hueco que ya no está es slot_taken con alternativas del mismo servicio", async () => {
@@ -593,6 +685,17 @@ describe("createSessionBooking — con el modo apagado es la agenda de hoy", () 
   it("con el modo apagado la respuesta no trae recursos", async () => {
     h.ajustes = { ...ajustes, agendarPorProfesional: false };
     expect((await agendar()).recursos).toBeUndefined();
+  });
+
+  it("075 M5 con el modo apagado un 40P01 es slot_taken", async () => {
+    h.ajustes = { ...ajustes, agendarPorProfesional: false };
+    falsa.fallos.insert.push(Object.assign(new Error("deadlock detected"), { code: "40P01" }));
+    const error = await falla(agendar());
+    expect(error).toMatchObject({ code: "slot_taken", message: "Ese horario acaba de ocuparse" });
+    // El camino de hoy no reintenta ni busca con el motor nuevo.
+    expect(falsa.de(schema.booking, "insert")).toHaveLength(1);
+    expect(h.llamadasHoy.findSlot).toBe(1);
+    expect(h.llamadasHueco).toHaveLength(0);
   });
 
   it("la violación única de hoy (23505) sigue siendo slot_taken", async () => {

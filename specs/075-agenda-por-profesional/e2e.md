@@ -302,6 +302,7 @@ con una reserva que luego cancela.
 | `M5 tras cada carrera hay una sola cita en esa sala` | `select count(*) from booking where sala_id is not null and scheduled_at = S and status = 'agendada' and is_test = false` | 1 en cada ronda |
 | `M5 quien pierde recibe alternativas y no se crea nada` | el cuerpo del `409` | `error.code === "slot_taken"`, `slots.length > 0`; el `count` del paciente perdedor es 0 |
 | `M5 dos reservas del mismo doctor con dos salas libres: un 201 y un 409` | Consultorio 2 activo; Endodoncia (solo Gómez), `LUN` | `[201, 409]` |
+| `M5 diez simultáneas por una hora con dos doctores y dos salas: entran dos y nunca hay un 500` | Consultorio 2 activo; diez contactos creados por SQL (se borran en el `finally`); `LUN` 09:00 (Ruiz y Gómez hacen la Valoración, dos consultorios en Poblado); 5 rondas de `Promise.all` de diez `POST /api/bookings { kind: "session", contactId, startUtc, servicioId: Valoración }` **sin** `profesionalId`; tras cada ronda se cancelan las creadas | cada ronda: exactamente dos `201`, ocho `409` y ningún otro estado; `select count(*)` de las citas agendadas de esos contactos a esa hora = 2; `select` de pares solapados (mismo `profesional_id`, o misma `sala_id` contando la limpieza) = 0 |
 | `R2 la base nunca tiene dos citas cruzadas del mismo doctor` | `select` de pares solapados de `booking` agendadas reales con el mismo `profesional_id` | 0 filas |
 
 **`laboratorio`** — `limpiarEstado()`, `encenderModo()`.

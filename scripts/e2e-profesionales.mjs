@@ -800,6 +800,7 @@ async function seccionCarrera() {
   }
   const [uno] = pacientes;
   const cruces = [];
+  const diez = [];
 
   try {
     // Con un solo consultorio en Poblado, dos citas a la misma hora no caben.
@@ -871,10 +872,67 @@ async function seccionCarrera() {
     );
     for (const r of doble) await cancelarCita(r.json?.booking?.id);
 
+    // El lunes a las 09:00 atienden la Dra. Ruiz y el Dr. Gómez (los dos hacen la
+    // Valoración) y hay dos consultorios en Poblado: caben EXACTAMENTE dos citas.
+    // Diez peticiones sin pedir doctor, todas a la vez: dos entran, ocho reciben
+    // 409 y ninguna recibe un 500 (antes, un deadlock entre las dos restricciones
+    // de exclusión llegaba como 500 y, sin reintento, entraba solo una).
+    const lunes9 = utcDe(LUN, "09:00");
+    const hayLas9 = (await horas(`${unDia(LUN)}&servicioId=${srv.valoracion}`)).slots.some((x) => x.startUtc === lunes9);
+    if (!hayLas9) throw new Error("el lunes a las 09:00 no se ofrece: la carrera de diez no tiene dónde correr");
+    for (let i = 0; i < 10; i++) {
+      const id = `ct_075_car_${CORRIDA}_${i}`;
+      await sql`INSERT INTO contact (id, organization_id, wa_identity, name)
+        VALUES (${id}, ${C.organizationId}, ${`57360${CORRIDA}${i}`}, ${`Carrera ${CORRIDA}-${i}`})
+        ON CONFLICT (id) DO NOTHING`;
+      diez.push(id);
+    }
+    const pedir = (contactId) =>
+      api("/api/bookings", { method: "POST", body: { kind: "session", contactId, startUtc: lunes9, servicioId: srv.valoracion } });
+    await cancelarCita((await pedir(diez[0])).json?.booking?.id); // calentar la ruta
+    const diezRondas = [];
+    for (let ronda = 0; ronda < 5; ronda++) {
+      const respuestas = await Promise.all(diez.map(pedir));
+      const estados = respuestas.map((r) => r.status);
+      const [{ n: citas }] = await sql`SELECT count(*)::int AS n FROM booking
+        WHERE organization_id = ${C.organizationId} AND contact_id LIKE ${`ct_075_car_${CORRIDA}_%`}
+          AND status = 'agendada' AND scheduled_at = ${lunes9}::timestamp`;
+      // Cero solapes: el mismo doctor no tiene dos citas a la vez y la misma sala
+      // tampoco (a la sala se le suma la limpieza).
+      const [{ n: solapes }] = await sql`SELECT count(*)::int AS n FROM booking a JOIN booking b
+        ON b.organization_id = a.organization_id AND a.id < b.id
+        WHERE a.organization_id = ${C.organizationId} AND a.status = 'agendada' AND b.status = 'agendada'
+          AND a.is_test = false AND b.is_test = false
+          AND ((b.profesional_id = a.profesional_id
+                AND a.scheduled_at < b.scheduled_at + make_interval(mins => b.duration_minutes)
+                AND b.scheduled_at < a.scheduled_at + make_interval(mins => a.duration_minutes))
+            OR (b.sala_id = a.sala_id
+                AND a.scheduled_at < b.scheduled_at + make_interval(mins => b.duration_minutes + b.limpieza_minutos)
+                AND b.scheduled_at < a.scheduled_at + make_interval(mins => a.duration_minutes + a.limpieza_minutos)))`;
+      diezRondas.push({
+        creadas: estados.filter((e) => e === 201).length,
+        rechazadas: estados.filter((e) => e === 409).length,
+        otros: estados.filter((e) => e !== 201 && e !== 409),
+        citas,
+        solapes,
+      });
+      for (const r of respuestas) if (r.status === 201) await cancelarCita(r.json?.booking?.id);
+    }
+    ok(
+      "M5 diez simultáneas por una hora con dos doctores y dos salas: entran dos y nunca hay un 500",
+      diezRondas.length === 5 &&
+        diezRondas.every((r) => r.creadas === 2 && r.rechazadas === 8 && r.otros.length === 0 && r.citas === 2 && r.solapes === 0),
+      diezRondas.map((r) => `${r.creadas}x201 ${r.rechazadas}x409 otros=[${r.otros}] citas=${r.citas} solapes=${r.solapes}`).join(" | ")
+    );
+
     ok("R2 la base nunca tiene dos citas cruzadas del mismo doctor", cruces.length === 0, cruces.join(" "));
   } finally {
     await api(`/api/agenda/salas/${C.salas.c2}`, { method: "PATCH", body: { activa: true } });
     await limpiarEstado();
+    if (diez.length > 0) {
+      await sql`DELETE FROM booking WHERE organization_id = ${C.organizationId} AND contact_id LIKE ${`ct_075_car_${CORRIDA}_%`}`;
+      await sql`DELETE FROM contact WHERE organization_id = ${C.organizationId} AND id LIKE ${`ct_075_car_${CORRIDA}_%`}`;
+    }
   }
 }
 

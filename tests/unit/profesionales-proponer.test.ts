@@ -170,6 +170,15 @@ describe("createBlock con profesional", () => {
     expect(h.publicados).toEqual([]);
   });
 
+  it("075 M5 40P01 (deadlock) se traduce a slot_taken, sin reintento ni 500", async () => {
+    falsa.fallos.insert.push(Object.assign(new Error("deadlock detected"), { code: "40P01" }));
+    await expect(createBlock({ ...entrada, profesionalId: "prof_1" })).rejects.toMatchObject({
+      name: "BookingError", code: "slot_taken",
+    });
+    expect(falsa.de(schema.booking, "insert")).toHaveLength(1);
+    expect(h.publicados).toEqual([]);
+  });
+
   it("23P01 envuelto en `cause` también", async () => {
     falsa.fallos.insert.push(Object.assign(new Error("envuelto"), { cause: { code: "23P01" } }));
     await expect(createBlock({ ...entrada, profesionalId: "prof_1" })).rejects.toBeInstanceOf(BookingError);
