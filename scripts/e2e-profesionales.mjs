@@ -972,7 +972,14 @@ async function seccionCarrera() {
             OR (b.sala_id = a.sala_id
                 AND a.scheduled_at < b.scheduled_at + make_interval(mins => b.duration_minutes + b.limpieza_minutos)
                 AND b.scheduled_at < a.scheduled_at + make_interval(mins => a.duration_minutes + a.limpieza_minutos)))`;
+      // Si la ronda no sale limpia, deja a la vista qué más ocupaba esa hora.
+      const ocupan = estados.filter((e) => e === 201).length === 2
+        ? []
+        : await sql`SELECT id, status, kind, profesional_id AS p, sala_id AS s, contact_id AS c FROM booking
+            WHERE organization_id = ${C.organizationId} AND status IN ('agendada','realizada')
+              AND scheduled_at < ${lunes9}::timestamp + interval '2 hours' AND scheduled_at + make_interval(mins => duration_minutes + limpieza_minutos) > ${lunes9}::timestamp`;
       diezRondas.push({
+        ocupan,
         creadas: estados.filter((e) => e === 201).length,
         rechazadas: estados.filter((e) => e === 409).length,
         otros: estados.filter((e) => e !== 201 && e !== 409),
@@ -985,7 +992,7 @@ async function seccionCarrera() {
       "M5 diez simultáneas por una hora con dos doctores y dos salas: entran dos y nunca hay un 500",
       diezRondas.length === 5 &&
         diezRondas.every((r) => r.creadas === 2 && r.rechazadas === 8 && r.otros.length === 0 && r.citas === 2 && r.solapes === 0),
-      diezRondas.map((r) => `${r.creadas}x201 ${r.rechazadas}x409 otros=[${r.otros}] citas=${r.citas} solapes=${r.solapes}`).join(" | ")
+      diezRondas.map((r) => `${r.creadas}x201 ${r.rechazadas}x409 otros=[${r.otros}] citas=${r.citas} solapes=${r.solapes}${r.ocupan.length ? ` ocupan=${JSON.stringify(r.ocupan)}` : ""}`).join(" | ")
     );
 
     ok("R2 la base nunca tiene dos citas cruzadas del mismo doctor", cruces.length === 0, cruces.join(" "));
@@ -1304,6 +1311,7 @@ async function seccionAgendar() {
     // es de Poblado. Se pide solo el lunes: se ofrece Laureles. Al confirmar se mira
     // un día antes y uno después (y el martes sí hay horas en Poblado): no debe
     // descartar la hora ofrecida.
+    let idReservadaO1 = null;
     try {
       const puesta = await api(`/api/agenda/profesionales/${prof.perez}/franjas`, {
         method: "PUT",
@@ -1316,6 +1324,7 @@ async function seccionAgendar() {
       const reservada = ofrecida
         ? await agendarComo(operador.sesion, paciente, ofrecida.startUtc, { servicioId: srv.ortodoncia })
         : null;
+      idReservadaO1 = reservada?.json?.booking?.id ?? null;
       const filaReservada = reservada?.json?.booking?.id ? await citaGuardada(reservada.json.booking.id) : null;
       ok(
         "O1 una hora ofrecida en otra sede se confirma",
@@ -1323,6 +1332,9 @@ async function seccionAgendar() {
         `${delLunes.slots.length} horas en ${JSON.stringify([...new Set(delLunes.slots.map((h) => h.sede?.nombre))])}; reservar ${reservada ? visto(reservada) : "—"} fila=${JSON.stringify(filaReservada)}`
       );
     } finally {
+      // Sin la cita de Pérez el horario vuelve a su sitio: con ella, quitar la
+      // franja afectaría una cita y el cambio quedaría pendiente (202).
+      if (idReservadaO1) await sql`DELETE FROM booking WHERE id = ${idReservadaO1}`;
       await prepararHorarios();
     }
   } finally {
