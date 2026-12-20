@@ -1699,6 +1699,9 @@ async function abrirCita(pagina, hueco, titulo = TITULO_DE_ANA, nombreDelPanel =
  * «Recordatorios», sus líneas de lista y todo lo que dice bajo el rótulo.
  */
 async function verRecordatorios(pagina, hueco, titulo = TITULO_DE_ANA) {
+  // 072: se navega ANTES de escuchar. Si no, la escucha puede quedarse con la lectura de una
+  // cita que la página anterior dejó en vuelo, y su cuerpo ya no existe al navegar.
+  await abrirCitas(pagina, "dia", hueco.dayIso);
   const [respuesta, panel] = await Promise.all([
     pagina.waitForResponse((r) => esDeUnaCita(r.request(), "GET"), { timeout: 150000 }),
     abrirCita(pagina, hueco, titulo),
