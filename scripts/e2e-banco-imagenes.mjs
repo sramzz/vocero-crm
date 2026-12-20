@@ -517,9 +517,266 @@ try {
   ok("B6.3 borrar un álbum que no existe → 404", rBorraT2.status === 404, `status=${rBorraT2.status}`);
   await borrarAlbum(albF?.id);
 
-  // 2 · El perfil y la herramienta (T25)
+  // ------------------------------------------------------------------------------------------
+  // 2 · El perfil y la herramienta [E5, N1, R2.2]
+  console.log("\n-- 2 · El perfil y la herramienta --");
+  /** Un hilo nuevo, con la IA activa (un cerebro solo puede enviar a un hilo que nadie tomó). */
+  const nueva = async (clave) => {
+    const c = await conversacionDe(nombreDe(clave), tel(P[clave]));
+    if (c) await devolverALaIA(c.id);
+    return c;
+  };
+  const ana = await conversacionDe(nombreDe("ana"), tel(P.ana));
+  ok("la conversación de Ana entra con la IA activa", Boolean(ana) && (await devolverALaIA(ana.id)));
 
-  // 3 · El envío (T25)
+  await sql`UPDATE agent_profile SET tools = NULL WHERE organization_id = ${org}`;
+  const perfilSesion0 = (await api("/api/agent/profile")).json;
+  const perfilBot0 = (await bot("/api/bot/profile")).json;
+  ok(
+    "E5.1 un perfil que nunca la activó no la trae: ni en Agente ni en el perfil del cerebro",
+    Array.isArray(perfilSesion0?.profile?.tools) &&
+      !perfilSesion0.profile.tools.includes("imagenes") &&
+      Array.isArray(perfilBot0?.profile?.tools) &&
+      !perfilBot0.profile.tools.includes("imagenes") &&
+      !("imagenes" in (perfilBot0 ?? {})),
+    `${JSON.stringify(perfilSesion0?.profile?.tools)} ${JSON.stringify(perfilBot0?.profile?.tools)}`,
+  );
+
+  const presetCal = await api("/api/agent/profile/preset", { method: "POST", body: { role: "calificador" } });
+  const perfilSesion1 = (await api("/api/agent/profile")).json;
+  ok(
+    "E5.2 «Cargar el rol» la enciende",
+    presetCal.status === 200 && perfilSesion1?.profile?.tools?.includes("imagenes") === true,
+    `preset=${presetCal.status} ${JSON.stringify(perfilSesion1?.profile?.tools)}`,
+  );
+
+  let perfil = (await bot("/api/bot/profile")).json;
+  const resumen = (p) => (p?.imagenes?.albumes ?? []).map((a) => [a.id, a.nombre, a.cuando, a.cantidad]);
+  ok(
+    "N1.1 el perfil trae los álbumes activos con imágenes, en orden de creación",
+    perfil?.imagenes?.maxPorEnvio === 3 &&
+      JSON.stringify(resumen(perfil)) ===
+        JSON.stringify([
+          [albA.id, A.nombre, A.cuando, 4],
+          [albL.id, L.nombre, null, 1],
+          [albM.id, M.nombre, null, 10],
+        ]),
+    JSON.stringify(perfil?.imagenes),
+  );
+  ok(
+    "N1.1 un álbum vacío no aparece",
+    (perfil?.imagenes?.albumes ?? []).length > 0 && !(perfil?.imagenes?.albumes ?? []).some((a) => a.id === albO.id),
+  );
+  ok("R2.2 el perfil no lleva enlaces ni rutas de archivos", sinEnlaces(perfil?.imagenes));
+
+  const pausar = (id, activo) => api(`/api/agent/imagenes/albumes/${id}`, { method: "PATCH", body: { activo } });
+  await pausar(albL.id, false);
+  perfil = (await bot("/api/bot/profile")).json;
+  ok(
+    "N1.2 un álbum en pausa no aparece",
+    (perfil?.imagenes?.albumes ?? []).length === 2 && !(perfil?.imagenes?.albumes ?? []).some((a) => a.id === albL.id),
+    JSON.stringify(resumen(perfil)),
+  );
+  await pausar(albA.id, false);
+  await pausar(albM.id, false);
+  perfil = (await bot("/api/bot/profile")).json;
+  ok(
+    "N1.2 sin ningún álbum activo con imágenes, el bloque falta",
+    perfil?.profile && !("imagenes" in perfil),
+    JSON.stringify(perfil?.imagenes),
+  );
+  for (const a of [albA, albL, albM]) await pausar(a.id, true);
+
+  const apagarHerramienta = await api("/api/agent/profile", { method: "PUT", body: { tools: ["ficha", "etapa", "salida"] } });
+  perfil = (await bot("/api/bot/profile")).json;
+  ok(
+    "E5.3 apagada, el perfil no trae ni la clave ni el bloque",
+    apagarHerramienta.status === 200 && perfil?.profile && !perfil.profile.tools.includes("imagenes") && !("imagenes" in perfil),
+    `put=${apagarHerramienta.status} ${JSON.stringify(perfil?.profile?.tools)}`,
+  );
+  const rApagada = await enviarImagenes(ana.id, albA.id, 1);
+  ok(
+    "E5.3 apagada, el envío → 409 herramienta_apagada y no sale nada",
+    rApagada.status === 409 && rApagada.json?.error?.code === "herramienta_apagada" && (await imagenesA(tel(P.ana))).length === 0,
+    `status=${rApagada.status} ${JSON.stringify(rApagada.json)}`,
+  );
+  const encender = await api("/api/agent/profile", {
+    method: "PUT",
+    body: { tools: ["ficha", "etapa", "salida", "imagenes"] },
+  });
+  ok("la herramienta vuelve a quedar encendida", encender.status === 200, `status=${encender.status}`);
+
+  // ------------------------------------------------------------------------------------------
+  // 3 · El envío [E1–E4, N2.1, N2.2, B4.2, B5.2, B6.1]
+  console.log("\n-- 3 · El envío --");
+  const imgIds = (r) => (r.json?.enviadas ?? []).map((e) => e.imagenId);
+  const pies = (r) => (r.json?.enviadas ?? []).map((e) => e.pie);
+
+  // 1. Pedir 2.
+  const r1 = await enviarImagenes(ana.id, albA.id, 2);
+  ok(
+    "E1.1 pedir 2 → salen las 2 primeras, con su pie",
+    r1.status === 200 &&
+      JSON.stringify(pies(r1)) === JSON.stringify(["Caso 1", "Caso 2"]) &&
+      r1.json.restantes === 2 &&
+      r1.json.fallidas === 0 &&
+      r1.json.motivo === null,
+    `status=${r1.status} ${JSON.stringify(r1.json)}`,
+  );
+  ok(
+    "N2.1 la respuesta trae solo lo del contrato",
+    JSON.stringify(Object.keys(r1.json ?? {}).sort()) === JSON.stringify(["enviadas", "fallidas", "motivo", "restantes"]) &&
+      (r1.json?.enviadas ?? []).length === 2 &&
+      r1.json.enviadas.every((e) => JSON.stringify(Object.keys(e).sort()) === JSON.stringify(["imagenId", "messageId", "pie"])) &&
+      JSON.stringify(imgIds(r1)) === JSON.stringify([idsA[0], idsA[1]]),
+    JSON.stringify(r1.json),
+  );
+  ok("R2.2 la respuesta del envío no lleva enlaces ni rutas", sinEnlaces(r1.json));
+
+  // 2. Lo que salió a WhatsApp.
+  let salidas = await imagenesA(tel(P.ana));
+  ok("E1.2 llegan a WhatsApp como imágenes, en orden", salidas.length === 2, `salidas=${salidas.length}`);
+  ok(
+    "B4.2 el pie sale tal cual como texto de la imagen",
+    JSON.stringify(salidas.map((m) => m.body?.image?.caption)) === JSON.stringify(["Caso 1", "Caso 2"]),
+    JSON.stringify(salidas.map((m) => m.body?.image)),
+  );
+  const ultimasSubidas = (await subidas()).slice(-2);
+  ok(
+    "E1.2 lo que se subió a WhatsApp son los bytes PNG del banco",
+    ultimasSubidas.length === 2 && ultimasSubidas.every((u) => u.type === "image/png" && u.head === "89504e47"),
+    JSON.stringify(ultimasSubidas),
+  );
+
+  // 3. Pedir 3 más: solo faltan 2.
+  const r3 = await enviarImagenes(ana.id, albA.id, 3);
+  ok(
+    "E2.1 pedir 3 más → salen las 2 que faltan",
+    r3.status === 200 && JSON.stringify(pies(r3)) === JSON.stringify(["Caso 3", null]) && r3.json.restantes === 0,
+    `status=${r3.status} ${JSON.stringify(r3.json)}`,
+  );
+  salidas = await imagenesA(tel(P.ana));
+  ok(
+    "B4.2 una imagen sin pie sale sin texto",
+    salidas.length === 4 && !salidas[3]?.body?.image?.caption,
+    JSON.stringify(salidas[3]?.body),
+  );
+
+  // 4. Ya recibió todas.
+  const r4 = await enviarImagenes(ana.id, albA.id, 1);
+  ok(
+    "E2.2 ya las recibió todas → 200, enviadas [] y motivo sin_nuevas",
+    r4.status === 200 && (r4.json?.enviadas ?? null)?.length === 0 && r4.json?.motivo === "sin_nuevas",
+    `status=${r4.status} ${JSON.stringify(r4.json)}`,
+  );
+  ok("E2.2 y no sale nada más", (await imagenesA(tel(P.ana))).length === 4);
+
+  // 5. En el hilo.
+  const salientes = (await mensajesDe(ana.id)).filter((m) => m.direction === "out" && m.type === "image");
+  ok(
+    "E4.1 quedan en el hilo como imágenes de la IA, con su pie",
+    salientes.length === 4 &&
+      salientes.every((m) => m.aiGenerated === true && m.origin === "ai" && m.media?.kind === "image") &&
+      JSON.stringify(salientes.map((m) => m.media?.caption ?? null)) === JSON.stringify(["Caso 1", "Caso 2", "Caso 3", null]),
+    JSON.stringify(salientes.map((m) => [m.aiGenerated, m.origin, m.media])),
+  );
+  const idsMensaje = [r1, r3].flatMap((r) => (r.json?.enviadas ?? []).map((e) => e.messageId));
+  ok(
+    "N2.1 cada messageId es un mensaje del hilo",
+    idsMensaje.length === 4 && idsMensaje.every((id) => salientes.some((m) => m.id === id)),
+    JSON.stringify(idsMensaje),
+  );
+
+  // 6. Pasados 30 días se puede repetir.
+  await sql`UPDATE imagen_envio SET created_at = created_at - interval '31 days' WHERE conversation_id = ${ana.id}`;
+  const r6 = await enviarImagenes(ana.id, albA.id, 1);
+  ok(
+    "E2.3 pasados 30 días, se puede volver a enviar",
+    r6.status === 200 && JSON.stringify(pies(r6)) === JSON.stringify(["Caso 1"]),
+    `status=${r6.status} ${JSON.stringify(r6.json)}`,
+  );
+
+  // 7. El orden del banco manda.
+  const beto = await nueva("beto");
+  const mover = (id, sentido) => patchImagen(id, { mover: sentido });
+  await mover(idsA[2], "arriba");
+  await mover(idsA[2], "arriba");
+  const r7 = await enviarImagenes(beto.id, albA.id, 1);
+  ok(
+    "B5.2 el agente manda primero la de arriba",
+    r7.status === 200 && JSON.stringify(pies(r7)) === JSON.stringify(["Caso 3"]),
+    `status=${r7.status} ${JSON.stringify(r7.json)}`,
+  );
+  await mover(idsA[2], "abajo");
+  await mover(idsA[2], "abajo");
+
+  // 8. Un álbum en pausa no se envía.
+  await pausar(albL.id, false);
+  const r8 = await enviarImagenes(ana.id, albL.id, 1);
+  ok(
+    "B6.1 un álbum en pausa no se envía → 404 album_no_encontrado",
+    r8.status === 404 && r8.json?.error?.code === "album_no_encontrado",
+    `status=${r8.status} ${JSON.stringify(r8.json)}`,
+  );
+  await pausar(albL.id, true);
+
+  // 9. La cantidad.
+  const r9a = await enviarImagenes(ana.id, albA.id, 4);
+  const r9b = await enviarImagenes(ana.id, albA.id, 0);
+  ok(
+    "E3.1 cantidad 4 o 0 → 422 invalid_body",
+    r9a.status === 422 && r9a.json?.error?.code === "invalid_body" && r9b.status === 422 && r9b.json?.error?.code === "invalid_body",
+    `4=${r9a.status} 0=${r9b.status}`,
+  );
+
+  // 10. El tope de 10 cada 24 h (Beto ya tiene 1).
+  await enviarImagenes(beto.id, albM.id, 3);
+  await enviarImagenes(beto.id, albM.id, 3);
+  await enviarImagenes(beto.id, albA.id, 2);
+  const r10a = await enviarImagenes(beto.id, albM.id, 3);
+  ok(
+    "E3.2 con 9 en 24 h, pedir 3 → sale 1",
+    r10a.status === 200 && (r10a.json?.enviadas ?? []).length === 1,
+    `status=${r10a.status} ${JSON.stringify(r10a.json)}`,
+  );
+  const r10b = await enviarImagenes(beto.id, albL.id, 1);
+  ok(
+    "E3.2 con 10 en 24 h → 409 limite_imagenes",
+    r10b.status === 409 && r10b.json?.error?.code === "limite_imagenes",
+    `status=${r10b.status} ${JSON.stringify(r10b.json)}`,
+  );
+  const aBeto = await imagenesA(tel(P.beto));
+  ok("E3.2 a Beto le llegaron 10 imágenes, ni una más", aBeto.length === 10, `llegaron=${aBeto.length}`);
+
+  // 11. Errores.
+  const e1 = await enviarImagenes(ana.id, "alb_no_existe", 1);
+  ok(
+    "N2.2 un albumId inventado → 404 album_no_encontrado",
+    e1.status === 404 && e1.json?.error?.code === "album_no_encontrado",
+    `status=${e1.status} ${JSON.stringify(e1.json)}`,
+  );
+  const e2 = await enviarImagenes(ana.id, albO.id, 1);
+  ok(
+    "N2.2 un álbum vacío → 409 album_vacio",
+    e2.status === 409 && e2.json?.error?.code === "album_vacio",
+    `status=${e2.status} ${JSON.stringify(e2.json)}`,
+  );
+  const e3 = await enviarImagenes("cv_no_existe", albA.id, 1);
+  ok(
+    "N2.2 una conversación que no existe → 404 not_found",
+    e3.status === 404 && e3.json?.error?.code === "not_found",
+    `status=${e3.status} ${JSON.stringify(e3.json)}`,
+  );
+  const cuerpo = { conversationId: ana.id, albumId: albA.id, cantidad: 1 };
+  const e4a = await bot("/api/bot/images", cuerpo, { llave: "" });
+  const e4b = await bot("/api/bot/images", cuerpo, { llave: "llave-equivocada-123456" });
+  ok("N2.2 sin llave o con otra → 401", e4a.status === 401 && e4b.status === 401, `sin=${e4a.status} otra=${e4b.status}`);
+  const e5 = await bot("/api/bot/images", { conversationId: ana.id });
+  ok(
+    "N2.2 sin albumId → 422 invalid_body",
+    e5.status === 422 && e5.json?.error?.code === "invalid_body",
+    `status=${e5.status} ${JSON.stringify(e5.json)}`,
+  );
 
   // 4 · Las guardas (T26)
 
