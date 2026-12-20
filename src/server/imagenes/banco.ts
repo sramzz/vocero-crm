@@ -1,9 +1,15 @@
 import { asc, count, eq, max } from "drizzle-orm";
-import { LIMITES_BANCO, type AlbumDto, type ImagenDto } from "@/lib/banco-imagenes";
+import {
+  LIMITES_BANCO,
+  sniffImagenMime,
+  type AlbumDto,
+  type ImagenDto,
+  type MimeBanco,
+} from "@/lib/banco-imagenes";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
-import { deleteMediaFile } from "@/server/whatsapp/media";
+import { deleteMediaFile, readMediaFile, saveMediaFile } from "@/server/whatsapp/media";
 
 /**
  * 076 — Banco de imágenes en el servidor: álbumes e imágenes que el agente
@@ -151,4 +157,88 @@ export async function borrarAlbum(organizationId: string, id: string): Promise<"
     await deleteMediaFile(organizationId, i.id).catch(() => null);
   }
   return "ok";
+}
+
+/**
+ * Sube una imagen al álbum. El orden de las guardas importa: vacío, tamaño y
+ * formato se rechazan sin tocar la base. El tipo sale de los BYTES, nunca de
+ * lo que declare el cliente. Primero el archivo y luego la fila; si la fila
+ * falla, el archivo se borra.
+ */
+export async function subirImagen(
+  organizationId: string,
+  albumId: string,
+  archivo: { data: Uint8Array; userId: string }
+): Promise<{ imagen: ImagenDto } | "album_no_encontrado" | "limite" | "vacio" | "tamano" | "formato"> {
+  const { data } = archivo;
+  if (data.byteLength === 0) return "vacio";
+  if (data.byteLength > LIMITES_BANCO.maxBytes) return "tamano";
+  const mime = sniffImagenMime(data);
+  if (!mime) return "formato";
+
+  const db = getDb();
+  const [album] = await db
+    .select({ id: schema.albumImagenes.id })
+    .from(schema.albumImagenes)
+    .where(scoped(schema.albumImagenes.organizationId, organizationId, eq(schema.albumImagenes.id, albumId)));
+  if (!album) return "album_no_encontrado";
+
+  const [medida] = await db
+    .select({ n: count(), max: max(schema.imagenBanco.orden) })
+    .from(schema.imagenBanco)
+    .where(scoped(schema.imagenBanco.organizationId, organizationId, eq(schema.imagenBanco.albumId, albumId)));
+  if ((medida?.n ?? 0) >= LIMITES_BANCO.imagenesPorAlbum) return "limite";
+
+  const id = newId("imagenBanco");
+  await saveMediaFile(organizationId, id, data, mime);
+  try {
+    const [fila] = await db
+      .insert(schema.imagenBanco)
+      .values({
+        id,
+        organizationId,
+        albumId,
+        pie: null,
+        mimeType: mime,
+        fileSize: data.byteLength,
+        orden: (medida?.max ?? -1) + 1,
+        autorizadaPorUserId: archivo.userId,
+        // Explícito: el DTO lo necesita y así no depende de lo que devuelva la base.
+        createdAt: new Date(),
+      })
+      .returning();
+    if (!fila) throw new Error("No se pudo guardar la imagen");
+    return { imagen: aImagenDto(fila) };
+  } catch (err) {
+    await deleteMediaFile(organizationId, id).catch(() => null);
+    throw err;
+  }
+}
+
+/** Primero la fila, después el archivo: un archivo huérfano es inofensivo. */
+export async function borrarImagen(organizationId: string, id: string): Promise<"ok" | "no_encontrada"> {
+  const borradas = await getDb()
+    .delete(schema.imagenBanco)
+    .where(scoped(schema.imagenBanco.organizationId, organizationId, eq(schema.imagenBanco.id, id)))
+    .returning({ id: schema.imagenBanco.id });
+  if (borradas.length === 0) return "no_encontrada";
+  await deleteMediaFile(organizationId, id).catch(() => null);
+  return "ok";
+}
+
+/** Los bytes y el tipo guardado; `null` si no hay fila o el archivo ya no está. */
+export async function leerImagen(
+  organizationId: string,
+  id: string
+): Promise<{ data: Buffer; mimeType: MimeBanco } | null> {
+  const [fila] = await getDb()
+    .select({ mimeType: schema.imagenBanco.mimeType })
+    .from(schema.imagenBanco)
+    .where(scoped(schema.imagenBanco.organizationId, organizationId, eq(schema.imagenBanco.id, id)));
+  if (!fila) return null;
+  try {
+    return { data: await readMediaFile(organizationId, id), mimeType: fila.mimeType };
+  } catch {
+    return null;
+  }
 }

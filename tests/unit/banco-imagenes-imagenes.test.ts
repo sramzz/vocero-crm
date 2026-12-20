@@ -1,0 +1,217 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  /** Lo que devuelve cada `select`, en el orden en que el código los hace. Un `Error` hace fallar esa consulta. */
+  lecturas: [] as (unknown[] | Error)[],
+  /** Cada `insert`, `update` y `delete`, con su tabla y lo que se le pasó a `values` o `set`. */
+  escrituras: [] as { op: "insert" | "update" | "delete"; tabla: unknown; valores?: unknown }[],
+  /** Lo que devuelve cada escritura (`returning`), en orden. Si está vacía, devuelve `[valores]`. */
+  devueltas: [] as unknown[][],
+  /** La próxima escritura de ese tipo lanza este error (una sola vez). */
+  fallaEscritura: null as null | { op: "insert" | "update" | "delete"; error: unknown },
+  transacciones: 0,
+}));
+
+vi.mock("@/lib/db", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/db")>();
+  type Cadena = Record<string, unknown>;
+  const cadena = (resultado: () => Promise<unknown[]>): Cadena => {
+    const c: Cadena = {};
+    for (const m of ["from", "innerJoin", "leftJoin", "where", "orderBy", "groupBy", "limit", "onConflictDoNothing", "returning"]) {
+      c[m] = () => c;
+    }
+    c.then = (ok: (v: unknown[]) => unknown, ko?: (e: unknown) => unknown) => resultado().then(ok, ko);
+    return c;
+  };
+  const escritura = (op: "insert" | "update" | "delete", tabla: unknown): Cadena => {
+    const registro: { op: typeof op; tabla: unknown; valores?: unknown } = { op, tabla };
+    h.escrituras.push(registro);
+    const c = cadena(async () => {
+      if (h.fallaEscritura?.op === op) {
+        const { error } = h.fallaEscritura;
+        h.fallaEscritura = null;
+        throw error;
+      }
+      return h.devueltas.length > 0 ? h.devueltas.shift()! : [registro.valores ?? {}];
+    });
+    c.values = (v: unknown) => ((registro.valores = v), c);
+    c.set = (v: unknown) => ((registro.valores = v), c);
+    return c;
+  };
+  const db = {
+    select: (_campos?: unknown) => {
+      const filas = h.lecturas.shift() ?? [];
+      return cadena(async () => {
+        if (filas instanceof Error) throw filas;
+        return filas;
+      });
+    },
+    insert: (t: unknown) => escritura("insert", t),
+    update: (t: unknown) => escritura("update", t),
+    delete: (t: unknown) => escritura("delete", t),
+    transaction: async <T>(fn: (tx: unknown) => Promise<T>) => {
+      h.transacciones++;
+      return fn(db);
+    },
+  };
+  return { ...original, getDb: () => db };
+});
+
+import { schema } from "@/lib/db";
+
+const h2 = vi.hoisted(() => ({
+  /** Cada llamada a un archivo, con cuántas escrituras a la base había antes. */
+  llamadas: [] as { nombre: string; antes: number }[],
+  saveMediaFile: vi.fn(),
+  readMediaFile: vi.fn(),
+  deleteMediaFile: vi.fn(),
+}));
+
+vi.mock("@/server/whatsapp/media", () => ({
+  saveMediaFile: h2.saveMediaFile,
+  readMediaFile: h2.readMediaFile,
+  deleteMediaFile: h2.deleteMediaFile,
+}));
+
+import { borrarImagen, leerImagen, subirImagen } from "@/server/imagenes/banco";
+
+// El PNG de 1×1 (70 bytes) y un JPEG mínimo, como en banco-imagenes-lib.
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64"
+);
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(8)]);
+const HTML = Buffer.from("<html><script>alert(1)</script></html>");
+
+/** El orden en que pasó todo: cada escritura a la base y cada llamada a un archivo. */
+function orden(): string[] {
+  const entradas = [
+    ...h.escrituras.map((e, i) => ({ pos: i, nombre: e.op as string })),
+    ...h2.llamadas.map((c) => ({ pos: c.antes - 0.5, nombre: c.nombre })),
+  ];
+  return entradas.sort((a, b) => a.pos - b.pos).map((e) => e.nombre);
+}
+
+beforeEach(() => {
+  h.lecturas = [];
+  h.escrituras = [];
+  h.devueltas = [];
+  h.fallaEscritura = null;
+  h.transacciones = 0;
+  h2.llamadas = [];
+  for (const nombre of ["saveMediaFile", "readMediaFile", "deleteMediaFile"] as const) {
+    h2[nombre].mockReset();
+    h2[nombre].mockImplementation(async () => {
+      h2.llamadas.push({ nombre, antes: h.escrituras.length });
+      return undefined;
+    });
+  }
+});
+
+describe("banco de imágenes: subir, leer y borrar", () => {
+  it("076 subirImagen: vacía → vacio, sin tocar nada", async () => {
+    expect(await subirImagen("org_1", "alb_1", { data: new Uint8Array(0), userId: "usr_1" })).toBe("vacio");
+    expect(h.escrituras).toEqual([]);
+    expect(h2.saveMediaFile).not.toHaveBeenCalled();
+  });
+
+  it("076 subirImagen: más de 5 MB → tamano", async () => {
+    const grande = Buffer.concat([PNG.subarray(0, 8), Buffer.alloc(5 * 1024 * 1024 + 1 - 8)]);
+    expect(await subirImagen("org_1", "alb_1", { data: grande, userId: "usr_1" })).toBe("tamano");
+    expect(h.escrituras).toEqual([]);
+    expect(h2.saveMediaFile).not.toHaveBeenCalled();
+  });
+
+  it("076 subirImagen: un HTML → formato", async () => {
+    expect(await subirImagen("org_1", "alb_1", { data: HTML, userId: "usr_1" })).toBe("formato");
+    expect(h.escrituras).toEqual([]);
+    expect(h2.saveMediaFile).not.toHaveBeenCalled();
+  });
+
+  it("076 subirImagen: álbum inexistente o de otra organización → album_no_encontrado", async () => {
+    h.lecturas = [[]];
+    expect(await subirImagen("org_1", "alb_x", { data: PNG, userId: "usr_1" })).toBe("album_no_encontrado");
+    expect(h2.saveMediaFile).not.toHaveBeenCalled();
+    expect(h.escrituras).toEqual([]);
+  });
+
+  it("076 subirImagen: con 30 → limite", async () => {
+    h.lecturas = [[{ id: "alb_1" }], [{ n: 30, max: 29 }]];
+    expect(await subirImagen("org_1", "alb_1", { data: PNG, userId: "usr_1" })).toBe("limite");
+    expect(h2.saveMediaFile).not.toHaveBeenCalled();
+    expect(h.escrituras).toEqual([]);
+  });
+
+  it("076 subirImagen: guarda el archivo y después la fila", async () => {
+    h.lecturas = [[{ id: "alb_1" }], [{ n: 2, max: 1 }]];
+    const r = await subirImagen("org_1", "alb_1", { data: PNG, userId: "usr_1" });
+    expect(h2.saveMediaFile).toHaveBeenCalledTimes(1);
+    const [org, id, bytes, mime] = h2.saveMediaFile.mock.calls[0]!;
+    expect(org).toBe("org_1");
+    expect((id as string).startsWith("img_")).toBe(true);
+    expect(Buffer.compare(Buffer.from(bytes as Uint8Array), PNG)).toBe(0);
+    expect(mime).toBe("image/png");
+
+    const inserts = h.escrituras.filter((e) => e.op === "insert" && e.tabla === schema.imagenBanco);
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0]!.valores).toMatchObject({
+      id,
+      organizationId: "org_1",
+      albumId: "alb_1",
+      mimeType: "image/png",
+      fileSize: 70,
+      orden: 2,
+      autorizadaPorUserId: "usr_1",
+    });
+    expect(orden()).toEqual(["saveMediaFile", "insert"]);
+    expect(r).toMatchObject({ imagen: { id, pie: null, mimeType: "image/png", fileSize: 70, orden: 2 } });
+    expect(typeof (r as { imagen: { createdAt: string } }).imagen.createdAt).toBe("string");
+  });
+
+  it("076 subirImagen: si la fila falla, se borra el archivo", async () => {
+    h.lecturas = [[{ id: "alb_1" }], [{ n: 0, max: null }]];
+    h.fallaEscritura = { op: "insert", error: new Error("x") };
+    await expect(subirImagen("org_1", "alb_1", { data: PNG, userId: "usr_1" })).rejects.toThrow("x");
+    const id = h2.saveMediaFile.mock.calls[0]![1];
+    expect(h2.deleteMediaFile).toHaveBeenCalledWith("org_1", id);
+  });
+
+  it("076 subirImagen: el tipo sale de los bytes", async () => {
+    h.lecturas = [[{ id: "alb_1" }], [{ n: 0, max: null }]];
+    await subirImagen("org_1", "alb_1", { data: JPEG, userId: "usr_1" });
+    const insert = h.escrituras.find((e) => e.op === "insert" && e.tabla === schema.imagenBanco);
+    expect(insert!.valores).toMatchObject({ mimeType: "image/jpeg", orden: 0 });
+  });
+
+  it("076 borrarImagen: fila primero, archivo después", async () => {
+    h.devueltas = [[{ id: "img_1" }]];
+    expect(await borrarImagen("org_1", "img_1")).toBe("ok");
+    expect(orden()).toEqual(["delete", "deleteMediaFile"]);
+    expect(h2.deleteMediaFile).toHaveBeenCalledWith("org_1", "img_1");
+  });
+
+  it("076 borrarImagen: no existe → no_encontrada y no toca el archivo", async () => {
+    h.devueltas = [[]];
+    expect(await borrarImagen("org_1", "img_x")).toBe("no_encontrada");
+    expect(h2.deleteMediaFile).not.toHaveBeenCalled();
+  });
+
+  it("076 leerImagen: devuelve los bytes y el tipo guardado", async () => {
+    h.lecturas = [[{ mimeType: "image/png" }]];
+    h2.readMediaFile.mockResolvedValue(PNG);
+    expect(await leerImagen("org_1", "img_1")).toEqual({ data: PNG, mimeType: "image/png" });
+    expect(h2.readMediaFile).toHaveBeenCalledWith("org_1", "img_1");
+  });
+
+  it("076 leerImagen: sin fila → null, sin leer el disco", async () => {
+    h.lecturas = [[]];
+    expect(await leerImagen("org_1", "img_x")).toBeNull();
+    expect(h2.readMediaFile).not.toHaveBeenCalled();
+  });
+
+  it("076 leerImagen: el archivo no está → null", async () => {
+    h.lecturas = [[{ mimeType: "image/png" }]];
+    h2.readMediaFile.mockRejectedValue(new Error("ENOENT"));
+    expect(await leerImagen("org_1", "img_1")).toBeNull();
+  });
+});
