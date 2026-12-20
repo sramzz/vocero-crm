@@ -11,7 +11,19 @@ import { scoped } from "@/lib/db/tenant";
  * en cada ronda (la vigente es siempre la última) y se limpia al reservar.
  */
 
-export type OfferedSlot = { startUtc: string; label: string };
+/**
+ * 075 — con el modo por profesional, cada hora recuerda también con quién se
+ * ofreció, para qué servicio y en qué sede: el agente reserva solo lo que el
+ * CRM le ofreció y el CRM no cambia de doctor en silencio. Los tres campos son
+ * opcionales: una oferta del modo de hoy no los trae.
+ */
+export type OfferedSlot = {
+  startUtc: string;
+  label: string;
+  profesionalId?: string | null;
+  servicioId?: string | null;
+  sedeId?: string | null;
+};
 
 /** Reemplaza TODA la oferta de la conversación, en una transacción. */
 export async function replaceOffers(
@@ -38,6 +50,9 @@ export async function replaceOffers(
         conversationId,
         startUtc: new Date(s.startUtc),
         label: s.label,
+        profesionalId: s.profesionalId ?? null,
+        servicioId: s.servicioId ?? null,
+        sedeId: s.sedeId ?? null,
       }))
     );
   });
@@ -52,6 +67,9 @@ export async function getOffers(
     .select({
       startUtc: schema.offeredSlot.startUtc,
       label: schema.offeredSlot.label,
+      profesionalId: schema.offeredSlot.profesionalId,
+      servicioId: schema.offeredSlot.servicioId,
+      sedeId: schema.offeredSlot.sedeId,
     })
     .from(schema.offeredSlot)
     .where(
@@ -66,6 +84,9 @@ export async function getOffers(
   return rows.map((r) => ({
     startUtc: r.startUtc.toISOString(),
     label: r.label,
+    profesionalId: r.profesionalId,
+    servicioId: r.servicioId,
+    sedeId: r.sedeId,
   }));
 }
 
