@@ -349,13 +349,14 @@ export function BookingsClient({
     }).catch(() => null);
     const data = (await res?.json().catch(() => null)) as {
       aviso?: ResultadoEnvio;
+      pendienteId?: string | null;
       error?: { message?: string };
     } | null;
     if (!res?.ok) {
       return { ok: false, message: data?.error?.message ?? "No se pudo completar la acción" };
     }
     await reload();
-    return { ok: true, aviso: data?.aviso };
+    return { ok: true, aviso: data?.aviso, pendienteId: data?.pendienteId };
   }
 
   if (!view || !range || !today) {
@@ -521,6 +522,7 @@ export function BookingsClient({
             onAct={(body) => act(selected, body)}
             onRescheduled={(startUtc) => reveal(dayIsoInTz(new Date(startUtc), timezone))}
             modoProfesional={recursos !== null}
+            avisosAutomaticos={recursos?.avisosAutomaticos ?? false}
           />
         )}
       </div>

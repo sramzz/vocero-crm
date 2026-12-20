@@ -5,9 +5,11 @@ import Link from "next/link";
 import { CalendarClock, MessageSquareText, Sparkles, Video, X } from "lucide-react";
 import { useVocabulario } from "@/components/vocabulario";
 import { filasDeDetalle } from "@/lib/agenda-profesionales";
+import { enFrase } from "@/lib/vocabulario";
 import { bookingSegments, hhmm, longDayLabel } from "@/lib/time/calendar";
-import type { ResultadoEnvio } from "@/server/recordatorios/tipos";
-import { ConfirmarCambioCita, textoSinAviso, type CambioDeCita } from "./confirmar-cambio-cita";
+import type { ModoDeAviso, ResultadoEnvio } from "@/server/recordatorios/tipos";
+import { CambiarRecurso } from "./cambiar-recurso";
+import { ConfirmarCambioCita, cuerpoDeCambio, textoDeCambio, type CambioDeCita } from "./confirmar-cambio-cita";
 import { RecordatoriosDeCita } from "./recordatorios-de-cita";
 import { SelectorHorario } from "./selector-horario";
 import { Badge } from "@/components/ui/badge";
@@ -31,7 +33,9 @@ const estadoDelEnlace = {
  */
 
 /** `aviso`: 070, lo que pasó con el mensaje al paciente cuando se pidió avisarle. */
-export type ActResult = { ok: true; aviso?: ResultadoEnvio } | { ok: false; message: string };
+export type ActResult =
+  | { ok: true; aviso?: ResultadoEnvio; pendienteId?: string | null }
+  | { ok: false; message: string };
 
 export function BookingDrawer({
   booking: b,
@@ -42,6 +46,7 @@ export function BookingDrawer({
   onAct,
   onRescheduled,
   modoProfesional = false,
+  avisosAutomaticos = false,
 }: {
   booking: Booking;
   timezone: string;
@@ -54,12 +59,16 @@ export function BookingDrawer({
   onRescheduled: (startUtc: string) => void;
   /** 075 — el modo por profesional corre: la cita dice quién, dónde y qué. */
   modoProfesional?: boolean;
+  /** 075 — el negocio dejó los avisos automáticos: «Cambiar» preelige el CRM. */
+  avisosAutomaticos?: boolean;
 }) {
   const vocabulario = useVocabulario();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rescheduling, setRescheduling] = useState(false);
   const [porConfirmar, setPorConfirmar] = useState<CambioDeCita | null>(null);
+  /** 075 — el diálogo de «Cambiar» doctor o consultorio, si está abierto. */
+  const [cambiando, setCambiando] = useState<"profesional" | "sala" | null>(null);
   const [sinAviso, setSinAviso] = useState<{ id: string; texto: string } | null>(null);
   const cerrar = useRef<HTMLButtonElement>(null);
   /** 070: a dónde vuelve el foco cuando se cierre el diálogo de confirmación. */
@@ -71,6 +80,7 @@ export function BookingDrawer({
     setError(null);
     setRescheduling(false);
     setPorConfirmar(null);
+    setCambiando(null);
   }, [b.id]);
 
   // Escape cierra: el mismo gesto que el cajón del Pipeline. Con el diálogo de
@@ -78,22 +88,25 @@ export function BookingDrawer({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (!porConfirmar) onClose();
-      else if (!busy) setPorConfirmar(null);
+      if (!porConfirmar && !cambiando) onClose();
+      else if (!busy) {
+        setPorConfirmar(null);
+        setCambiando(null);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, onClose, porConfirmar]);
+  }, [busy, onClose, porConfirmar, cambiando]);
 
   // Se enfoca ya cerrado el diálogo: mientras el panel está inerte nada de él lo recibe.
   useEffect(() => {
     const destino = alCerrarElDialogo.current;
-    if (porConfirmar || !destino) return;
+    if (porConfirmar || cambiando || !destino) return;
     alCerrarElDialogo.current = null;
     // Safari no enfoca un botón al hacerle clic: ahí no hay a cuál volver.
     const sirve = destino instanceof HTMLElement && destino !== document.body && destino.isConnected;
     (sirve ? destino : cerrar.current)?.focus();
-  }, [porConfirmar]);
+  }, [porConfirmar, cambiando]);
 
   async function run(body: Record<string, unknown>): Promise<ActResult> {
     setBusy(true);
@@ -105,23 +118,40 @@ export function BookingDrawer({
     return result;
   }
 
-  /** Cancela o mueve. Con `notificar`, deja dicho si el aviso no salió. */
-  async function aplicar(cambio: CambioDeCita, notificar?: boolean) {
-    const result = await run(
-      cambio.tipo === "cancelacion"
-        ? { action: "cancel", notificar }
-        : { action: "reschedule", startUtc: cambio.startUtc, notificar }
-    );
+  /** Cancela o mueve. Con la decisión, deja dicho si el aviso no salió. */
+  async function aplicar(cambio: CambioDeCita, decision?: { notificar: boolean; aviso?: ModoDeAviso }) {
+    const result = await run(cuerpoDeCambio(cambio, decision));
     // Hecho el cambio, lo que abrió el diálogo ya no está o ya no viene al caso.
     if (result.ok) alCerrarElDialogo.current = cerrar.current;
     setPorConfirmar(null);
     if (!result.ok) return;
-    const texto = result.aviso ? textoSinAviso(cambio.tipo, result.aviso) : null;
+    const texto = textoDeCambio(cambio.tipo, result);
     setSinAviso(texto ? { id: b.id, texto } : null);
     if (cambio.tipo === "reprogramacion") {
       setRescheduling(false);
       onRescheduled(cambio.startUtc);
     }
+  }
+
+  /** 075 — pasa la cita a otro profesional o sala, a la misma hora. */
+  async function reasignar(cambio: {
+    profesionalId?: string;
+    salaId?: string;
+    aviso?: ModoDeAviso;
+  }): Promise<{ ok: true } | { ok: false; message: string }> {
+    const result = await run({ action: "reassign", ...cambio });
+    if (!result.ok) return { ok: false, message: result.message };
+    alCerrarElDialogo.current = cerrar.current;
+    setCambiando(null);
+    const texto = textoDeCambio("cambio_profesional", result);
+    setSinAviso(texto ? { id: b.id, texto } : null);
+    return { ok: true };
+  }
+
+  /** Abre «Cambiar»: el foco vuelve al botón que lo abrió. */
+  function abrirCambio(que: "profesional" | "sala") {
+    alCerrarElDialogo.current = document.activeElement;
+    setCambiando(que);
   }
 
   /** Una cita se confirma antes; un bloqueo no tiene a quién avisarle. */
@@ -142,6 +172,8 @@ export function BookingDrawer({
   const endMs = Date.parse(b.scheduledAtUtc) + b.durationMinutes * 60_000;
   const tone = bookingTone(b);
   const filas = filasDeDetalle(b, modoProfesional, vocabulario);
+  /** 075 — «Cambiar»: solo con el modo encendido, una cita agendada y quien puede gestionarla. */
+  const puedeCambiar = modoProfesional && isSession && active && b.puedoGestionar;
 
   return (
     <>
@@ -160,7 +192,7 @@ export function BookingDrawer({
       <aside
         role="dialog"
         aria-label={isSession ? bookingTitle(b) : `Bloqueo: ${bookingTitle(b)}`}
-        inert={porConfirmar !== null}
+        inert={porConfirmar !== null || cambiando !== null}
         className="fixed inset-y-0 right-0 z-50 flex w-[min(400px,94vw)] flex-col border-l bg-popover shadow-pop lg:static lg:z-auto lg:w-[360px] lg:shrink-0 lg:shadow-none"
       >
         <header className="flex items-center justify-between border-b px-4 py-3">
@@ -220,6 +252,18 @@ export function BookingDrawer({
                       <div key={fila.clave} data-detalle={fila.clave} className="flex flex-wrap items-baseline gap-x-1.5">
                         <dt className="text-text-3">{fila.etiqueta}:</dt>
                         <dd className="font-medium text-text-2">{fila.valor}</dd>
+                        {puedeCambiar && (fila.clave === "profesional" || fila.clave === "sala") && (
+                          <button
+                            type="button"
+                            data-detalle={`cambiar-${fila.clave}`}
+                            aria-label={`Cambiar ${enFrase(vocabulario[fila.clave].uno)}`}
+                            disabled={busy}
+                            onClick={() => abrirCambio(fila.clave as "profesional" | "sala")}
+                            className="rounded text-xs font-semibold text-brand-text underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft disabled:opacity-50"
+                          >
+                            Cambiar
+                          </button>
+                        )}
                       </div>
                     ))}
                   </dl>
@@ -455,7 +499,20 @@ export function BookingDrawer({
           timezone={timezone}
           busy={busy}
           onVolver={() => setPorConfirmar(null)}
-          onConfirmar={(notificar) => void aplicar(porConfirmar, notificar)}
+          modoProfesional={modoProfesional}
+          avisosAutomaticos={avisosAutomaticos}
+          onConfirmar={(notificar, aviso) => void aplicar(porConfirmar, { notificar, aviso })}
+        />
+      )}
+
+      {cambiando && (
+        <CambiarRecurso
+          booking={b}
+          que={cambiando}
+          avisosAutomaticos={avisosAutomaticos}
+          busy={busy}
+          onCerrar={() => setCambiando(null)}
+          onConfirmar={reasignar}
         />
       )}
     </>
