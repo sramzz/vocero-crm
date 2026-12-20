@@ -8,6 +8,7 @@
  *             Consultorios, Tipos de cita y Sedes de Ajustes.
  *   horario — el editor del horario de un doctor y sus ausencias
  *             (/settings/profesionales/{id}).
+ *   agendar — el diálogo «Agendar cita» del chat con tipo de cita y doctor.
  *
  * Cada sección prepara sus datos por API y usa el navegador solo para lo que
  * se ve. Selectores por rol y texto. Cada página se visita una vez en
@@ -26,23 +27,27 @@ import {
   CORRIDA,
   DATOS,
   api,
+  asumir,
   cuentaDeEquipo,
+  encenderModo,
   guardias,
   limpiarEstado,
   navegador,
   ok,
+  pacienteNuevo,
   prepararBase,
   prepararCatalogo,
   resumen,
   secciones,
   sesionDelPropietario,
+  sleep,
   sql,
   prepararHorarios,
   until,
 } from "./lib/profesionales-e2e.mjs";
 import { semana, sumarDias, utcDe } from "./lib/profesionales-fechas.mjs";
 
-const SECCIONES = ["ajustes", "horario"];
+const SECCIONES = ["ajustes", "horario", "agendar"];
 
 const FECHAS = semana(new Date());
 
@@ -253,6 +258,52 @@ async function seccionAjustes() {
     } finally {
       // La vuelve a la de la tabla de datos.
       await api(`/api/settings/sedes/${C.sedes.laureles}`, { method: "PATCH", body: DATOS.sedes.laureles });
+    }
+
+    // -- Agendar por doctor: el interruptor y los campos (R4, M4) -------------
+    const modoInicial = (await api("/api/calendar/settings")).json?.settings?.agendarPorProfesional === true;
+    try {
+      await api("/api/calendar/settings", { method: "PUT", body: { agendarPorProfesional: false } });
+      await visitar(page, "/settings/calendar");
+      const tarjeta = page.getByRole("region", { name: "Agendar por doctor", exact: true });
+      await tarjeta.waitFor({ timeout: 60000 });
+      const interruptor = tarjeta.getByRole("switch", { name: "Agendar por doctor", exact: true });
+      const habilitado = await interruptor.isEnabled();
+      const faltaConTodo = await page.getByText("Para encenderlo falta:", { exact: true }).count();
+      ok(
+        "R4 con todo cargado el interruptor Agendar por doctor se puede encender",
+        habilitado && faltaConTodo === 0,
+        `habilitado=${habilitado} falta=${faltaConTodo}`
+      );
+      await capturar(page, "ajustes-agendar-por-doctor");
+
+      // Sin doctores activos: el servidor dice qué falta y el interruptor no se deja encender.
+      try {
+        for (const clave of Object.keys(DATOS.profesionales)) {
+          await api(`/api/agenda/profesionales/${C.prof[clave]}`, { method: "PATCH", body: { activo: false, confirmarConCitas: true } });
+        }
+        await visitar(page, "/settings/calendar");
+        await tarjeta.waitFor({ timeout: 60000 });
+        const deshabilitado = await until(() => interruptor.isDisabled(), 15000);
+        const dicePorQue = await until(() => page.getByText("Para encenderlo falta:", { exact: true }).isVisible(), 15000);
+        ok(
+          "R4 sin doctores activos el interruptor dice qué falta",
+          deshabilitado && dicePorQue,
+          `deshabilitado=${deshabilitado} dicePorQue=${dicePorQue}`
+        );
+      } finally {
+        await prepararCatalogo();
+      }
+
+      // Con el modo encendido, el paso y la limpieza se llaman distinto.
+      await encenderModo();
+      await visitar(page, "/settings/calendar");
+      const paso = await until(() => page.getByLabel("Cada cuánto empieza una cita", { exact: true }).isVisible(), 60000);
+      const limpieza = await page.getByLabel("Limpieza tras cada cita", { exact: true }).isVisible();
+      ok("M4 con el modo encendido los campos cambian de nombre", paso && limpieza, `paso=${paso} limpieza=${limpieza}`);
+    } finally {
+      await prepararCatalogo();
+      await api("/api/calendar/settings", { method: "PUT", body: { agendarPorProfesional: modoInicial } });
     }
 
     // -- Permisos en pantalla ------------------------------------------------
@@ -514,8 +565,216 @@ async function seccionHorario() {
 }
 
 // ---------------------------------------------------------------------------
+// agendar
+// ---------------------------------------------------------------------------
 
-const SECCION = { ajustes: seccionAjustes, horario: seccionHorario };
+const ajustarCalendario = (body) => api("/api/calendar/settings", { method: "PUT", body });
+
+/** Las horas del motor, como las pide el diálogo: `GET /api/calendar/availability?<q>`. */
+async function horasDe(q) {
+  const r = await api(`/api/calendar/availability?${q}`);
+  return r.json?.slots ?? [];
+}
+
+/** Quien lleva el hilo lo da por terminado: libera lo que la sección tomó. */
+async function soltarHilo(conversationId) {
+  for (let intento = 0; intento < 8; intento++) {
+    const hilo = ((await api("/api/conversations")).json?.conversations ?? []).find((c) => c.id === conversationId);
+    const r = await api(`/api/conversations/${conversationId}/trabajo`, {
+      method: "POST",
+      body: { accion: "finalizar", version: hilo?.trabajo?.version ?? 0 },
+    });
+    if (r.status !== 409) return r;
+    await sleep(300);
+  }
+}
+
+/** Abre el hilo y el diálogo «Agendar cita» (como `abrirDialogoAgendar` de e2e-recordatorios.mjs). */
+async function abrirDialogoAgendar(page, contactId) {
+  await visitar(page, `/inbox?contact=${contactId}`);
+  const dialogo = page.getByRole("dialog", { name: "Agendar cita" });
+  // Antes de hidratar, el clic no abre nada: se repite hasta que el diálogo aparece.
+  const abierto = await until(async () => {
+    if (await dialogo.isVisible()) return true;
+    await page.getByRole("button", { name: "Agendar cita", exact: true }).first().click({ timeout: 2000 });
+    return dialogo.isVisible();
+  }, 90000);
+  if (!abierto) throw new Error("no se abrió el diálogo «Agendar cita»");
+  await dialogo.getByRole("group", { name: "Horarios libres" }).waitFor({ timeout: 60000 });
+  return dialogo;
+}
+
+/** Elige el día y la hora en el diálogo. */
+async function elegirHora(dialogo, hueco) {
+  await dialogo.locator(`[data-day="${hueco.dayIso}"]`).click();
+  await dialogo.locator(`[data-start="${hueco.startUtc}"]`).click();
+}
+
+/** `POST /api/bookings` que dispara «Confirmar cita» (como `confirmarEnDialogo` de e2e-recordatorios.mjs). */
+async function confirmar(page, dialogo) {
+  // `waitForResponse` va después de abrir el diálogo y antes del clic (regla 5).
+  const [respuesta] = await Promise.all([
+    page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/bookings", { timeout: 60000 }),
+    dialogo.getByRole("button", { name: "Confirmar cita" }).click(),
+  ]);
+  const recibido = await respuesta.json().catch(() => null);
+  return { enviado: respuesta.request().postDataJSON(), status: respuesta.status(), id: recibido?.booking?.id ?? null, json: recibido };
+}
+
+/** Los textos de las horas del grupo «Horarios libres» visible. */
+const textosDeLasHoras = (dialogo) => dialogo.locator('[data-start]').allInnerTexts();
+
+async function seccionAgendar() {
+  console.log("== agendar ==");
+  await limpiarEstado();
+  await encenderModo();
+  const { LUN, MIE, MAR } = FECHAS;
+  const { srv, prof } = C;
+  const propietario = sesionDelPropietario();
+  const page = await propietario.newPage();
+  const pacientes = [];
+  for (let n = 0; n < 5; n++) {
+    const p = await pacienteNuevo(n);
+    const r = await asumir(p.conversationId);
+    if (r.status >= 400) throw new Error(`no se tomó el hilo de ${p.telefono}: ${r.status}`);
+    pacientes.push(p);
+  }
+  const [A, B, Cc, D, E] = pacientes;
+
+  try {
+    // -- El diálogo pide primero el tipo de cita y el doctor (A1) -------------
+    let dialogo = await abrirDialogoAgendar(page, A.contactId);
+    const tipo = dialogo.getByLabel("Tipo de cita", { exact: true });
+    const doctor = dialogo.getByLabel("Doctor", { exact: true });
+    await tipo.waitFor({ timeout: 60000 });
+    const elegidoTipo = await tipo.evaluate((el) => el.selectedOptions[0]?.textContent ?? "");
+    const yTipo = (await tipo.boundingBox())?.y ?? Infinity;
+    const yHoras = (await dialogo.getByRole("group", { name: "Horarios libres" }).boundingBox())?.y ?? -Infinity;
+    ok(
+      "A1 Agendar cita pide primero el tipo de cita",
+      elegidoTipo.startsWith("Valoración") && yTipo < yHoras,
+      `elegido="${elegidoTipo}" y(tipo)=${yTipo} y(horas)=${yHoras}`
+    );
+    const elegidoDoctor = await doctor.evaluate((el) => ({ valor: el.value, texto: el.selectedOptions[0]?.textContent ?? "" }));
+    ok("A1 el doctor empieza en El que toque", elegidoDoctor.valor === "" && elegidoDoctor.texto === "El que toque", JSON.stringify(elegidoDoctor));
+
+    // -- Cada hora dice con quién es (A1) -------------------------------------
+    await tipo.selectOption({ label: "Diseño de sonrisa · 60 min" });
+    const conQuien = await until(async () => {
+      const textos = await textosDeLasHoras(dialogo);
+      return textos.length > 0 && textos.every((t) => /con Dra?\./.test(t));
+    }, 30000);
+    ok("A1 cada hora dice con quién es", conQuien, JSON.stringify(await textosDeLasHoras(dialogo)));
+    await capturar(page, "agendar-dialogo");
+
+    // -- Agendar guarda el tipo, el doctor y la sala (A1) ---------------------
+    const hueco = (await horasDe(`from=${LUN}&to=${LUN}&servicioId=${srv.sonrisa}&contactId=${A.contactId}&conversationId=${A.conversationId}`))[0];
+    if (!hueco) throw new Error("no hay horas de Diseño de sonrisa para el lunes");
+    await elegirHora(dialogo, hueco);
+    const creada = await confirmar(page, dialogo);
+    const [fila] = creada.id
+      ? await sql`SELECT servicio_id, profesional_id, sala_id FROM booking WHERE id = ${creada.id}`
+      : [];
+    ok(
+      "A1 agendar guarda tipo, doctor y sala",
+      creada.status === 201 && fila?.servicio_id === srv.sonrisa && Boolean(fila?.profesional_id) && Boolean(fila?.sala_id) &&
+        // La reserva va con quien se mostró en esa hora, no con lo que dice el selector («El que toque»).
+        creada.enviado?.servicioId === srv.sonrisa && creada.enviado?.profesionalId === hueco.profesional?.id &&
+        fila?.profesional_id === hueco.profesional?.id,
+      `status=${creada.status} enviado=${JSON.stringify(creada.enviado)} fila=${JSON.stringify(fila)} hora=${hueco.profesional?.id}`
+    );
+
+    // -- Un doctor que no atiende el tipo lo dice (M1) ------------------------
+    dialogo = await abrirDialogoAgendar(page, A.contactId);
+    await dialogo.getByLabel("Tipo de cita", { exact: true }).selectOption({ label: "Endodoncia · 90 min" });
+    await dialogo.getByLabel("Doctor", { exact: true }).selectOption({ label: DATOS.profesionales.ruiz.nombre });
+    const noAtiende = await until(() => dialogo.getByText("Dra. Ruiz no atiende este tipo de cita.", { exact: true }).isVisible(), 30000);
+    const horasEnPantalla = await dialogo.locator("[data-start]").count();
+    ok("M1 un doctor que no atiende el tipo lo dice", noAtiende && horasEnPantalla === 0, `texto=${noAtiende} horas=${horasEnPantalla}`);
+
+    // -- Con doctor habitual se ofrece primero (M2) ---------------------------
+    await sql`UPDATE contact SET profesional_habitual_id = ${prof.ruiz} WHERE id = ${B.contactId}`;
+    dialogo = await abrirDialogoAgendar(page, B.contactId);
+    const linea = dialogo.getByText("Se ofrece primero a Dra. Ruiz", { exact: false });
+    const lineaVisible = await until(() => linea.first().isVisible(), 30000);
+    await dialogo.locator(`[data-day="${LUN}"]`).click();
+    const todasDeRuiz = await until(async () => {
+      const textos = await textosDeLasHoras(dialogo);
+      return textos.length > 0 && textos.every((t) => t.includes("con Dra. Ruiz"));
+    }, 30000);
+    await dialogo.getByRole("button", { name: "Ver con cualquiera", exact: true }).click();
+    // Con «cualquiera» el lunes ya trae horas de otro doctor (Gómez atiende de 12:00 a 13:00, cuando Ruiz no).
+    const aparecenOtros = await until(async () => {
+      await dialogo.locator(`[data-day="${LUN}"]`).click({ timeout: 2000 });
+      return (await textosDeLasHoras(dialogo)).some((t) => /con Dr\. Gómez|con Dra\. Pérez/.test(t));
+    }, 30000);
+    ok(
+      "M2 con habitual se ofrece primero",
+      lineaVisible && todasDeRuiz && aparecenOtros,
+      `línea=${lineaVisible} todasDeRuiz=${todasDeRuiz} otros=${aparecenOtros}`
+    );
+
+    // -- Si la hora se ocupa al confirmar, lo dice (M5) ------------------------
+    dialogo = await abrirDialogoAgendar(page, Cc.contactId);
+    const libre = (await horasDe(`from=${MIE}&to=${MIE}&servicioId=${srv.valoracion}&contactId=${Cc.contactId}&conversationId=${Cc.conversationId}`))[0];
+    if (!libre) throw new Error("no hay horas de Valoración para el miércoles");
+    await elegirHora(dialogo, libre);
+    // Otra persona se queda con esa hora antes de que se confirme.
+    const ganadora = await api("/api/bookings", {
+      method: "POST",
+      body: {
+        kind: "session", contactId: D.contactId, conversationId: D.conversationId, startUtc: libre.startUtc,
+        servicioId: srv.valoracion, profesionalId: libre.profesional?.id,
+      },
+    });
+    const intento = await confirmar(page, dialogo);
+    const aviso = await until(() => dialogo.getByText("Ese horario acaba de ocuparse.", { exact: true }).isVisible(), 20000);
+    ok(
+      "M5 si la hora se ocupa al confirmar, lo dice",
+      ganadora.status === 201 && intento.status === 409 && aviso,
+      `ganadora=${ganadora.status} confirmar=${intento.status} aviso=${aviso}`
+    );
+
+    // -- Con el interruptor apagado, el diálogo de siempre (R3) ---------------
+    try {
+      const apagar = await ajustarCalendario({ agendarPorProfesional: false });
+      if (apagar.status !== 200) throw new Error(`no se apagó Agendar por doctor: ${apagar.status}`);
+      const deSiempre = (await horasDe(`from=${MAR}&to=${MAR}`))[0];
+      if (!deSiempre) throw new Error("la agenda de siempre no ofrece horas el martes");
+      dialogo = await abrirDialogoAgendar(page, E.contactId);
+      const sinTipo = await dialogo.getByLabel("Tipo de cita", { exact: true }).count();
+      const sinDoctor = await dialogo.getByLabel("Doctor", { exact: true }).count();
+      await elegirHora(dialogo, deSiempre);
+      const siempre = await confirmar(page, dialogo);
+      ok(
+        "R3 con el interruptor apagado el diálogo es el de siempre", // [ya pasa]
+        sinTipo === 0 && sinDoctor === 0 && siempre.status === 201 &&
+          siempre.enviado?.servicioId === undefined && siempre.enviado?.profesionalId === undefined,
+        `tipo=${sinTipo} doctor=${sinDoctor} status=${siempre.status} enviado=${JSON.stringify(siempre.enviado)}`
+      );
+    } finally {
+      await encenderModo();
+    }
+
+    // -- 390 px ---------------------------------------------------------------
+    await page.setViewportSize({ width: 390, height: 844 });
+    dialogo = await abrirDialogoAgendar(page, A.contactId);
+    await dialogo.getByLabel("Tipo de cita", { exact: true }).waitFor({ timeout: 60000 });
+    await dialogo.getByLabel("Doctor", { exact: true }).waitFor({ timeout: 60000 });
+    const cabePagina = await ancho(page);
+    const cabeDialogo = await dialogo.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+    await capturar(page, "agendar-dialogo-390");
+    ok("A1 el diálogo cabe en 390 px", cabePagina && cabeDialogo, `página=${cabePagina} diálogo=${cabeDialogo}`);
+  } finally {
+    for (const p of pacientes) await soltarHilo(p.conversationId);
+    await limpiarEstado();
+    await page.close();
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+const SECCION = { ajustes: seccionAjustes, horario: seccionHorario, agendar: seccionAgendar };
 
 async function main() {
   await guardias({ profesionales: true });
