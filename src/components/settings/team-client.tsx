@@ -11,10 +11,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { guardarEquipo } from "@/components/settings/guardar-equipo";
 import { SelectorAmbito, ambitoCompleto, ambitoInicial, type AmbitoEquipo } from "@/components/settings/selector-ambito";
-import { etiquetasDeRol, rolesDeEquipo, type MiembroEquipo, type NumeroRecepcion, type Sede } from "@/lib/equipo";
+import { etiquetaDeRolEnEquipo, rolesDeEquipo, type MiembroEquipo, type NumeroRecepcion, type Sede } from "@/lib/equipo";
+import { useVocabulario } from "@/components/vocabulario";
 import { politicaDelRol } from "@/lib/auth/capacidades";
 
-function FormularioAlta({ sedes }: { sedes: Sede[] }) {
+function FormularioAlta({ sedes, profesionales }: { sedes: Sede[]; profesionales: boolean }) {
   const router = useRouter();
   const [nombre, setNombre] = useState("");
   const [apellido, setApellido] = useState("");
@@ -84,7 +85,7 @@ function FormularioAlta({ sedes }: { sedes: Sede[] }) {
                 <Button type="button" variant="outline" onClick={generarContrasena}>Generar</Button>
               </div>
             </div>
-            <SelectorAmbito ambito={ambito} sedes={sedes} onChange={setAmbito} />
+            <SelectorAmbito ambito={ambito} sedes={sedes} profesionales={profesionales} onChange={setAmbito} />
           </fieldset>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           {creada && (
@@ -105,9 +106,10 @@ function FormularioAlta({ sedes }: { sedes: Sede[] }) {
   );
 }
 
-function EditarAmbito({ miembro, sedes, cerrar }: {
+function EditarAmbito({ miembro, sedes, profesionales, cerrar }: {
   miembro: MiembroEquipo;
   sedes: Sede[];
+  profesionales: boolean;
   cerrar: () => void;
 }) {
   const router = useRouter();
@@ -136,7 +138,7 @@ function EditarAmbito({ miembro, sedes, cerrar }: {
   return (
     <form onSubmit={guardar} className="space-y-3 border-t pt-3" aria-label={`Editar a ${miembro.name}`}>
       <fieldset disabled={guardando}>
-        <SelectorAmbito ambito={ambito} sedes={sedes} onChange={setAmbito} />
+        <SelectorAmbito ambito={ambito} sedes={sedes} profesionales={profesionales} onChange={setAmbito} />
       </fieldset>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm" disabled={guardando || !ambitoCompleto(ambito)}>
@@ -180,14 +182,17 @@ function PermisoRecepcion({ miembro, numero }: { miembro: MiembroEquipo; numero:
   );
 }
 
-export function TeamClient({ miembros, sedes, numero, puedeCrear, puedeEditar }: {
+export function TeamClient({ miembros, sedes, numero, puedeCrear, puedeEditar, profesionales = false }: {
   miembros: MiembroEquipo[];
   sedes: Sede[];
   numero: NumeroRecepcion | undefined;
   puedeCrear: boolean;
   puedeEditar: boolean;
+  /** 075 — ¿esta instancia agenda por profesional? Sin la bandera, el rol Profesional no se ofrece. */
+  profesionales?: boolean;
 }) {
   const router = useRouter();
+  const palabraProfesional = useVocabulario().profesional.uno;
   const [editando, setEditando] = useState<string | null>(null);
   const [confirmando, setConfirmando] = useState<string | null>(null);
   const [guardandoEstado, setGuardandoEstado] = useState(false);
@@ -240,9 +245,7 @@ export function TeamClient({ miembros, sedes, numero, puedeCrear, puedeEditar }:
     const { id, role, name, email, sedeIds } = miembro;
     const inactivo = miembro.activo === false;
     const puedeRecibir = politicaDelRol(role)?.["recepcion.leer"] === "numeros";
-    const rolConocido = rolesDeEquipo.find((rol) => rol === role);
-    const etiqueta = rolConocido ? etiquetasDeRol[rolConocido]
-      : role === "admin" ? etiquetasDeRol.admin : "Rol desconocido";
+    const etiqueta = etiquetaDeRolEnEquipo(role, palabraProfesional);
     const nombres = sedeIds?.map((sedeId) => nombresDeSede.get(sedeId)).filter(Boolean).join(", ");
     return (
       <article key={id} aria-label={name} className="space-y-3 rounded-lg border bg-card px-4 py-3">
@@ -286,7 +289,7 @@ export function TeamClient({ miembros, sedes, numero, puedeCrear, puedeEditar }:
           )}
         </div>
         {puedeEditar && editando === id && (
-          <EditarAmbito miembro={miembro} sedes={sedes} cerrar={() => setEditando(null)} />
+          <EditarAmbito miembro={miembro} sedes={sedes} profesionales={profesionales} cerrar={() => setEditando(null)} />
         )}
         {numero && puedeRecibir && <PermisoRecepcion miembro={miembro} numero={numero} />}
         {puedeEditar && confirmando === id && (
@@ -335,7 +338,7 @@ export function TeamClient({ miembros, sedes, numero, puedeCrear, puedeEditar }:
 
   return (
     <div className="max-w-2xl space-y-6">
-      {puedeCrear && <FormularioAlta sedes={sedes} />}
+      {puedeCrear && <FormularioAlta sedes={sedes} profesionales={profesionales} />}
       <section className="space-y-2" aria-labelledby="miembros-equipo">
         <h3 id="miembros-equipo" className="text-sm font-semibold">Miembros</h3>
         {activos.map(tarjeta)}

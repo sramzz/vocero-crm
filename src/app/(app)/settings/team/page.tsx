@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { TeamClient } from "@/components/settings/team-client";
 import { esSoloProfesional } from "@/lib/auth/roles";
 import { getSessionOrNull } from "@/lib/auth/session";
+import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
 import { listarSedes } from "@/server/equipo/acceso";
 import { listarEquipo } from "@/server/equipo/gestion";
 
@@ -24,6 +25,6 @@ export default async function TeamSettingsPage() {
   return (
     <TeamClient miembros={equipo.members} sedes={sedes}
       numero={puedeEditarRecepcion ? equipo.numeros?.[0] : undefined}
-      puedeCrear={puedeCrear} puedeEditar={puedeEditar} />
+      puedeCrear={puedeCrear} puedeEditar={puedeEditar} profesionales={profesionalesEnabled()} />
   );
 }
