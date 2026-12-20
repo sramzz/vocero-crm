@@ -20,6 +20,7 @@ import {
   type VariableCita,
 } from "@/lib/recordatorios";
 import { countVariables } from "@/lib/templates";
+import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
 import type { TipoEnvio } from "./tipos";
 
 export type AjustesRecordatorios = {
@@ -67,9 +68,23 @@ export class AjustesRecordatoriosError extends Error {
 
 const NOMBRE_RESPALDO_POR_DEFECTO = "paciente";
 
-/** Los tres envíos de siempre; el cuarto (075) entra con la T40c, solo con la bandera. */
-type TipoDeAjustes = Exclude<TipoEnvio, "cambio_profesional">;
-const TIPOS: TipoDeAjustes[] = ["recordatorio", "cancelacion", "reprogramacion"];
+/** Los tres envíos de siempre. */
+const TIPOS_DE_SIEMPRE: TipoEnvio[] = ["recordatorio", "cancelacion", "reprogramacion"];
+
+/**
+ * Los envíos que estos ajustes traen: los tres de siempre y, solo si vienen sus
+ * campos (075: únicamente con la bandera `PROFESIONALES`), «misma hora, otro
+ * profesional». Unos ajustes sin ellos se revisan exactamente como antes.
+ */
+function tiposDe(a: AjustesRecordatorios): TipoEnvio[] {
+  const conCambio = a.plantillaCambioProfesionalId !== undefined || a.variablesCambioProfesional !== undefined;
+  return conCambio ? [...TIPOS_DE_SIEMPRE, "cambio_profesional"] : TIPOS_DE_SIEMPRE;
+}
+
+/** La plantilla elegida para un tipo; sin el campo (bandera apagada), ninguna. */
+const plantillaDe = (a: AjustesRecordatorios, tipo: TipoEnvio): string | null => a[CAMPOS[tipo].plantilla] ?? null;
+/** Su mapeo de variables; sin el campo, vacío. */
+const variablesDeTipo = (a: AjustesRecordatorios, tipo: TipoEnvio): VariableCita[] => a[CAMPOS[tipo].variables] ?? [];
 
 type DatosPlantilla = { name: string; status: string; body: string };
 
@@ -78,8 +93,19 @@ const comoError = (fallo: FalloDePlantilla | null) =>
 
 const NO_EXISTE = "La plantilla elegida ya no existe: elige otra";
 
+/** Los campos que solo existen con la bandera `PROFESIONALES`. */
+const CLAVES_DE_075: ReadonlySet<string> = new Set([
+  CAMPOS.cambio_profesional.plantilla,
+  CAMPOS.cambio_profesional.variables,
+]);
+
+/** ¿Algún mapeo pedido usa «Quién atiende»? Sin la bandera no puede guardarse. */
+function usaLaVariableNueva(cambios: Partial<AjustesRecordatorios>): boolean {
+  return TIPOS_DE_SIEMPRE.some((tipo) => cambios[CAMPOS[tipo].variables]?.includes("profesional"));
+}
+
 /** ¿Este guardado enciende lo que ese tipo envía? Solo los recordatorios tienen interruptor. */
-function enciende(antes: AjustesRecordatorios, a: AjustesRecordatorios, tipo: TipoDeAjustes): boolean {
+function enciende(antes: AjustesRecordatorios, a: AjustesRecordatorios, tipo: TipoEnvio): boolean {
   return tipo === "recordatorio" && a.activos && !antes.activos;
 }
 
@@ -87,9 +113,12 @@ function enciende(antes: AjustesRecordatorios, a: AjustesRecordatorios, tipo: Ti
  * ¿Este guardado tiene que revisar la plantilla de ese tipo? Solo si cambia la
  * elegida o su mapeo o, la de recordatorio, si enciende los recordatorios.
  */
-function tocaPlantilla(antes: AjustesRecordatorios, a: AjustesRecordatorios, tipo: TipoDeAjustes): boolean {
-  const { plantilla, variables } = CAMPOS[tipo];
-  return enciende(antes, a, tipo) || a[plantilla] !== antes[plantilla] || a[variables].join() !== antes[variables].join();
+function tocaPlantilla(antes: AjustesRecordatorios, a: AjustesRecordatorios, tipo: TipoEnvio): boolean {
+  return (
+    enciende(antes, a, tipo) ||
+    plantillaDe(a, tipo) !== plantillaDe(antes, tipo) ||
+    variablesDeTipo(a, tipo).join() !== variablesDeTipo(antes, tipo).join()
+  );
 }
 
 /**
@@ -113,15 +142,16 @@ export function validarAjustes(
   const minutos = validarMinutos(a.minutos);
   if (minutos) return new AjustesRecordatoriosError("minutos_invalidos", minutos);
   // Una plantilla recién elegida tiene que ser de esta organización, aunque se esté apagando.
-  const ajena = TIPOS.some((tipo) => {
-    const id = a[CAMPOS[tipo].plantilla];
-    return id !== null && id !== antes[CAMPOS[tipo].plantilla] && !plantillas.has(id);
+  const tipos = tiposDe(a);
+  const ajena = tipos.some((tipo) => {
+    const id = plantillaDe(a, tipo);
+    return id !== null && id !== plantillaDe(antes, tipo) && !plantillas.has(id);
   });
   if (ajena) return new AjustesRecordatoriosError("plantilla_no_aprobada", NO_EXISTE);
   if (antes.activos && !a.activos) return null;
-  for (const tipo of TIPOS.filter((t) => tocaPlantilla(antes, a, t))) {
-    const variables = a[CAMPOS[tipo].variables];
-    const id = a[CAMPOS[tipo].plantilla];
+  for (const tipo of tipos.filter((t) => tocaPlantilla(antes, a, t))) {
+    const variables = variablesDeTipo(a, tipo);
+    const id = plantillaDe(a, tipo);
     if (id) {
       const plantilla = plantillas.get(id);
       if (!plantilla) {
@@ -165,6 +195,9 @@ export async function leerAjustesRecordatorios(
     .from(ajustesRecordatorios)
     .where(scoped(ajustesRecordatorios.organizationId, organizationId))
     .limit(1);
+  // 075 — la cuarta plantilla solo se lee con la bandera: apagada, ni siquiera
+  // existe en la respuesta, tenga lo que tenga la fila.
+  const conProfesionales = profesionalesEnabled();
   // Sin fila: apagados, con la lista por defecto y nada elegido.
   if (!fila) {
     return {
@@ -179,6 +212,7 @@ export async function leerAjustesRecordatorios(
       variablesReprogramacion: [],
       nombreRespaldo: NOMBRE_RESPALDO_POR_DEFECTO,
       ubicacionPorDefecto: null,
+      ...(conProfesionales ? { plantillaCambioProfesionalId: null, variablesCambioProfesional: [] } : {}),
     };
   }
   return {
@@ -193,6 +227,12 @@ export async function leerAjustesRecordatorios(
     variablesReprogramacion: fila.variablesReprogramacion,
     nombreRespaldo: fila.nombreRespaldo,
     ubicacionPorDefecto: fila.ubicacionPorDefecto,
+    ...(conProfesionales
+      ? {
+          plantillaCambioProfesionalId: fila.plantillaCambioProfesionalId,
+          variablesCambioProfesional: fila.variablesCambioProfesional,
+        }
+      : {}),
   };
 }
 
@@ -201,7 +241,9 @@ async function plantillasElegidas(
   organizationId: string,
   a: AjustesRecordatorios
 ): Promise<Map<string, DatosPlantilla>> {
-  const ids = TIPOS.map((tipo) => a[CAMPOS[tipo].plantilla]).filter((id) => id !== null);
+  const ids = tiposDe(a)
+    .map((tipo) => plantillaDe(a, tipo))
+    .filter((id): id is string => id !== null);
   if (ids.length === 0) return new Map();
   const { template } = schema;
   const filas = await getDb()
@@ -221,9 +263,16 @@ export async function guardarAjustesRecordatorios(
   ahora: Date = new Date()
 ): Promise<AjustesRecordatorios> {
   const antes = await leerAjustesRecordatorios(organizationId);
+  // 075 — sin la bandera, la cuarta plantilla no existe: lo que llegue de ella se ignora.
+  const conProfesionales = profesionalesEnabled();
+  if (!conProfesionales && usaLaVariableNueva(cambios)) {
+    throw new AjustesRecordatoriosError("variable_invalida", "La variable «Quién atiende» no está disponible");
+  }
   // `undefined` = no lo tocaron; `null` = lo vaciaron a propósito.
   const tocados = Object.fromEntries(
-    Object.entries(cambios).filter(([, valor]) => valor !== undefined)
+    Object.entries(cambios).filter(
+      ([clave, valor]) => valor !== undefined && (conProfesionales || !CLAVES_DE_075.has(clave))
+    )
   );
   const pedidos: AjustesRecordatorios = { ...antes, ...tocados };
   const despues: AjustesRecordatorios = {
