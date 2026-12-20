@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { FranjaDto } from "@/lib/agenda-profesionales";
+import type { FranjaDto, PropuestaCambio } from "@/lib/agenda-profesionales";
+import type { SessionContext } from "@/lib/auth/session";
 import { schema } from "@/lib/db";
 import { falsa } from "./helpers/db-falsa-075";
 
@@ -11,6 +12,9 @@ import { falsa } from "./helpers/db-falsa-075";
 
 const h = vi.hoisted(() => ({
   publicados: [] as { organizationId: string; event: unknown }[],
+  /** Lo que `puedeEditarHorario` responde: la decisión no es lo que se prueba aquí. */
+  permiso: "directo" as "directo" | "propio" | "no",
+  permisoPidio: [] as { profesionalId: string; sedeIds: string[] }[],
 }));
 
 vi.mock("@/lib/db", async (importOriginal) => {
@@ -25,6 +29,18 @@ vi.mock("@/server/events/bus", async (importOriginal) => ({
   },
 }));
 
+vi.mock("@/server/agenda/settings", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/agenda/settings")>()),
+  getSettings: async () => ({ timezone: "America/Bogota" }),
+}));
+vi.mock("@/server/agenda/profesionales/acceso", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/agenda/profesionales/acceso")>()),
+  puedeEditarHorario: async (_actor: unknown, profesionalId: string, sedeIds: string[]) => {
+    h.permisoPidio.push({ profesionalId, sedeIds: [...sedeIds].sort() });
+    return h.permiso;
+  },
+}));
+
 import { BookingError, createBlock } from "@/server/agenda/service";
 import { leerFranjas, reemplazarFranjas } from "@/server/agenda/profesionales/franjas";
 import { dbFalsa } from "./helpers/db-falsa-075";
@@ -32,6 +48,8 @@ import { dbFalsa } from "./helpers/db-falsa-075";
 beforeEach(() => {
   falsa.reset();
   h.publicados = [];
+  h.permiso = "directo";
+  h.permisoPidio = [];
 });
 
 const franja = (
@@ -129,5 +147,429 @@ describe("createBlock con profesional", () => {
   it("un instante inválido es BookingError invalid y no escribe", async () => {
     await expect(createBlock({ ...entrada, startUtc: "no-es-fecha" })).rejects.toMatchObject({ code: "invalid" });
     expect(falsa.de(schema.booking)).toEqual([]);
+  });
+});
+
+// ── T21b · proponer un cambio ────────────────────────────────────────────────
+
+import {
+  proponerCambio,
+  resumenDePropuesta,
+  simularCambio,
+  solicitudPendienteDe,
+} from "@/server/agenda/profesionales/solicitudes";
+
+const actor = {
+  userId: "u_sup", memberId: "mem_sup", organizationId: "org_1", role: "supervisor", politica: {},
+} as unknown as SessionContext;
+
+const TZ = "America/Bogota";
+const NOMBRES = { sede: { sede_p: "Poblado", sede_l: "Laureles" } };
+/** Instante UTC de una hora de pared de Bogotá. */
+const bogota = (dia: string, hhmm: string) => new Date(`${dia}T${hhmm}:00-05:00`);
+const AHORA = bogota("2026-12-20", "10:00");
+
+const horario = (...franjas: FranjaDto[]): PropuestaCambio => ({ tipo: "horario", franjas });
+const ausenciaDe = (desde: string, hasta: string, motivo: string | null = null): PropuestaCambio => ({
+  tipo: "ausencia", desdeUtc: bogota("2026-12-21", desde).toISOString(), hastaUtc: bogota("2026-12-21", hasta).toISOString(), motivo,
+});
+
+describe("resumenDePropuesta", () => {
+  it("una ausencia de un día: «No atiende el {fecha} de {hora} a {hora}.»", () => {
+    expect(resumenDePropuesta([], ausenciaDe("14:00", "17:30"), NOMBRES, TZ)).toBe(
+      "No atiende el lunes 21 de diciembre de 14:00 a 17:30."
+    );
+  });
+
+  it("una ausencia de varios días lo dice con las dos fechas", () => {
+    const p: PropuestaCambio = {
+      tipo: "ausencia", desdeUtc: bogota("2026-12-21", "08:00").toISOString(),
+      hastaUtc: bogota("2026-12-23", "18:00").toISOString(), motivo: "Congreso",
+    };
+    expect(resumenDePropuesta([], p, NOMBRES, TZ)).toBe(
+      "No atiende del lunes 21 de diciembre a las 08:00 al miércoles 23 de diciembre a las 18:00."
+    );
+  });
+
+  it("una ausencia que acaba a medianoche (todo el día) dice 24:00", () => {
+    const p: PropuestaCambio = {
+      tipo: "ausencia", desdeUtc: bogota("2026-12-21", "00:00").toISOString(),
+      hastaUtc: bogota("2026-12-22", "00:00").toISOString(), motivo: null,
+    };
+    expect(resumenDePropuesta([], p, NOMBRES, TZ)).toBe("No atiende el lunes 21 de diciembre de 00:00 a 24:00.");
+  });
+
+  it("un horario que quita una tarde: «Deja el lunes de 14:00 a 18:00 en Poblado.»", () => {
+    const vigentes = [franja("mon", "08:00", "12:00"), franja("mon", "14:00", "18:00")];
+    expect(resumenDePropuesta(vigentes, horario(franja("mon", "08:00", "12:00")), NOMBRES, TZ)).toBe(
+      "Deja el lunes de 14:00 a 18:00 en Poblado."
+    );
+  });
+
+  it("un horario que añade un día: «Añade el sábado de 08:00 a 10:00 en Poblado.»", () => {
+    const vigentes = [franja("mon", "08:00", "12:00")];
+    expect(
+      resumenDePropuesta(vigentes, horario(franja("mon", "08:00", "12:00"), franja("sat", "08:00", "10:00")), NOMBRES, TZ)
+    ).toBe("Añade el sábado de 08:00 a 10:00 en Poblado.");
+  });
+
+  it("lo que deja va antes que lo que añade, cada cosa por día de la semana", () => {
+    const vigentes = [franja("mon", "14:00", "18:00"), franja("tue", "08:00", "12:00", "sede_l")];
+    const propuesta = horario(franja("sat", "08:00", "10:00"), franja("fri", "08:00", "12:00", "sede_l"));
+    expect(resumenDePropuesta(vigentes, propuesta, NOMBRES, TZ)).toBe(
+      "Deja el lunes de 14:00 a 18:00 en Poblado. Deja el martes de 08:00 a 12:00 en Laureles. " +
+        "Añade el viernes de 08:00 a 12:00 en Laureles. Añade el sábado de 08:00 a 10:00 en Poblado."
+    );
+  });
+
+  it("el ejemplo del plan: deja el lunes por la tarde y añade el sábado", () => {
+    const vigentes = [franja("mon", "08:00", "12:00"), franja("mon", "14:00", "18:00")];
+    const propuesta = horario(franja("mon", "08:00", "12:00"), franja("sat", "08:00", "10:00"));
+    expect(resumenDePropuesta(vigentes, propuesta, NOMBRES, TZ)).toBe(
+      "Deja el lunes de 14:00 a 18:00 en Poblado. Añade el sábado de 08:00 a 10:00 en Poblado."
+    );
+  });
+
+  it("una franja con los mismos horarios y otros servicios es «Cambia lo que atiende»", () => {
+    const vigentes = [franja("thu", "08:00", "12:00", "sede_l", null)];
+    const propuesta = horario(franja("thu", "08:00", "12:00", "sede_l", ["svc_endo"]));
+    expect(resumenDePropuesta(vigentes, propuesta, NOMBRES, TZ)).toBe(
+      "Cambia lo que atiende el jueves de 08:00 a 12:00 en Laureles."
+    );
+  });
+
+  it("sin diferencias: «Sin cambios en el horario.»", () => {
+    const v = [franja("mon", "08:00", "12:00")];
+    expect(resumenDePropuesta(v, horario(franja("mon", "08:00", "12:00")), NOMBRES, TZ)).toBe("Sin cambios en el horario.");
+  });
+
+  it("una sede que no está en los nombres no rompe el texto", () => {
+    expect(resumenDePropuesta([franja("mon", "08:00", "12:00", "sede_x")], horario(), NOMBRES, TZ)).toBe(
+      "Deja el lunes de 08:00 a 12:00 en otra sede."
+    );
+  });
+});
+
+const profesionalRuiz = [{ id: "prof_1", nombre: "Dra. Ruiz", activo: true }];
+const vigentesRuiz = [
+  { id: "fr_1", dia: "mon", inicio: "08:00", fin: "12:00", sedeId: "sede_p", servicioIds: null },
+  { id: "fr_2", dia: "mon", inicio: "14:00", fin: "18:00", sedeId: "sede_p", servicioIds: null },
+];
+const sedes = [{ id: "sede_p", nombre: "Poblado" }, { id: "sede_l", nombre: "Laureles" }];
+/** Una cita futura de Ruiz el lunes 21 a las 15:00, en Poblado. */
+const citaLunes15 = {
+  id: "bk_1", scheduledAt: bogota("2026-12-21", "15:00"), durationMinutes: 30, sedeId: "sede_p",
+  servicioId: "svc_a", contactoNombre: "Ana", servicioNombre: "Valoración",
+};
+
+function escenario(opciones: { citas?: unknown[]; solicitudAbierta?: boolean } = {}) {
+  falsa.con(schema.profesional, profesionalRuiz);
+  falsa.con(schema.franjaProfesional, vigentesRuiz);
+  falsa.con(schema.sede, sedes);
+  falsa.con(schema.booking, opciones.citas ?? []);
+  falsa.con(schema.solicitudCambio, opciones.solicitudAbierta ? [{ id: "sol_vieja" }] : []);
+}
+
+const quitarLaTarde = horario(franja("mon", "08:00", "12:00"));
+const ids = (e: { valores?: unknown }[]) => e.map((x) => x.valores as Record<string, unknown>);
+
+describe("proponerCambio · sin citas afectadas", () => {
+  it("075 S1 un cambio propio sin citas crea cambio_aplicado", async () => {
+    escenario();
+    h.permiso = "propio";
+    const r = await proponerCambio(actor, "prof_1", quitarLaTarde, AHORA);
+    expect(r).toEqual({ estado: "aplicado" });
+    // Se aplicó el horario nuevo…
+    expect(falsa.de(schema.franjaProfesional).map((e) => e.op)).toEqual(["delete", "insert"]);
+    // …y quien configura se entera: un pendiente cambio_aplicado en Poblado.
+    const pendientes = ids(falsa.de(schema.pendienteAgenda, "insert"));
+    expect(pendientes).toHaveLength(1);
+    expect(pendientes[0]).toMatchObject({
+      tipo: "cambio_aplicado", sedeId: "sede_p", profesionalId: "prof_1",
+      detalle: { tipo: "cambio_aplicado", resumen: "Dra. Ruiz: Deja el lunes de 14:00 a 18:00 en Poblado." },
+    });
+    expect(falsa.de(schema.solicitudCambio)).toEqual([]);
+    expect(h.publicados.map((p) => (p.event as { type: string }).type)).toContain("agenda.pendientes");
+  });
+
+  it("S1 quien configura (directo) aplica sin dejar pendiente", async () => {
+    escenario();
+    const r = await proponerCambio(actor, "prof_1", quitarLaTarde, AHORA);
+    expect(r).toEqual({ estado: "aplicado" });
+    expect(falsa.de(schema.franjaProfesional).map((e) => e.op)).toEqual(["delete", "insert"]);
+    expect(falsa.de(schema.pendienteAgenda)).toEqual([]);
+  });
+
+  it("S1 un cambio propio que toca dos sedes deja un pendiente por sede, cada uno con lo suyo", async () => {
+    escenario();
+    h.permiso = "propio";
+    const propuesta = horario(
+      franja("mon", "08:00", "12:00"), franja("mon", "14:00", "18:00"), franja("sat", "08:00", "10:00", "sede_l")
+    );
+    await proponerCambio(actor, "prof_1", propuesta, AHORA);
+    const pendientes = ids(falsa.de(schema.pendienteAgenda, "insert"));
+    expect(pendientes).toHaveLength(1);
+    expect(pendientes[0]).toMatchObject({
+      sedeId: "sede_l", detalle: { resumen: "Dra. Ruiz: Añade el sábado de 08:00 a 10:00 en Laureles." },
+    });
+  });
+
+  it("S1 un cambio propio que no cambia nada no deja pendientes", async () => {
+    escenario();
+    h.permiso = "propio";
+    await proponerCambio(actor, "prof_1", horario(franja("mon", "08:00", "12:00"), franja("mon", "14:00", "18:00")), AHORA);
+    expect(falsa.de(schema.pendienteAgenda)).toEqual([]);
+  });
+
+  it("S1 una ausencia propia sin citas crea el bloqueo con el profesional y deja un pendiente", async () => {
+    escenario();
+    h.permiso = "propio";
+    const r = await proponerCambio(actor, "prof_1", ausenciaDe("14:00", "17:30", "Congreso"), AHORA);
+    expect(r).toEqual({ estado: "aplicado" });
+    const [bloqueo] = falsa.de(schema.booking, "insert");
+    expect(bloqueo?.valores).toMatchObject({
+      kind: "block", profesionalId: "prof_1", notes: "Congreso", durationMinutes: 210,
+      scheduledAt: bogota("2026-12-21", "14:00"),
+    });
+    expect(ids(falsa.de(schema.pendienteAgenda, "insert"))[0]).toMatchObject({
+      tipo: "cambio_aplicado", sedeId: "sede_p",
+      detalle: { resumen: "Dra. Ruiz: No atiende el lunes 21 de diciembre de 14:00 a 17:30." },
+    });
+    expect(falsa.de(schema.franjaProfesional)).toEqual([]);
+  });
+
+  it("pidió permiso con las sedes de lo vigente y de lo propuesto", async () => {
+    escenario();
+    await proponerCambio(actor, "prof_1", horario(franja("sat", "08:00", "10:00", "sede_l")), AHORA);
+    expect(h.permisoPidio).toEqual([{ profesionalId: "prof_1", sedeIds: ["sede_l", "sede_p"] }]);
+  });
+
+  it("sin permiso → rechazado sin_permiso y no escribe nada", async () => {
+    escenario();
+    h.permiso = "no";
+    const r = await proponerCambio(actor, "prof_1", quitarLaTarde, AHORA);
+    expect(r).toMatchObject({ estado: "rechazado", codigo: "sin_permiso" });
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("un profesional que no existe → sin_permiso (no revela nada)", async () => {
+    escenario();
+    falsa.con(schema.profesional, []);
+    expect(await proponerCambio(actor, "prof_x", quitarLaTarde, AHORA)).toMatchObject({ codigo: "sin_permiso" });
+  });
+});
+
+describe("proponerCambio · con citas afectadas", () => {
+  it("075 S2 un cambio con citas afectadas queda pendiente", async () => {
+    escenario({ citas: [citaLunes15] });
+    const r = await proponerCambio(actor, "prof_1", quitarLaTarde, AHORA);
+    expect(r).toMatchObject({ estado: "pendiente", afectadas: 1 });
+    expect((r as { solicitudId: string }).solicitudId).toMatch(/^sol_/);
+
+    const [solicitud] = ids(falsa.de(schema.solicitudCambio, "insert"));
+    expect(solicitud).toMatchObject({
+      organizationId: "org_1", profesionalId: "prof_1", tipo: "horario", autorUserId: "u_sup",
+      propuesta: quitarLaTarde,
+    });
+    // Un pendiente solicitud_cambio por sede con citas afectadas.
+    const pendientes = ids(falsa.de(schema.pendienteAgenda, "insert"));
+    expect(pendientes).toHaveLength(1);
+    expect(pendientes[0]).toMatchObject({
+      tipo: "solicitud_cambio", sedeId: "sede_p", profesionalId: "prof_1", solicitudId: solicitud!.id,
+      detalle: {
+        tipo: "solicitud_cambio", afectadas: 1,
+        resumen: "Dra. Ruiz: Deja el lunes de 14:00 a 18:00 en Poblado.",
+      },
+    });
+    expect(h.publicados.map((p) => (p.event as { type: string }).type)).toContain("agenda.pendientes");
+  });
+
+  it("075 AO4 una propuesta con afectadas no cambia las franjas", async () => {
+    escenario({ citas: [citaLunes15] });
+    await proponerCambio(actor, "prof_1", quitarLaTarde, AHORA);
+    expect(falsa.de(schema.franjaProfesional)).toEqual([]);
+    expect(falsa.de(schema.booking)).toEqual([]);
+  });
+
+  it("AO4 una ausencia con citas encima tampoco crea el bloqueo", async () => {
+    escenario({ citas: [citaLunes15] });
+    const r = await proponerCambio(actor, "prof_1", ausenciaDe("14:00", "17:00"), AHORA);
+    expect(r).toMatchObject({ estado: "pendiente", afectadas: 1 });
+    expect(falsa.de(schema.booking)).toEqual([]);
+    expect(ids(falsa.de(schema.solicitudCambio, "insert"))[0]).toMatchObject({ tipo: "ausencia" });
+  });
+
+  it("S2 un pendiente por cada sede con citas afectadas, con su propia cuenta", async () => {
+    const enLaureles = { ...citaLunes15, id: "bk_2", sedeId: "sede_l" };
+    const otraEnPoblado = { ...citaLunes15, id: "bk_3", scheduledAt: bogota("2026-12-21", "16:00") };
+    escenario({ citas: [citaLunes15, enLaureles, otraEnPoblado] });
+    falsa.con(schema.franjaProfesional, [
+      ...vigentesRuiz, { id: "fr_9", dia: "mon", inicio: "14:00", fin: "18:00", sedeId: "sede_l", servicioIds: null },
+    ]);
+    const r = await proponerCambio(actor, "prof_1", ausenciaDe("14:00", "17:00"), AHORA);
+    expect(r).toMatchObject({ estado: "pendiente", afectadas: 3 });
+    const porSede = Object.fromEntries(
+      ids(falsa.de(schema.pendienteAgenda, "insert")).map((p) => [p.sedeId, (p.detalle as { afectadas: number }).afectadas])
+    );
+    expect(porSede).toEqual({ sede_p: 2, sede_l: 1 });
+  });
+
+  it("S2 una cita sin sede deja un pendiente sin sede", async () => {
+    escenario({ citas: [{ ...citaLunes15, sedeId: null }] });
+    await proponerCambio(actor, "prof_1", ausenciaDe("14:00", "17:00"), AHORA);
+    expect(ids(falsa.de(schema.pendienteAgenda, "insert"))[0]).toMatchObject({ sedeId: null });
+  });
+
+  it("S2 una cita que sí cabe en el horario nuevo no cuenta", async () => {
+    escenario({ citas: [{ ...citaLunes15, scheduledAt: bogota("2026-12-21", "09:00") }] });
+    expect(await proponerCambio(actor, "prof_1", quitarLaTarde, AHORA)).toEqual({ estado: "aplicado" });
+  });
+
+  it("segunda propuesta con una solicitud abierta → ya_hay_solicitud, sin escribir", async () => {
+    escenario({ citas: [citaLunes15], solicitudAbierta: true });
+    const r = await proponerCambio(actor, "prof_1", quitarLaTarde, AHORA);
+    expect(r).toMatchObject({ estado: "rechazado", codigo: "ya_hay_solicitud" });
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("la carrera: la base rechaza la segunda solicitud abierta (23505) → ya_hay_solicitud", async () => {
+    escenario({ citas: [citaLunes15] });
+    falsa.fallos.insert.push(Object.assign(new Error("único"), { code: "23505" }));
+    const r = await proponerCambio(actor, "prof_1", quitarLaTarde, AHORA);
+    expect(r).toMatchObject({ estado: "rechazado", codigo: "ya_hay_solicitud" });
+  });
+});
+
+describe("proponerCambio · validación", () => {
+  it("franjas que se cruzan → franjas_invalidas con el mensaje de validarFranjas", async () => {
+    escenario();
+    const r = await proponerCambio(actor, "prof_1", horario(franja("mon", "08:00", "12:00"), franja("mon", "11:00", "13:00")), AHORA);
+    expect(r).toEqual({ estado: "rechazado", codigo: "franjas_invalidas", mensaje: "Dos franjas del lunes se cruzan." });
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("una sede que ya no existe (llave rota) → franjas_invalidas, no un error", async () => {
+    escenario();
+    falsa.fallos.insert.push(Object.assign(new Error("llave"), { code: "23503" }));
+    const r = await proponerCambio(actor, "prof_1", horario(franja("mon", "08:00", "12:00", "sede_borrada")), AHORA);
+    expect(r).toMatchObject({ estado: "rechazado", codigo: "franjas_invalidas" });
+  });
+
+  it("ausencia con fin igual al inicio → rango_invalido", async () => {
+    escenario();
+    expect(await proponerCambio(actor, "prof_1", ausenciaDe("14:00", "14:00"), AHORA)).toMatchObject({ codigo: "rango_invalido" });
+  });
+
+  it("ausencia con fin anterior al inicio → rango_invalido", async () => {
+    escenario();
+    expect(await proponerCambio(actor, "prof_1", ausenciaDe("17:00", "14:00"), AHORA)).toMatchObject({ codigo: "rango_invalido" });
+  });
+
+  it("ausencia con fechas que no son fechas → rango_invalido", async () => {
+    escenario();
+    const rota: PropuestaCambio = { tipo: "ausencia", desdeUtc: "mañana", hastaUtc: "pasado", motivo: null };
+    expect(await proponerCambio(actor, "prof_1", rota, AHORA)).toMatchObject({ codigo: "rango_invalido" });
+  });
+
+  it("ausencia de más de 31 días → rango_invalido; de exactamente 31 días se acepta", async () => {
+    escenario();
+    const desde = bogota("2026-12-21", "00:00");
+    const con = (dias: number): PropuestaCambio => ({
+      tipo: "ausencia", desdeUtc: desde.toISOString(),
+      hastaUtc: new Date(desde.getTime() + dias * 86_400_000).toISOString(), motivo: null,
+    });
+    expect(await proponerCambio(actor, "prof_1", con(31), AHORA)).toEqual({ estado: "aplicado" });
+    const [bloqueo] = falsa.de(schema.booking, "insert");
+    expect((bloqueo?.valores as { durationMinutes: number }).durationMinutes).toBe(44_640);
+    falsa.reset();
+    escenario();
+    expect(await proponerCambio(actor, "prof_1", con(31.001), AHORA)).toMatchObject({ codigo: "rango_invalido" });
+  });
+
+  it("ausencia que ya pasó entera → rango_invalido; una que sigue en curso se acepta", async () => {
+    escenario();
+    const pasada: PropuestaCambio = {
+      tipo: "ausencia", desdeUtc: bogota("2026-12-18", "08:00").toISOString(),
+      hastaUtc: bogota("2026-12-19", "08:00").toISOString(), motivo: null,
+    };
+    expect(await proponerCambio(actor, "prof_1", pasada, AHORA)).toMatchObject({ codigo: "rango_invalido" });
+    const enCurso: PropuestaCambio = {
+      tipo: "ausencia", desdeUtc: bogota("2026-12-20", "08:00").toISOString(),
+      hastaUtc: bogota("2026-12-20", "18:00").toISOString(), motivo: null,
+    };
+    expect(await proponerCambio(actor, "prof_1", enCurso, AHORA)).toEqual({ estado: "aplicado" });
+  });
+
+  it("ausencia que se cruza con otra ausencia (23P01 del bloqueo) → rango_invalido", async () => {
+    escenario();
+    falsa.fallos.insert.push(Object.assign(new Error("exclusion"), { code: "23P01" }));
+    const r = await proponerCambio(actor, "prof_1", ausenciaDe("14:00", "17:00"), AHORA);
+    expect(r).toMatchObject({ estado: "rechazado", codigo: "rango_invalido" });
+  });
+});
+
+describe("simularCambio", () => {
+  it("devuelve las citas afectadas con su detalle y no escribe nada", async () => {
+    escenario({ citas: [citaLunes15] });
+    const r = await simularCambio(actor, "prof_1", quitarLaTarde, AHORA);
+    expect(r).toEqual({
+      estado: "simulado",
+      afectadas: [{
+        bookingId: "bk_1", label: "lun 21 dic, 15:00", startUtc: bogota("2026-12-21", "15:00").toISOString(),
+        contactoNombre: "Ana", servicioNombre: "Valoración", sedeId: "sede_p",
+      }],
+    });
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("sin citas afectadas, la lista va vacía", async () => {
+    escenario();
+    expect(await simularCambio(actor, "prof_1", quitarLaTarde, AHORA)).toEqual({ estado: "simulado", afectadas: [] });
+  });
+
+  it("con una solicitud ya abierta igual simula (el aviso es de quien guarda)", async () => {
+    escenario({ solicitudAbierta: true });
+    expect(await simularCambio(actor, "prof_1", quitarLaTarde, AHORA)).toMatchObject({ estado: "simulado" });
+  });
+
+  it("rechaza lo mismo que proponerCambio: permiso y franjas mal", async () => {
+    escenario();
+    h.permiso = "no";
+    expect(await simularCambio(actor, "prof_1", quitarLaTarde, AHORA)).toMatchObject({ estado: "rechazado", codigo: "sin_permiso" });
+    h.permiso = "directo";
+    expect(
+      await simularCambio(actor, "prof_1", horario(franja("mon", "12:00", "08:00")), AHORA)
+    ).toMatchObject({ estado: "rechazado", codigo: "franjas_invalidas" });
+    expect(await simularCambio(actor, "prof_1", ausenciaDe("17:00", "14:00"), AHORA)).toMatchObject({ codigo: "rango_invalido" });
+  });
+});
+
+describe("solicitudPendienteDe", () => {
+  const filaSolicitud = {
+    id: "sol_1", tipo: "horario", estado: "pendiente", propuesta: quitarLaTarde,
+    createdAt: new Date("2026-12-20T15:00:00Z"), profesionalNombre: "Dra. Ruiz", autorNombre: "Sara",
+  };
+
+  it("sin solicitud abierta → null", async () => {
+    escenario();
+    expect(await solicitudPendienteDe("org_1", "prof_1")).toBeNull();
+  });
+
+  it("devuelve la solicitud con su resumen, las citas que siguen afectadas y los permisos en false", async () => {
+    escenario({ citas: [citaLunes15] });
+    falsa.con(schema.solicitudCambio, [filaSolicitud]);
+    const dto = await solicitudPendienteDe("org_1", "prof_1", AHORA);
+    expect(dto).toMatchObject({
+      id: "sol_1", profesional: { id: "prof_1", nombre: "Dra. Ruiz" }, tipo: "horario", estado: "pendiente",
+      propuesta: quitarLaTarde, resumen: "Deja el lunes de 14:00 a 18:00 en Poblado.", autorNombre: "Sara",
+      createdAt: "2026-12-20T15:00:00.000Z", puedoAprobar: false, puedoRetirar: false,
+    });
+    expect(dto?.afectadas.map((a) => a.bookingId)).toEqual(["bk_1"]);
+  });
+
+  it("cuando las citas ya se resolvieron, afectadas va vacía", async () => {
+    escenario({ citas: [] });
+    falsa.con(schema.solicitudCambio, [filaSolicitud]);
+    expect((await solicitudPendienteDe("org_1", "prof_1", AHORA))?.afectadas).toEqual([]);
   });
 });

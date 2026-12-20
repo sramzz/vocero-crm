@@ -101,7 +101,33 @@ export type PendienteDto = {
   createdAt: string;
 };
 
-// `SolicitudDto` (contrato § 2.7) también vive en este archivo: lo añade la T21b.
+/** Una cita que un cambio de horario deja sin horario. */
+export type AfectadaDto = {
+  bookingId: string;
+  /** «lun 21 dic, 15:00» en la zona del negocio. */
+  label: string;
+  startUtc: string;
+  contactoNombre: string;
+  servicioNombre: string | null;
+  sedeId: string | null;
+};
+
+/** Una solicitud de cambio de horario o de ausencia (contrato § 2.7). */
+export type SolicitudDto = {
+  id: string;
+  profesional: { id: string; nombre: string };
+  tipo: "horario" | "ausencia";
+  estado: "pendiente" | "aprobada" | "rechazada" | "retirada";
+  propuesta: PropuestaCambio;
+  /** Una frase: «Deja el lunes de 14:00 a 18:00 en Poblado.» */
+  resumen: string;
+  autorNombre: string | null;
+  createdAt: string;
+  /** Las que SIGUEN afectadas ahora mismo (se recalcula en cada lectura). */
+  afectadas: AfectadaDto[];
+  puedoAprobar: boolean;
+  puedoRetirar: boolean;
+};
 
 /** Normaliza una etiqueta de equipamiento para compararla. */
 export function claveEquipamiento(texto: string): string {
