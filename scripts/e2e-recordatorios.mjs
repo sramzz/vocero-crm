@@ -3150,6 +3150,117 @@ async function seccionBot() {
 }
 
 /**
+ * 072 (M1, M2): Meta no contesta. El wa-mock deja «colgado» el número (tarda 20 s,
+ * más que el límite de 15 s del CRM) y anota igual lo que le llega: «salió, pero la
+ * respuesta se perdió». El barrido deja `incierto` el recordatorio y no reclama el
+ * siguiente de esa organización; cancelar o mover desde Citas termina y lo dice.
+ */
+async function seccionMetaNoContesta() {
+  console.log("== 072: Meta no contesta ==");
+  const creadas = [];
+  let pagina = null;
+  const colgar = (ids) => api("/api/dev/wa-mock/revisar", { method: "POST", body: { colgadas: ids } });
+  const deUnDia = (filas) => filas.filter((f) => f.tipo === "recordatorio" && Number(f.minutos_antes) === 1440);
+  try {
+    await borrarEnviosAMano();
+    await borrarAjustesDeA();
+    await ponerHiloDeAnaEnCentro();
+    await guardarBajaDeAna(false);
+    ok("recordatorios encendidos", (await encenderRecordatorios()).status === 200);
+    ok("plantillas de aviso aprobadas y asignadas", (await configurarAvisos()).status === 200);
+    const libres = await huecosEnVentana();
+    const hA = libres[0];
+    const hB = libres.find((h) => Date.parse(h.startUtc) > Date.parse(hA.startUtc) &&
+      Date.parse(h.startUtc) - Date.parse(hA.startUtc) < 23 * HORA);
+    if (!hB) throw new Error("no hay dos huecos a menos de 23 h en la ventana");
+    const citaA = await agendarCita(creadas, hA);
+    const citaB = await agendarCita(creadas, hB);
+    // Vencen los dos recordatorios de 1 día, y nada más.
+    const ahora = unDiaAntes(hB);
+
+    // M2: un barrido con Meta colgado.
+    ok("Meta queda colgado para el número", (await colgar([PN])).status === 200);
+    const t0 = Date.now();
+    const primero = await barrerYMirar(ahora);
+    const msBarrido = Date.now() - t0;
+    const filasA = deUnDia(await filasDeEnvio(citaA));
+    const [colgada, libre] = filasA.length
+      ? [{ cita: citaA, hueco: hA }, { cita: citaB, hueco: hB }]
+      : [{ cita: citaB, hueco: hB }, { cita: citaA, hueco: hA }];
+    const filaColgada = deUnDia(await filasDeEnvio(colgada.cita));
+    ok("M2.1 el recordatorio sin respuesta queda incierto por meta_unavailable",
+      filaColgada.length === 1 && filaColgada[0].estado === "incierto" && filaColgada[0].motivo === "meta_unavailable",
+      JSON.stringify(filaColgada));
+    ok("M2.2 y en ese barrido no se reclama el otro",
+      primero.status === 200 && primero.resumen?.inciertos === 1 && primero.resumen?.enviados === 0 &&
+        deUnDia(await filasDeEnvio(libre.cita)).length === 0 && primero.nuevas.length === 1,
+      visto(primero));
+    ok("M2.3 el barrido termina en menos de 25 s", msBarrido < 25000, `${msBarrido} ms`);
+
+    // M2: Meta vuelve.
+    ok("Meta vuelve a contestar", (await colgar([])).status === 200);
+    const segundo = await barrerYMirar(ahora);
+    const filaLibre = deUnDia(await filasDeEnvio(libre.cita));
+    ok("M2.4 sale solo el pendiente, una vez, y el incierto no se reintenta",
+      segundo.status === 200 && segundo.resumen?.enviados === 1 && segundo.resumen?.inciertos === 0 &&
+        segundo.nuevas.length === 1 && filaLibre.length === 1 &&
+        segundo.nuevas[0]?.body?.biz_opaque_callback_data === filaLibre[0].id &&
+        deUnDia(await filasDeEnvio(colgada.cita))[0]?.estado === "incierto",
+      visto(segundo));
+    const enviando = await sql`SELECT id FROM envio_cita WHERE estado = 'enviando' AND booking_id IN ${sql(creadas)}`;
+    ok("M2.5 ninguna fila queda «enviando»", enviando.length === 0, JSON.stringify(enviando));
+
+    // M1: avisos desde Citas con Meta colgado (el propietario no necesita el hilo).
+    pagina = await ctx.newPage();
+    const antesM1 = (await plantillasDelOutbox()).length;
+    ok("Meta colgado otra vez", (await colgar([PN])).status === 200);
+    const [destino] = await huecos();
+    let panel = await abrirCita(pagina, libre.hueco);
+    const m = await pedirMover(pagina, panel, destino);
+    ok("al mover, la casilla de aviso viene marcada", m.puede && m.marcada);
+    const t1 = Date.now();
+    const movida = await confirmarCambio(pagina, m.dialogo, "Mover cita");
+    const msMover = Date.now() - t1;
+    ok("M1.3 mover con Meta colgado termina y lo dice",
+      movida.status === 200 && msMover < 25000 && movida.json?.aviso?.estado === "incierto" &&
+        (await detalle(libre.cita))?.scheduledAtUtc === destino.startUtc &&
+        (await loQueNoSalio(panel)) === "La cita quedó movida. No sabemos si le llegó el aviso: revisa la conversación.",
+      `${cambio(movida)} ${msMover} ms`);
+    panel = await abrirCita(pagina, colgada.hueco);
+    const d = await pedirCancelar(pagina, panel);
+    ok("al cancelar, la casilla de aviso viene marcada", d.puede && d.marcada);
+    const t2 = Date.now();
+    const cancelada = await confirmarCambio(pagina, d.dialogo, "Cancelar cita");
+    const msCancelar = Date.now() - t2;
+    ok("M1.1 cancelar con Meta colgado cierra el diálogo en menos de 25 s",
+      cancelada.status === 200 && msCancelar < 25000 && (await detalle(colgada.cita))?.status === "cancelada",
+      `${cambio(cancelada)} ${msCancelar} ms`);
+    ok("M1.2 el aviso queda incierto y el panel lo dice",
+      cancelada.json?.aviso?.estado === "incierto" &&
+        (await loQueNoSalio(panel)) === "La cita quedó cancelada. No sabemos si le llegó el aviso: revisa la conversación.",
+      await loQueNoSalio(panel));
+
+    // M1.4: cuando Meta vuelve, nada se repite.
+    ok("Meta contesta de nuevo", (await colgar([])).status === 200);
+    await sleep(3000);
+    const salidas = (await plantillasDelOutbox()).slice(antesM1);
+    const de = (nombre) => salidas.filter((x) => x.body?.template?.name === nombre).length;
+    const avisoCancelar = (await filasDeEnvio(colgada.cita)).filter((f) => f.tipo === "cancelacion");
+    const avisoMover = (await filasDeEnvio(libre.cita)).filter((f) => f.tipo === "reprogramacion");
+    ok("M1.4 cada aviso salió una sola vez y sigue incierto",
+      de(PLANTILLA_CANCELACION.name) === 1 && de(PLANTILLA_REPROGRAMACION.name) === 1 &&
+        avisoCancelar.length === 1 && avisoCancelar[0].estado === "incierto" &&
+        avisoMover.length === 1 && avisoMover[0].estado === "incierto",
+      JSON.stringify({ salidas: salidas.map((x) => x.body?.template?.name), avisoCancelar, avisoMover }));
+  } finally {
+    await colgar([]);
+    if (pagina) await pagina.close();
+    await borrarAjustesDeA();
+    await limpiarSeccion(creadas, null);
+  }
+}
+
+/**
  * Q03: el recorrido completo por la UI, de configurar a dar de baja, encadenado
  * sobre la misma paciente. Cada paso a fondo ya tiene su sección; esta además
  * barre a 1 semana, para lo que la cita queda a más de 8 días. Imprime los ids
@@ -3292,6 +3403,7 @@ async function main() {
   await seccionBot();
   await seccionCarreraCancelar();
   await seccionRecorrido();
+  await seccionMetaNoContesta();
 }
 
 try {
