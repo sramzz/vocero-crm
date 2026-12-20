@@ -2,7 +2,17 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEvents } from "@/components/use-events";
+import { useVocabulario } from "@/components/vocabulario";
 import { Switch } from "@/components/ui/switch";
+import type { RecursosCalendario } from "@/lib/agenda-profesionales";
+import {
+  filtrarPorProfesional,
+  filtroVigente,
+  opcionesDelFiltro,
+  FILTRO_TODOS,
+  type OpcionDeFiltro,
+} from "@/lib/filtro-citas-profesional";
+import { enFrase, type Vocabulario } from "@/lib/vocabulario";
 import {
   LIST_DEFAULT_DAYS,
   MAX_RANGE_DAYS,
@@ -34,6 +44,7 @@ import { BookingDrawer, type ActResult } from "./booking-drawer";
 import type { Booking } from "./booking-look";
 import { CalendarToolbar } from "./calendar-toolbar";
 import { MonthGrid } from "./month-grid";
+import { RecursosGrid } from "./recursos-grid";
 import { TimeGrid } from "./time-grid";
 
 /**
@@ -50,6 +61,8 @@ import { TimeGrid } from "./time-grid";
 const VIEW_KEY = "vocero:citas:vista";
 const CANCELLED_KEY = "vocero:citas:canceladas";
 const TESTS_KEY = "vocero:citas:pruebas";
+/** 075 — «Por doctor» o «Por consultorio» en la vista Día (solo con el modo por profesional). */
+const RECURSO_KEY = "vocero:citas:recurso";
 
 /** Una ráfaga de eventos SSE (una cita y su enlace) se paga con UNA consulta. */
 const SSE_COALESCE_MS = 250;
@@ -80,13 +93,17 @@ export function BookingsClient({
   initialListTo,
   timezone: initialTimezone,
   weeklyHours: initialWeeklyHours,
+  modoProfesional = false,
 }: {
   initialView: CalendarView | null;
   initialDate: string;
   initialListTo: string | null;
   timezone: string;
   weeklyHours: WeeklyHours;
+  /** 075 — el modo por profesional corre (la bandera y el interruptor): Citas abre en Día. */
+  modoProfesional?: boolean;
 }) {
+  const vocabulario = useVocabulario();
   // La vista se resuelve al montar (URL › última usada › tamaño de pantalla):
   // el servidor no sabe si esto es un celular.
   const [view, setView] = useState<CalendarView | null>(null);
@@ -104,17 +121,24 @@ export function BookingsClient({
   const [blockDraft, setBlockDraft] = useState<{ day: string; time: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [now, setNow] = useState<number | null>(null);
+  // 075 — solo existen con el modo encendido: la respuesta trae `recursos`.
+  const [recursos, setRecursos] = useState<RecursosCalendario | null>(null);
+  const [agrupar, setAgrupar] = useState<"profesional" | "sala">("profesional");
+  const [sedeFiltro, setSedeFiltro] = useState<string | null>(null);
+  const [profesionalFiltro, setProfesionalFiltro] = useState(FILTRO_TODOS);
   const seq = useRef(0);
 
   useEffect(() => {
     setShowCancelled(readPref(CANCELLED_KEY) === "1");
     setShowTests(readPref(TESTS_KEY) === "1");
+    setAgrupar(readPref(RECURSO_KEY) === "sala" ? "sala" : "profesional");
     const stored = readPref(VIEW_KEY);
+    // URL › la última usada › con el modo por profesional, Día › el tamaño de la pantalla.
     setView(
       initialView ??
         (isCalendarView(stored)
           ? stored
-          : window.matchMedia("(max-width: 767px)").matches
+          : modoProfesional || window.matchMedia("(max-width: 767px)").matches
             ? "dia"
             : "semana")
     );
@@ -122,7 +146,7 @@ export function BookingsClient({
     setNow(Date.now());
     const t = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(t);
-  }, [initialView]);
+  }, [initialView, modoProfesional]);
 
   const range = useMemo(
     () => (view ? visibleRange(view, anchor, listTo) : null),
@@ -144,6 +168,7 @@ export function BookingsClient({
           timezone: string;
           weeklyHours: WeeklyHours;
           truncated?: boolean;
+          recursos?: RecursosCalendario;
         } | null)
       : null;
     // Varias navegaciones seguidas: solo se pinta la respuesta del último rango.
@@ -156,6 +181,7 @@ export function BookingsClient({
     setLoadError(false);
     setTimezone(data.timezone);
     setWeeklyHours(data.weeklyHours);
+    setRecursos(data.recursos?.modoProfesional === true ? data.recursos : null);
     setLoaded({ key, bookings: data.bookings, truncated: Boolean(data.truncated) });
   }, []);
 
@@ -203,12 +229,22 @@ export function BookingsClient({
   const nowMinutes = now === null ? 0 : wallClock(new Date(now), timezone).minutes;
 
   const all = useMemo(() => loaded?.bookings ?? [], [loaded]);
+  // 075 — el filtro por profesional vale en Semana, Mes y Lista; en Día mandan las columnas.
+  const opcionesProfesional = useMemo(
+    () => (recursos ? opcionesDelFiltro(all, recursos, vocabulario) : []),
+    [all, recursos, vocabulario]
+  );
+  const filtroProfesional = filtroVigente(profesionalFiltro, opcionesProfesional);
+  const filtradas = useMemo(
+    () => (recursos && view !== "dia" ? filtrarPorProfesional(all, filtroProfesional) : all),
+    [all, recursos, view, filtroProfesional]
+  );
   const visible = useMemo(
-    () => calendarVisible(all, { showCancelled, showTests }),
-    [all, showCancelled, showTests]
+    () => calendarVisible(filtradas, { showCancelled, showTests }),
+    [filtradas, showCancelled, showTests]
   );
   const counts = useMemo(() => {
-    const inRange = all.filter((b) => {
+    const inRange = filtradas.filter((b) => {
       const day = dayIsoInTz(new Date(b.scheduledAtUtc), timezone);
       return range !== null && day >= range.from && day <= range.to;
     });
@@ -220,7 +256,7 @@ export function BookingsClient({
       tests: inRange.filter((b) => b.isTest).length,
       google: inRange.some((b) => b.connector === "google"),
     };
-  }, [all, timezone, range, showTests]);
+  }, [filtradas, timezone, range, showTests]);
 
   const selected = selectedId
     ? (all.find((b) => b.id === selectedId) ?? (snapshot?.id === selectedId ? snapshot : null))
@@ -390,8 +426,49 @@ export function BookingsClient({
             </div>
           )}
 
+          {recursos && (
+            <ControlesDeRecursos
+              vista={view}
+              recursos={recursos}
+              vocabulario={vocabulario}
+              agrupar={agrupar}
+              onAgrupar={(next) => {
+                setAgrupar(next);
+                writePref(RECURSO_KEY, next);
+              }}
+              sedeId={sedeFiltro}
+              onSede={setSedeFiltro}
+              opciones={opcionesProfesional}
+              filtro={filtroProfesional}
+              onFiltro={setProfesionalFiltro}
+            />
+          )}
+
           <div className="flex min-h-0 flex-1 flex-col px-2 pb-2 sm:px-4 sm:pb-4">
-            {view === "dia" || view === "semana" ? (
+            {view === "dia" && !recursos && modoProfesional && !loaded ? (
+              // Con el modo encendido la primera pintura es la de columnas: no se
+              // enseña una rejilla de «Día» de hoy que un instante después cambia.
+              <div className="min-h-0 flex-1 rounded-lg border bg-card" aria-busy />
+            ) : view === "dia" && recursos ? (
+              <RecursosGrid
+                dia={days[0] ?? anchor}
+                timezone={timezone}
+                weeklyHours={weeklyHours}
+                citas={visible}
+                recursos={recursos}
+                modo={agrupar}
+                sedeId={sedeVigente(sedeFiltro, recursos)}
+                onAbrir={(id) => {
+                  const cita = visible.find((b) => b.id === id);
+                  if (cita) select(cita);
+                }}
+                today={today}
+                nowMinutes={nowMinutes}
+                tzLabel={tzOffsetLabel(timezone, new Date(now ?? Date.now()))}
+                selectedId={selectedId}
+                ready={ready}
+              />
+            ) : view === "dia" || view === "semana" ? (
               <TimeGrid
                 days={days}
                 bookings={visible}
@@ -542,5 +619,108 @@ function Legend() {
         </span>
       ))}
     </span>
+  );
+}
+
+/** Las sedes que aparecen en las salas que el actor puede ver (en el orden en que llegan). */
+function sedesDe(recursos: RecursosCalendario): { id: string; nombre: string }[] {
+  const vistas = new Map<string, string>();
+  for (const sala of recursos.salas) if (!vistas.has(sala.sedeId)) vistas.set(sala.sedeId, sala.sedeNombre);
+  return [...vistas].map(([id, nombre]) => ({ id, nombre }));
+}
+
+/** La sede elegida solo vale si sigue entre las que se ven (y si hay más de una). */
+function sedeVigente(sedeId: string | null, recursos: RecursosCalendario): string | null {
+  const sedes = sedesDe(recursos);
+  return sedes.length > 1 && sedeId !== null && sedes.some((s) => s.id === sedeId) ? sedeId : null;
+}
+
+const SELECT_CLASS =
+  "h-8 rounded-md border border-input bg-background px-2 text-sm focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft";
+
+/**
+ * 075 — Con el modo por profesional: en Día, «Por doctor / Por consultorio» y,
+ * con más de una sede, el selector «Sede»; en Semana, Mes y Lista, el filtro
+ * por profesional. Todo se resuelve en el cliente, sobre lo ya cargado.
+ */
+function ControlesDeRecursos({
+  vista,
+  recursos,
+  vocabulario,
+  agrupar,
+  onAgrupar,
+  sedeId,
+  onSede,
+  opciones,
+  filtro,
+  onFiltro,
+}: {
+  vista: CalendarView;
+  recursos: RecursosCalendario;
+  vocabulario: Vocabulario;
+  agrupar: "profesional" | "sala";
+  onAgrupar: (next: "profesional" | "sala") => void;
+  sedeId: string | null;
+  onSede: (next: string | null) => void;
+  opciones: OpcionDeFiltro[];
+  filtro: string;
+  onFiltro: (next: string) => void;
+}) {
+  const sedes = sedesDe(recursos);
+  const grupos = [
+    { value: "profesional" as const, label: `Por ${enFrase(vocabulario.profesional.uno)}` },
+    { value: "sala" as const, label: `Por ${enFrase(vocabulario.sala.uno)}` },
+  ];
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-2 sm:px-6">
+      {vista === "dia" ? (
+        <>
+          <div role="group" aria-label="Agrupar columnas" className="inline-flex rounded-full border bg-secondary p-0.5">
+            {grupos.map((g) => (
+              <button
+                key={g.value}
+                type="button"
+                aria-pressed={agrupar === g.value}
+                onClick={() => onAgrupar(g.value)}
+                className={cn(
+                  "h-7 rounded-full px-3 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
+                  agrupar === g.value ? "bg-background text-foreground shadow-sm" : "text-text-3 hover:text-foreground"
+                )}
+              >
+                {g.label}
+              </button>
+            ))}
+          </div>
+          {sedes.length > 1 && (
+            <label className="flex items-center gap-2 text-sm text-text-2">
+              Sede
+              <select
+                value={sedeVigente(sedeId, recursos) ?? ""}
+                onChange={(e) => onSede(e.target.value || null)}
+                className={SELECT_CLASS}
+              >
+                <option value="">Todas</option>
+                {sedes.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.nombre}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </>
+      ) : (
+        <label className="flex items-center gap-2 text-sm text-text-2">
+          {vocabulario.profesional.uno}
+          <select value={filtro} onChange={(e) => onFiltro(e.target.value)} className={SELECT_CLASS}>
+            {opciones.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </div>
   );
 }

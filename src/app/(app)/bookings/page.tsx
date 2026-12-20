@@ -4,6 +4,7 @@ import { getSessionOrNull } from "@/lib/auth/session";
 import { clampListTo, isCalendarView, isIsoDate } from "@/lib/time/calendar";
 import { todayInTz } from "@/lib/time/slots";
 import { agendaEnabled } from "@/server/agenda/flag";
+import { modoProfesional } from "@/server/agenda/profesionales/modo";
 import { getSettings } from "@/server/agenda/settings";
 
 export const dynamic = "force-dynamic";
@@ -50,6 +51,7 @@ export default async function BookingsPage({
       }
       timezone={settings.timezone}
       weeklyHours={settings.weeklyHours}
+      modoProfesional={await modoProfesional(session.organizationId, settings)}
     />
   );
 }
