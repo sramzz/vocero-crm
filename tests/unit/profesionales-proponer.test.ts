@@ -15,7 +15,35 @@ const h = vi.hoisted(() => ({
   /** Lo que `puedeEditarHorario` responde: la decisión no es lo que se prueba aquí. */
   permiso: "directo" as "directo" | "propio" | "no",
   permisoPidio: [] as { profesionalId: string; sedeIds: string[] }[],
+  /** Para las rutas: bandera, sesión y rol de quien llama. */
+  on: true,
+  sesion: true,
+  rol: "supervisor",
+  cancelados: [] as { organizationId: string; bookingId: string }[],
 }));
+
+vi.mock("@/server/agenda/flag", () => ({
+  agendaEnabled: () => true,
+  agendaDisabledResponse: () => new Response(null, { status: 404 }),
+}));
+vi.mock("@/server/agenda/profesionales/flag", () => ({
+  profesionalesEnabled: () => h.on,
+  profesionalesDisabledResponse: () => new Response(null, { status: 404 }),
+}));
+vi.mock("@/lib/auth/session", async () => {
+  class UnauthorizedError extends Error {}
+  const { politicaDelRol } = await import("@/lib/auth/capacidades");
+  return {
+    UnauthorizedError,
+    requireSession: async () => {
+      if (!h.sesion) throw new UnauthorizedError("No autenticado");
+      return {
+        userId: "u_sup", memberId: "mem_sup", organizationId: "org_1",
+        role: h.rol, politica: politicaDelRol(h.rol),
+      };
+    },
+  };
+});
 
 vi.mock("@/lib/db", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/db")>();
@@ -31,13 +59,23 @@ vi.mock("@/server/events/bus", async (importOriginal) => ({
 
 vi.mock("@/server/agenda/settings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/agenda/settings")>()),
-  getSettings: async () => ({ timezone: "America/Bogota" }),
+  getSettings: async () => ({
+    timezone: "America/Bogota",
+    weeklyHours: { mon: [{ start: "08:00", end: "18:00" }], sat: [{ start: "08:00", end: "13:00" }] },
+  }),
 }));
 vi.mock("@/server/agenda/profesionales/acceso", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/agenda/profesionales/acceso")>()),
   puedeEditarHorario: async (_actor: unknown, profesionalId: string, sedeIds: string[]) => {
     h.permisoPidio.push({ profesionalId, sedeIds: [...sedeIds].sort() });
     return h.permiso;
+  },
+}));
+
+vi.mock("@/server/agenda/service", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/agenda/service")>()),
+  cancelBooking: async (input: { organizationId: string; bookingId: string }) => {
+    h.cancelados.push(input);
   },
 }));
 
@@ -50,6 +88,10 @@ beforeEach(() => {
   h.publicados = [];
   h.permiso = "directo";
   h.permisoPidio = [];
+  h.on = true;
+  h.sesion = true;
+  h.rol = "supervisor";
+  h.cancelados = [];
 });
 
 const franja = (
@@ -571,5 +613,241 @@ describe("solicitudPendienteDe", () => {
     escenario({ citas: [] });
     falsa.con(schema.solicitudCambio, [filaSolicitud]);
     expect((await solicitudPendienteDe("org_1", "prof_1", AHORA))?.afectadas).toEqual([]);
+  });
+});
+
+// ── T21c · rutas del horario de un profesional ───────────────────────────────
+
+import { GET as leerHorario, PUT as guardarHorario } from "@/app/api/agenda/profesionales/[id]/franjas/route";
+
+const ctx = { params: Promise.resolve({ id: "prof_1" }) };
+const putFranjas = (cuerpo: unknown, simular = false) =>
+  guardarHorario(
+    new Request(`http://localhost/api/agenda/profesionales/prof_1/franjas${simular ? "?simular=1" : ""}`, {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(cuerpo),
+    }),
+    ctx
+  );
+const getFranjas = () => leerHorario(new Request("http://localhost/api/agenda/profesionales/prof_1/franjas"), ctx);
+const codigoDe = async (r: Response) => ((await r.json()) as { error: { code: string; message: string } }).error;
+
+/** Lo que dejan por escrito las rutas de franjas: sedes y servicios activos que existen. */
+function referencias(opciones: { sedes?: string[]; servicios?: string[] } = {}) {
+  falsa.con(schema.sede, (opciones.sedes ?? ["sede_p", "sede_l"]).map((id) => ({ id, nombre: id })));
+  falsa.con(schema.servicio, (opciones.servicios ?? ["svc_a", "svc_endo"]).map((id) => ({ id })));
+}
+
+describe("GET /api/agenda/profesionales/{id}/franjas", () => {
+  it("sin sesión 401; con la bandera apagada 404", async () => {
+    h.sesion = false;
+    expect((await getFranjas()).status).toBe(401);
+    h.sesion = true;
+    h.on = false;
+    expect((await getFranjas()).status).toBe(404);
+  });
+
+  it("devuelve horario, ausencias futuras, solicitud, lo que cae fuera del negocio, zona y permiso", async () => {
+    escenario();
+    falsa.con(schema.franjaProfesional, [
+      ...vigentesRuiz,
+      { id: "fr_s", dia: "sat", inicio: "07:00", fin: "09:00", sedeId: "sede_p", servicioIds: null },
+    ]);
+    const ahora = Date.now();
+    falsa.con(schema.booking, [
+      // Una ausencia que sigue en curso y otra que ya pasó entera: solo sale la primera.
+      { id: "bk_aus1", scheduledAt: new Date(ahora + 3_600_000), durationMinutes: 120, notes: "Congreso" },
+      { id: "bk_vieja", scheduledAt: new Date(ahora - 7_200_000), durationMinutes: 60, notes: null },
+    ]);
+    const r = await getFranjas();
+    expect(r.status).toBe(200);
+    const cuerpo = await r.json();
+    expect(cuerpo.profesional).toMatchObject({ id: "prof_1", nombre: "Dra. Ruiz" });
+    expect(cuerpo.franjas.map((f: FranjaDto) => `${f.dia} ${f.inicio}-${f.fin}`)).toEqual([
+      "mon 08:00-12:00", "mon 14:00-18:00", "sat 07:00-09:00",
+    ]);
+    expect(cuerpo.ausencias).toEqual([{
+      id: "bk_aus1", desdeUtc: new Date(ahora + 3_600_000).toISOString(),
+      hastaUtc: new Date(ahora + 3_600_000 + 7_200_000).toISOString(), motivo: "Congreso",
+    }]);
+    expect(cuerpo.solicitud).toBeNull();
+    expect(cuerpo.fueraDelHorarioDelNegocio).toEqual([{ dia: "sat", inicio: "07:00", fin: "08:00" }]);
+    expect(cuerpo.timezone).toBe("America/Bogota");
+    expect(cuerpo.puedo).toBe("directo");
+  });
+
+  it("el propio profesional lee su horario con puedo «propio»", async () => {
+    escenario();
+    h.permiso = "propio";
+    expect((await (await getFranjas()).json()).puedo).toBe("propio");
+  });
+
+  it("sin permiso sobre ese horario → 403 forbidden", async () => {
+    escenario();
+    h.permiso = "no";
+    const r = await getFranjas();
+    expect(r.status).toBe(403);
+    expect((await codigoDe(r)).code).toBe("forbidden");
+  });
+
+  it("un profesional que no existe → 404 not_found", async () => {
+    escenario();
+    falsa.con(schema.profesional, []);
+    const r = await getFranjas();
+    expect(r.status).toBe(404);
+    expect((await codigoDe(r)).code).toBe("not_found");
+  });
+
+  it("con una solicitud abierta la devuelve", async () => {
+    escenario({ citas: [citaLunes15] });
+    falsa.con(schema.solicitudCambio, [{
+      id: "sol_1", tipo: "horario", estado: "pendiente", propuesta: quitarLaTarde,
+      createdAt: new Date("2026-12-20T15:00:00Z"), profesionalNombre: "Dra. Ruiz", autorNombre: "Sara",
+    }]);
+    const cuerpo = await (await getFranjas()).json();
+    expect(cuerpo.solicitud).toMatchObject({ id: "sol_1", estado: "pendiente", puedoAprobar: false });
+  });
+});
+
+describe("PUT /api/agenda/profesionales/{id}/franjas", () => {
+  it("sin sesión 401; con la bandera apagada 404", async () => {
+    h.sesion = false;
+    expect((await putFranjas({ franjas: [] })).status).toBe(401);
+    h.sesion = true;
+    h.on = false;
+    expect((await putFranjas({ franjas: [] })).status).toBe(404);
+  });
+
+  it("un horario sin citas afectadas se aplica: 200 aplicado", async () => {
+    escenario();
+    referencias();
+    const r = await putFranjas({ franjas: [franja("mon", "08:00", "12:00")] });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ estado: "aplicado" });
+    expect(falsa.de(schema.franjaProfesional).map((e) => e.op)).toEqual(["delete", "insert"]);
+  });
+
+  it("D4 el 200 trae lo que queda fuera del horario del negocio", async () => {
+    escenario();
+    referencias();
+    const r = await putFranjas({ franjas: [franja("sat", "07:00", "12:00")] });
+    expect(await r.json()).toEqual({
+      estado: "aplicado", fueraDelHorarioDelNegocio: [{ dia: "sat", inicio: "07:00", fin: "08:00" }],
+    });
+  });
+
+  it("un horario que deja citas fuera → 202 pendiente con su solicitud, sin tocar las franjas", async () => {
+    escenario({ citas: [citaLunes15] });
+    referencias();
+    const r = await putFranjas({ franjas: [franja("mon", "08:00", "12:00")] });
+    expect(r.status).toBe(202);
+    const cuerpo = await r.json();
+    expect(cuerpo).toMatchObject({ estado: "pendiente", afectadas: 1 });
+    expect(cuerpo.solicitudId).toMatch(/^sol_/);
+    expect(falsa.de(schema.franjaProfesional)).toEqual([]);
+  });
+
+  it("?simular=1 devuelve las citas afectadas y no escribe nada", async () => {
+    escenario({ citas: [citaLunes15] });
+    referencias();
+    const r = await putFranjas({ franjas: [franja("mon", "08:00", "12:00")] }, true);
+    expect(r.status).toBe(200);
+    const cuerpo = await r.json();
+    expect(cuerpo.afectadas).toHaveLength(1);
+    expect(cuerpo.afectadas[0]).toMatchObject({ bookingId: "bk_1", contactoNombre: "Ana", servicioNombre: "Valoración" });
+    expect(falsa.escrituras).toEqual([]);
+    expect(h.publicados).toEqual([]);
+  });
+
+  it("?simular=1 también valida: franjas cruzadas → 422 franjas_invalidas, sin escribir", async () => {
+    escenario();
+    referencias();
+    const r = await putFranjas({ franjas: [franja("mon", "08:00", "12:00"), franja("mon", "11:00", "13:00")] }, true);
+    expect(r.status).toBe(422);
+    expect((await codigoDe(r)).code).toBe("franjas_invalidas");
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("D1 franjas que se cruzan → 422 franjas_invalidas y el mensaje dice cuál", async () => {
+    escenario();
+    referencias();
+    const r = await putFranjas({ franjas: [franja("mon", "08:00", "12:00"), franja("mon", "11:00", "13:00")] });
+    expect(r.status).toBe(422);
+    expect(await codigoDe(r)).toEqual({ code: "franjas_invalidas", message: "Dos franjas del lunes se cruzan." });
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("D1 una franja que acaba antes de empezar → 422 franjas_invalidas", async () => {
+    escenario();
+    referencias();
+    const r = await putFranjas({ franjas: [franja("mon", "12:00", "08:00")] });
+    expect(r.status).toBe(422);
+    expect((await codigoDe(r)).code).toBe("franjas_invalidas");
+  });
+
+  it("una sede inactiva o que no existe → 422 franjas_invalidas, sin escribir", async () => {
+    escenario();
+    referencias({ sedes: ["sede_l"] }); // sede_p está retirada: la consulta de activas no la trae
+    const r = await putFranjas({ franjas: [franja("mon", "08:00", "12:00", "sede_p")] });
+    expect(r.status).toBe(422);
+    const error = await codigoDe(r);
+    expect(error.code).toBe("franjas_invalidas");
+    expect(error.message).toMatch(/sede/i);
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("un servicio inactivo o ajeno en servicioIds → 422 franjas_invalidas", async () => {
+    escenario();
+    referencias({ servicios: ["svc_a"] });
+    const r = await putFranjas({ franjas: [franja("thu", "08:00", "12:00", "sede_p", ["svc_a", "svc_endo"])] });
+    expect(r.status).toBe(422);
+    expect((await codigoDe(r)).code).toBe("franjas_invalidas");
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("D2 un servicio activo en servicioIds se guarda", async () => {
+    escenario();
+    referencias();
+    const r = await putFranjas({ franjas: [franja("thu", "08:00", "12:00", "sede_p", ["svc_endo"])] });
+    expect(r.status).toBe(200);
+    const valores = falsa.de(schema.franjaProfesional, "insert")[0]!.valores as { servicioIds: string[] }[];
+    expect(valores[0]!.servicioIds).toEqual(["svc_endo"]);
+  });
+
+  it("una solicitud ya abierta → 409 ya_hay_solicitud", async () => {
+    escenario({ citas: [citaLunes15], solicitudAbierta: true });
+    referencias();
+    const r = await putFranjas({ franjas: [franja("mon", "08:00", "12:00")] });
+    expect(r.status).toBe(409);
+    expect((await codigoDe(r)).code).toBe("ya_hay_solicitud");
+  });
+
+  it("D1 sin permiso sobre ese horario → 403 forbidden, antes de mirar sedes y servicios", async () => {
+    escenario();
+    referencias({ sedes: [] });
+    h.permiso = "no";
+    const r = await putFranjas({ franjas: [franja("mon", "08:00", "12:00")] });
+    expect(r.status).toBe(403);
+    expect((await codigoDe(r)).code).toBe("forbidden");
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("un profesional que no existe → 404", async () => {
+    escenario();
+    falsa.con(schema.profesional, []);
+    expect((await putFranjas({ franjas: [] })).status).toBe(404);
+  });
+
+  it("un cuerpo que no es el esperado → 422 invalid_body", async () => {
+    escenario();
+    expect((await codigoDe(await putFranjas({ franjas: "lunes" }))).code).toBe("invalid_body");
+    expect((await codigoDe(await putFranjas({ franjas: [{ dia: "lunes", inicio: "08:00", fin: "12:00", sedeId: "sede_p", servicioIds: null }] }))).code).toBe("invalid_body");
+  });
+
+  it("un horario vacío (deja de atender) es válido", async () => {
+    escenario();
+    referencias();
+    const r = await putFranjas({ franjas: [] });
+    expect(r.status).toBe(200);
+    expect(falsa.de(schema.franjaProfesional).map((e) => e.op)).toEqual(["delete"]);
   });
 });
