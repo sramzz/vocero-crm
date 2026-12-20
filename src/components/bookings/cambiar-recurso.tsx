@@ -103,7 +103,7 @@ export function CambiarRecurso({
         role="dialog"
         aria-modal="true"
         aria-labelledby="cambiar-recurso-titulo"
-        data-detalle={`cambiar-${que}`}
+        data-detalle={`dialogo-cambiar-${que}`}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-sm space-y-4 rounded-lg border bg-popover p-5 shadow-pop"
       >
