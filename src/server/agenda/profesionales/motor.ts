@@ -14,7 +14,7 @@
  * - Las horas redondas se cuentan desde la medianoche local, no desde el
  *   inicio del tramo.
  */
-import type { MotivoOferta, ReglaProfesional } from "@/lib/agenda-profesionales";
+import { claveEquipamiento, type MotivoOferta, type ReglaProfesional } from "@/lib/agenda-profesionales";
 import { weekdayKeyOf, zonedWallClockToUtc, type WeekdayKey } from "@/lib/time/slots";
 import type { WeeklyHours } from "@/server/agenda/settings";
 
@@ -148,4 +148,73 @@ export function estaLibre(intervalos: IntervaloUtc[], desdeMs: number, hastaMs: 
     if (Date.parse(intervalo.startUtc) < hastaMs && Date.parse(intervalo.endUtc) > desdeMs) return false;
   }
   return true;
+}
+
+/** Comparación de texto estable: no depende de la configuración regional. */
+function compararTexto(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * La sala que se asigna: de esa sede, con el equipamiento exigido, libre
+ * durante la cita MÁS su limpieza. Gana la de menor `orden`; empate, menor id.
+ *
+ * `ocupadoSala` ya trae la limpieza de las citas anteriores sumada a su fin;
+ * aquí se suma la limpieza de ESTA cita (la de la propia sala) a la ventana
+ * pedida, para que una cita nueva no deje a la sala sin tiempo de limpieza
+ * antes de la siguiente.
+ */
+export function elegirSala(input: {
+  salas: SalaMotor[]; sedeId: string; equipamientoRequerido: string | null;
+  ocupadoSala: Record<string, IntervaloUtc[]>;
+  inicioMs: number; duracionMinutos: number;
+}): SalaMotor | null {
+  const { salas, sedeId, equipamientoRequerido, ocupadoSala, inicioMs, duracionMinutos } = input;
+  const exigido = equipamientoRequerido === null ? null : claveEquipamiento(equipamientoRequerido);
+  const ordenadas = salas
+    .filter((s) => s.sedeId === sedeId)
+    .filter((s) => exigido === null || s.equipamiento.some((e) => claveEquipamiento(e) === exigido))
+    .sort((a, b) => a.orden - b.orden || compararTexto(a.id, b.id));
+  for (const sala of ordenadas) {
+    const finMs = inicioMs + (duracionMinutos + sala.limpiezaMinutos) * MS_POR_MINUTO;
+    if (estaLibre(ocupadoSala[sala.id] ?? [], inicioMs, finMs)) return sala;
+  }
+  return null;
+}
+
+/**
+ * A quién se ofrece una hora cuando varios pueden (regla M2), en este orden:
+ * 1. el preferido, si está entre los candidatos, con su motivo;
+ * 2. si el negocio tiene un solo apto, `"unico"`;
+ * 3. regla `"menos_citas"`: menos citas ese día; empate, menor orden, luego id;
+ * 4. regla `"orden"`: menor orden; empate, menor id.
+ * No depende del orden en que lleguen los candidatos. Sin candidatos lanza:
+ * quien llama solo pregunta por horas que alguien puede atender.
+ */
+export function elegirProfesional(input: {
+  candidatos: ProfesionalMotor[];   // los que pueden a esa hora, ya con sala
+  totalAptos: number;               // cuántos hacen ese servicio en el negocio
+  regla: ReglaProfesional;
+  citasDelDia: Record<string, number>;   // profesionalId → citas ese día
+  preferidoId: string | null;
+  motivoPreferido: "pedido" | "habitual" | null;
+}): { profesional: ProfesionalMotor; motivo: MotivoOferta } {
+  const { candidatos, totalAptos, regla, citasDelDia, preferidoId, motivoPreferido } = input;
+  if (candidatos.length === 0) throw new Error("elegirProfesional: no hay candidatos");
+
+  const porOrden = [...candidatos].sort((a, b) => a.orden - b.orden || compararTexto(a.id, b.id));
+
+  if (preferidoId !== null && motivoPreferido !== null) {
+    const preferido = porOrden.find((p) => p.id === preferidoId);
+    if (preferido) return { profesional: preferido, motivo: motivoPreferido };
+  }
+  if (totalAptos === 1) return { profesional: porOrden[0]!, motivo: "unico" };
+
+  if (regla === "menos_citas") {
+    const citas = (p: ProfesionalMotor) => citasDelDia[p.id] ?? 0;
+    // `porOrden` ya desempata por orden e id: el sort es estable.
+    const elegido = [...porOrden].sort((a, b) => citas(a) - citas(b))[0]!;
+    return { profesional: elegido, motivo: "menos_citas" };
+  }
+  return { profesional: porOrden[0]!, motivo: "orden" };
 }
