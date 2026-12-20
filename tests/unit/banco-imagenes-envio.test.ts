@@ -80,6 +80,8 @@ vi.mock("@/server/lab/sandbox", () => ({ guardarRespuestaDePrueba: h2.prueba }))
 vi.mock("@/server/imagenes/banco", () => ({ leerImagen: h2.leer }));
 
 import { enviarImagenesPorElCerebro } from "@/server/imagenes/envio";
+import { EscrituraHiloError } from "@/server/inbox/escritura-hilo";
+import { MENSAJE_TIEMPO_AGOTADO, SendError } from "@/server/inbox/send";
 
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
@@ -120,7 +122,10 @@ const llamar = (cantidad = 1) =>
 const enviosAnotados = () =>
   h.escrituras.filter((e) => e.op === "insert" && e.tabla === schema.imagenEnvio);
 
+let errores: ReturnType<typeof vi.spyOn>;
+
 beforeEach(() => {
+  errores = vi.spyOn(console, "error").mockImplementation(() => undefined);
   h.lecturas = [];
   h.escrituras = [];
   h.devueltas = [];
@@ -292,5 +297,113 @@ describe("076 envío del cerebro: el envío", () => {
     expect(anotados).toHaveLength(1);
     expect(anotados[0]?.valores).toMatchObject({ imagenId: "img_1", messageId: "msg_prueba_1" });
     expect(res).toMatchObject({ ok: true, enviadas: [{ imagenId: "img_1", messageId: "msg_prueba_1" }] });
+  });
+});
+
+describe("076 envío del cerebro: cuando algo falla", () => {
+  const PAUSA = () => new EscrituraHiloError(409, "ai_paused", "La IA está pausada en esta conversación");
+  const TIEMPO_AGOTADO = () =>
+    Object.assign(new SendError("meta_unavailable", MENSAJE_TIEMPO_AGOTADO), { messageId: "msg_fallido" });
+
+  it("076 envío: falta el archivo de la única elegida → 200 con fallidas 1", async () => {
+    preparar();
+    h2.leer.mockResolvedValueOnce(null);
+    expect(await llamar(1)).toEqual({ ok: true, enviadas: [], fallidas: 1, restantes: 3, motivo: null });
+    expect(errores).toHaveBeenCalledWith("[076] falta el archivo", "img_1");
+    expect(h2.send).not.toHaveBeenCalled();
+    expect(enviosAnotados()).toHaveLength(0);
+  });
+
+  it("076 envío: falta el archivo de la primera, la segunda sale", async () => {
+    preparar();
+    h2.leer.mockResolvedValueOnce(null);
+    const res = await llamar(2);
+    expect(res).toMatchObject({ ok: true, fallidas: 1 });
+    if (res.ok) expect(res.enviadas.map((e) => e.imagenId)).toEqual(["img_2"]);
+  });
+
+  it.each([
+    ["window_closed", "La ventana de 24 h está cerrada", 409],
+    ["message_limit", "El canal no admite más mensajes", 409],
+    ["sandbox_violation", "Conversación de prueba", 409],
+    ["meta_error", "Meta rechazó el mensaje", 502],
+    ["not_connected", "WhatsApp no está conectado", 502],
+    ["reconnect_required", "Reconecta WhatsApp", 502],
+    ["meta_unavailable", "Meta no está disponible ahora", 502],
+  ] as const)("076 envío: SendError en la primera → el error, con su status (%s)", async (code, message, status) => {
+    preparar();
+    h2.send.mockRejectedValueOnce(new SendError(code, message));
+    expect(await llamar(2)).toEqual({ ok: false, status, code, message });
+    expect(enviosAnotados()).toHaveLength(0);
+  });
+
+  it("076 envío: Meta no contesta al subir la primera → 502 upload_failed", async () => {
+    preparar();
+    h2.send.mockRejectedValueOnce(new SendError("upload_failed", "No se pudo subir el adjunto a WhatsApp"));
+    expect(await llamar(2)).toEqual({
+      ok: false,
+      status: 502,
+      code: "upload_failed",
+      message: "No se pudo subir el adjunto a WhatsApp",
+    });
+    expect(h2.send).toHaveBeenCalledTimes(1);
+    expect(enviosAnotados()).toHaveLength(0);
+  });
+
+  it("076 envío: Meta no contesta al enviar la primera → 502 meta_unavailable y queda anotada", async () => {
+    preparar();
+    h2.send.mockRejectedValueOnce(TIEMPO_AGOTADO());
+    expect(await llamar(2)).toEqual({
+      ok: false,
+      status: 502,
+      code: "meta_unavailable",
+      message: MENSAJE_TIEMPO_AGOTADO,
+    });
+    const anotados = enviosAnotados();
+    expect(anotados).toHaveLength(1);
+    expect(anotados[0]?.valores).toMatchObject({ imagenId: "img_1", messageId: "msg_fallido" });
+    expect(h2.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("076 envío: SendError en la segunda → 200 con la primera y fallidas 1", async () => {
+    preparar();
+    h2.send.mockResolvedValueOnce({ messageId: "msg_1" }).mockRejectedValueOnce(TIEMPO_AGOTADO());
+    expect(await llamar(3)).toEqual({
+      ok: true,
+      enviadas: [{ imagenId: "img_1", messageId: "msg_1", pie: "Caso 1" }],
+      fallidas: 1,
+      restantes: 1,
+      motivo: null,
+    });
+    const anotados = enviosAnotados();
+    expect(anotados).toHaveLength(2);
+    expect(anotados[0]?.valores).toMatchObject({ imagenId: "img_1", messageId: "msg_1" });
+    expect(anotados[1]?.valores).toMatchObject({ imagenId: "img_2", messageId: "msg_fallido" });
+    expect(h2.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("076 envío: otro error en la primera se relanza", async () => {
+    preparar();
+    const pausa = PAUSA();
+    h2.hilo.mockRejectedValueOnce(pausa);
+    await expect(llamar(2)).rejects.toBe(pausa);
+    expect(enviosAnotados()).toHaveLength(0);
+  });
+
+  it("076 envío: una persona toma el chat tras la primera → 200 con la primera", async () => {
+    preparar();
+    h2.hilo
+      .mockImplementationOnce(async (_c: unknown, fn: () => Promise<unknown>) => fn())
+      .mockRejectedValueOnce(PAUSA());
+    expect(await llamar(3)).toEqual({
+      ok: true,
+      enviadas: [{ imagenId: "img_1", messageId: "msg_1", pie: "Caso 1" }],
+      fallidas: 1,
+      restantes: 2,
+      motivo: null,
+    });
+    expect(enviosAnotados()).toHaveLength(1);
+    expect(h2.hilo).toHaveBeenCalledTimes(2);
+    expect(errores).not.toHaveBeenCalled();
   });
 });

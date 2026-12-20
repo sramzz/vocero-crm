@@ -6,8 +6,8 @@ import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { capabilitiesFor } from "@/server/channels/capabilities";
 import { leerImagen } from "@/server/imagenes/banco";
-import { escribirEnHilo } from "@/server/inbox/escritura-hilo";
-import { sendMediaMessage } from "@/server/inbox/send";
+import { EscrituraHiloError, escribirEnHilo } from "@/server/inbox/escritura-hilo";
+import { MENSAJE_TIEMPO_AGOTADO, SendError, sendMediaMessage } from "@/server/inbox/send";
 import { guardarRespuestaDePrueba } from "@/server/lab/sandbox";
 
 /**
@@ -35,6 +35,9 @@ export type ResultadoEnvioImagenes =
       motivo: null | "sin_nuevas";
     }
   | { ok: false; status: 404 | 409 | 502; code: string; message: string };
+
+/** Los `SendError` que son un 409 tipado; los demás son un 502. */
+const CODIGOS_409: ReadonlySet<string> = new Set(["window_closed", "message_limit", "sandbox_violation"]);
 
 export async function enviarImagenesPorElCerebro(input: {
   organizationId: string;
@@ -152,41 +155,86 @@ export async function enviarImagenesPorElCerebro(input: {
     return { ok: true, enviadas: [], fallidas: 0, restantes: 0, motivo: "sin_nuevas" };
   }
 
-  // 9. Una tras otra: deben llegar en orden.
+  // 9. Una tras otra: deben llegar en orden. En cuanto sale una imagen, la
+  // respuesta es 200: tras el primer fallo se deja de enviar y se cuenta lo
+  // que salió y lo que no.
   const enviadas: { imagenId: string; messageId: string; pie: string | null }[] = [];
+  let fallidas = 0;
+  // La que quedó anotada por tiempo agotado cuenta como recibida: no vuelve a `restantes`.
+  let anotadaPorTiempo = 0;
   for (const imagenId of elegidas) {
     const imagen = imagenes.find((i) => i.id === imagenId);
     if (!imagen) continue;
-    let messageId: string;
-    if (conv.isTest) {
-      ({ messageId } = await guardarRespuestaDePrueba({
+    try {
+      let messageId: string;
+      if (conv.isTest) {
+        ({ messageId } = await guardarRespuestaDePrueba({
+          organizationId,
+          conversationId,
+          text: textoDePrueba(album.nombre, imagen.pie),
+        }));
+      } else {
+        const leida = await leerImagen(organizationId, imagen.id);
+        if (!leida) {
+          console.error("[076] falta el archivo", imagen.id);
+          fallidas++;
+          continue;
+        }
+        const { data, mimeType } = leida;
+        ({ messageId } = await escribirEnHilo({ organizationId, conversationId, bot: true }, () =>
+          sendMediaMessage({
+            conversationId,
+            organizationId,
+            file: { data, mimeType, fileName: `imagen.${extensionDe(mimeType)}` },
+            caption: imagen.pie ?? undefined,
+            aiGenerated: true,
+          })
+        ));
+      }
+      await db.insert(schema.imagenEnvio).values({
+        id: newId("imagenEnvio"),
         organizationId,
         conversationId,
-        text: textoDePrueba(album.nombre, imagen.pie),
-      }));
-    } else {
-      const leida = await leerImagen(organizationId, imagen.id);
-      if (!leida) throw new Error(`[076] falta el archivo ${imagen.id}`);
-      const { data, mimeType } = leida;
-      ({ messageId } = await escribirEnHilo({ organizationId, conversationId, bot: true }, () =>
-        sendMediaMessage({
-          conversationId,
-          organizationId,
-          file: { data, mimeType, fileName: `imagen.${extensionDe(mimeType)}` },
-          caption: imagen.pie ?? undefined,
-          aiGenerated: true,
-        })
-      ));
+        imagenId: imagen.id,
+        messageId,
+      });
+      enviadas.push({ imagenId: imagen.id, messageId, pie: imagen.pie });
+    } catch (err) {
+      if (err instanceof SendError) {
+        // Meta no contestó: la imagen pudo haber salido. Cuenta para el tope
+        // y no se repite. Ningún otro `SendError` se anota.
+        if (err.code === "meta_unavailable" && err.message === MENSAJE_TIEMPO_AGOTADO) {
+          await db.insert(schema.imagenEnvio).values({
+            id: newId("imagenEnvio"),
+            organizationId,
+            conversationId,
+            imagenId: imagen.id,
+            messageId: err.messageId ?? null,
+          });
+          anotadaPorTiempo = 1;
+        }
+        if (enviadas.length === 0) {
+          return {
+            ok: false,
+            status: CODIGOS_409.has(err.code) ? 409 : 502,
+            code: err.code,
+            message: err.message,
+          };
+        }
+      } else {
+        if (enviadas.length === 0) throw err;
+        if (!(err instanceof EscrituraHiloError)) console.error("[076] error tras enviar", err);
+      }
+      fallidas++;
+      break;
     }
-    await db.insert(schema.imagenEnvio).values({
-      id: newId("imagenEnvio"),
-      organizationId,
-      conversationId,
-      imagenId: imagen.id,
-      messageId,
-    });
-    enviadas.push({ imagenId: imagen.id, messageId, pie: imagen.pie });
   }
 
-  return { ok: true, enviadas, fallidas: 0, restantes, motivo: motivo ?? null };
+  return {
+    ok: true,
+    enviadas,
+    fallidas,
+    restantes: restantes + elegidas.length - enviadas.length - anotadaPorTiempo,
+    motivo: motivo ?? null,
+  };
 }
