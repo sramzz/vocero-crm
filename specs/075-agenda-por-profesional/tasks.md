@@ -1322,11 +1322,11 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: una propuesta con citas afectadas **no** cambia
     `franja_profesional`.
 
-- [ ] **T22** [D1–D4, P3] · Editor de horario (pantalla). *Necesita: T21, T15*
+- [x] **T22** [D1–D4, P3] · Editor de horario (pantalla). *Necesita: T21, T15*
   - **Entrega**, en 3 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T22a** · pasos 1 y 2 · `src/components/agenda/horario-profesional.tsx` · prueba: sección `horario`: `D1 el editor muestra el turno partido`, `D4 una franja fuera del horario avisa` · commit `feat(075): editor de horario de un profesional`
-    - [ ] **T22b** · pasos 3 y 4 · `src/components/agenda/horario-profesional.tsx`, `src/lib/agenda-profesionales.ts`, `tests/unit/profesionales-tipos.test.ts` · prueba: `textoCitasFuera` (1 y 2); sección `horario`: `S2 un cambio que deja citas fuera avisa y cambia el botón` · commit `feat(075): el editor avisa de las citas afectadas`
-    - [ ] **T22c** · pasos 5 y 6 · `src/components/agenda/horario-profesional.tsx`, `src/app/(app)/settings/profesionales/[id]/page.tsx`, `src/components/settings/agenda-client.tsx` (solo si el paso lo nombra) · prueba: sección `horario`: `D3 No atiende crea una ausencia y Quitar la borra`, `D2 Solo algunos se guarda…` · commit `feat(075): ausencias en el editor y su página`
+    - [x] **T22a** · pasos 1 y 2 · `src/components/agenda/horario-profesional.tsx` · prueba: sección `horario`: `D1 el editor muestra el turno partido`, `D4 una franja fuera del horario avisa` · commit `feat(075): editor de horario de un profesional`
+    - [x] **T22b** · pasos 3 y 4 · `src/components/agenda/horario-profesional.tsx`, `src/lib/agenda-profesionales.ts`, `tests/unit/profesionales-tipos.test.ts` · prueba: `textoCitasFuera` (1 y 2); sección `horario`: `S2 un cambio que deja citas fuera avisa y cambia el botón` · commit `feat(075): el editor avisa de las citas afectadas`
+    - [x] **T22c** · pasos 5 y 6 · `src/components/agenda/horario-profesional.tsx`, `src/app/(app)/settings/profesionales/[id]/page.tsx`, `src/components/settings/agenda-client.tsx` (solo si el paso lo nombra) · prueba: sección `horario`: `D3 No atiende crea una ausencia y Quitar la borra`, `D2 Solo algunos se guarda…` · commit `feat(075): ausencias en el editor y su página`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 S2 el aviso dice 1 cita o n citas` (T22b, `tests/unit/profesionales-tipos.test.ts`).
   - **Qué hacer**
     1. `src/components/agenda/horario-profesional.tsx` (`"use client"`),
@@ -1370,6 +1370,39 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Prueba**: `textoCitasFuera` en `tests/unit/profesionales-tipos.test.ts`; el resto lo cubren los guiones (ver la entrega).
   - **Hecho cuando**: se puede cargar un turno partido en dos sedes.
 
+- [ ] **T22d** [D3] · Ausencias de varios días y su propio aviso. *Necesita: T22, T69*
+  Añadida el 20 de diciembre, al ver la pantalla en vivo: el formulario de
+  «No atiende» solo dejaba cargar un día, y unas vacaciones de dos semanas
+  pedían catorce altas. El servidor ya admite hasta 31 días.
+  - **Entrega**, en 2 commits:
+    - [ ] **T22d-1** · `src/components/agenda/horario-profesional.tsx`, `src/lib/agenda-profesionales.ts`, `tests/unit/profesionales-tipos.test.ts` · commit `feat(075): ausencias de varios días y su aviso`
+    - [ ] **T22d-2** · `scripts/e2e-profesionales-pantallas.mjs`, `specs/075-agenda-por-profesional/e2e.md`, este archivo (la cuenta de la sección `horario` en Q04 y Q05 y la trazabilidad de D3) · commit `test(075): el guion del editor prueba una ausencia de varios días`
+  - **Casos con nombre**: `075 D3 el aviso de una ausencia dice 1 cita o n citas` (`tests/unit/profesionales-tipos.test.ts`).
+  - **Qué hacer**
+    1. En el formulario de «No atiende», debajo de «Fecha», un campo
+       opcional con `<label>` **«Hasta el día»** (`<input type="date">`).
+       Vacío = un solo día (como hoy). Con valor: la ausencia va de la fecha
+       a ese día, los dos incluidos; con «Todo el día», de las 00:00 del
+       primero a las 24:00 del último; con horas, de «Desde» del primer día
+       a «Hasta» del último. Un «Hasta el día» anterior a la fecha →
+       «El último día no puede ser anterior al primero.», sin pedir nada al
+       servidor. Más de 31 días → el mensaje del servidor.
+    2. En la lista, una ausencia de varios días se escribe «del {día corto}
+       al {día corto}» (por ejemplo «del lun 21 dic al vie 1 ene»), y su
+       `aria-label` igual.
+    3. `textoCitasEnAusencia(n)` en `src/lib/agenda-profesionales.ts`:
+       «1 cita cae en esa ausencia» con 1 y «{n} citas caen en esa ausencia»
+       con 2 o más. El diálogo de confirmación de una **ausencia** usa ese
+       texto (el de un cambio de horario sigue con `textoCitasFuera`).
+    4. Guion: una comprobación nueva en la sección `horario` de pantallas,
+       con la etiqueta `D3 una ausencia de varios días se guarda de una vez`
+       (cargar del lunes al miércoles de la semana siguiente a `LUN`, todo el
+       día, a un doctor sin citas esos días; la lista la muestra como una
+       sola fila «del … al …»; por API, una sola ausencia de 72 h; «Quitar»
+       la borra). La sección pasa de 7 a 8 comprobaciones.
+  - **Prueba**: el caso con nombre, en rojo antes; la sección `horario` de
+    pantallas dos veces seguidas sobre la misma base, 8 de 8.
+
 - [x] **T68** · Guion `e2e-profesionales.mjs`: sección `horario`. *Necesita: T66, T21*
   - **Entrega** · archivos: `scripts/e2e-profesionales.mjs`, `scripts/lib/profesionales-e2e.mjs` (solo si falta algo en `prepararHorarios`) · commit `test(075): guion E2E del horario y las solicitudes`
   - **Qué hacer**: la sección `horario` de [e2e.md § 4.2](e2e.md#42-scriptse2e-profesionalesmjs--catálogo-horario-modo-motor),
@@ -1378,13 +1411,13 @@ cargados por los guiones con `prepararBase()` y compañía
     y añade `profesional_id`, `servicio_id`, `sede_id`, `sala_id`.
   - **Prueba**: `node --check` y `pnpm lint`; lo corre Q04.
 
-- [ ] **T69** · Guion de pantallas: sección `horario`. *Necesita: T67, T22*
+- [x] **T69** · Guion de pantallas: sección `horario`. *Necesita: T67, T22*
   - **Entrega** · archivos: `scripts/e2e-profesionales-pantallas.mjs` · commit `test(075): guion E2E del editor de horario`
   - **Qué hacer**: la sección `horario` de [e2e.md § 4.6](e2e.md#46-scriptse2e-profesionales-pantallasmjs--playwright),
     7 filas, con los textos de la T22.
   - **Prueba**: `node --check` y `pnpm lint`; lo corre Q04.
 
-- [ ] **Q04** · Horario, ausencias y solicitudes — hito H2. *Necesita: T18–T22, T68, T69*
+- [x] **Q04** · Horario, ausencias y solicitudes — hito H2. *Necesita: T18–T22, T68, T69*
   1. `sh scratch/commits-075.sh T18 T19 T20 T21 T22 T68 T69` → nada.
   2. `pnpm typecheck && pnpm lint && pnpm test; echo "exit=$?"` → `exit=0`.
   3. `pnpm test tests/unit/profesionales-franjas.test.ts tests/unit/profesionales-afectadas.test.ts tests/unit/profesionales-pendientes.test.ts tests/unit/profesionales-proponer.test.ts`
