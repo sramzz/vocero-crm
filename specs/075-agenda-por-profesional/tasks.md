@@ -1431,7 +1431,51 @@ cargados por los guiones con `prepararBase()` y compañía
 
 ## Fase 4 · El motor [M1–M6, A1, A3] — hito H3
 
-- [ ] **T23** [P] [M1, M4] · Motor: aptos, ventanas, inicios y libre. *Necesita: T02*
+> **Construido el 20 de diciembre (T23–T29, solo unitarias; aún sin
+> correr contra Postgres). Lo que deben saber las tareas siguientes
+> (T30–T35, T22d, T70–T73):**
+>
+> - **Archivos nuevos**, todos en `src/server/agenda/profesionales/`:
+>   `motor.ts` (puro), `modo.ts`, `carga.ts` y `disponibilidad.ts`. Solo
+>   `carga.ts` y `disponibilidad.ts` importan el motor; `availability.ts`
+>   no se tocó.
+> - **Límites elegidos, cada uno con su prueba**: los intervalos son
+>   `[inicio, fin)`; las citas pegadas del mismo doctor se permiten (la
+>   limpieza retiene la sala, no al doctor); una cita cabe entera en un solo
+>   tramo (08–12 y 12–14 no se suman); el aviso mínimo exactamente igual a
+>   la hora la deja pasar; un paso o una duración no positivos devuelven
+>   `[]`; `elegirProfesional` sin candidatos lanza un error.
+> - **Qué ocupa**: una cita sin doctor ni sala es un cierre general y ocupa
+>   solo su duración; una cita con sala y sin doctor ocupa la sala y no
+>   cuenta en `citasPorDia`; un bloqueo con sala la ocupa con limpieza 0.
+>   Las citas `is_test` no ocupan.
+> - **Sede**: la preferida se decide sobre toda la ventana pedida, no día
+>   por día; «solo el habitual» pesa más que la sede preferida; las franjas
+>   y las salas de una sede retirada no se ofrecen. Con `contactId` y
+>   `sedeId`, `huecosProfesional` pasa la sede como explícita a
+>   `resolverSedeDeCita`, que lanza `BookingError("invalid")` si no está
+>   activa.
+> - **Interruptor con la bandera apagada**: pedir encender no enciende ni da
+>   error (200, guardado apagado), y guardar otros ajustes no borra un
+>   interruptor que ya estaba encendido. El `GET` de ajustes no trae la
+>   llave `profesionales` con la bandera apagada.
+> - **Ajustes**: una regla desconocida al guardar lanza
+>   `CalendarSettingsError("Regla desconocida: …")`; una ya guardada que no
+>   existe se lee como `"orden"`. `resolverPreferido` con `pedidoId: ""`
+>   cuenta como sin pedido. `buscarHueco` solo fuerza `cualquierProfesional`
+>   a `true` cuando viene `profesionalId`.
+> - **T26b también toca `settings.ts`** (guardar el interruptor vive allí).
+>   El rol de operador en las pruebas es `member`; `operator` no existe.
+> - **Pendiente de ver contra Postgres real** (lo hacen las secciones `modo`
+>   y `motor` de T70): la consulta de `pg_constraint` de `modo.ts`
+>   (`restriccionesListas`) y la ventana de citas de `carga.ts`
+>   (`scheduled_at + make_interval(mins => …)`, comparada con la fecha en
+>   ISO `::timestamp`; la columna guarda UTC sin zona, así que la `Z` se
+>   descarta y el valor coincide).
+> - **Números al cerrar el bloque**: 203 archivos y 2.888 pruebas, con la
+>   bandera apagada y con `AGENDA=on PROFESIONALES=on`.
+
+- [x] **T23** [P] [M1, M4] · Motor: aptos, ventanas, inicios y libre. *Necesita: T02*
   - **Entrega** · archivos: `src/server/agenda/profesionales/motor.ts`, `tests/unit/profesionales-motor-base.test.ts` · commit `feat(075): motor, aptos, ventanas, inicios y libre`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 D4 la franja se recorta al horario del negocio` (T23, `tests/unit/profesionales-motor-base.test.ts`); `075 M4 los inicios se alinean al paso` (T23, `tests/unit/profesionales-motor-base.test.ts`).
   - **Qué hacer**: crea `src/server/agenda/profesionales/motor.ts` con los
@@ -1467,7 +1511,7 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: el archivo no importa `@/lib/db`, no usa `Date.now()`
     ni `process.env`.
 
-- [ ] **T24** [P] [M1–M3] · Motor: elegir sala y elegir profesional. *Necesita: T23*
+- [x] **T24** [P] [M1–M3] · Motor: elegir sala y elegir profesional. *Necesita: T23*
   - **Entrega** · archivos: `src/server/agenda/profesionales/motor.ts`, `tests/unit/profesionales-motor-eleccion.test.ts` · commit `feat(075): motor, elegir sala y profesional`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 M2 la regla menos citas elige al de menos citas` (T24, `tests/unit/profesionales-motor-eleccion.test.ts`).
   - **Qué hacer**: en `motor.ts`, `elegirSala` y `elegirProfesional`
@@ -1494,7 +1538,7 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: las dos funciones son deterministas (mismo resultado
     con la entrada en otro orden).
 
-- [ ] **T25** [M1–M4, O1] · Motor: `calcularHuecos`. *Necesita: T24*
+- [x] **T25** [M1–M4, O1] · Motor: `calcularHuecos`. *Necesita: T24*
   - **Entrega** · archivos: `src/server/agenda/profesionales/motor.ts`, `tests/unit/profesionales-motor.test.ts` · commit `feat(075): motor, calcularHuecos`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 D2 la franja limitada no ofrece otro servicio` (T25, `tests/unit/profesionales-motor.test.ts`); `075 D3 una ausencia quita las horas del profesional` (T25, `tests/unit/profesionales-motor.test.ts`); `075 M1 sin sala libre no hay hora` (T25, `tests/unit/profesionales-motor.test.ts`); `075 M1 sin profesional que haga el servicio no hay hora` (T25, `tests/unit/profesionales-motor.test.ts`); `075 M2 con habitual todas las horas son suyas` (T25, `tests/unit/profesionales-motor.test.ts`); `075 M3 la limpieza ocupa la sala y no al profesional` (T25, `tests/unit/profesionales-motor.test.ts`); `075 O1 sin horas en la sede preferida se ofrecen las de otra` (T25, `tests/unit/profesionales-motor.test.ts`); `075 AO1 cada hueco trae profesional y sala` (T25, `tests/unit/profesionales-motor.test.ts`).
   - **Qué hacer**: implementa los 7 pasos de
@@ -1541,11 +1585,11 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: los 18 casos pasan y el archivo sigue sin importar la
     base.
 
-- [ ] **T26** [M2, M4] · Ajustes de la agenda y el modo. *Necesita: T05, T11*
+- [x] **T26** [M2, M4] · Ajustes de la agenda y el modo. *Necesita: T05, T11*
   - **Entrega**, en 3 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T26a** · paso 1 · `src/server/agenda/settings.ts`, `tests/unit/bot-availability-date.test.ts` · prueba: las pruebas de ajustes de hoy siguen verdes con los tres campos nuevos; `slotMinutes: 5` se guarda como 5 y `4` se recorta a 5 (`clampInt`, no se rechaza) · commit `feat(075): ajustes nuevos de la agenda`
-    - [ ] **T26b** · paso 2 y 3 · `src/server/agenda/profesionales/modo.ts`, `tests/unit/profesionales-modo.test.ts` · prueba: los cuatro casos de la Prueba · commit `feat(075): el modo por profesional y sus requisitos`
-    - [ ] **T26c** · paso 4 · `src/app/api/calendar/settings/route.ts`, `tests/unit/profesionales-modo.test.ts` · prueba: `PUT { agendarPorProfesional: true }` con requisitos → 422; `GET` trae `profesionales.requisitos` solo con la bandera · commit `feat(075): ajustes de agenda aceptan el modo`
+    - [x] **T26a** · paso 1 · `src/server/agenda/settings.ts`, `tests/unit/bot-availability-date.test.ts` · prueba: las pruebas de ajustes de hoy siguen verdes con los tres campos nuevos; `slotMinutes: 5` se guarda como 5 y `4` se recorta a 5 (`clampInt`, no se rechaza) · commit `feat(075): ajustes nuevos de la agenda`
+    - [x] **T26b** · paso 2 y 3 · `src/server/agenda/profesionales/modo.ts`, `tests/unit/profesionales-modo.test.ts` · prueba: los cuatro casos de la Prueba · commit `feat(075): el modo por profesional y sus requisitos`
+    - [x] **T26c** · paso 4 · `src/app/api/calendar/settings/route.ts`, `tests/unit/profesionales-modo.test.ts` · prueba: `PUT { agendarPorProfesional: true }` con requisitos → 422; `GET` trae `profesionales.requisitos` solo con la bandera · commit `feat(075): ajustes de agenda aceptan el modo`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 R4 requisitosDelModo lista lo que falta en orden` (T26b, `tests/unit/profesionales-modo.test.ts`); `075 AO6 con la bandera apagada el modo nunca está encendido` (T26b, `tests/unit/profesionales-modo.test.ts`).
   - **Qué hacer**
     1. `src/server/agenda/settings.ts`: añade a `CalendarSettings`
@@ -1579,7 +1623,7 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: con la bandera apagada, el `GET` no trae la llave
     `profesionales`.
 
-- [ ] **T27** [M1, M6] · Cargar la entrada del motor. *Necesita: T25, T26, T18*
+- [x] **T27** [M1, M6] · Cargar la entrada del motor. *Necesita: T25, T26, T18*
   - **Entrega** · archivos: `src/server/agenda/profesionales/carga.ts`, `tests/unit/profesionales-carga.test.ts` · commit `feat(075): cargar la entrada del motor`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 R9 las citas se cuentan por día en la zona del negocio` (T27, `tests/unit/profesionales-carga.test.ts`).
   - **Qué hacer**: `src/server/agenda/profesionales/carga.ts`.
@@ -1610,7 +1654,7 @@ cargados por los guiones con `prepararBase()` y compañía
     cita a las 23:30 de Bogotá cuenta en ese día, no en el siguiente UTC).
   - **Hecho cuando**: una cita `is_test` nunca llega a `repartirOcupacion`.
 
-- [ ] **T28** [M2, O1] · Fachada: `huecosProfesional` y `buscarHueco`. *Necesita: T27*
+- [x] **T28** [M2, O1] · Fachada: `huecosProfesional` y `buscarHueco`. *Necesita: T27*
   - **Entrega** · archivos: `src/server/agenda/profesionales/disponibilidad.ts`, `tests/unit/profesionales-preferido.test.ts`, `tests/unit/profesionales-disponibilidad.test.ts` · commit `feat(075): huecosProfesional y buscarHueco`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 AO3 un pedido que no hace el servicio es profesional_no_apto` (T28, `tests/unit/profesionales-disponibilidad.test.ts`).
   - **Qué hacer**: `src/server/agenda/profesionales/disponibilidad.ts`
@@ -1636,7 +1680,7 @@ cargados por los guiones con `prepararBase()` y compañía
     hace el servicio → `profesional_no_apto` y `huecos: []`.
   - **Hecho cuando**: ninguna de las dos funciones escribe en la base.
 
-- [ ] **T29** [A2] · La oferta recuerda profesional, servicio y sede. *Necesita: T04*
+- [x] **T29** [A2] · La oferta recuerda profesional, servicio y sede. *Necesita: T04*
   - **Entrega** · archivos: `src/server/agenda/offers.ts`, `tests/unit/profesionales-ofertas.test.ts` · commit `feat(075): la oferta recuerda profesional, servicio y sede`
   - **Qué hacer**: en `src/server/agenda/offers.ts`:
     1. `OfferedSlot` gana tres campos **opcionales**:
