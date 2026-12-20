@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -114,5 +115,22 @@ describe("076 los álbumes que ve el cerebro", () => {
     h.lecturas = [FILAS];
     const r = await imagenesParaPerfil("org_1", ["imagenes"]);
     expect(JSON.stringify(r)).not.toMatch(/https?:|\/api\/|dev-media|data:/);
+  });
+
+  it("076 el contrato publica Perfil.imagenes como opcional", () => {
+    const perfil = JSON.parse(readFileSync("docs/openapi.json", "utf8")).components.schemas.Perfil as {
+      required?: string[];
+      properties: {
+        imagenes: {
+          properties: { maxPorEnvio: unknown; albumes: { items: { properties: Record<string, unknown> } } };
+        };
+      };
+    };
+    const imagenes = perfil.properties.imagenes;
+    expect(Object.keys(imagenes.properties)).toEqual(expect.arrayContaining(["maxPorEnvio", "albumes"]));
+    expect(Object.keys(imagenes.properties.albumes.items.properties)).toEqual(
+      expect.arrayContaining(["id", "nombre", "cuando", "cantidad"])
+    );
+    expect(perfil.required ?? []).not.toContain("imagenes");
   });
 });

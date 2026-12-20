@@ -325,6 +325,29 @@
               "recordatorios": { "type": "object", "required": ["activos", "antes"], "properties": { "activos": { "type": "boolean", "description": "Si salen de verdad: el interruptor «Enviar recordatorios» del negocio encendido y la plantilla de recordatorio aprobada por Meta (la misma condición con la que el CRM decide si manda). Con `false` no prometas ninguno." }, "antes": { "type": "array", "description": "Las antelaciones configuradas, en palabras, de la más lejana a la más cercana a la cita. Viajan también con `activos: false`.", "items": { "type": "string" } } } }
             },
             "examples": [{ "recordatorios": { "activos": true, "antes": ["1 semana", "1 día", "1 hora"] } }]
+          },
+          "imagenes": {
+            "type": "object",
+            "description": "076 — Opcional: los álbumes del banco de imágenes que puedes enviar con `POST /api/bot/images`. FALTA con la herramienta `imagenes` apagada en `profile.tools`, cuando no hay ningún álbum activo con imágenes, o si el CRM no pudo leerlos: sin este bloque, no ofrezcas imágenes. Nunca trae el archivo ni un enlace: eliges un álbum por su `id` y el CRM envía el archivo.",
+            "required": ["maxPorEnvio", "albumes"],
+            "properties": {
+              "maxPorEnvio": { "type": "integer", "description": "Cuántas imágenes puedes pedir en una sola llamada (`cantidad`, de 1 a este número)." },
+              "albumes": {
+                "type": "array",
+                "description": "Solo los activos con al menos una imagen, en el orden en que se crearon.",
+                "items": {
+                  "type": "object",
+                  "required": ["id", "nombre", "cuando", "cantidad"],
+                  "properties": {
+                    "id": { "type": "string", "description": "El `albumId` que se pasa a `POST /api/bot/images`." },
+                    "nombre": { "type": "string" },
+                    "cuando": { "type": ["string", "null"], "description": "Cuándo enviarlas, según el negocio. `null` si no dejó indicación." },
+                    "cantidad": { "type": "integer", "description": "Cuántas imágenes tiene el álbum (no cuántas quedan por enviar a una conversación concreta)." }
+                  }
+                }
+              }
+            },
+            "examples": [{ "maxPorEnvio": 3, "albumes": [{ "id": "alb_a1", "nombre": "Diseño de sonrisa", "cuando": "Cuando pregunten por resultados o por el antes y después", "cantidad": 8 }, { "id": "alb_b2", "nombre": "La clínica", "cuando": null, "cantidad": 4 }] }]
           }
         }
       },
