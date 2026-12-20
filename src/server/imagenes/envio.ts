@@ -210,14 +210,20 @@ export async function enviarImagenesPorElCerebro(input: {
         // Meta no contestó: la imagen pudo haber salido. Cuenta para el tope
         // y no se repite. Ningún otro `SendError` se anota.
         if (err.code === "meta_unavailable" && err.message === MENSAJE_TIEMPO_AGOTADO) {
-          await db.insert(schema.imagenEnvio).values({
-            id: newId("imagenEnvio"),
-            organizationId,
-            conversationId,
-            imagenId: imagen.id,
-            messageId: err.messageId ?? null,
-          });
-          anotadaPorTiempo = 1;
+          // Si tampoco se puede anotar, la respuesta sigue siendo la del
+          // tiempo agotado («pudo haber salido»), no un 500 sin explicación.
+          try {
+            await db.insert(schema.imagenEnvio).values({
+              id: newId("imagenEnvio"),
+              organizationId,
+              conversationId,
+              imagenId: imagen.id,
+              messageId: err.messageId ?? null,
+            });
+            anotadaPorTiempo = 1;
+          } catch (errAnotar) {
+            console.error("[076] la imagen en duda no se pudo anotar", imagen.id, errAnotar);
+          }
         }
         if (enviadas.length === 0) {
           return {

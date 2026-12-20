@@ -401,6 +401,21 @@ describe("076 envío del cerebro: cuando algo falla", () => {
     expect(h2.send).toHaveBeenCalledTimes(1);
   });
 
+  it("076 envío: Meta no contesta y tampoco se puede anotar → sigue el 502 meta_unavailable, con el error registrado", async () => {
+    preparar();
+    const causa = new Error("conexión con la base perdida");
+    h.fallaEscritura = { op: "insert", error: causa };
+    h2.send.mockRejectedValueOnce(TIEMPO_AGOTADO());
+    expect(await llamar(2)).toEqual({
+      ok: false,
+      status: 502,
+      code: "meta_unavailable",
+      message: MENSAJE_TIEMPO_AGOTADO,
+    });
+    expect(h2.send).toHaveBeenCalledTimes(1);
+    expect(errores).toHaveBeenCalledWith("[076] la imagen en duda no se pudo anotar", "img_1", causa);
+  });
+
   it("076 envío: SendError en la segunda → 200 con la primera y fallidas 1", async () => {
     preparar();
     h2.send.mockResolvedValueOnce({ messageId: "msg_1" }).mockRejectedValueOnce(TIEMPO_AGOTADO());
