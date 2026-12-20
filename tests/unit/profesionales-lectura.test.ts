@@ -25,7 +25,8 @@ const h = vi.hoisted(() => ({
   /** Con filas, `getDb` devuelve una base de mentira que captura el `where`. */
   conFilas: false,
   filas: [] as unknown[],
-  consultas: [] as { donde: unknown }[],
+  /** Los `where` ya compilados de cada consulta ejecutada (con `conFilas`). */
+  consultas: [] as { sql: string; params: unknown[] }[],
   /** Con centinela, `filtroCitasDelActor` devuelve un texto reconocible y cuenta las llamadas. */
   centinela: false,
   llamadasFiltro: 0,
@@ -33,24 +34,51 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", async () => {
   const schema = await import("@/lib/db/schema");
+  const { PgDialect: Dialecto } = await import("drizzle-orm/pg-core");
   const compilador = drizzle.mock({ schema });
-  const falsa = {
-    select: () => {
-      const consulta: { donde: unknown } = { donde: undefined };
-      const cadena: Record<string, unknown> = {};
-      for (const paso of ["from", "leftJoin", "innerJoin", "orderBy", "limit"]) cadena[paso] = () => cadena;
-      cadena.where = (condicion: unknown) => {
-        consulta.donde = condicion;
-        return cadena;
-      };
-      cadena.then = (resuelve: (v: unknown[]) => unknown, rechaza?: (e: unknown) => unknown) => {
-        h.consultas.push(consulta);
-        return Promise.resolve(h.filas).then(resuelve, rechaza);
-      };
-      return cadena;
-    },
+  /**
+   * Con filas, cada `select` es el constructor REAL de Drizzle (así las
+   * condiciones se compilan de verdad) y solo se intercepta el momento de
+   * ejecutar: se anota el `where` ya traducido y se devuelven las filas de la
+   * prueba. Las subconsultas que nunca se esperan no anotan nada.
+   */
+  type Anotacion = { donde?: unknown };
+  type Cadena = Record<string, (...args: unknown[]) => unknown>;
+  const envolver = (objetivo: Cadena, nota: Anotacion): Cadena =>
+    new Proxy(objetivo, {
+      get(o, propiedad, receptor) {
+        if (propiedad === "where") {
+          return (condicion: unknown) => {
+            nota.donde = condicion;
+            o.where!.call(receptor, condicion);
+            return receptor;
+          };
+        }
+        if (propiedad === "then" && typeof o.execute === "function") {
+          return (resuelve: (v: unknown[]) => unknown, rechaza?: (e: unknown) => unknown) => {
+            h.consultas.push(
+              nota.donde ? new Dialecto().sqlToQuery(nota.donde as never) : { sql: "", params: [] }
+            );
+            return Promise.resolve(h.filas).then(resuelve, rechaza);
+          };
+        }
+        const valor = Reflect.get(o, propiedad, receptor);
+        if (typeof valor !== "function") return valor;
+        return (...args: unknown[]) => {
+          const salida = valor.apply(receptor, args);
+          if (salida === receptor || salida === o) return receptor;
+          if (salida && typeof salida === "object" && ("where" in salida || "from" in salida)) {
+            return envolver(salida as Cadena, nota);
+          }
+          return salida;
+        };
+      },
+    });
+  const capturadora = {
+    select: (...args: unknown[]) =>
+      envolver((compilador.select as unknown as (...a: unknown[]) => Cadena)(...args), {}),
   };
-  return { schema, getDb: () => (h.conFilas ? falsa : compilador) };
+  return { schema, getDb: () => (h.conFilas ? capturadora : compilador) };
 });
 vi.mock("@/server/equipo/acceso", () => ({ listarSedes: async () => [] }));
 vi.mock("@/server/agenda/sede", () => ({ sedesActivas: async () => [{ id: "sede_poblado", nombre: "Poblado" }] }));
@@ -83,6 +111,7 @@ const { filtroCitasDelActor, filtroLecturaCitas } = await import("@/server/agend
 const { listBookings, getBookingById, listBookingsInRange } = await import("@/server/agenda/queries");
 const { puedeGestionarCitaEn } = await import("@/server/agenda/profesionales/acceso");
 const { contactoLegible, conversacionLegible } = await import("@/server/agenda/acceso");
+const { eventoVisible } = await import("@/server/events/visibilidad");
 
 function actor(role: string, over: Partial<SessionContext> = {}): SessionContext {
   const politica = politicaDelRol(role);
@@ -96,6 +125,9 @@ function compilado(condicion: SQL | undefined): { sql: string; params: unknown[]
   const { sql: texto, params } = dialecto.sqlToQuery(condicion);
   return { sql: texto, params };
 }
+
+/** Los parámetros se numeran distinto según dónde se incrusta la condición: se comparan sin número. */
+const sinNumeros = (texto: string) => texto.replace(/\$\d+/g, "$");
 
 const PROFESIONAL = '"booking"."profesional_id"';
 const SEDE = '"booking"."sede_id"';
@@ -261,7 +293,7 @@ describe("las consultas de citas usan el filtro nuevo, siempre dentro de la orga
 
   async function dondeDeLaConsulta(): Promise<{ sql: string; params: unknown[] }> {
     expect(h.consultas).toHaveLength(1);
-    return compilado(h.consultas[0]!.donde as SQL);
+    return h.consultas[0]!;
   }
 
   it("listBookings", async () => {
@@ -416,5 +448,124 @@ describe("contactoLegible y conversacionLegible — el filtro de lectura para lo
     expect(await contactoLegible(actor("profesional"), "ct_1")).toBe(false);
     expect(await conversacionLegible(actor("profesional"), "cv_1")).toBe(false);
     expect(h.consultas).toHaveLength(2);
+  });
+});
+
+/* ───────────── T39b · el evento booking.updated llega a quien lee esa cita ───────────── */
+
+describe("eventoVisible — booking.updated", () => {
+  const evento = { type: "booking.updated", data: { bookingId: "bk_1" } } as const;
+
+  beforeEach(() => {
+    h.conFilas = true;
+  });
+
+  it("el propietario recibe todos los eventos de cita sin consultar nada", async () => {
+    expect(await eventoVisible(actor("owner"), evento)).toBe(evento);
+    expect(h.consultas).toHaveLength(0);
+  });
+
+  it("el supervisor de Poblado: la consulta incluye la sede de Poblado (y solo esa) y la cita pedida", async () => {
+    h.sedes = ["sede_poblado"];
+    h.filas = [{ id: "bk_1" }];
+    expect(await eventoVisible(actor("supervisor"), evento)).toBe(evento);
+    const donde = h.consultas[0]!;
+    expect(donde.sql).toContain(`${SEDE} in (`);
+    expect(donde.params).toEqual(expect.arrayContaining(["org_a", "bk_1", "sede_poblado"]));
+    expect(donde.params).not.toContain("sede_laureles");
+    expect(donde.sql).not.toContain(PROFESIONAL);
+  });
+
+  it("el supervisor NO se entera de una cita que la consulta no le devuelve (otra sede)", async () => {
+    h.sedes = ["sede_poblado"];
+    h.filas = [];
+    expect(await eventoVisible(actor("supervisor"), evento)).toBeNull();
+  });
+
+  it("el profesional de la cita se entera: la consulta pide la cita CON su profesional_id", async () => {
+    h.perfil = { id: "pr_ruiz", nombre: "Dra. Ruiz" };
+    h.filas = [{ id: "bk_1" }];
+    expect(await eventoVisible(actor("profesional"), evento)).toBe(evento);
+    const donde = h.consultas[0]!;
+    expect(donde.sql).toContain(`${PROFESIONAL} = $`);
+    expect(donde.params).toEqual(expect.arrayContaining(["org_a", "bk_1", "pr_ruiz"]));
+    expect(donde.sql).not.toContain(SEDE);
+  });
+
+  it("otro profesional pregunta por SU profesional_id, nunca por el de Ruiz", async () => {
+    h.perfil = { id: "pr_gomez", nombre: "Dr. Gómez" };
+    h.filas = [];
+    expect(await eventoVisible(actor("profesional", { memberId: "mem_gomez" }), evento)).toBeNull();
+    const donde = h.consultas[0]!;
+    expect(donde.params).toContain("pr_gomez");
+    expect(donde.params).not.toContain("pr_ruiz");
+  });
+
+  it("una cuenta profesional sin perfil activo no gana ninguna cláusula: su consulta no puede devolver la cita", async () => {
+    h.perfil = null;
+    h.filas = [];
+    expect(await eventoVisible(actor("profesional"), evento)).toBeNull();
+    const donde = h.consultas[0]!;
+    expect(donde.sql).not.toContain(PROFESIONAL);
+    expect(donde.sql).not.toContain(SEDE);
+    expect(donde.sql).toContain("false");
+  });
+
+  it("el operador sigue como hoy: solo lo que ya veía, sin sede ni profesional", async () => {
+    h.sedes = ["sede_poblado"];
+    h.filas = [{ id: "bk_1" }];
+    const operador = actor("member");
+    expect(await eventoVisible(operador, evento)).toBe(evento);
+    const donde = h.consultas[0]!;
+    expect(sinNumeros(donde.sql)).toContain(sinNumeros(compilado(filtroLecturaCitas(operador)).sql));
+    expect(donde.sql).not.toContain(SEDE);
+    expect(donde.sql).not.toContain(PROFESIONAL);
+  });
+
+  it("siempre dentro de la organización del actor", async () => {
+    h.perfil = { id: "pr_ruiz", nombre: "Dra. Ruiz" };
+    h.filas = [];
+    await eventoVisible(actor("profesional", { organizationId: "org_b" }), evento);
+    const donde = h.consultas[0]!;
+    expect(donde.params).toContain("org_b");
+    expect(donde.params).not.toContain("org_a");
+  });
+
+  it("los demás eventos no cambian: una nota o un mensaje nuevos no se abren al profesional", async () => {
+    h.perfil = { id: "pr_ruiz", nombre: "Dra. Ruiz" };
+    h.filas = [];
+    const mensaje = { type: "message.new", data: { message: { id: "msg_1" } } } as never;
+    expect(await eventoVisible(actor("profesional"), mensaje)).toBeNull();
+    const donde = h.consultas[0]!;
+    expect(donde.sql).not.toContain(PROFESIONAL);
+  });
+});
+
+/* ───────── el perfil que abre «lo mío»: de esta cuenta, de esta organización y activo ───────── */
+
+describe("perfilDelActor (el real) — quién cuenta como «el profesional de la cita»", () => {
+  const real = async () =>
+    (await vi.importActual<typeof import("@/server/agenda/profesionales/acceso")>(
+      "@/server/agenda/profesionales/acceso"
+    )).perfilDelActor;
+
+  beforeEach(() => {
+    h.conFilas = true;
+  });
+
+  it("busca el perfil de ESTE miembro, en SU organización, y solo si sigue activo", async () => {
+    h.filas = [{ id: "pr_ruiz", nombre: "Dra. Ruiz" }];
+    const perfil = await (await real())(actor("profesional", { memberId: "mem_ruiz", organizationId: "org_b" }));
+    expect(perfil).toEqual({ id: "pr_ruiz", nombre: "Dra. Ruiz" });
+    const donde = h.consultas[0]!;
+    expect(donde.sql).toContain('"profesional"."member_id" = $');
+    expect(donde.sql).toContain('"profesional"."activo" = $');
+    expect(donde.params).toEqual(expect.arrayContaining(["org_b", "mem_ruiz", true]));
+    expect(donde.params).not.toContain("org_a");
+  });
+
+  it("un profesional dado de baja (o una cuenta sin perfil) no tiene perfil: no lee nada «suyo»", async () => {
+    h.filas = [];
+    expect(await (await real())(actor("profesional"))).toBeNull();
   });
 });

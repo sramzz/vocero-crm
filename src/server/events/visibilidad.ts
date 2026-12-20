@@ -4,8 +4,9 @@ import { politicaDelRol } from "@/lib/auth/capacidades";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
+import { filtroCitasDelActor } from "@/server/agenda/acceso";
 import type { SseEvent } from "@/server/events/bus";
-import { contactoVisible, conversacionVisible, tramoVisible } from "@/server/inbox/acceso-tramos";
+import { conversacionVisible, tramoVisible } from "@/server/inbox/acceso-tramos";
 
 const conId = z.object({ id: z.string() });
 type Visible = { type: SseEvent["type"]; data: unknown };
@@ -58,9 +59,11 @@ export async function eventoVisible(actor: SessionContext, evento: SseEvent): Pr
         : { type: "conversation.updated", data: { conversation: { id } } };
     }
     case "booking.updated": {
+      // 075 — «lo ve si lo puede leer»: lo de hoy (contacto visible), más las
+      // citas de las sedes que opera el actor y las de su propio perfil.
       const [visible] = await db.select({ id: booking.id }).from(booking)
         .where(scoped(booking.organizationId, organizationId, eq(booking.id, evento.data.bookingId),
-          contactoVisible(actor, booking.contactId)));
+          await filtroCitasDelActor(actor)));
       return visible ? evento : null;
     }
     case "note.deleted": {
