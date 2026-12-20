@@ -9,14 +9,23 @@
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
+import { claveEquipamiento } from "@/lib/agenda-profesionales";
+import { dayIsoInTz } from "@/lib/time/slots";
+import { cargarEntrada } from "@/server/agenda/profesionales/carga";
 import {
   buscarHueco,
   type HuecoProfesional,
 } from "@/server/agenda/profesionales/disponibilidad";
-import { profesionalesAptos } from "@/server/agenda/profesionales/motor";
+import {
+  estaLibre,
+  profesionalesAptos,
+  ventanasDelDia,
+  type EntradaMotor,
+} from "@/server/agenda/profesionales/motor";
 import { servicioPredeterminado } from "@/server/agenda/profesionales/servicios";
+import { publish } from "@/server/events/bus";
 import { BookingError } from "@/server/agenda/service";
-import type { CalendarSettings } from "@/server/agenda/settings";
+import { getSettings, type CalendarSettings } from "@/server/agenda/settings";
 
 const MS_POR_MINUTO = 60_000;
 
@@ -168,4 +177,226 @@ export async function resolverRecursos(input: {
     limpiezaMinutos: laSala?.limpiezaMinutos ?? input.settings.bufferMinutes,
     hueco,
   };
+}
+
+// ─── Reasignar (T41) ────────────────────────────────────────────────────────
+
+/** Lo que `quienesPueden` necesita de la cita que se reasigna. */
+export type CitaAReasignar = {
+  scheduledAt: Date;
+  duracionMinutos: number;
+  sedeId: string | null;
+  profesionalId: string | null;
+  salaId: string | null;
+};
+
+/** Lo que `quienesPueden` lee de la entrada del motor (cargada SIN la propia cita). */
+export type EntradaDeReasignacion = Pick<
+  EntradaMotor,
+  | "servicio"
+  | "profesionales"
+  | "franjas"
+  | "salas"
+  | "ocupadoProfesional"
+  | "ocupadoSala"
+  | "cierres"
+  | "horarioNegocio"
+  | "timezone"
+>;
+
+/**
+ * Quién y dónde puede atender esa cita a SU hora. PURA: mismas reglas que el
+ * motor, pero sobre un instante fijo y sin el aviso mínimo (la cita ya existe).
+ *
+ * - Profesionales: aptos para el servicio, distintos del actual, con un tramo
+ *   —una franja de esa sede que admite el servicio, recortada al horario del
+ *   negocio— que contenga la cita ENTERA, y libres a esa hora (ni citas, ni
+ *   ausencias, ni un cierre general). No exige sala: la cita conserva la suya.
+ * - Salas: de la sede de la cita, distintas de la actual, con el equipamiento
+ *   que el servicio exige y libres durante la cita MÁS su propia limpieza
+ *   (`ocupadoSala` ya trae la limpieza de las demás sumada a su fin).
+ *
+ * Una cita sin sede (de antes de la 075) no tiene a quién ofrecerle nada. La
+ * salida va en el orden del motor: por `orden` y luego por id.
+ */
+export function quienesPueden(
+  entrada: EntradaDeReasignacion,
+  cita: CitaAReasignar
+): { profesionalIds: string[]; salaIds: string[] } {
+  const sinNadie = { profesionalIds: [], salaIds: [] };
+  if (cita.sedeId === null || !(cita.duracionMinutos > 0)) return sinNadie;
+  const inicioMs = cita.scheduledAt.getTime();
+  const finMs = inicioMs + cita.duracionMinutos * MS_POR_MINUTO;
+  const porOrden = <T extends { orden: number; id: string }>(a: T, b: T) =>
+    a.orden - b.orden || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+  const dia = dayIsoInTz(cita.scheduledAt, entrada.timezone);
+  const cierreGeneral = !estaLibre(entrada.cierres, inicioMs, finMs);
+  const profesionalIds = cierreGeneral
+    ? []
+    : profesionalesAptos(entrada.servicio, entrada.profesionales)
+        .filter((p) => p.id !== cita.profesionalId)
+        .filter((p) =>
+          ventanasDelDia({
+            diaISO: dia,
+            timezone: entrada.timezone,
+            servicioId: entrada.servicio.id,
+            franjas: entrada.franjas.filter((f) => f.profesionalId === p.id),
+            horarioNegocio: entrada.horarioNegocio,
+          }).some((t) => t.sedeId === cita.sedeId && t.desdeMs <= inicioMs && finMs <= t.hastaMs)
+        )
+        .filter((p) => estaLibre(entrada.ocupadoProfesional[p.id] ?? [], inicioMs, finMs))
+        .sort(porOrden)
+        .map((p) => p.id);
+
+  const exigido =
+    entrada.servicio.equipamientoRequerido === null ? null : claveEquipamiento(entrada.servicio.equipamientoRequerido);
+  const salaIds = entrada.salas
+    .filter((s) => s.sedeId === cita.sedeId && s.id !== cita.salaId)
+    .filter((s) => exigido === null || s.equipamiento.some((e) => claveEquipamiento(e) === exigido))
+    .filter((s) => estaLibre(entrada.ocupadoSala[s.id] ?? [], inicioMs, finMs + s.limpiezaMinutos * MS_POR_MINUTO))
+    .sort(porOrden)
+    .map((s) => s.id);
+
+  return { profesionalIds, salaIds };
+}
+
+type CitaLeida = typeof schema.booking.$inferSelect;
+
+async function leerCita(organizationId: string, bookingId: string): Promise<CitaLeida> {
+  const { booking } = schema;
+  const [fila] = await getDb()
+    .select()
+    .from(booking)
+    .where(scoped(booking.organizationId, organizationId, eq(booking.id, bookingId)))
+    .limit(1);
+  if (!fila) throw new BookingError("not_found", "La cita no existe");
+  return fila;
+}
+
+type OpcionesCalculadas = {
+  profesionales: { id: string; nombre: string }[];
+  salas: { id: string; nombre: string; limpiezaMinutos: number }[];
+};
+
+/** Las opciones de una cita ya leída: carga el día de la cita sin la propia cita. */
+async function opcionesDe(organizationId: string, fila: CitaLeida): Promise<OpcionesCalculadas> {
+  const vacio: OpcionesCalculadas = { profesionales: [], salas: [] };
+  // Una cita de antes de la 075 no tiene servicio: el motor no sabe qué ofrecerle.
+  if (!fila.servicioId) return vacio;
+  const settings = await getSettings(organizationId);
+  const dia = dayIsoInTz(fila.scheduledAt, settings.timezone);
+  const cargada = await cargarEntrada(organizationId, {
+    servicioId: fila.servicioId,
+    fromISO: dia,
+    toISO: dia,
+    now: new Date(),
+    settings,
+    excludeBookingId: fila.id,
+  });
+  if (cargada === null) return vacio;
+
+  const { profesionalIds, salaIds } = quienesPueden(cargada.entrada, {
+    scheduledAt: fila.scheduledAt,
+    duracionMinutos: fila.durationMinutes,
+    sedeId: fila.sedeId,
+    profesionalId: fila.profesionalId,
+    salaId: fila.salaId,
+  });
+  const profesionales = profesionalIds.map((id) => ({ id, nombre: cargada.nombres.profesional[id] ?? "" }));
+  if (salaIds.length === 0) return { profesionales, salas: [] };
+
+  const { sala } = schema;
+  const nombres = await getDb()
+    .select({ id: sala.id, nombre: sala.nombre })
+    .from(sala)
+    .where(scoped(sala.organizationId, organizationId));
+  const nombreDe = new Map(nombres.map((n) => [n.id, n.nombre]));
+  const salas = salaIds.map((id) => ({
+    id,
+    nombre: nombreDe.get(id) ?? "",
+    limpiezaMinutos: cargada.entrada.salas.find((s) => s.id === id)?.limpiezaMinutos ?? 0,
+  }));
+  return { profesionales, salas };
+}
+
+/** Quién y dónde puede atender esa cita a su hora (para los selectores). */
+export async function opcionesDeReasignacion(
+  organizationId: string,
+  bookingId: string
+): Promise<{ profesionales: { id: string; nombre: string }[]; salas: { id: string; nombre: string }[] }> {
+  const opciones = await opcionesDe(organizationId, await leerCita(organizationId, bookingId));
+  return {
+    profesionales: opciones.profesionales,
+    salas: opciones.salas.map(({ id, nombre }) => ({ id, nombre })),
+  };
+}
+
+/** 23P01 (exclusión) o 40P01 (deadlock entre las dos restricciones): la escritura no dejó nada. */
+function esChoque(err: unknown): boolean {
+  const codigoDe = (e: unknown) =>
+    typeof e === "object" && e !== null ? (e as { code?: unknown }).code : undefined;
+  const causa = typeof err === "object" && err !== null ? (err as { cause?: unknown }).cause : undefined;
+  return [codigoDe(err), codigoDe(causa)].some((c) => c === "23P01" || c === "40P01");
+}
+
+/**
+ * Pasa una cita a otro profesional o a otra sala, a la MISMA hora.
+ *
+ * El destino tiene que estar entre las opciones de la cita: si no, o si la
+ * base lo rechaza por choque, `slot_taken` (no se cambia a otro en silencio).
+ * Lo que ya tiene la cita no cuenta como cambio. Si cambia solo el
+ * profesional, la sala se conserva; si cambia la sala, la cita toma su
+ * limpieza. `scheduled_at` y la duración no se tocan. El título del evento del
+ * calendario no se actualiza aquí (T61).
+ */
+export async function reasignarCita(input: {
+  organizationId: string;
+  bookingId: string;
+  profesionalId?: string;
+  salaId?: string;
+}): Promise<{ booking: typeof schema.booking.$inferSelect; profesionalAnterior: string | null }> {
+  const { organizationId, bookingId } = input;
+  const fila = await leerCita(organizationId, bookingId);
+  if (fila.kind !== "session" || fila.status !== "agendada") {
+    throw new BookingError("invalid", "Solo se reasigna una cita agendada.");
+  }
+  const cambiaProfesional = input.profesionalId !== undefined && input.profesionalId !== fila.profesionalId;
+  const cambiaSala = input.salaId !== undefined && input.salaId !== fila.salaId;
+  if (!cambiaProfesional && !cambiaSala) {
+    throw new BookingError("invalid", "No hay nada que cambiar en esa cita.");
+  }
+
+  const opciones = await opcionesDe(organizationId, fila);
+  const profesionalOk = !cambiaProfesional || opciones.profesionales.some((p) => p.id === input.profesionalId);
+  const salaElegida = cambiaSala ? opciones.salas.find((s) => s.id === input.salaId) : undefined;
+  if (!profesionalOk || (cambiaSala && !salaElegida)) {
+    throw new BookingError("slot_taken", "Ese profesional o ese consultorio ya no está libre a esa hora.");
+  }
+
+  const cambios: Partial<typeof schema.booking.$inferInsert> = {};
+  if (cambiaProfesional) cambios.profesionalId = input.profesionalId;
+  if (salaElegida) {
+    cambios.salaId = salaElegida.id;
+    cambios.limpiezaMinutos = salaElegida.limpiezaMinutos;
+  }
+
+  const { booking } = schema;
+  let actualizada: CitaLeida | undefined;
+  try {
+    [actualizada] = await getDb()
+      .update(booking)
+      .set(cambios)
+      .where(scoped(booking.organizationId, organizationId, eq(booking.id, bookingId)))
+      .returning();
+  } catch (err) {
+    if (esChoque(err)) {
+      throw new BookingError("slot_taken", "Ese profesional o ese consultorio acaba de ocuparse.");
+    }
+    throw err;
+  }
+  if (!actualizada) throw new BookingError("not_found", "La cita no existe");
+
+  publish(organizationId, { type: "booking.updated", data: { bookingId } });
+  return { booking: actualizada, profesionalAnterior: fila.profesionalId };
 }
