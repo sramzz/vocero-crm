@@ -58,11 +58,14 @@ function agregar(mapa: Record<string, IntervaloUtc[]>, clave: string, valor: Int
  * |---|---|
  * | `profesionalId` | `ocupadoProfesional`: `[inicio, inicio + duración)` |
  * | `salaId` | `ocupadoSala`: `[inicio, inicio + duración + limpieza)` |
- * | ni uno ni otro | `cierres`: `[inicio, inicio + duración)` |
+ * | `kind = 'block'`, ni uno ni otro | `cierres`: `[inicio, inicio + duración)` |
+ * | `kind = 'session'`, ni uno ni otro (cita de antes de la 075) | nada: no retiene doctor ni consultorio |
  * | `kind = 'session'` y `profesionalId` | además suma 1 en `citasPorDia` |
  *
  * Una ausencia es un bloqueo con profesional: lo ocupa pero no cuenta como
- * cita. El día de `citasPorDia` es el LOCAL del negocio.
+ * cita. Solo un BLOQUEO general cierra la hora a todos: una cita anterior a la
+ * feature aparece «sin doctor» en Pendientes y, como dice la spec, no retiene
+ * a nadie (R6). El día de `citasPorDia` es el LOCAL del negocio.
  */
 export function repartirOcupacion(filas: FilaOcupacion[], timezone: string): Ocupacion {
   const ocupadoProfesional: Record<string, IntervaloUtc[]> = {};
@@ -83,7 +86,7 @@ export function repartirOcupacion(filas: FilaOcupacion[], timezone: string): Ocu
     if (fila.salaId !== null) {
       agregar(ocupadoSala, fila.salaId, intervalo(inicioMs, fila.durationMinutes + fila.limpiezaMinutos));
     }
-    if (fila.profesionalId === null && fila.salaId === null) {
+    if (fila.profesionalId === null && fila.salaId === null && fila.kind === "block") {
       cierres.push(intervalo(inicioMs, fila.durationMinutes));
     }
   }

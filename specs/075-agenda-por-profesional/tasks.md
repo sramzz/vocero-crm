@@ -1446,10 +1446,12 @@ cargados por los guiones con `prepararBase()` y compañía
 >   tramo (08–12 y 12–14 no se suman); el aviso mínimo exactamente igual a
 >   la hora la deja pasar; un paso o una duración no positivos devuelven
 >   `[]`; `elegirProfesional` sin candidatos lanza un error.
-> - **Qué ocupa**: una cita sin doctor ni sala es un cierre general y ocupa
->   solo su duración; una cita con sala y sin doctor ocupa la sala y no
->   cuenta en `citasPorDia`; un bloqueo con sala la ocupa con limpieza 0.
->   Las citas `is_test` no ocupan.
+> - **Qué ocupa**: un bloqueo sin doctor ni sala es un cierre general y
+>   ocupa solo su duración; una cita (`session`) sin doctor ni sala —la de
+>   antes de la feature— no retiene a nadie (la spec: «no retienen doctor ni
+>   consultorio»; corregido tras la revisión, R6); una cita con sala y sin
+>   doctor ocupa la sala y no cuenta en `citasPorDia`; un bloqueo con sala
+>   la ocupa con limpieza 0. Las citas `is_test` no ocupan.
 > - **Sede**: la preferida se decide sobre toda la ventana pedida, no día
 >   por día; «solo el habitual» pesa más que la sede preferida; las franjas
 >   y las salas de una sede retirada no se ofrecen. Con `contactId` y
@@ -1742,7 +1744,7 @@ cargados por los guiones con `prepararBase()` y compañía
     sin recursos → `cierres`; ausencia (bloqueo con profesional) → ocupa al
     profesional y **no** suma en `citasPorDia`; ausencia de 10 días → un
     solo intervalo de 10 días; cita sin profesional ni sala
-    (modo de hoy) → `cierres`; `citasPorDia` agrupa por día **local** (una
+    (de antes de la feature) → nada (R6: no cierra la hora); `citasPorDia` agrupa por día **local** (una
     cita a las 23:30 de Bogotá cuenta en ese día, no en el siguiente UTC).
   - **Hecho cuando**: una cita `is_test` nunca llega a `repartirOcupacion`.
 

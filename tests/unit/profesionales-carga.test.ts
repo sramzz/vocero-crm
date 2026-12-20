@@ -105,12 +105,24 @@ describe("repartirOcupacion", () => {
     expect(Date.parse(intervalo!.endUtc) - Date.parse(intervalo!.startUtc)).toBe(10 * 24 * 60 * 60_000);
   });
 
-  it("una cita sin profesional ni sala (la del modo de hoy) es un cierre", () => {
+  it("075 R6 una cita de antes, sin profesional ni sala, no cierra la hora", () => {
+    // La spec: las citas anteriores a la feature «no retienen doctor ni consultorio».
     const r = repartirOcupacion([
       fila({ scheduledAt: en("15:00"), durationMinutes: 30 }),
     ], TZ);
-    expect(r.cierres).toEqual([{ startUtc: iso(en("15:00")), endUtc: iso(en("15:30")) }]);
+    expect(r.cierres).toEqual([]);
+    expect(r.ocupadoProfesional).toEqual({});
+    expect(r.ocupadoSala).toEqual({});
     expect(r.citasPorDia).toEqual({});
+  });
+
+  it("075 R6 un bloqueo sin profesional ni sala sí cierra la hora a todos", () => {
+    const r = repartirOcupacion([
+      fila({ id: "bk_cierre", kind: "block", scheduledAt: en("15:00"), durationMinutes: 30 }),
+    ], TZ);
+    expect(r.cierres).toEqual([{ startUtc: iso(en("15:00")), endUtc: iso(en("15:30")) }]);
+    expect(r.ocupadoProfesional).toEqual({});
+    expect(r.ocupadoSala).toEqual({});
   });
 
   it("un bloqueo con sala (consultorio fuera de servicio) ocupa la sala y no al profesional ni a todos", () => {
@@ -355,6 +367,18 @@ describe("cargarEntrada", () => {
     expect(r!.entrada.ocupadoSala.sa_1).toEqual([{ startUtc: iso(en("10:00")), endUtc: iso(en("11:10")) }]);
     expect(r!.entrada.cierres).toEqual([{ startUtc: iso(en("12:00")), endUtc: iso(en("14:00")) }]);
     expect(r!.entrada.citasPorDia).toEqual({ pr_1: { [LUNES]: 1 } });
+  });
+
+  it("075 R6 al cargar, una cita de antes (sin doctor ni sala) no cierra nada y un bloqueo general sí", async () => {
+    base();
+    falsa.con(schema.booking, [
+      cita("bk_vieja", { scheduledAt: en("09:00") }),
+      cita("bk_cierre", { kind: "block", scheduledAt: en("15:00"), durationMinutes: 30 }),
+    ]);
+    const r = await cargar();
+    expect(r!.entrada.cierres).toEqual([{ startUtc: iso(en("15:00")), endUtc: iso(en("15:30")) }]);
+    expect(r!.entrada.ocupadoProfesional).toEqual({});
+    expect(r!.entrada.ocupadoSala).toEqual({});
   });
 
   it("M6 una cita del Laboratorio (is_test) nunca ocupa a nadie", async () => {

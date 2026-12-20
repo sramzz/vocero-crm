@@ -367,7 +367,8 @@ Reparto de cada fila de `booking`:
 |---|---|
 | `profesionalId` | `ocupadoProfesional[profesionalId]`: `[inicio, inicio + duración)` |
 | `salaId` | `ocupadoSala[salaId]`: `[inicio, inicio + duración + limpiezaMinutos)` |
-| ni uno ni otro (bloqueo general o cita del modo de hoy) | `cierres` |
+| `kind = 'block'` y ni uno ni otro (bloqueo general) | `cierres` |
+| `kind = 'session'` y ni uno ni otro (cita de antes de la feature) | nada: no retiene doctor ni consultorio (spec, «Citas anteriores a la feature») |
 | `kind = 'session'` y `profesionalId` | además suma 1 en `citasPorDia[profesionalId][día]` (día con `dayIsoInTz`) |
 
 La fila `excludeBookingId` se ignora.

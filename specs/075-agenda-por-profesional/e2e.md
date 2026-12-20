@@ -332,6 +332,7 @@ lleva su chat (`asumir`).
 | `A5 un habitual inactivo se rechaza` | `{ profesionalHabitualId: <inactivo> }` (desactiva a Pérez y la reactiva) | `422 invalid_body` |
 | `R3 con el interruptor apagado se agenda como siempre` | `PUT { agendarPorProfesional: false }`; `POST /api/bookings` sin `servicioId` | `201`; la fila sin `profesional_id`; después `encenderModo()` |
 | `AO6 sin profesionales la agenda de siempre ofrece horas` | interruptor apagado; `horas(from=LUN&to=LUN)` | slots no vacíos y **sin** `profesional` |
+| `R6 una cita agendada con el modo apagado no quita la hora a los doctores` | `PUT { agendarPorProfesional: false }`; `POST /api/bookings` del paciente `otro` a `VIE` 10:00 (sin doctor ni consultorio); `encenderModo()` (en el `finally`); `horas(from=VIE&to=VIE&servicioId=Valoración&profesionalId=…)` para Ruiz y para Gómez; `POST /api/bookings` del paciente del operador a esa misma hora, Valoración | la cita de antes: `201` y `profesional_id` nulo; la hora de `VIE` 10:00 se ofrece a **los dos** doctores; el `POST` nuevo da `201` con `profesional_id` no nulo (la cita de antes no retiene doctor ni consultorio: spec, «Citas anteriores a la feature») |
 
 ### 4.3 `scripts/e2e-profesionales-cerebro.mjs` — la superficie del cerebro
 

@@ -1098,7 +1098,7 @@ async function seccionAgendar() {
   await limpiarEstado();
   await quitarAusencias();
   await encenderModo();
-  const { LUN, MAR } = FECHAS;
+  const { LUN, MAR, VIE } = FECHAS;
   const { srv, prof } = C;
   const { operador } = cuentas;
   // Dos pacientes: el operador lleva el chat del primero (agenda y mueve); el propietario, el del segundo.
@@ -1227,6 +1227,33 @@ async function seccionAgendar() {
     } finally {
       await encenderModo();
     }
+
+    // -- Una cita de antes de la feature no retiene a ningún doctor (R6) ------
+    // Se agenda con el interruptor apagado (sin doctor ni consultorio) y, ya
+    // encendido, esa misma hora sigue libre para los dos doctores que hacen la Valoración.
+    const horaDeAntes = utcDe(VIE, "10:00");
+    let deAntes = null;
+    try {
+      const apagar = await ajustar({ agendarPorProfesional: false });
+      if (apagar.status !== 200) throw new Error(`no se apagó Agendar por doctor: ${visto(apagar)}`);
+      deAntes = await agendarComo(sesionDelPropietario(), otro, horaDeAntes);
+    } finally {
+      await encenderModo();
+    }
+    const filaDeAntes = deAntes?.json?.booking?.id ? await citaGuardada(deAntes.json.booking.id) : null;
+    const ofrecidaA = {};
+    for (const clave of ["ruiz", "gomez"]) {
+      const r = await horas(`${unDia(VIE)}&servicioId=${srv.valoracion}&profesionalId=${prof[clave]}`);
+      ofrecidaA[clave] = r.slots.some((h) => h.startUtc === horaDeAntes && h.profesional?.id === prof[clave]);
+    }
+    const nueva = await agendarComo(operador.sesion, paciente, horaDeAntes, { servicioId: srv.valoracion });
+    const filaNueva = nueva.json?.booking?.id ? await citaGuardada(nueva.json.booking.id) : null;
+    ok(
+      "R6 una cita agendada con el modo apagado no quita la hora a los doctores",
+      deAntes?.status === 201 && filaDeAntes?.profesional_id === null && ofrecidaA.ruiz && ofrecidaA.gomez &&
+        nueva.status === 201 && Boolean(filaNueva?.profesional_id),
+      `antes=${deAntes ? visto(deAntes) : "—"} fila=${JSON.stringify(filaDeAntes)} ofrecida=${JSON.stringify(ofrecidaA)} nueva=${visto(nueva)} filaNueva=${JSON.stringify(filaNueva)}`
+    );
   } finally {
     // La cita que se marcó «Asistió» sigue ocupando su hora (solo se cancelan las agendadas): se borra para poder repetir.
     await sql`DELETE FROM booking WHERE organization_id = ${C.organizationId} AND contact_id IN (${paciente.contactId}, ${otro.contactId})`;
