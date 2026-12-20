@@ -140,6 +140,8 @@ vi.mock("@/lib/db", async (importOriginal) => {
 });
 
 import { schema } from "@/lib/db";
+import { MetaApiError } from "@/lib/meta/client";
+import { MENSAJE_TIEMPO_AGOTADO, SendError } from "@/server/inbox/send";
 import {
   aCitaDto,
   citaDelWebhook,
@@ -483,6 +485,94 @@ describe("envío con context", () => {
     for (const canal of ["instagram", "messenger", "tiktok"] as const) {
       expect(capabilitiesFor(canal).quoteReplies, canal).toBe(false);
     }
+  });
+});
+
+describe("076 adjuntos de la IA y Meta sin respuesta", () => {
+  const enviar = async (extra: { aiGenerated?: boolean } = {}) => {
+    const { sendMediaMessage } = await import("@/server/inbox/send");
+    return sendMediaMessage({
+      conversationId: "cv_1",
+      organizationId: "org_1",
+      file: { data: Buffer.from("x"), mimeType: "image/jpeg" },
+      caption: "Caso 1",
+      ...extra,
+    });
+  };
+  const preparar = () => {
+    conectado();
+    h.saveMediaFile.mockResolvedValue("org_1/asset.jpg");
+    h.selectRows.push([CONVERSACION_WA]);
+  };
+
+  it("076 adjunto con aiGenerated → mensaje de la IA", async () => {
+    preparar();
+    h.uploadGraphMedia.mockResolvedValue("media_1");
+
+    await enviar({ aiGenerated: true });
+
+    expect(insertsDeMensajes().at(-1)).toMatchObject({ origin: "ai", aiGenerated: true });
+  });
+
+  it("076 adjunto sin aiGenerated → del operador", async () => {
+    preparar();
+    h.uploadGraphMedia.mockResolvedValue("media_1");
+
+    await enviar();
+
+    const ultimo = insertsDeMensajes().at(-1);
+    expect(ultimo).toMatchObject({ origin: "operator" });
+    expect(ultimo?.aiGenerated).not.toBe(true);
+  });
+
+  it("076 adjunto de la IA que falla → burbuja fallida de la IA", async () => {
+    preparar();
+    h.uploadGraphMedia.mockRejectedValue(new MetaApiError("x", { status: 400, code: 100 }));
+
+    await expect(enviar({ aiGenerated: true })).rejects.toMatchObject({
+      code: "upload_failed",
+    });
+
+    expect(insertsDeMensajes().at(-1)).toMatchObject({
+      status: "failed",
+      origin: "ai",
+      aiGenerated: true,
+    });
+  });
+
+  it("076 Meta no contesta al subir → upload_failed", async () => {
+    preparar();
+    h.uploadGraphMedia.mockRejectedValue(
+      new MetaApiError("Meta no respondió a tiempo", { status: 0, type: "timeout" }),
+    );
+
+    const error = await enviar().catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(SendError);
+    expect(error).toMatchObject({
+      code: "upload_failed",
+      message: "No se pudo subir el adjunto a WhatsApp",
+    });
+    expect((error as SendError).messageId).toBeDefined();
+    expect(h.graphRequest).not.toHaveBeenCalled();
+    expect(insertsDeMensajes().at(-1)).toMatchObject({ status: "failed" });
+  });
+
+  it("076 Meta no contesta al enviar → meta_unavailable con el aviso", async () => {
+    preparar();
+    h.uploadGraphMedia.mockResolvedValue("media_1");
+    h.graphRequest.mockRejectedValue(
+      new MetaApiError("Meta no respondió a tiempo", { status: 0, type: "timeout" }),
+    );
+
+    const error = await enviar().catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(SendError);
+    expect(error).toMatchObject({ code: "meta_unavailable", message: MENSAJE_TIEMPO_AGOTADO });
+    expect(insertsDeMensajes().at(-1)).toMatchObject({
+      status: "failed",
+      error: MENSAJE_TIEMPO_AGOTADO,
+    });
   });
 });
 
