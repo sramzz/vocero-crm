@@ -149,6 +149,8 @@ describe("mediaWritable: el volumen de adjuntos", () => {
 describe("GET /api/health", () => {
   it("200 con la forma completa: lo de siempre más features y mediaWritable", async () => {
     process.env.AGENDA = "on";
+    // La prueba no depende de cómo se corra la suite (`PROFESIONALES=on pnpm test`).
+    delete process.env.PROFESIONALES;
     process.env.CHANNELS = "instagram";
     delete process.env.ATRIBUCION;
 
