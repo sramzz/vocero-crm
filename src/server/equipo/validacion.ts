@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { rolesDeEquipo } from "@/lib/equipo";
+import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
 
 const identificador = z.string().trim().min(1).max(200);
 const nombrePersona = z.string().trim().min(1).max(120);
@@ -30,6 +31,16 @@ export const ambitoEquipoSchema = z.object({
   sedeIds: z.array(identificador),
 }).strict().superRefine(({ role, sedeIds }, ctx) => {
   const error = (message: string) => ctx.addIssue({ code: "custom", path: ["sedeIds"], message });
+  // 075 — El rol del doctor solo existe con la bandera; sin ella no se acepta ni
+  // en un alta ni en un cambio de rol. No lleva sedes: las suyas salen de su horario.
+  if (role === "profesional") {
+    if (!profesionalesEnabled()) {
+      ctx.addIssue({ code: "custom", path: ["role"], message: "Rol no disponible" });
+      return;
+    }
+    if (sedeIds.length) error("Un profesional no lleva sedes: salen de su horario");
+    return;
+  }
   if (sedeIds.length !== new Set(sedeIds).size) error("Las sedes deben ser distintas");
   if (role === "member" && sedeIds.length !== 1) error("Un operador requiere una sede");
   if (role === "supervisor" && !sedeIds.length) error("Un supervisor requiere al menos una sede");

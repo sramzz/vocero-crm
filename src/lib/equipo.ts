@@ -1,10 +1,12 @@
-export const rolesDeEquipo = ["owner", "supervisor", "member"] as const;
+export const rolesDeEquipo = ["owner", "supervisor", "member", "profesional"] as const;
 export type RolDeEquipo = (typeof rolesDeEquipo)[number];
 
 export const etiquetasDeRol: Record<RolDeEquipo | "admin", string> = {
   owner: "Propietario",
   supervisor: "Supervisor",
   member: "Operador",
+  // 075 — la cuenta del doctor; solo se ofrece con la bandera PROFESIONALES.
+  profesional: "Profesional",
   admin: "Administrador heredado",
 };
 
