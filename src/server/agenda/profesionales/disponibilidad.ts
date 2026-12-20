@@ -1,0 +1,169 @@
+/**
+ * 075 — La fachada del motor (plan § 5 «Quién es el preferido» y «Carga y
+ * fachada»): lo que el resto de la app llama para saber qué horas hay y con
+ * quién. Solo LEE: no escribe nada en la base.
+ *
+ * `resolverPreferido` es pura. `huecosProfesional` carga la entrada, decide el
+ * preferido y la sede, corre el motor y le pone a cada hora su etiqueta y los
+ * nombres. `buscarHueco` recalcula una hora exacta (se llama AL CONFIRMAR).
+ */
+import { eq } from "drizzle-orm";
+import type { MotivoOferta } from "@/lib/agenda-profesionales";
+import { getDb, schema } from "@/lib/db";
+import { scoped } from "@/lib/db/tenant";
+import { addDaysISO, labelInTz, todayInTz } from "@/lib/time/slots";
+import type { AvailableSlot } from "@/server/agenda/availability";
+import { cargarEntrada } from "@/server/agenda/profesionales/carga";
+import { calcularHuecos, profesionalesAptos } from "@/server/agenda/profesionales/motor";
+import { resolverSedeDeCita } from "@/server/agenda/sede";
+import { getSettings, type CalendarSettings } from "@/server/agenda/settings";
+
+/**
+ * Quién es el preferido de una consulta (regla M2). Pura.
+ *
+ * | Caso | Resultado |
+ * |---|---|
+ * | `pedidoId` y está en `aptos` | el pedido, `"pedido"`, `solo: true` (aunque `cualquiera`) |
+ * | `pedidoId` y no está en `aptos` | `pedidoNoApto: true`; quien llama responde sin horas |
+ * | sin pedido, `habitualId` en `aptos`, `cualquiera: false` | el habitual, `"habitual"`, `solo: true` |
+ * | sin pedido, `habitualId` en `aptos`, `cualquiera: true` | el habitual, `"habitual"`, `solo: false` (gana los empates) |
+ * | lo demás | sin preferido |
+ */
+export function resolverPreferido(input: {
+  pedidoId: string | null;      // el que la persona pidió
+  habitualId: string | null;    // contact.profesional_habitual_id
+  aptos: string[];              // ids de profesionales activos que hacen el servicio
+  cualquiera: boolean;          // la persona quiere algo antes: abre a los demás
+}): { preferidoId: string | null; motivo: "pedido" | "habitual" | null; solo: boolean; pedidoNoApto: boolean } {
+  const { pedidoId, habitualId, aptos, cualquiera } = input;
+  if (pedidoId) {
+    if (aptos.includes(pedidoId)) return { preferidoId: pedidoId, motivo: "pedido", solo: true, pedidoNoApto: false };
+    // No se cambia al pedido por el habitual en silencio.
+    return { preferidoId: null, motivo: null, solo: false, pedidoNoApto: true };
+  }
+  if (habitualId && aptos.includes(habitualId)) {
+    return { preferidoId: habitualId, motivo: "habitual", solo: !cualquiera, pedidoNoApto: false };
+  }
+  return { preferidoId: null, motivo: null, solo: false, pedidoNoApto: false };
+}
+
+export type HuecoProfesional = AvailableSlot & {   // AvailableSlot = { startUtc, endUtc, label }
+  profesional: { id: string; nombre: string };
+  sede: { id: string; nombre: string };
+  salaId: string;
+  motivo: MotivoOferta;
+};
+
+export type ConsultaProfesional = {
+  servicioId: string;
+  profesionalId?: string | null;       // el pedido
+  contactId?: string | null;           // para leer el habitual y la sede
+  conversationId?: string | null;      // para la sede del hilo
+  sedeId?: string | null;              // sede elegida a mano
+  cualquierProfesional?: boolean;
+  fromISO?: string; toISO?: string;
+  excludeBookingId?: string;
+  duracionMinutos?: number;
+  now?: Date; settings?: CalendarSettings;
+};
+
+async function leerHabitual(organizationId: string, contactId: string): Promise<string | null> {
+  const { contact } = schema;
+  const [fila] = await getDb()
+    .select({ profesionalHabitualId: contact.profesionalHabitualId })
+    .from(contact)
+    .where(scoped(contact.organizationId, organizationId, eq(contact.id, contactId)))
+    .limit(1);
+  return fila?.profesionalHabitualId ?? null;
+}
+
+/**
+ * Las horas que se pueden ofrecer, con quién y dónde. Ventana por defecto,
+ * igual que `computeAvailability`: de hoy a `hoy + settings.maxDaysAhead`.
+ * Sede preferida: `c.sedeId`, o la que devuelva `resolverSedeDeCita` cuando
+ * hay `contactId`.
+ *
+ * `motivoVacio`: `"servicio_invalido"` (no existe o está inactivo) o
+ * `"profesional_no_apto"` (el pedido no hace ese servicio); `null` si no hay
+ * nada que explicar. («servicio_solo_personal» lo decide la ruta del cerebro.)
+ */
+export async function huecosProfesional(organizationId: string, c: ConsultaProfesional): Promise<{
+  huecos: HuecoProfesional[];
+  preferido: { id: string; nombre: string; motivo: "pedido" | "habitual" } | null;
+  motivoVacio: string | null;
+}> {
+  const settings = c.settings ?? (await getSettings(organizationId));
+  const now = c.now ?? new Date();
+  const fromISO = c.fromISO ?? todayInTz(now, settings.timezone);
+  const toISO = c.toISO ?? addDaysISO(fromISO, settings.maxDaysAhead);
+
+  const cargada = await cargarEntrada(organizationId, {
+    servicioId: c.servicioId, fromISO, toISO, now, settings, excludeBookingId: c.excludeBookingId,
+  });
+  if (cargada === null) return { huecos: [], preferido: null, motivoVacio: "servicio_invalido" };
+  const { entrada, nombres } = cargada;
+
+  const habitualId = c.contactId ? await leerHabitual(organizationId, c.contactId) : null;
+  const aptos = profesionalesAptos(entrada.servicio, entrada.profesionales).map((p) => p.id);
+  const preferido = resolverPreferido({
+    pedidoId: c.profesionalId ?? null, habitualId, aptos, cualquiera: c.cualquierProfesional === true,
+  });
+  if (preferido.pedidoNoApto) return { huecos: [], preferido: null, motivoVacio: "profesional_no_apto" };
+
+  const sedePreferidaId = c.contactId
+    ? await resolverSedeDeCita({
+        organizationId, explicita: c.sedeId ?? null, conversationId: c.conversationId ?? null, contactId: c.contactId,
+      })
+    : (c.sedeId ?? null);
+
+  const huecos = calcularHuecos({
+    ...entrada,
+    preferidoId: preferido.preferidoId,
+    motivoPreferido: preferido.motivo,
+    soloPreferido: preferido.solo,
+    sedePreferidaId,
+    duracionMinutos: c.duracionMinutos,
+  });
+
+  return {
+    huecos: huecos.map((h) => ({
+      startUtc: h.startUtc,
+      endUtc: h.endUtc,
+      label: labelInTz(h.startUtc, settings.timezone),
+      profesional: { id: h.profesionalId, nombre: nombres.profesional[h.profesionalId] ?? "" },
+      sede: { id: h.sedeId, nombre: nombres.sede[h.sedeId] ?? "" },
+      salaId: h.salaId,
+      motivo: h.motivo,
+    })),
+    preferido: preferido.preferidoId !== null && preferido.motivo !== null
+      ? { id: preferido.preferidoId, nombre: nombres.profesional[preferido.preferidoId] ?? "", motivo: preferido.motivo }
+      : null,
+    motivoVacio: null,
+  };
+}
+
+/**
+ * El hueco exacto de un instante, o null. Recalcula el día local ±1, compara
+ * por epoch y, si viene `profesionalId`, exige que sea de ese profesional (no
+ * se le cambia de doctor en silencio). Se llama AL CONFIRMAR, nunca al ofrecer.
+ *
+ * Con `profesionalId` se pide `cualquierProfesional: true`, para que el filtro
+ * «solo el habitual» no esconda al pedido.
+ */
+export async function buscarHueco(organizationId: string, whenISO: string, c: ConsultaProfesional): Promise<HuecoProfesional | null> {
+  const objetivo = Date.parse(whenISO);
+  if (Number.isNaN(objetivo)) return null;
+
+  const settings = c.settings ?? (await getSettings(organizationId));
+  const dia = todayInTz(new Date(objetivo), settings.timezone);
+  const { huecos } = await huecosProfesional(organizationId, {
+    ...c,
+    settings,
+    fromISO: addDaysISO(dia, -1),
+    toISO: addDaysISO(dia, 1),
+    cualquierProfesional: c.profesionalId ? true : c.cualquierProfesional,
+  });
+  return huecos.find((h) =>
+    Date.parse(h.startUtc) === objetivo && (!c.profesionalId || h.profesional.id === c.profesionalId)
+  ) ?? null;
+}
