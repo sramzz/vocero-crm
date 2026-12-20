@@ -403,6 +403,7 @@ Todas: `limpiarEstado()`, `encenderModo()`.
 | `A4 reasignar sala no pide aviso` | `{ action: "reassign", salaId }` a la sala libre | `200` y la respuesta no trae `aviso` |
 | `A4 reasignar a quien no puede da slot_taken` | a un doctor ocupado | `409 slot_taken` |
 | `A6 el supervisor solo ve en la lista las citas de su sede` | `GET /api/bookings?from=&to=` como supervisor de Poblado, con la cita de Poblado y la de Laureles (contacto de Laureles, sin chat) | trae la de Poblado y no la de Laureles |
+| `V1 el supervisor no recibe columnas ni salas de otra sede` | `GET /api/bookings?from=&to=` como supervisor de Poblado, con un doctor que atiende solo en Laureles (control: el propietario sí lo recibe) | `recursos` sin ese doctor, sin el consultorio de Laureles y sin franjas de otra sede |
 | `A6 el supervisor lee el detalle de su sede y no el de otra` | `GET /api/bookings/{id}` de cada una | `200` y `404` (sin datos de la ajena) |
 | `A6 el supervisor no pide opciones ni reasigna una cita de otra sede` | `GET …/opciones` y `reassign` sobre la de Laureles | `403` o `404`, sin `profesionales` en la respuesta; la cita sigue con su doctor, agendada (por SQL) |
 | `A6 el supervisor pide las opciones de una cita de su sede` | `GET …/opciones` de la de Poblado | `200` e incluye a Gómez |

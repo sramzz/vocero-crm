@@ -237,6 +237,40 @@ async function seccionPermisos() {
       `${lista.status} ${ids.length} citas; suya=${ids.includes(citaPob)} ajena=${ids.includes(citaLau)}`
     );
 
+    // Lo que el supervisor recibe para pintar la vista Día: columnas y consultorios de SUS sedes, no los de otra.
+    // Un doctor que atiende solo en Laureles hace de control (el propietario sí lo recibe).
+    const nombreLaureles = `Dr. Solo Laureles ${CORRIDA}`;
+    const existentesLau = (await api("/api/agenda/profesionales?todos=1")).json?.profesionales ?? [];
+    let soloLaureles = existentesLau.find((p) => p.nombre === nombreLaureles)?.id ?? null;
+    if (!soloLaureles) {
+      const alta = await api("/api/agenda/profesionales", { method: "POST", body: { nombre: nombreLaureles, especialidadIds: [C.esp.general], orden: 8 } });
+      if (alta.status !== 201) throw new Error(`no se creó el doctor solo de Laureles: ${visto(alta)}`);
+      soloLaureles = alta.json.profesional.id;
+    }
+    extra.push(soloLaureles);
+    const horarioLaureles = await api(`/api/agenda/profesionales/${soloLaureles}/franjas`, {
+      method: "PUT",
+      body: { franjas: [{ dia: "mon", inicio: "08:00", fin: "12:00", sedeId: sedes.laureles, servicioIds: null }] },
+    });
+    if (horarioLaureles.status !== 200) throw new Error(`no se dejó el horario del doctor solo de Laureles: ${visto(horarioLaureles)}`);
+    const recursosSup = (await api(`/api/bookings?from=${LUN}&to=${MAR}`, {}, supervisor.sesion)).json?.recursos;
+    const recursosDueno = (await api(`/api/bookings?from=${LUN}&to=${MAR}`)).json?.recursos;
+    const idsDe = (lista) => (lista ?? []).map((x) => x.id);
+    ok(
+      "V1 el supervisor no recibe columnas ni salas de otra sede",
+      Boolean(recursosSup) && Boolean(recursosDueno) &&
+        // Control: el propietario sí recibe lo de Laureles; si no, el filtro no se estaría probando.
+        idsDe(recursosDueno.profesionales).includes(soloLaureles) && idsDe(recursosDueno.salas).includes(salas.l1) &&
+        // El supervisor de Poblado: sus doctores y sus consultorios, nada de Laureles.
+        !idsDe(recursosSup.profesionales).includes(soloLaureles) &&
+        [prof.ruiz, prof.gomez, prof.perez].every((id) => idsDe(recursosSup.profesionales).includes(id)) &&
+        !idsDe(recursosSup.salas).includes(salas.l1) && [salas.c1, salas.c2].every((id) => idsDe(recursosSup.salas).includes(id)) &&
+        recursosSup.salas.every((x) => x.sedeId === sedes.poblado) &&
+        recursosSup.franjas.every((f) => f.sedeId === sedes.poblado),
+      `supervisor: doctores=${recursosSup?.profesionales?.length} salas=${JSON.stringify(idsDe(recursosSup?.salas))} franjasDeOtraSede=${(recursosSup?.franjas ?? []).filter((f) => f.sedeId !== sedes.poblado).length} ` +
+        `| propietario: doctores=${recursosDueno?.profesionales?.length} salas=${recursosDueno?.salas?.length}`
+    );
+
     const detalleOtra = await api(`/api/bookings/${citaLau}`, {}, supervisor.sesion);
     const detalleSuya = await api(`/api/bookings/${citaPob}`, {}, supervisor.sesion);
     ok(
