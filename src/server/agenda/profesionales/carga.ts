@@ -10,7 +10,7 @@ import { asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { type FranjaDto, type PropuestaCambio } from "@/lib/agenda-profesionales";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { dayIsoInTz } from "@/lib/time/slots";
+import { dayIsoInTz, normalizarVentana } from "@/lib/time/slots";
 import { franjasOfrecibles } from "@/server/agenda/profesionales/franjas";
 import type {
   EntradaMotor,
@@ -23,6 +23,9 @@ import type { CalendarSettings } from "@/server/agenda/settings";
 
 const MS_POR_MINUTO = 60_000;
 const MS_POR_DIA = 86_400_000;
+/** Los extremos que Postgres acepta en un `timestamp` escrito en ISO (años 0001–9999). */
+const MIN_INSTANTE_MS = Date.parse("0001-01-01T00:00:00Z");
+const MAX_INSTANTE_MS = Date.parse("9999-12-31T23:59:59Z");
 
 /** Lo que `repartirOcupacion` necesita de cada fila de `booking`. */
 export type FilaOcupacion = {
@@ -134,8 +137,14 @@ export async function cargarEntrada(organizationId: string, opts: {
   const db = getDb();
   const { servicio, profesional, profesionalEspecialidad, franjaProfesional, solicitudCambio, sala, sede, booking } = schema;
 
-  const desde = new Date(Date.parse(`${opts.fromISO}T00:00:00Z`) - MS_POR_DIA);
-  const hasta = new Date(Date.parse(`${opts.toISO}T00:00:00Z`) + 2 * MS_POR_DIA);
+  // 075 R5: la misma ventana que usa la fachada (un día imposible cuenta como
+  // ausente, una ventana desmedida se recorta) y, además, instantes que
+  // Postgres acepta aunque la ventana toque el primero o el último día.
+  const { fromISO, toISO } = normalizarVentana({
+    fromISO: opts.fromISO, toISO: opts.toISO, hoyISO: dayIsoInTz(opts.now, settings.timezone), maxDaysAhead: settings.maxDaysAhead,
+  });
+  const desde = new Date(Math.max(Date.parse(`${fromISO}T00:00:00Z`) - MS_POR_DIA, MIN_INSTANTE_MS));
+  const hasta = new Date(Math.min(Date.parse(`${toISO}T00:00:00Z`) + 2 * MS_POR_DIA, MAX_INSTANTE_MS));
 
   const [servicios, profesionales, especialidades, franjas, solicitudes, salas, sedes, citas] = await Promise.all([
     db.select({
@@ -269,8 +278,8 @@ export async function cargarEntrada(organizationId: string, opts: {
       horarioNegocio: settings.weeklyHours,
       timezone: settings.timezone,
       pasoMinutos: settings.slotMinutes,
-      desdeISO: opts.fromISO,
-      hastaISO: opts.toISO,
+      desdeISO: fromISO,
+      hastaISO: toISO,
       minInicioMs: opts.now.getTime() + settings.minNoticeHours * 3_600_000,
       regla: settings.reglaProfesional,
     },

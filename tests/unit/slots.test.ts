@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  addDaysISO,
   dayLabelInTz,
   eachDateInRange,
+  esDiaDelCalendario,
   expandWorkingDayToUtc,
   isValidTimeZone,
   labelInTz,
+  MAX_DIAS_VENTANA,
+  normalizarVentana,
   overlaps,
   partsInTz,
   timeInTz,
@@ -160,6 +164,52 @@ describe("eachDateInRange", () => {
 
   it("rango invertido → vacío (no cuelga)", () => {
     expect(eachDateInRange("2026-08-06", "2026-08-03")).toEqual([]);
+  });
+});
+
+describe("075 R5 días imposibles y ventanas desmedidas", () => {
+  it("esDiaDelCalendario: solo un día real, con forma AAAA-MM-DD", () => {
+    for (const bueno of ["2026-12-21", "2028-02-29", "9999-12-31", "0001-01-01"]) {
+      expect(esDiaDelCalendario(bueno), bueno).toBe(true);
+    }
+    for (const malo of ["2027-13-45", "2027-02-29", "2027-04-31", "2027-00-10", "2027-1-5", "hoy", "", "+010000-01-01", "2026-12-21T00:00:00Z", null, undefined, 20261221]) {
+      expect(esDiaDelCalendario(malo as string), String(malo)).toBe(false);
+    }
+  });
+
+  it("addDaysISO no se sale del calendario de cuatro cifras: devuelve el mismo día", () => {
+    expect(addDaysISO("9999-12-31", 1)).toBe("9999-12-31");
+    expect(addDaysISO("0000-01-01", -1)).toBe("0000-01-01");
+    expect(addDaysISO("2026-12-21", 1)).toBe("2026-12-22");
+  });
+
+  it("normalizarVentana: lo que no es un día real se trata como ausente", () => {
+    const base = { hoyISO: "2026-12-21", maxDaysAhead: 14 };
+    expect(normalizarVentana({ ...base })).toEqual({ fromISO: "2026-12-21", toISO: "2027-01-04" });
+    expect(normalizarVentana({ ...base, fromISO: "2027-13-45", toISO: "2027-13-46" })).toEqual({ fromISO: "2026-12-21", toISO: "2027-01-04" });
+    expect(normalizarVentana({ ...base, fromISO: "2027-01-10" })).toEqual({ fromISO: "2027-01-10", toISO: "2027-01-24" });
+    expect(normalizarVentana({ ...base, fromISO: "2027-01-10", toISO: "2027-02-30" })).toEqual({ fromISO: "2027-01-10", toISO: "2027-01-24" });
+  });
+
+  it("normalizarVentana recorta al tope de eachDateInRange (400 días)", () => {
+    const { fromISO, toISO } = normalizarVentana({ hoyISO: "2026-12-21", maxDaysAhead: 14, toISO: "9999-12-31" });
+    expect(fromISO).toBe("2026-12-21");
+    expect(toISO).toBe(addDaysISO("2026-12-21", MAX_DIAS_VENTANA - 1));
+    expect(eachDateInRange(fromISO, toISO)).toHaveLength(MAX_DIAS_VENTANA);
+    // Un `to` dentro del tope se respeta tal cual.
+    expect(normalizarVentana({ hoyISO: "2026-12-21", maxDaysAhead: 14, toISO: "2027-03-01" }).toISO).toBe("2027-03-01");
+  });
+
+  it("normalizarVentana en el último día del calendario no se sale de él", () => {
+    expect(normalizarVentana({ hoyISO: "2026-12-21", maxDaysAhead: 14, fromISO: "9999-12-31" })).toEqual({
+      fromISO: "9999-12-31", toISO: "9999-12-31",
+    });
+  });
+
+  it("un `to` anterior a `from` se respeta (el rango queda vacío, no se arregla en silencio)", () => {
+    const v = normalizarVentana({ hoyISO: "2026-12-21", maxDaysAhead: 14, fromISO: "2027-01-10", toISO: "2027-01-01" });
+    expect(v).toEqual({ fromISO: "2027-01-10", toISO: "2027-01-01" });
+    expect(eachDateInRange(v.fromISO, v.toISO)).toEqual([]);
   });
 });
 

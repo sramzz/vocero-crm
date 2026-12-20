@@ -288,6 +288,7 @@ En el `finally`: borra `org_otra_…` y sus filas.
 | `O1 sin horas en Poblado se ofrecen las de Laureles` | ausencia de Ruiz `LUN`–`VIE` y de Gómez `LUN`, `MIE`, `VIE`; Valoración con `sedeId=Poblado&from=LUN&to=VIE` | slots no vacíos, todos en Laureles y en `MAR` |
 | `O1 cada hora dice su sede` | mismo | `sede.nombre === "Laureles"` en todos |
 | `O1 con horas en Poblado no se ofrece Laureles` | sin ausencias; Valoración `sedeId=Poblado`, `LUN` | ninguno en Laureles |
+| `R5 fechas imposibles nunca dan 500` | las cuatro entradas con el modo encendido: `GET …/availability?from=2027-13-45&to=2027-13-46`; `GET …?from=LUN&to=9999-12-31&servicioId=Valoración`; `POST /api/bookings` de un paciente con `startUtc: "9999-12-31T23:59:59Z"` y con `"+275760-09-13T00:00:00.000Z"` | los `GET` dan `200` (una fecha que no es un día real cuenta como ausente; una ventana desmedida se recorta a 400 días); los `POST` dan `409 slot_taken`, lo mismo que con el interruptor apagado (comprobado en vivo con `scratch/rev-hostil2.mjs`); ninguno da `500` |
 
 (`O1` se limita a lunes–viernes a propósito: la Dra. Pérez atiende
 Valoración los sábados en Poblado.)

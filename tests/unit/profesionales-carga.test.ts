@@ -425,6 +425,27 @@ describe("cargarEntrada", () => {
       expect(instantes.map((p) => p.slice(0, 10)).sort()).toEqual(["2026-12-20", "2026-12-25"]);
     });
 
+    it("075 R5 cargarEntrada lee con una ventana que Postgres entiende aunque pidan fechas imposibles", async () => {
+      const ventanas: [string, string][] = [
+        ["2027-13-45", "2027-13-46"],
+        [LUNES, "9999-12-31"],
+        ["9999-12-31", "9999-12-31"],
+        ["0001-01-01", "0001-01-01"],
+      ];
+      for (const [fromISO, toISO] of ventanas) {
+        h.consultas.length = 0;
+        base();
+        await expect(cargar({ fromISO, toISO }), `${fromISO}..${toISO}`).resolves.not.toBeNull();
+        const { params } = sqlDe(deTabla(schema.booking)[0]!.condicion);
+        const instantes = params.filter((p): p is string => typeof p === "string" && /T\d{2}:\d{2}:\d{2}/.test(p));
+        expect(instantes, `${fromISO}..${toISO}`).toHaveLength(2);
+        for (const instante of instantes) {
+          expect(instante, `${fromISO}..${toISO}`).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+          expect(Number.isNaN(Date.parse(instante))).toBe(false);
+        }
+      }
+    });
+
     it("al mover una cita, la lectura de citas excluye su id", async () => {
       base();
       await cargar({ excludeBookingId: "bk_mover" });

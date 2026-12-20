@@ -751,6 +751,25 @@ async function seccionMotor() {
       `${conPoblado.slots.length} horas; ${JSON.stringify([...new Set(conPoblado.slots.map((h) => h.sede?.nombre))])}`
     );
 
+    // -- Fechas que no existen o que no caben (R5) -----------------------------
+    // Con el modo apagado estas entradas dan 200 (las horas) y 409 `slot_taken`
+    // (agendar): con el modo encendido, lo mismo y nunca un 500.
+    const imposibles = [
+      ["GET from=2027-13-45&to=2027-13-46", await api("/api/calendar/availability?from=2027-13-45&to=2027-13-46"), 200, undefined],
+      [`GET from=${LUN}&to=9999-12-31`, await api(`/api/calendar/availability?from=${LUN}&to=9999-12-31&servicioId=${srv.valoracion}`), 200, undefined],
+      ...(await Promise.all(["9999-12-31T23:59:59Z", "+275760-09-13T00:00:00.000Z"].map(async (startUtc) => [
+        `POST startUtc=${startUtc}`,
+        await agendar(uno, startUtc, { servicioId: srv.valoracion }),
+        409,
+        "slot_taken",
+      ]))),
+    ];
+    ok(
+      "R5 fechas imposibles nunca dan 500",
+      imposibles.every(([, r, status, code]) => es(r, status, code)),
+      imposibles.map(([que, r]) => `${que} → ${visto(r)}`).join(" | ")
+    );
+
     // -- Ninguna hora sin doctor ni sede (AO1) --------------------------------
     ok(
       "AO1 ninguna hora sale sin doctor ni sede",

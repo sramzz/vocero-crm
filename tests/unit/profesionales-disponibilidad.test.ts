@@ -237,6 +237,22 @@ describe("huecosProfesional", () => {
     for (const hueco of r.huecos) expect(Date.parse(hueco.endUtc) - Date.parse(hueco.startUtc)).toBe(30 * 60_000);
   });
 
+  it("075 R5 una fecha imposible en las horas se ignora, no rompe", async () => {
+    const hoy = { now: new Date("2026-12-22T03:00:00Z"), settings: ajustes };
+    // Ni `from` ni `to` son días reales: valen como si no vinieran (hoy → hoy + maxDaysAhead).
+    await huecosProfesional("org_1", { servicioId: "sv_dis", fromISO: "2027-13-45", toISO: "2027-13-46", ...hoy });
+    expect(h.llamadasCarga[0]).toMatchObject({ fromISO: LUNES, toISO: "2026-12-28" });
+    // Un `to` desmedido se recorta al tope (400 días contando el primero).
+    await huecosProfesional("org_1", { servicioId: "sv_dis", fromISO: LUNES, toISO: "9999-12-31", ...hoy });
+    expect(h.llamadasCarga[1]).toMatchObject({ fromISO: LUNES, toISO: "2028-01-24" });
+    // Un `from` en el último día del calendario no empuja la ventana fuera de él.
+    await huecosProfesional("org_1", { servicioId: "sv_dis", fromISO: "9999-12-31", ...hoy });
+    expect(h.llamadasCarga[2]).toMatchObject({ fromISO: "9999-12-31", toISO: "9999-12-31" });
+    // Y la respuesta sigue siendo una respuesta, no una excepción.
+    const r = await huecosProfesional("org_1", { servicioId: "sv_dis", fromISO: "2027-02-30", toISO: "mañana", ...hoy });
+    expect(r.motivoVacio).toBeNull();
+  });
+
   it("no escribe nada en la base", async () => {
     falsa.con(schema.contact, [{ profesionalHabitualId: "pr_gomez" }]);
     await huecosProfesional("org_1", consulta({ contactId: "ct_1", conversationId: "cv_1" }));
@@ -268,6 +284,20 @@ describe("buscarHueco", () => {
   it("un texto que no es fecha → null, sin leer nada", async () => {
     expect(await buscarHueco("org_1", "mañana", consulta())).toBeNull();
     expect(h.llamadasCarga).toEqual([]);
+  });
+
+  it("075 R5 un instante fuera de rango al agendar no es un 500", async () => {
+    const dia = /^\d{4}-\d{2}-\d{2}$/;
+    const real = (v: unknown) => typeof v === "string" && dia.test(v) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
+    // Instantes que Date entiende pero que no caben en un día de calendario de cuatro cifras, o que
+    // lo rozan: nunca hay hueco, y lo que sí se lee lleva una ventana que Postgres acepta.
+    for (const instante of ["9999-12-31T23:59:59Z", "+275760-09-13T00:00:00.000Z", "-271821-04-20T00:00:00.000Z", "0000-01-01T00:00:00Z"]) {
+      h.llamadasCarga.length = 0;
+      await expect(buscarHueco("org_1", instante, consulta({ fromISO: undefined, toISO: undefined })), instante).resolves.toBeNull();
+      for (const llamada of h.llamadasCarga) {
+        expect(real(llamada.fromISO) && real(llamada.toISO), `${instante} → ${String(llamada.fromISO)}..${String(llamada.toISO)}`).toBe(true);
+      }
+    }
   });
 
   it("recalcula el día local del instante ±1 día", async () => {

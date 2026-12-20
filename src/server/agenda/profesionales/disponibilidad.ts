@@ -11,7 +11,7 @@ import { eq } from "drizzle-orm";
 import type { MotivoOferta } from "@/lib/agenda-profesionales";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { addDaysISO, labelInTz, todayInTz } from "@/lib/time/slots";
+import { addDaysISO, esDiaDelCalendario, labelInTz, normalizarVentana, todayInTz } from "@/lib/time/slots";
 import type { AvailableSlot } from "@/server/agenda/availability";
 import { cargarEntrada } from "@/server/agenda/profesionales/carga";
 import { calcularHuecos, profesionalesAptos } from "@/server/agenda/profesionales/motor";
@@ -94,8 +94,11 @@ export async function huecosProfesional(organizationId: string, c: ConsultaProfe
 }> {
   const settings = c.settings ?? (await getSettings(organizationId));
   const now = c.now ?? new Date();
-  const fromISO = c.fromISO ?? todayInTz(now, settings.timezone);
-  const toISO = c.toISO ?? addDaysISO(fromISO, settings.maxDaysAhead);
+  // 075 R5: un día que no existe («2027-13-45») cuenta como ausente y una
+  // ventana desmedida se recorta; una sola validación para ruta y motor.
+  const { fromISO, toISO } = normalizarVentana({
+    fromISO: c.fromISO, toISO: c.toISO, hoyISO: todayInTz(now, settings.timezone), maxDaysAhead: settings.maxDaysAhead,
+  });
 
   const cargada = await cargarEntrada(organizationId, {
     servicioId: c.servicioId, fromISO, toISO, now, settings, excludeBookingId: c.excludeBookingId,
@@ -143,7 +146,8 @@ export async function huecosProfesional(organizationId: string, c: ConsultaProfe
 }
 
 /**
- * El hueco exacto de un instante, o null. Recalcula el día local ±1, compara
+ * El hueco exacto de un instante, o null (también si el instante no es
+ * agendable: fuera del calendario). Recalcula el día local ±1, compara
  * por epoch y, si viene `profesionalId`, exige que sea de ese profesional (no
  * se le cambia de doctor en silencio). Se llama AL CONFIRMAR, nunca al ofrecer.
  *
@@ -156,6 +160,9 @@ export async function buscarHueco(organizationId: string, whenISO: string, c: Co
 
   const settings = c.settings ?? (await getSettings(organizationId));
   const dia = todayInTz(new Date(objetivo), settings.timezone);
+  // Un instante que Date entiende pero que cae fuera del calendario de cuatro
+  // cifras no es agendable: nunca hay hueco (igual que con el modo apagado).
+  if (!esDiaDelCalendario(dia)) return null;
   const { huecos } = await huecosProfesional(organizationId, {
     ...c,
     settings,
