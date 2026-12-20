@@ -393,7 +393,106 @@ try {
       !(await albumDe("Para borrar")),
   );
 
-  // 2 · Subida (T28)
+  // ------------------------------------------------------------------------------------------
+  // 2 · Subida [B2, B3]
+  console.log("\n-- 2 · Subida --");
+  // El escucha va DESPUÉS de recargar y de ver el álbum: uno puesto antes atrapa peticiones de la página anterior.
+  await pagina.reload({ waitUntil: "domcontentloaded", timeout: 90000 });
+  await album(A.nombre).waitFor({ state: "visible", timeout: 60000 });
+  const posts = [];
+  pagina.on(
+    "request",
+    (r) =>
+      r.method() === "POST" &&
+      /\/api\/agent\/imagenes\/albumes\/[^/]+\/imagenes/.test(new URL(r.url()).pathname) &&
+      posts.push(r.url()),
+  );
+  const botonSubir = () => album(A.nombre).getByRole("button", { name: "Subir imágenes" });
+
+  // 1. Sin la casilla, el botón está deshabilitado.
+  ok("B3.1 sin la casilla, «Subir imágenes» está deshabilitado", await botonSubir().isDisabled());
+
+  // 2. Soltar sin la casilla avisa y no sube nada.
+  await soltar(album(A.nombre), [{ nombre: "suelta.png", b64: PNG_B64, tipo: "image/png" }]);
+  const avisoPermiso = await album(A.nombre)
+    .getByRole("alert")
+    .filter({ hasText: "Marca primero que tienes permiso para compartirlas." })
+    .waitFor({ state: "visible", timeout: 15000 })
+    .then(() => true, () => false);
+  await sleep(1000); // aquí sí: se comprueba que algo NO pasa
+  ok("B3.1 sin la casilla, soltar avisa y no sube nada", avisoPermiso && posts.length === 0, `posts=${posts.length}`);
+
+  // 3. Con la casilla, el botón se habilita.
+  await album(A.nombre)
+    .getByRole("checkbox", { name: "Tengo permiso para compartir estas imágenes con clientes" })
+    .check();
+  ok("B3.1 con la casilla, el botón se habilita", await until(async () => !(await botonSubir().isDisabled()), 10000));
+
+  // 4. Elegir varias a la vez: las válidas suben, las otras dicen por qué.
+  await album(A.nombre)
+    .locator('input[type="file"]')
+    .setInputFiles([
+      { name: "caso1.png", mimeType: "image/png", buffer: PNG },
+      { name: "falsa.png", mimeType: "image/png", buffer: HTML },
+      { name: "caso2.png", mimeType: "image/png", buffer: PNG },
+      { name: "grande.png", mimeType: "image/png", buffer: GRANDE },
+      { name: "caso3.png", mimeType: "image/png", buffer: PNG },
+    ]);
+  await album(A.nombre).getByText("3 imágenes", { exact: true }).waitFor({ state: "visible", timeout: 30000 });
+  ok(
+    "B2.1 elegir varias a la vez sube las válidas",
+    (await albumDe(A.nombre))?.imagenes?.length === 3,
+    `imágenes=${(await albumDe(A.nombre))?.imagenes?.length}`,
+  );
+  const rechazadas = album(A.nombre).getByRole("list", { name: "Imágenes rechazadas" }).getByRole("listitem");
+  await until(async () => (await rechazadas.count()) === 2, 15000);
+  const lineas = await rechazadas.allTextContents();
+  ok(
+    "B2.5 cada rechazada dice por qué",
+    lineas.length === 2 &&
+      lineas.some((l) => l.includes("falsa.png — Formato no admitido")) &&
+      lineas.some((l) => l.includes("grande.png — La imagen pasa del límite de 5 MB")),
+    JSON.stringify(lineas),
+  );
+  ok("B2.4 la de más de 5 MB se descarta en el navegador, sin subirla", posts.length === 4, `posts=${posts.length}`);
+
+  // 5. Arrastrar una imagen a la tarjeta.
+  await soltar(album(A.nombre), [{ nombre: "caso4.png", b64: PNG_B64, tipo: "image/png" }]);
+  await album(A.nombre).getByText("4 imágenes", { exact: true }).waitFor({ state: "visible", timeout: 30000 });
+  ok(
+    "B2.2 arrastrar una imagen a la tarjeta la sube",
+    (await albumDe(A.nombre))?.imagenes?.length === 4,
+    `imágenes=${(await albumDe(A.nombre))?.imagenes?.length}`,
+  );
+
+  // 6. Con 30 imágenes, subir se deshabilita.
+  const rTreinta = await api("/api/agent/imagenes/albumes", { method: "POST", body: { nombre: "Treinta" } });
+  for (let n = 0; n < 30; n++) await subir(rTreinta.json?.album?.id, PNG);
+  await pagina.reload({ waitUntil: "domcontentloaded", timeout: 90000 });
+  await album("Treinta").waitFor({ state: "visible", timeout: 60000 });
+  await album("Treinta")
+    .getByRole("checkbox", { name: "Tengo permiso para compartir estas imágenes con clientes" })
+    .check();
+  ok(
+    "B2.6 con 30 imágenes, subir se deshabilita y dice «Llegaste a 30»",
+    (await album("Treinta").getByRole("button", { name: "Subir imágenes" }).isDisabled()) &&
+      (await contiene(album("Treinta"), "Llegaste a 30")),
+  );
+  await api(`/api/agent/imagenes/albumes/${rTreinta.json?.album?.id}`, { method: "DELETE" });
+
+  // 7. La ayuda y las miniaturas.
+  ok(
+    "P8.4 la ayuda de formatos está a la vista",
+    await contiene(album(A.nombre), "JPEG, PNG o WebP, hasta 5 MB. Mejor si pesan menos de 500 KB."),
+  );
+  const miniaturas = rejilla(A.nombre).locator("img");
+  const cantidadMiniaturas = await miniaturas.count();
+  let cargaron = cantidadMiniaturas === 4;
+  for (let n = 0; n < cantidadMiniaturas; n++) {
+    const img = miniaturas.nth(n);
+    cargaron &&= ((await img.getAttribute("src")) ?? "").startsWith("/api/agent/imagenes/") && (await cargada(img));
+  }
+  ok("P8.5 las miniaturas cargan desde el CRM", cargaron, `miniaturas=${cantidadMiniaturas}`);
 
   // 3 · Pie, orden y borrar (T29)
 
