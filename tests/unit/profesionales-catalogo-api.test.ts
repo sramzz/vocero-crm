@@ -38,6 +38,7 @@ vi.mock("@/lib/db", async (importOriginal) => {
 });
 
 import { GET, POST } from "@/app/api/agenda/profesionales/route";
+import { PATCH } from "@/app/api/agenda/profesionales/[id]/route";
 
 const unica = (restriccion: string) =>
   Object.assign(new Error("duplicate key"), { code: "23505", constraint_name: restriccion });
@@ -46,6 +47,8 @@ const peticion = (metodo: string, cuerpo?: unknown, url = "http://localhost/api/
     method: metodo,
     body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
   });
+
+const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 
 const fila = (id: string, nombre: string, extra: Record<string, unknown> = {}) => ({
   id, nombre, orden: 0, activo: true, memberId: null, ...extra,
@@ -197,5 +200,131 @@ describe("POST /api/agenda/profesionales", () => {
     const res = await POST(peticion("POST", { nombre: "", especialidadIds: [] }));
     expect(res.status).toBe(422);
     expect((await res.json()).error.code).toBe("invalid_body");
+  });
+});
+
+describe("PATCH /api/agenda/profesionales/{id}", () => {
+  const patch = (cuerpo: unknown, id = "prof_1") =>
+    PATCH(peticion("PATCH", cuerpo, `http://localhost/api/agenda/profesionales/${id}`), ctx(id));
+
+  it("sin sesión, 401; la bandera apagada, 404; el operador, 403", async () => {
+    h.sesion = false;
+    expect((await patch({ nombre: "X" })).status).toBe(401);
+    h.sesion = true;
+    h.on = false;
+    expect((await patch({ nombre: "X" })).status).toBe(404);
+    h.on = true;
+    h.rol = "member";
+    expect((await patch({ nombre: "X" })).status).toBe(403);
+    expect(falsa.escrituras).toHaveLength(0);
+  });
+
+  it("un profesional que no existe o es de otra organización → 404 not_found", async () => {
+    const res = await patch({ nombre: "X" }, "prof_x");
+    expect(res.status).toBe(404);
+    expect((await res.json()).error.code).toBe("not_found");
+  });
+
+  it("edita el nombre, el orden y las especialidades (200)", async () => {
+    falsa.con(schema.profesional, [fila("prof_1", "Dra. Ruiz")]);
+    falsa.con(schema.especialidad, [{ id: "esp_2" }]);
+    const res = await patch({ nombre: "Dra. Ruiz M.", orden: 2, especialidadIds: ["esp_2"] });
+    expect(res.status).toBe(200);
+    const [cambio] = falsa.de(schema.profesional, "update");
+    expect(cambio?.valores).toMatchObject({ nombre: "Dra. Ruiz M.", orden: 2 });
+    expect(falsa.de(schema.profesionalEspecialidad, "delete")).toHaveLength(1);
+    expect(falsa.de(schema.profesionalEspecialidad, "insert")[0]?.valores).toEqual([
+      { organizationId: "org_1", profesionalId: "prof_1", especialidadId: "esp_2" },
+    ]);
+  });
+
+  it("nombre repetido → 409 duplicado", async () => {
+    falsa.con(schema.profesional, [fila("prof_1", "Dra. Ruiz")]);
+    falsa.fallos.update.push(unica("profesional_org_nombre_uq"));
+    const res = await patch({ nombre: "Dr. Gómez" });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("duplicado");
+  });
+
+  it("solo el propietario cambia la cuenta: el supervisor recibe 403 forbidden", async () => {
+    falsa.con(schema.profesional, [fila("prof_1", "Dra. Ruiz")]);
+    h.rol = "supervisor";
+    const res = await patch({ memberId: "mem_9" });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.code).toBe("forbidden");
+    expect(falsa.escrituras).toHaveLength(0);
+  });
+
+  it("el supervisor puede reenviar la misma cuenta que ya tiene", async () => {
+    falsa.con(schema.profesional, [fila("prof_1", "Dra. Ruiz", { memberId: "mem_9" })]);
+    h.rol = "supervisor";
+    expect((await patch({ nombre: "Dra. Ruiz", memberId: "mem_9" })).status).toBe(200);
+  });
+
+  it("el propietario vincula y desvincula la cuenta", async () => {
+    falsa.con(schema.profesional, [fila("prof_1", "Dra. Ruiz")]);
+    falsa.con(schema.member, [{ role: "profesional", activo: true, retiradoAt: null }]);
+    expect((await patch({ memberId: "mem_9" })).status).toBe(200);
+    expect(falsa.de(schema.profesional, "update")[0]?.valores).toMatchObject({ memberId: "mem_9" });
+
+    falsa.reset();
+    falsa.con(schema.profesional, [fila("prof_1", "Dra. Ruiz", { memberId: "mem_9" })]);
+    expect((await patch({ memberId: null })).status).toBe(200);
+    expect(falsa.de(schema.profesional, "update")[0]?.valores).toMatchObject({ memberId: null });
+  });
+
+  it("cuenta de rol member o desactivada → 422 cuenta_invalida", async () => {
+    falsa.con(schema.profesional, [fila("prof_1", "Dra. Ruiz")]);
+    for (const cuenta of [
+      { role: "member", activo: true, retiradoAt: null },
+      { role: "profesional", activo: false, retiradoAt: null },
+    ]) {
+      falsa.con(schema.member, [cuenta]);
+      const res = await patch({ memberId: "mem_9" });
+      expect(res.status).toBe(422);
+      expect((await res.json()).error.code).toBe("cuenta_invalida");
+    }
+    expect(falsa.escrituras).toHaveLength(0);
+  });
+
+  it("075 C6 desactivar con citas pide confirmar", async () => {
+    falsa.con(schema.profesional, [fila("prof_1", "Dra. Ruiz")]);
+    falsa.con(schema.booking, [{ n: 3 }]);
+    const res = await patch({ activo: false });
+    expect(res.status).toBe(409);
+    const cuerpo = await res.json();
+    expect(cuerpo.error.code).toBe("con_citas");
+    expect(cuerpo.citas).toBe(3);
+    // Sin confirmación no cambia nada.
+    expect(falsa.escrituras).toHaveLength(0);
+
+    const confirmada = await patch({ activo: false, confirmarConCitas: true });
+    expect(confirmada.status).toBe(200);
+    expect(falsa.de(schema.profesional, "update")[0]?.valores).toMatchObject({ activo: false });
+    // Las citas no se tocan.
+    expect(falsa.de(schema.booking)).toHaveLength(0);
+  });
+
+  it("al desactivar, quien lo tenía de habitual deja de tenerlo", async () => {
+    falsa.con(schema.profesional, [fila("prof_1", "Dra. Ruiz")]);
+    falsa.con(schema.booking, [{ n: 0 }]);
+    expect((await patch({ activo: false })).status).toBe(200);
+    expect(falsa.de(schema.contact, "update")[0]?.valores).toEqual({ profesionalHabitualId: null });
+  });
+
+  it("reactivar solo comprueba el límite; con 60 activos → 409 limite", async () => {
+    falsa.con(schema.profesional, [fila("prof_1", "Dra. Ruiz", { activo: false })]);
+    expect((await patch({ activo: true })).status).toBe(200);
+    expect(falsa.de(schema.contact)).toHaveLength(0);
+
+    falsa.reset();
+    falsa.con(schema.profesional, [fila("prof_1", "Dra. Ruiz", { activo: false, n: 60 })]);
+    const res = await patch({ activo: true });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("limite");
+  });
+
+  it("cuerpo inválido → 422 invalid_body", async () => {
+    expect((await patch({ orden: 1000 })).status).toBe(422);
   });
 });
