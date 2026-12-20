@@ -311,6 +311,9 @@ export async function createBlock(input: {
   startUtc: string;
   durationMinutes: number;
   notes?: string | null;
+  /** 075 — la ausencia de un profesional, o la sala fuera de servicio. */
+  profesionalId?: string | null;
+  salaId?: string | null;
 }): Promise<BookingRow> {
   if (Number.isNaN(Date.parse(input.startUtc))) {
     throw new BookingError("invalid", "Instante inválido");
@@ -327,6 +330,8 @@ export async function createBlock(input: {
         scheduledAt: new Date(input.startUtc),
         durationMinutes: input.durationMinutes,
         notes: input.notes ?? null,
+        profesionalId: input.profesionalId ?? null,
+        salaId: input.salaId ?? null,
       })
       .returning();
     const block = inserted[0]!;
@@ -336,7 +341,7 @@ export async function createBlock(input: {
     });
     return block;
   } catch (err) {
-    if (isUniqueViolation(err)) {
+    if (isUniqueViolation(err) || isExclusionViolation(err)) {
       throw new BookingError("slot_taken", "Ese horario ya está ocupado");
     }
     throw err;
@@ -911,5 +916,17 @@ function isUniqueViolation(err: unknown): boolean {
     typeof cause === "object" &&
     cause !== null &&
     (cause as { code?: unknown }).code === "23505"
+  );
+}
+
+/** 23P01 = exclusion_violation: la restricción de la agenda por profesional (075). */
+function isExclusionViolation(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) return false;
+  if ((err as { code?: unknown }).code === "23P01") return true;
+  const cause = (err as { cause?: unknown }).cause;
+  return (
+    typeof cause === "object" &&
+    cause !== null &&
+    (cause as { code?: unknown }).code === "23P01"
   );
 }

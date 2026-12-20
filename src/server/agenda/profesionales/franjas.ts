@@ -1,16 +1,20 @@
 /**
  * 075 — Las franjas del horario de un profesional (plan § 5).
  *
- * Esta parte es PURA: validar, intersectar con una solicitud pendiente y
- * medir lo que queda fuera del horario del negocio. Ninguna función toca la
- * base. Todas comparan horas «HH:mm» como texto (vale porque llevan cero a la
- * izquierda).
+ * `validarFranjas`, `franjasOfrecibles` y `fueraDelHorario` son PURAS: no tocan
+ * la base y comparan horas «HH:mm» como texto (vale porque llevan cero a la
+ * izquierda). `leerFranjas` y `reemplazarFranjas` son las que leen y escriben.
  */
+import { asc, eq } from "drizzle-orm";
 import {
+  DIAS,
   ETIQUETA_DIA,
   LIMITES_075,
   type FranjaDto,
 } from "@/lib/agenda-profesionales";
+import { getDb, schema } from "@/lib/db";
+import { newId } from "@/lib/db/ids";
+import { scoped } from "@/lib/db/tenant";
 import { isValidInterval } from "@/lib/time/slots";
 import type { WeeklyHours } from "@/server/agenda/settings";
 
@@ -112,4 +116,49 @@ export function fueraDelHorario(
     if (cursor < franja.fin) fuera.push({ dia: franja.dia, inicio: cursor, fin: franja.fin });
   }
   return fuera;
+}
+
+/** Las franjas de un profesional, por día de la semana y hora de inicio. */
+export async function leerFranjas(organizationId: string, profesionalId: string): Promise<FranjaDto[]> {
+  const { franjaProfesional } = schema;
+  const filas = await getDb()
+    .select({
+      dia: franjaProfesional.dia,
+      inicio: franjaProfesional.inicio,
+      fin: franjaProfesional.fin,
+      sedeId: franjaProfesional.sedeId,
+      servicioIds: franjaProfesional.servicioIds,
+    })
+    .from(franjaProfesional)
+    .where(scoped(franjaProfesional.organizationId, organizationId, eq(franjaProfesional.profesionalId, profesionalId)))
+    .orderBy(asc(franjaProfesional.inicio), asc(franjaProfesional.id));
+  return filas
+    .map((f): FranjaDto => ({ dia: f.dia, inicio: f.inicio, fin: f.fin, sedeId: f.sedeId, servicioIds: f.servicioIds }))
+    .sort((a, b) => DIAS.indexOf(a.dia) - DIAS.indexOf(b.dia) || a.inicio.localeCompare(b.inicio));
+}
+
+/**
+ * Reemplaza el horario entero: borra las franjas del profesional e inserta las
+ * nuevas. Va dentro de la transacción de quien llama (`tx`), que valida antes.
+ */
+export async function reemplazarFranjas(
+  tx: Pick<ReturnType<typeof getDb>, "delete" | "insert">,
+  organizationId: string,
+  profesionalId: string,
+  franjas: FranjaDto[]
+): Promise<void> {
+  const { franjaProfesional } = schema;
+  await tx.delete(franjaProfesional).where(
+    scoped(franjaProfesional.organizationId, organizationId, eq(franjaProfesional.profesionalId, profesionalId)));
+  if (franjas.length === 0) return;
+  await tx.insert(franjaProfesional).values(franjas.map((f) => ({
+    id: newId("franjaProfesional"),
+    organizationId,
+    profesionalId,
+    sedeId: f.sedeId,
+    dia: f.dia,
+    inicio: f.inicio,
+    fin: f.fin,
+    servicioIds: f.servicioIds,
+  })));
 }
