@@ -280,6 +280,9 @@ export const googleConnector: AgendaConnector<GoogleCreds> = {
       body: JSON.stringify({
         start: { dateTime: req.startUtc, timeZone: "UTC" },
         end: { dateTime: endUtc, timeZone: "UTC" },
+        // 075: el título solo viaja si llegó (reasignar). Sin él, el parche
+        // es el de siempre: solo las horas.
+        ...(req.topic?.trim() ? { summary: req.topic.trim() } : {}),
       }),
     });
   },

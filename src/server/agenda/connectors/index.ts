@@ -5,6 +5,7 @@ import {
   type AgendaConnector,
   type MeetingRequest,
   type MeetingResult,
+  type MeetingUpdate,
   type TestConnectionResult,
 } from "@/server/agenda/connectors/types";
 import { enlaceFijoConnector } from "@/server/agenda/connectors/enlace-fijo";
@@ -33,10 +34,7 @@ import {
 export type BoundConnector = {
   id: ConnectorId;
   createMeeting(req: MeetingRequest): Promise<MeetingResult>;
-  updateMeeting(
-    externalId: string,
-    req: Pick<MeetingRequest, "startUtc" | "durationMinutes" | "timezone">
-  ): Promise<void>;
+  updateMeeting(externalId: string, req: MeetingUpdate): Promise<void>;
   deleteMeeting(externalId: string): Promise<void>;
   testConnection(): Promise<TestConnectionResult>;
   /** Solo si el conector la implementa (enlaces asíncronos). */
