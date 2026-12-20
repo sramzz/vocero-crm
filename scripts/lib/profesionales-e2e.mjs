@@ -197,13 +197,19 @@ export async function nuevaSesion(red, credenciales) {
  */
 export async function api(path, opts = {}, sesion = propietario) {
   if (!sesion) throw new Error("api(): no hay sesión; llama primero a prepararBase() o pasa una");
-  const res = await sesion.request.fetch(`${BASE}${path}`, {
-    method: opts.method ?? "GET",
-    headers: { origin: BASE, "content-type": "application/json", ...opts.headers },
-    data: opts.body,
-    failOnStatusCode: false,
-    timeout: 60000,
-  });
+  let res;
+  try {
+    res = await sesion.request.fetch(`${BASE}${path}`, {
+      method: opts.method ?? "GET",
+      headers: { origin: BASE, "content-type": "application/json", ...opts.headers },
+      data: opts.body,
+      failOnStatusCode: false,
+      timeout: 60000,
+    });
+  } catch (e) {
+    // El error de Playwright trae el registro de la petición, cookie incluida (regla 10): solo su primera línea.
+    throw new Error(`${opts.method ?? "GET"} ${path}: ${String(e?.message ?? e).split("\n")[0]}`);
+  }
   let json = null;
   try {
     json = await res.json();
