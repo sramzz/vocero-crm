@@ -449,12 +449,12 @@ cargados por los guiones con `prepararBase()` y compañía
       → `5`.
   11. `sh scratch/parar-075.sh` → `0`. `git status --short` → vacío.
 
-- [ ] **T01** [P] · Bandera `PROFESIONALES`. *Necesita: —*
+- [x] **T01** [P] · Bandera `PROFESIONALES`. *Necesita: —*
   - **Entrega**, en 4 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T01a** · paso 1 · `src/server/agenda/profesionales/flag.ts`, `tests/unit/profesionales-flag.test.ts` · prueba: casos (a)–(d) de la Prueba · commit `feat(075): bandera PROFESIONALES`
-    - [ ] **T01b** · pasos 2 y 4 · `src/lib/env.ts`, `src/server/health.ts`, `tests/unit/health.test.ts` · prueba: `health.test.ts` con la llave `profesionales` (`false` sin variables; `true` con `AGENDA=on` y `PROFESIONALES=on` simuladas en el `env` que recibe `healthFeatures`) · commit `feat(075): /api/health informa la bandera de profesionales`
-    - [ ] **T01c** · paso 5 y la mitad del 6 (los dos compose) · `.github/workflows/ci.yml`, `docker-compose.yml`, `docker-compose.coolify.yml` · prueba: `grep -c PROFESIONALES .github/workflows/ci.yml docker-compose.yml docker-compose.coolify.yml` → `2`, `1`, `1` · commit `ci(075): la matriz y los compose pasan PROFESIONALES`
-    - [ ] **T01d** · paso 3 y la otra mitad del 6 · `.env.example`, `railway.toml`, `render.yaml` · prueba: `grep -c PROFESIONALES .env.example railway.toml render.yaml` → cada uno ≥ 1 · commit `docs(075): guía de la variable PROFESIONALES`
+    - [x] **T01a** · paso 1 · `src/server/agenda/profesionales/flag.ts`, `tests/unit/profesionales-flag.test.ts` · prueba: casos (a)–(d) de la Prueba · commit `feat(075): bandera PROFESIONALES`
+    - [x] **T01b** · pasos 2 y 4 · `src/lib/env.ts`, `src/server/health.ts`, `tests/unit/health.test.ts` · prueba: `health.test.ts` con la llave `profesionales` (`false` sin variables; `true` con `AGENDA=on` y `PROFESIONALES=on` simuladas en el `env` que recibe `healthFeatures`) · commit `feat(075): /api/health informa la bandera de profesionales`
+    - [x] **T01c** · paso 5 y la mitad del 6 (los dos compose) · `.github/workflows/ci.yml`, `docker-compose.yml`, `docker-compose.coolify.yml` · prueba: `grep -c PROFESIONALES .github/workflows/ci.yml docker-compose.yml docker-compose.coolify.yml` → `2`, `1`, `1` · commit `ci(075): la matriz y los compose pasan PROFESIONALES`
+    - [x] **T01d** · paso 3 y la otra mitad del 6 · `.env.example`, `railway.toml`, `render.yaml` · prueba: `grep -c PROFESIONALES .env.example railway.toml render.yaml` → cada uno ≥ 1 · commit `docs(075): guía de la variable PROFESIONALES`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 R3 PROFESIONALES sin AGENDA queda apagada` (T01a, `tests/unit/profesionales-flag.test.ts`).
   - **Qué hacer**
     1. Crea `src/server/agenda/profesionales/flag.ts` con las tres funciones
@@ -491,7 +491,7 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: `pnpm typecheck && pnpm lint && pnpm test` en verde, con
     y sin las variables.
 
-- [ ] **T02** [P] · Tipos compartidos y prefijos de id. *Necesita: —*
+- [x] **T02** [P] · Tipos compartidos y prefijos de id. *Necesita: —*
   - **Entrega** · archivos: `src/lib/agenda-profesionales.ts`, `src/lib/db/ids.ts`, `tests/unit/profesionales-tipos.test.ts` · commit `feat(075): tipos compartidos y prefijos de id`
   - **Qué hacer**
     1. Crea `src/lib/agenda-profesionales.ts` copiando **tal cual** el bloque
@@ -504,7 +504,7 @@ cargados por los guiones con `prepararBase()` y compañía
     empieza por `prof_`.
   - **Hecho cuando**: el archivo no importa nada de `@/server`.
 
-- [ ] **T03** [P] · Capacidades nuevas y rol `profesional` en el catálogo. *Necesita: —*
+- [x] **T03** [P] · Capacidades nuevas y rol `profesional` en el catálogo. *Necesita: —*
   - **Entrega** · archivos: `src/lib/auth/capacidades.ts`, `src/lib/auth/roles.ts`, `tests/unit/equipo-capacidades.test.ts` · commit `feat(075): capacidades de agenda y rol profesional en el catálogo`
   - **Qué hacer**
     1. En `src/lib/auth/capacidades.ts`: añade `"agenda.configurar"` y
@@ -522,7 +522,7 @@ cargados por los guiones con `prepararBase()` y compañía
     `tieneCapacidad("member", "agenda.operar")` es `false`.
   - **Hecho cuando**: ninguna prueba existente cambia de resultado.
 
-- [ ] **T63** [P] · Fechas de los guiones. *Necesita: —*
+- [x] **T63** [P] · Fechas de los guiones. *Necesita: —*
   - **Entrega** · archivos: `scripts/lib/profesionales-fechas.mjs`, `tests/unit/profesionales-e2e-fechas.test.ts` · commit `test(075): fechas de los guiones de la agenda por profesional`
   - **Qué hacer**
     1. Crea `scripts/lib/profesionales-fechas.mjs` con las ocho funciones de
@@ -554,10 +554,10 @@ cargados por los guiones con `prepararBase()` y compañía
 
 ## Fase 1 · Modelo de datos (bloquea todo lo demás)
 
-- [ ] **T04** · Esquema: tablas y columnas nuevas. *Necesita: T02*
+- [x] **T04** · Esquema: tablas y columnas nuevas. *Necesita: T02*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T04a** · paso 1 y la nota de orden si hace falta · `src/lib/db/schema.ts` · prueba: `pnpm typecheck` · commit `feat(075): tablas nuevas de la agenda por profesional`
-    - [ ] **T04b** · pasos 2–4 · `src/lib/db/schema.ts`, las pruebas que construyen filas a mano (solo si fallan; nómbralas en el commit) · prueba: `pnpm typecheck && pnpm test` · commit `feat(075): columnas nuevas para la agenda por profesional`
+    - [x] **T04a** · paso 1 y la nota de orden si hace falta · `src/lib/db/schema.ts` · prueba: `pnpm typecheck` · commit `feat(075): tablas nuevas de la agenda por profesional`
+    - [x] **T04b** · pasos 2–4 · `src/lib/db/schema.ts`, `src/server/recordatorios/estado.ts` (al ampliar el `enum` de `envioCita.tipo`, `enviosDeCita` deja fuera `cambio_profesional` hasta la T40a, que quita ese filtro), las pruebas que construyen filas a mano (solo si fallan; nómbralas en el commit) · prueba: `pnpm typecheck && pnpm test` · commit `feat(075): columnas nuevas para la agenda por profesional`
   - **Qué hacer**, todo en `src/lib/db/schema.ts`:
     1. Pega las tablas de [data-model § 2](data-model.md#2-tablas-nuevas-srclibdbschemats)
        donde ahí se indica.
@@ -575,7 +575,7 @@ cargados por los guiones con `prepararBase()` y compañía
     (alguna prueba que construye una fila de `booking` u `offeredSlot` a mano
     puede pedir los campos nuevos: añádelos con `null` / `0`).
 
-- [ ] **T05** · Migración `0047_agenda_por_profesional`. *Necesita: T04*
+- [x] **T05** · Migración `0047_agenda_por_profesional`. *Necesita: T04*
   - **Entrega** · archivos: `drizzle/0047_agenda_por_profesional.sql`, `drizzle/meta/_journal.json`, `drizzle/meta/0047_snapshot.json` · commit `feat(075): migración 0047 de la agenda por profesional`
   - **Qué hacer**
     1. `pnpm db:generate --name agenda_por_profesional`. Debe crear
@@ -586,6 +586,13 @@ cargados por los guiones con `prepararBase()` y compañía
        seguido de su `CREATE UNIQUE INDEX` con el `WHERE` nuevo, y las llaves
        foráneas. **Ningún** `DROP TABLE` ni `DROP COLUMN`. Si aparece uno,
        para y revisa la T04.
+       **Orden** (visto al construirla el 20 de diciembre): drizzle-kit
+       escribe las llaves foráneas compuestas antes que los índices únicos a
+       los que apuntan, y la migración falla con `42830`. Mueve a mano
+       `especialidad_org_id_uq`, `profesional_org_id_uq`, `sala_org_id_uq` y
+       `servicio_org_id_uq` antes del `DROP INDEX "booking_org_active_slot_uq"`,
+       con un comentario que diga por qué. Si la migración se regenera con
+       otro número (porque la 076 entró antes), hay que repetirlo.
     3. Pega al final, tal cual, el bloque de
        [data-model § 4](data-model.md#4-lo-que-se-añade-a-mano-al-final-de-la-migración).
     4. Aplícala a la base local, con la app parada: `sh scratch/base-075.sh`
@@ -596,7 +603,7 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Prueba**: la cubre `scripts/e2e-profesionales-migracion.mjs` (T64) en Q02.
   - **Hecho cuando**: las dos restricciones existen y la app arranca.
 
-- [ ] **T64** · Guion de la migración y las restricciones. *Necesita: T05, T63*
+- [x] **T64** · Guion de la migración y las restricciones. *Necesita: T05, T63*
   - **Entrega** · archivos: `scripts/e2e-profesionales-migracion.mjs`, `package.json` · commit `test(075): guion E2E de la migración y las restricciones`
   - **Qué hacer**
     1. Escribe el guion de [e2e.md § 4.1](e2e.md#41-scriptse2e-profesionales-migracionmjs--sin-app):
@@ -1978,7 +1985,7 @@ cargados por los guiones con `prepararBase()` y compañía
 
 - [ ] **T40** [S6] · Aviso «misma hora, otro doctor». *Necesita: T01, T04*
   - **Entrega**, en 4 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T40a** · pasos 1–3 · `src/lib/recordatorios.ts`, `src/lib/recordatorios-formulario.ts`, `tests/unit/recordatorios-formulario.test.ts` · prueba: `formularioDe(…, true)` con cuarto bloque; sin él, no; el `it.each` con el tipo nuevo · commit `feat(075): cuarta plantilla, misma hora otro profesional`
+    - [ ] **T40a** · pasos 1–3 · `src/lib/recordatorios.ts`, `src/lib/recordatorios-formulario.ts`, `src/server/recordatorios/estado.ts`, `tests/unit/recordatorios-formulario.test.ts` · prueba: `formularioDe(…, true)` con cuarto bloque; sin él, no; el `it.each` con el tipo nuevo · commit `feat(075): cuarta plantilla, misma hora otro profesional`
     - [ ] **T40b** · paso 4 · `src/server/recordatorios/variables.ts`, `src/server/recordatorios/envio.ts`, `tests/unit/recordatorios-variables.test.ts` · prueba: `valoresDePlantilla(["profesional"])` con y sin nombre; `["ubicacion"]`: cita → sede → por defecto · commit `feat(075): variables Quién atiende y dirección de la sede`
     - [ ] **T40c** · pasos 5 y 6 · `src/server/recordatorios/ajustes.ts`, `src/app/api/calendar/recordatorios/route.ts`, `src/components/settings/recordatorios-plantilla.tsx` (solo si el paso lo nombra) · prueba: `pnpm test` verde; la ruta acepta `plantillaCambioProfesionalId` (caso en `recordatorios-avisos.test.ts` de T40d) · commit `feat(075): ajustes de recordatorios con la cuarta plantilla`
     - [ ] **T40d** · paso 7 · `src/server/recordatorios/avisos.ts`, `tests/unit/recordatorios-avisos.test.ts` · prueba: con la bandera simulada, `cambio_profesional` con `disponible: false` y `ELIGE_PLANTILLA`; apagada, la prueba de hoy sin tocar · commit `feat(075): disponibilidad del aviso de cambio de profesional`
@@ -1987,6 +1994,10 @@ cargados por los guiones con `prepararBase()` y compañía
     1. `src/lib/recordatorios.ts`: añade `"cambio_profesional"` a
        `TipoEnvio` y a `CAMPOS_DE_TIPO`; añade `"profesional"` a
        `VariableCita` y a `ETIQUETA_VARIABLE` («Quién atiende»).
+       En `src/server/recordatorios/estado.ts`, quita de `enviosDeCita` el
+       `.filter(… e.tipo !== "cambio_profesional")` que dejó la T04b (lleva
+       un comentario que nombra esta tarea): con el tipo ya en `TipoEnvio`,
+       el aviso se lista como los demás avisos.
     2. Eso rompe `pnpm typecheck` en tres sitios que son
        `Record<TipoEnvio, …>` o `Record<VariableCita, …>`. Arréglalos aquí:
        - `src/lib/recordatorios-formulario.ts`: `valoresDeEjemplo()` (añade
