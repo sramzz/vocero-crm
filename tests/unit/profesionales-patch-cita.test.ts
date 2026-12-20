@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { labelInTz } from "@/lib/time/slots";
 
 /**
  * 075 T42 — `PATCH /api/bookings/{id}`: quién puede (T42a: el supervisor opera
@@ -27,9 +28,14 @@ const h = vi.hoisted(() => ({
   perfil: null as { id: string; nombre: string } | null,
   /** La cita que el actor puede leer (`null` = no la ve). */
   cita: null as unknown,
+  /** Si se pone, la segunda lectura de la cita (tras reasignar) devuelve esta. */
+  citaDespues: null as unknown,
+  lecturas: 0,
   llamadas: [] as string[],
   /** Argumentos con que se llamó a cada colaborador. */
   args: {} as Record<string, unknown>,
+  /** El profesional que queda en la cita tras `reasignarCita` (el anterior es `pr_ruiz`). */
+  destino: "pr_gomez",
   /** Qué hace `reasignarCita`. */
   reasignar: null as null | (() => Promise<unknown>),
   /** Lo que `avisarCambioDeCita` contesta (T42b). */
@@ -64,7 +70,8 @@ vi.mock("@/server/agenda/settings", () => ({
 vi.mock("@/server/agenda/queries", () => ({
   getBookingById: async (_org: string, id: string) => {
     h.llamadas.push(`leer ${id}`);
-    return h.cita;
+    h.lecturas += 1;
+    return h.lecturas > 1 && h.citaDespues ? h.citaDespues : h.cita;
   },
 }));
 vi.mock("@/server/agenda/acceso", () => ({
@@ -109,7 +116,7 @@ vi.mock("@/server/agenda/profesionales/reserva", () => ({
     h.args.reasignar = input;
     if (h.reasignar) return h.reasignar();
     return {
-      booking: { id: "bk_1", scheduledAt: new Date("2026-12-21T15:00:00.000Z") },
+      booking: { id: "bk_1", scheduledAt: new Date("2026-12-21T15:00:00.000Z"), profesionalId: h.destino },
       profesionalAnterior: "pr_ruiz",
     };
   },
@@ -198,9 +205,12 @@ beforeEach(() => {
   h.sedes = "todas";
   h.perfil = null;
   h.cita = citaDe();
+  h.citaDespues = null;
+  h.lecturas = 0;
   h.llamadas = [];
   h.args = {};
   h.reasignar = null;
+  h.destino = "pr_gomez";
   h.aviso = { estado: "enviado", envioId: "env_1" };
   h.falloPendiente = false;
   h.pendientes = [];
@@ -469,5 +479,254 @@ describe("075 T42a — con la bandera apagada, la ruta es la de hoy", () => {
     h.cita = null;
 
     expect((await patch({ action: "cancel" })).status).toBe(404);
+  });
+});
+
+/** La etiqueta de la cita (lunes 21, 10:00 a. m. en Bogotá), como la pinta el servidor. */
+const ETIQUETA_ACTUAL = labelInTz("2026-12-21T15:00:00.000Z", "America/Bogota");
+
+describe("075 T42b — cómo se avisa al cancelar, mover o reasignar", () => {
+  it("notificar: true sigue avisando por el CRM, como hoy", async () => {
+    const cancelar = await patch({ action: "cancel", notificar: true });
+    const mover = await patch({ action: "reschedule", startUtc: "2026-12-22T15:00:00Z", notificar: true });
+
+    expect(cancelar.status).toBe(200);
+    expect(cancelar.body.aviso).toEqual({ estado: "enviado", envioId: "env_1" });
+    expect(mover.body.aviso).toEqual({ estado: "enviado", envioId: "env_1" });
+    expect(h.llamadas.filter((l) => l.startsWith("avisar"))).toEqual(["avisar cancelacion", "avisar reprogramacion"]);
+    expect(h.pendientes).toEqual([]);
+  });
+
+  it("aviso: \"crm\" que sale: la respuesta lo dice y no hay pendiente", async () => {
+    const respuesta = await patch({ action: "cancel", aviso: "crm" });
+
+    expect(respuesta.body).toEqual({ ok: true, aviso: { estado: "enviado", envioId: "env_1" }, pendienteId: null });
+    expect(h.pendientes).toEqual([]);
+  });
+
+  it("aviso: \"recepcion\" crea el pendiente y no envía nada", async () => {
+    const respuesta = await patch({ action: "cancel", aviso: "recepcion" });
+
+    expect(respuesta.status).toBe(200);
+    expect(respuesta.body.pendienteId).toBe("pd_1");
+    expect(respuesta.body).not.toHaveProperty("aviso");
+    expect(h.llamadas.filter((l) => l.startsWith("avisar"))).toEqual([]);
+    expect(h.pendientes).toEqual([
+      {
+        organizationId: "org_1",
+        tipo: "avisar_cliente",
+        sedeId: "sd_poblado",
+        profesionalId: "pr_ruiz",
+        bookingId: "bk_1",
+        detalle: {
+          tipo: "avisar_cliente",
+          aviso: "cancelacion",
+          resumen: `Se canceló la cita de Ana Pérez del ${ETIQUETA_ACTUAL}.`,
+          anteriorUtc: null,
+        },
+      },
+    ]);
+  });
+
+  it("075 S7 aviso crm omitido crea pendiente", async () => {
+    h.aviso = { estado: "omitido", envioId: "env_1", motivo: "plantilla_no_lista" };
+
+    const respuesta = await patch({ action: "reschedule", startUtc: "2026-12-22T15:00:00Z", aviso: "crm" });
+
+    expect(respuesta.status).toBe(200);
+    expect(respuesta.body.aviso).toMatchObject({ estado: "omitido" });
+    expect(respuesta.body.pendienteId).toBe("pd_1");
+    expect(h.pendientes).toEqual([
+      expect.objectContaining({
+        tipo: "avisar_cliente",
+        detalle: {
+          tipo: "avisar_cliente",
+          aviso: "reprogramacion",
+          resumen: "La cita de Ana Pérez pasó al martes, 10:00.",
+          anteriorUtc: "2026-12-21T15:00:00.000Z",
+        },
+      }),
+    ]);
+  });
+
+  it.each(["fallido", "incierto", "reintentar", "ya_reclamado", "enviando"])(
+    "aviso: \"crm\" que queda en «%s» (no enviado) también deja el pendiente",
+    async (estado) => {
+      h.aviso = { estado, envioId: null };
+
+      expect((await patch({ action: "cancel", aviso: "crm" })).body.pendienteId).toBe("pd_1");
+    }
+  );
+
+  it("aviso: \"ninguno\" no avisa ni crea nada, aunque venga notificar", async () => {
+    const respuesta = await patch({ action: "cancel", aviso: "ninguno", notificar: true });
+
+    expect(respuesta.body).toEqual({ ok: true, pendienteId: null });
+    expect(h.llamadas.filter((l) => l.startsWith("avisar"))).toEqual([]);
+    expect(h.pendientes).toEqual([]);
+  });
+
+  it("075 R8 un aviso que falla no deshace el cambio", async () => {
+    h.aviso = { estado: "fallido", envioId: null, motivo: "error_desconocido" };
+
+    const respuesta = await patch({ action: "reschedule", startUtc: "2026-12-22T15:00:00Z", aviso: "crm" });
+
+    expect(respuesta.status).toBe(200);
+    expect(respuesta.body.ok).toBe(true);
+    expect(respuesta.body.aviso).toMatchObject({ estado: "fallido" });
+    expect(h.llamadas.filter((l) => l === "mover")).toHaveLength(1);
+    expect(h.pendientes).toHaveLength(1);
+  });
+
+  it("075 R8 si ni el pendiente se puede crear, el cambio sigue hecho: 200 sin pendienteId", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    h.falloPendiente = true;
+
+    const respuesta = await patch({ action: "cancel", aviso: "recepcion" });
+
+    expect(respuesta.status).toBe(200);
+    expect(respuesta.body.pendienteId).toBeNull();
+    expect(h.llamadas).toContain("cancelar");
+  });
+
+  it("una cita del Laboratorio nunca crea pendiente: ni con recepción ni con un aviso que no sale", async () => {
+    h.cita = citaDe({ isTest: true });
+    h.aviso = { estado: "omitido", envioId: null, motivo: "cita_de_prueba" };
+
+    const recepcion = await patch({ action: "cancel", aviso: "recepcion" });
+    const crm = await patch({ action: "cancel", aviso: "crm" });
+
+    expect(recepcion.body.pendienteId).toBeNull();
+    expect(crm.body.pendienteId).toBeNull();
+    expect(h.pendientes).toEqual([]);
+  });
+
+  it("publica la cita de nuevo después del aviso (para que nadie se quede viendo «Enviando…»)", async () => {
+    await patch({ action: "cancel", aviso: "crm" });
+
+    expect(h.llamadas.slice(h.llamadas.indexOf("cancelar"))).toEqual([
+      "cancelar",
+      "avisar cancelacion",
+      "publicar booking.updated",
+    ]);
+  });
+
+  describe("reassign", () => {
+    it("cambia el profesional: avisa con cambio_profesional", async () => {
+      const respuesta = await patch({ action: "reassign", profesionalId: "pr_gomez", aviso: "crm" });
+
+      expect(respuesta.status).toBe(200);
+      expect(h.args.avisar).toMatchObject({ tipo: "cambio_profesional", bookingId: "bk_1", anteriorAt: null, actorUserId: "usr_1" });
+      expect(respuesta.body).toMatchObject({ ok: true, aviso: { estado: "enviado" }, pendienteId: null });
+    });
+
+    it("solo cambia de sala: no avisa, no crea pendiente, y la respuesta no trae aviso", async () => {
+      h.destino = "pr_ruiz"; // el profesional no cambió
+
+      const respuesta = await patch({ action: "reassign", salaId: "sa_2", aviso: "crm" });
+
+      expect(respuesta.status).toBe(200);
+      expect(respuesta.body).not.toHaveProperty("aviso");
+      expect(respuesta.body.pendienteId).toBeNull();
+      expect(h.llamadas.filter((l) => l.startsWith("avisar"))).toEqual([]);
+      expect(h.pendientes).toEqual([]);
+    });
+
+    it("el aviso por recepción dice con quién es ahora (el nombre sale de la cita ya cambiada)", async () => {
+      h.citaDespues = citaDe({ profesional: { id: "pr_gomez", nombre: "Dr. Gómez", activo: true } });
+
+      const respuesta = await patch({ action: "reassign", profesionalId: "pr_gomez", aviso: "recepcion" });
+
+      expect(respuesta.body.pendienteId).toBe("pd_1");
+      expect(h.pendientes).toEqual([
+        expect.objectContaining({
+          profesionalId: "pr_gomez",
+          detalle: {
+            tipo: "avisar_cliente",
+            aviso: "cambio_profesional",
+            resumen: `La cita de Ana Pérez del ${ETIQUETA_ACTUAL} ahora es con Dr. Gómez.`,
+            anteriorUtc: null,
+          },
+        }),
+      ]);
+    });
+
+    it("un aviso que no sale al reasignar deja el pendiente y el cambio hecho", async () => {
+      h.aviso = { estado: "omitido", envioId: "env_1", motivo: "plantilla_no_lista" };
+      h.citaDespues = citaDe({ profesional: { id: "pr_gomez", nombre: "Dr. Gómez", activo: true } });
+
+      const respuesta = await patch({ action: "reassign", profesionalId: "pr_gomez", aviso: "crm" });
+
+      expect(respuesta.status).toBe(200);
+      expect(respuesta.body).toMatchObject({ aviso: { estado: "omitido" }, pendienteId: "pd_1" });
+      expect(h.llamadas).toContain("reasignar");
+    });
+
+    it("sin pedir aviso, ni avisa ni crea pendiente", async () => {
+      const respuesta = await patch({ action: "reassign", profesionalId: "pr_gomez" });
+
+      expect(respuesta.body).toMatchObject({ ok: true, pendienteId: null });
+      expect(respuesta.body).not.toHaveProperty("aviso");
+      expect(h.llamadas.filter((l) => l.startsWith("avisar"))).toEqual([]);
+    });
+
+    it("un destino ocupado no avisa: el cambio no se hizo", async () => {
+      h.reasignar = async () => {
+        throw new BookingError("slot_taken", "Ese profesional o ese consultorio ya no está libre a esa hora.");
+      };
+
+      const respuesta = await patch({ action: "reassign", profesionalId: "pr_gomez", aviso: "crm" });
+
+      expect(respuesta.status).toBe(409);
+      expect(h.llamadas.filter((l) => l.startsWith("avisar"))).toEqual([]);
+      expect(h.pendientes).toEqual([]);
+    });
+  });
+
+  describe("con la bandera encendida y el interruptor apagado (modo de hoy)", () => {
+    beforeEach(() => {
+      h.modo = false;
+    });
+
+    it("notificar: true es lo de siempre: avisa, y el aviso que no sale NO crea pendiente ni agrega llaves", async () => {
+      h.aviso = { estado: "omitido", envioId: "env_1" };
+
+      const respuesta = await patch({ action: "cancel", notificar: true });
+
+      expect(respuesta.body).toEqual({ ok: true, aviso: { estado: "omitido", envioId: "env_1" } });
+      expect(h.pendientes).toEqual([]);
+    });
+
+    it("aviso se ignora: ni avisa ni crea pendiente, y la respuesta es la de hoy", async () => {
+      const recepcion = await patch({ action: "reschedule", startUtc: "2026-12-22T15:00:00Z", aviso: "recepcion" });
+
+      expect(recepcion.body).toEqual({ ok: true, label: "martes, 10:00" });
+      expect(h.llamadas.filter((l) => l.startsWith("avisar"))).toEqual([]);
+      expect(h.pendientes).toEqual([]);
+    });
+  });
+
+  describe("con la bandera apagada", () => {
+    beforeEach(() => {
+      h.bandera = false;
+    });
+
+    it("la respuesta de cancelar y mover es la de hoy, sin pendienteId, y un aviso que no sale no crea nada", async () => {
+      h.aviso = { estado: "omitido", envioId: null };
+
+      const cancelar = await patch({ action: "cancel", notificar: true });
+      const mover = await patch({ action: "reschedule", startUtc: "2026-12-22T15:00:00Z", notificar: true });
+
+      expect(cancelar.body).toEqual({ ok: true, aviso: { estado: "omitido", envioId: null } });
+      expect(mover.body).toEqual({ ok: true, label: "martes, 10:00", aviso: { estado: "omitido", envioId: null } });
+      expect(h.pendientes).toEqual([]);
+    });
+
+    it("aviso: \"recepcion\" se ignora", async () => {
+      const respuesta = await patch({ action: "cancel", aviso: "recepcion" });
+
+      expect(respuesta.body).toEqual({ ok: true });
+      expect(h.pendientes).toEqual([]);
+    });
   });
 });

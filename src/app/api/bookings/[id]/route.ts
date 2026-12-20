@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
+import type { TipoAvisoCambio } from "@/lib/agenda-profesionales";
 import { labelInTz } from "@/lib/time/slots";
 import { agendaDisabledResponse, agendaEnabled } from "@/server/agenda/flag";
 import {
@@ -15,6 +16,8 @@ import { puedeOperarCita } from "@/server/agenda/acceso";
 import { enviarEnlaceDeCita } from "@/server/agenda/enviar-enlace";
 import { perfilDelActor, puedeGestionarCita } from "@/server/agenda/profesionales/acceso";
 import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
+import { modoProfesional } from "@/server/agenda/profesionales/modo";
+import { crearPendiente } from "@/server/agenda/profesionales/pendientes";
 import { reasignarCita } from "@/server/agenda/profesionales/reserva";
 import { getSettings } from "@/server/agenda/settings";
 import { publish } from "@/server/events/bus";
@@ -22,6 +25,7 @@ import { errorEscrituraHilo } from "@/server/inbox/escritura-hilo";
 import { SendError } from "@/server/inbox/send";
 import { avisarCambioDeCita, disponibilidadDeAvisos } from "@/server/recordatorios/avisos";
 import { enviosDeCita } from "@/server/recordatorios/estado";
+import { MODOS_DE_AVISO, type ModoDeAviso } from "@/server/recordatorios/tipos";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +36,9 @@ const SIN_LA_CONVERSACION =
 
 /** 070 — avisarle al paciente por WhatsApp una vez hecho el cambio. */
 const notificar = z.boolean().optional();
+
+/** 075 — cómo se avisa: el CRM, recepción a mano o nadie (solo con la bandera). */
+const aviso = z.enum(MODOS_DE_AVISO).optional();
 
 /** Las acciones de siempre; con la bandera apagada, el esquema es solo esto. */
 const accionesDeSiempre = [
@@ -55,9 +62,10 @@ const conProfesionalesSchema = z.discriminatedUnion("action", [
     action: z.literal("reschedule"),
     startUtc: z.string().min(1),
     notificar,
+    aviso,
     profesionalId: z.string().min(1).optional(),
   }),
-  accionesDeSiempre[1],
+  z.object({ action: z.literal("cancel"), notificar, aviso }),
   accionesDeSiempre[2],
   accionesDeSiempre[3],
   accionesDeSiempre[4],
@@ -67,6 +75,7 @@ const conProfesionalesSchema = z.discriminatedUnion("action", [
       action: z.literal("reassign"),
       profesionalId: z.string().min(1).optional(),
       salaId: z.string().min(1).optional(),
+      aviso,
     })
     .refine((d) => d.profesionalId !== undefined || d.salaId !== undefined, {
       message: "Indica el profesional o la sala a la que pasa la cita",
@@ -138,7 +147,7 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   }
 
   /** 070 — nunca lanza: el cambio ya está hecho y lo que pase con el aviso va en la respuesta. */
-  const avisar = async (tipo: "cancelacion" | "reprogramacion", anteriorAt: Date | null) => {
+  const avisar = async (tipo: TipoAvisoCambio, anteriorAt: Date | null) => {
     const aviso = await avisarCambioDeCita({
       organizationId: session.organizationId,
       bookingId: id,
@@ -152,6 +161,59 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
     return aviso;
   };
 
+  /**
+   * 075 — Cómo se avisa de un cambio ya hecho (reprogramar, cancelar, reasignar).
+   * Solo con el modo por profesional encendido (la bandera y el interruptor): con
+   * cualquiera apagado, `aviso` se ignora, `notificar` es lo de 070 y la
+   * respuesta no gana llaves. `resumen` arma el texto del pendiente y solo se
+   * llama si hace falta crearlo. Nunca lanza: un aviso o un pendiente que fallan
+   * no deshacen el cambio (R8).
+   */
+  const resolverAviso = async (
+    tipo: TipoAvisoCambio,
+    anteriorAt: Date | null,
+    resumen: () => Promise<{ texto: string; profesionalId: string | null }>
+  ) => {
+    const pedido = body.data as { aviso?: ModoDeAviso; notificar?: boolean };
+    const conModo = conProfesionales && (await modoProfesional(session.organizationId));
+    if (!conModo) {
+      return { aviso: pedido.notificar ? await avisar(tipo, anteriorAt) : undefined, extra: {} };
+    }
+    const modo: ModoDeAviso = pedido.aviso ?? (pedido.notificar ? "crm" : "ninguno");
+    const resultado = modo === "crm" ? await avisar(tipo, anteriorAt) : undefined;
+    const sinSalir = modo === "recepcion" || (modo === "crm" && resultado?.estado !== "enviado");
+    let pendienteId: string | null = null;
+    if (sinSalir) {
+      try {
+        const cita = await leerCita();
+        // El Laboratorio nunca llega a una persona: ni aviso ni pendiente.
+        if (cita && !cita.isTest) {
+          const { texto, profesionalId } = await resumen();
+          pendienteId = await crearPendiente({
+            organizationId: session.organizationId,
+            tipo: "avisar_cliente",
+            sedeId: cita.sede?.id ?? null,
+            profesionalId,
+            bookingId: id,
+            detalle: {
+              tipo: "avisar_cliente",
+              aviso: tipo,
+              resumen: texto,
+              anteriorUtc: anteriorAt ? anteriorAt.toISOString() : null,
+            },
+          });
+        }
+      } catch (err) {
+        console.warn(`[agenda] pendiente de aviso de la cita ${id}: no se creó (${err instanceof Error ? err.name : typeof err})`);
+      }
+    }
+    return { aviso: resultado, extra: { pendienteId } };
+  };
+
+  /** La etiqueta de la cita (día y hora en la zona del negocio) y el nombre de quien la tiene. */
+  const cliente = async () => (await leerCita())?.contact?.name ?? "el paciente";
+  const etiquetaDe = async (isoUtc: string) => labelInTz(isoUtc, (await getSettings(session.organizationId)).timezone);
+
   try {
     switch (body.data.action) {
       case "reschedule": {
@@ -161,18 +223,25 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
           startUtc: body.data.startUtc,
           ...(conProfesionales && body.data.profesionalId ? { profesionalId: body.data.profesionalId } : {}),
         });
-        const aviso = body.data.notificar
-          ? await avisar("reprogramacion", new Date(result.anteriorUtc))
-          : undefined;
-        return Response.json({ ok: true, label: result.label, aviso });
+        const { aviso, extra } = await resolverAviso("reprogramacion", new Date(result.anteriorUtc), async () => ({
+          texto: `La cita de ${await cliente()} pasó al ${result.label}.`,
+          profesionalId: (await leerCita())?.profesional?.id ?? null,
+        }));
+        return Response.json({ ok: true, label: result.label, aviso, ...extra });
       }
       case "cancel": {
         await cancelBooking({
           organizationId: session.organizationId,
           bookingId: id,
         });
-        const aviso = body.data.notificar ? await avisar("cancelacion", null) : undefined;
-        return Response.json({ ok: true, aviso });
+        const { aviso, extra } = await resolverAviso("cancelacion", null, async () => {
+          const cita = await leerCita();
+          return {
+            texto: `Se canceló la cita de ${await cliente()} del ${await etiquetaDe(cita?.scheduledAtUtc ?? "")}.`,
+            profesionalId: cita?.profesional?.id ?? null,
+          };
+        });
+        return Response.json({ ok: true, aviso, ...extra });
       }
       case "reassign": {
         // `reassign` solo llega con la bandera (el esquema). Una cita sin
@@ -182,14 +251,29 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
         if (!cita.profesional) {
           return apiError(422, "invalid_body", "Esta cita no tiene profesional: no hay a quién reasignar");
         }
-        const { booking } = await reasignarCita({
+        const { booking, profesionalAnterior } = await reasignarCita({
           organizationId: session.organizationId,
           bookingId: id,
           ...(body.data.profesionalId ? { profesionalId: body.data.profesionalId } : {}),
           ...(body.data.salaId ? { salaId: body.data.salaId } : {}),
         });
-        const { timezone } = await getSettings(session.organizationId);
-        return Response.json({ ok: true, label: labelInTz(booking.scheduledAt.toISOString(), timezone) });
+        const etiqueta = await etiquetaDe(booking.scheduledAt.toISOString());
+        // Cambiar de sala es interno: solo un cambio de profesional se le avisa al paciente.
+        const cambioProfesional = booking.profesionalId !== profesionalAnterior;
+        const conModo = conProfesionales && (await modoProfesional(session.organizationId));
+        if (!cambioProfesional) {
+          return Response.json({ ok: true, label: etiqueta, ...(conModo ? { pendienteId: null } : {}) });
+        }
+        const { aviso, extra } = await resolverAviso("cambio_profesional", null, async () => {
+          // El nombre del profesional nuevo sale de la cita ya cambiada.
+          leida = undefined;
+          const ahora = await leerCita();
+          return {
+            texto: `La cita de ${await cliente()} del ${etiqueta} ahora es con ${ahora?.profesional?.nombre ?? "otro profesional"}.`,
+            profesionalId: ahora?.profesional?.id ?? booking.profesionalId,
+          };
+        });
+        return Response.json({ ok: true, label: etiqueta, aviso, ...extra });
       }
       case "status": {
         await markBookingStatus({
