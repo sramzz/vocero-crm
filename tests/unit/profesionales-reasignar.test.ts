@@ -29,6 +29,15 @@ const h = vi.hoisted(() => ({
   eventos: [] as { organizationId: string; evento: unknown }[],
   /** Los valores que cada `where` de la base simulada comparó. */
   consultados: [] as unknown[],
+  /** T41b — la ruta: la sesión, la bandera, la cita que ve el actor y lo que puede gestionar. */
+  ruta: {
+    sesion: { userId: "usr_1", organizationId: "org_1", role: "owner" } as unknown,
+    bandera: true,
+    cita: { id: "bk_1", sede: { id: "sd_poblado", nombre: "Poblado" } } as unknown,
+    gestiona: true,
+    opera: false,
+    llamadas: [] as string[],
+  },
 }));
 
 function parametros(nodo: unknown): unknown[] {
@@ -76,6 +85,41 @@ vi.mock("@/lib/db", async (importOriginal) => {
     },
   };
 });
+
+vi.mock("@/lib/auth/session", () => ({
+  UnauthorizedError: class UnauthorizedError extends Error {},
+  requireSession: async () => {
+    if (!h.ruta.sesion) throw new (await import("@/lib/auth/session")).UnauthorizedError();
+    return h.ruta.sesion;
+  },
+  getSessionOrNull: async () => h.ruta.sesion,
+}));
+vi.mock("@/server/agenda/flag", () => ({
+  agendaEnabled: () => true,
+  agendaDisabledResponse: () => new Response(null, { status: 404 }),
+}));
+vi.mock("@/server/agenda/profesionales/flag", () => ({
+  profesionalesEnabled: () => h.ruta.bandera,
+  profesionalesDisabledResponse: () => new Response(null, { status: 404 }),
+}));
+vi.mock("@/server/agenda/queries", () => ({
+  getBookingById: async (_org: string, id: string) => {
+    h.ruta.llamadas.push(`leer ${id}`);
+    return h.ruta.cita;
+  },
+}));
+vi.mock("@/server/agenda/acceso", () => ({
+  puedeOperarCita: async (_actor: unknown, id: string) => {
+    h.ruta.llamadas.push(`operar ${id}`);
+    return h.ruta.opera;
+  },
+}));
+vi.mock("@/server/agenda/profesionales/acceso", () => ({
+  puedeGestionarCita: async (_actor: unknown, cita: { sedeId: string | null }) => {
+    h.ruta.llamadas.push(`gestionar ${cita.sedeId}`);
+    return h.ruta.gestiona;
+  },
+}));
 
 import { opcionesDeReasignacion, quienesPueden, reasignarCita } from "@/server/agenda/profesionales/reserva";
 import { BookingError } from "@/server/agenda/service";
@@ -284,6 +328,12 @@ beforeEach(() => {
   h.llamadasCarga = [];
   h.eventos = [];
   h.consultados = [];
+  h.ruta.sesion = { userId: "usr_1", organizationId: "org_1", role: "owner" };
+  h.ruta.bandera = true;
+  h.ruta.cita = { id: "bk_1", sede: { id: "sd_poblado", nombre: "Poblado" } };
+  h.ruta.gestiona = true;
+  h.ruta.opera = false;
+  h.ruta.llamadas = [];
   falsa.con(schema.booking, [FILA]);
   falsa.con(schema.sala, [
     { id: "sa_1", nombre: "Consultorio 1" },
@@ -341,6 +391,17 @@ describe("reasignarCita", () => {
     const err = await motivo(reasignarCita({ organizationId: "org_1", bookingId: "bk_1", profesionalId: "pr_perez" }));
 
     expect(err).toBeInstanceOf(BookingError);
+    expect(err).toMatchObject({ code: "slot_taken" });
+    expect(falsa.de(schema.booking, "update")).toEqual([]);
+    expect(h.eventos).toEqual([]);
+  });
+
+  it("un destino que NO hace el servicio (Ruiz no hace Endodoncia) es slot_taken aunque esté libre y con franja", async () => {
+    falsa.con(schema.booking, [{ ...FILA, servicioId: "sv_endo", profesionalId: "pr_gomez" }]);
+    cargaCon({ servicio: endodoncia });
+
+    const err = await motivo(reasignarCita({ organizationId: "org_1", bookingId: "bk_1", profesionalId: "pr_ruiz" }));
+
     expect(err).toMatchObject({ code: "slot_taken" });
     expect(falsa.de(schema.booking, "update")).toEqual([]);
     expect(h.eventos).toEqual([]);
@@ -465,5 +526,87 @@ describe("reasignarCita", () => {
       reasignarCita({ organizationId: "org_1", bookingId: "bk_1", profesionalId: "pr_gomez" })
     ).rejects.toMatchObject({ code: "slot_taken" });
     expect(falsa.de(schema.booking, "update")).toEqual([]);
+  });
+});
+
+describe("GET /api/bookings/{id}/opciones", () => {
+  const llamar = async (id = "bk_1") => {
+    const { GET } = await import("@/app/api/bookings/[id]/opciones/route");
+    return GET(new Request(`http://localhost/api/bookings/${id}/opciones`), { params: Promise.resolve({ id }) });
+  };
+
+  it("200 con quién y dónde puede atender esa cita a su hora", async () => {
+    const respuesta = await llamar();
+
+    expect(respuesta.status).toBe(200);
+    expect(await respuesta.json()).toEqual({
+      profesionales: [{ id: "pr_gomez", nombre: "Dr. Gómez" }],
+      salas: [{ id: "sa_2", nombre: "Consultorio 2" }],
+    });
+    // La cita se lee con el filtro del actor y el permiso mira SU sede.
+    expect(h.ruta.llamadas).toEqual(["leer bk_1", "gestionar sd_poblado"]);
+  });
+
+  it("sin la bandera la ruta no existe: 404 y ni lee la cita", async () => {
+    h.ruta.bandera = false;
+
+    const respuesta = await llamar();
+
+    expect(respuesta.status).toBe(404);
+    expect(h.ruta.llamadas).toEqual([]);
+    expect(h.llamadasCarga).toEqual([]);
+  });
+
+  it("sin sesión: 401", async () => {
+    h.ruta.sesion = null;
+
+    expect((await llamar()).status).toBe(401);
+    expect(h.llamadasCarga).toEqual([]);
+  });
+
+  it("una cita que el actor no lee (o que no existe): 404, sin pistas", async () => {
+    h.ruta.cita = null;
+
+    const respuesta = await llamar();
+
+    expect(respuesta.status).toBe(404);
+    expect(h.llamadasCarga).toEqual([]);
+    expect(h.ruta.llamadas).toEqual(["leer bk_1"]);
+  });
+
+  it("una cita que lee pero no gestiona (otra sede, o sin el chat): 403", async () => {
+    h.ruta.gestiona = false;
+    h.ruta.opera = false;
+
+    const respuesta = await llamar();
+
+    expect(respuesta.status).toBe(403);
+    expect(h.llamadasCarga).toEqual([]);
+    expect(h.ruta.llamadas).toEqual(["leer bk_1", "gestionar sd_poblado", "operar bk_1"]);
+  });
+
+  it("quien lleva la conversación (lo de hoy) también puede, aunque no gestione la sede", async () => {
+    h.ruta.gestiona = false;
+    h.ruta.opera = true;
+
+    expect((await llamar()).status).toBe(200);
+  });
+
+  it("una cita sin sede se mira como sin sede", async () => {
+    h.ruta.cita = { id: "bk_1", sede: null };
+
+    await llamar();
+
+    expect(h.ruta.llamadas).toContain("gestionar null");
+  });
+
+  it("una cita de otra organización no se ve aunque el id exista: la base la busca por la de la sesión", async () => {
+    h.ruta.cita = { id: "bk_1", sede: { id: "sd_poblado", nombre: "Poblado" } };
+    falsa.con(schema.booking, []);
+
+    const respuesta = await llamar();
+
+    expect(respuesta.status).toBe(404);
+    expect(h.consultados).toContain("org_1");
   });
 });
