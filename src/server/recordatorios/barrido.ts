@@ -144,6 +144,8 @@ async function barrerOrganizacion(
 
   // Tras un `reintentar` (WhatsApp sin conectar) los demás de esta organización fallarían igual.
   let sinConexion = false;
+  // 072: tras un `incierto` por Meta sin respuesta, los demás de esta organización esperarían lo mismo.
+  let metaSinResponder = false;
   // Uno por uno: cada envío bloquea su hilo y su cita mientras habla con Meta.
   for (const decision of decisiones) {
     const { bookingId, minutosAntes, horario } = decision;
@@ -155,14 +157,14 @@ async function barrerOrganizacion(
           decision.motivo
         );
         resumen.omitidos++;
-      } else if (sinConexion || cupo.envios <= 0) {
+      } else if (sinConexion || metaSinResponder || cupo.envios <= 0) {
         continue;
       } else if (horario.getTime() <= ahora.getTime() + transcurrido()) {
         // La cita empezó mientras el barrido esperaba a Meta: ya no se manda, ni se reclama.
         continue;
       } else {
         cupo.envios--;
-        const { estado } = await enviarRecordatorio({
+        const { estado, motivo } = await enviarRecordatorio({
           organizationId,
           bookingId,
           minutosAntes,
@@ -173,6 +175,7 @@ async function barrerOrganizacion(
         const cuenta = CUENTA[estado];
         if (cuenta) resumen[cuenta]++;
         if (estado === "reintentar") sinConexion = true;
+        if (estado === "incierto" && motivo === "meta_unavailable") metaSinResponder = true;
       }
     } catch (err) {
       avisarFallo(`organización ${organizationId}, cita ${bookingId}, ${minutosAntes} min`, err);
