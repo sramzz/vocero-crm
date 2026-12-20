@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { withAuth } from "@/lib/api";
 import { dayIsoInTz, timeInTz, dayLabelInTz } from "@/lib/time/slots";
+import { contactoLegible, conversacionLegible } from "@/server/agenda/acceso";
 import { agendaDisabledResponse, agendaEnabled } from "@/server/agenda/flag";
 import { computeAvailability } from "@/server/agenda/availability";
 import { bookingErrorResponse } from "@/server/agenda/http";
@@ -111,13 +112,21 @@ export const GET = withAuth(async (session, req: Request) => {
   }
   servicioId ??= (await servicioPredeterminado(session.organizationId))?.id;
 
+  // El motor usa el contacto para el doctor habitual y el hilo para su sede:
+  // uno que el actor no puede leer se ignora (como `excludeBookingId`), para
+  // que `preferido` no revele a quién atiende un paciente ajeno.
+  const contactoPedido = leerId(url, "contactId");
+  const hiloPedido = leerId(url, "conversationId");
+  const contactId = contactoPedido && (await contactoLegible(session, contactoPedido)) ? contactoPedido : undefined;
+  const conversationId = hiloPedido && (await conversacionLegible(session, hiloPedido)) ? hiloPedido : undefined;
+
   try {
     const resultado = servicioId
       ? await huecosProfesional(session.organizationId, {
           servicioId,
           profesionalId: leerId(url, "profesionalId"),
-          contactId: leerId(url, "contactId"),
-          conversationId: leerId(url, "conversationId"),
+          contactId,
+          conversationId,
           sedeId: leerId(url, "sedeId"),
           cualquierProfesional: ["1", "true"].includes(url.searchParams.get("cualquiera") ?? ""),
           fromISO,

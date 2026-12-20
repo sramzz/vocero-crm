@@ -4,7 +4,8 @@ import { scoped } from "@/lib/db/tenant";
 import type { SessionContext } from "@/lib/auth/session";
 import type { DateRange } from "@/lib/time/calendar";
 import { addDaysISO, partsInTz, zonedWallClockToUtc } from "@/lib/time/slots";
-import { filtroLecturaCitas } from "@/server/agenda/acceso";
+import { filtroCitasDelActor } from "@/server/agenda/acceso";
+import { puedeGestionarCitaEn, sedesConCapacidad } from "@/server/agenda/profesionales/acceso";
 import { sedesActivas } from "@/server/agenda/sede";
 import { getSettings, type CalendarSettings } from "@/server/agenda/settings";
 import { sedeDelTitulo, tituloDeCita } from "@/server/agenda/titulo";
@@ -53,7 +54,7 @@ export type BookingListItem = {
   servicio: { id: string; nombre: string } | null;
   /** 075 — minutos de limpieza de la sala tras la cita (0 en una cita de antes). */
   limpiezaMinutos: number;
-  /** 075 — el actor puede mover, reasignar y cancelar esta cita (llega con la T39: por ahora `false`). */
+  /** 075 — el actor puede mover, reasignar y cancelar esta cita sin llevar el chat (`agenda.operar` sobre su sede). */
   puedoGestionar: boolean;
   linkDelivery?: {
     messageId: string | null;
@@ -154,18 +155,20 @@ export async function listBookings(
   settings?: CalendarSettings
 ): Promise<BookingListItem[]> {
   const resolved = settings ?? (await getSettings(organizationId));
+  const filtro = await filtroCitasDelActor(actor);
   const rows = await baseQuery(actor)
     .where(
       scoped(
         schema.booking.organizationId,
         organizationId,
-        filtroLecturaCitas(actor)
+        filtro
       )
     )
     .orderBy(desc(schema.booking.scheduledAt))
     .limit(LIST_LIMIT);
   const mostrarSede = await hayVariasSedes(organizationId);
-  return rows.map((r) => toListItem(r, resolved.timezone, mostrarSede));
+  const gestionables = await sedesConCapacidad(actor, "agenda.operar");
+  return rows.map((r) => toListItem(r, resolved.timezone, mostrarSede, gestionables));
 }
 
 /** Detalle por URL: el mismo ámbito de lectura del calendario. */
@@ -176,18 +179,25 @@ export async function getBookingById(
   settings?: CalendarSettings
 ): Promise<BookingListItem | null> {
   const resolved = settings ?? (await getSettings(organizationId));
+  const filtro = await filtroCitasDelActor(actor);
   const rows = await baseQuery(actor)
     .where(
       scoped(
         schema.booking.organizationId,
         organizationId,
         eq(schema.booking.id, bookingId),
-        filtroLecturaCitas(actor)
+        filtro
       )
     )
     .limit(1);
   const row = rows[0];
-  return row ? toListItem(row, resolved.timezone, await hayVariasSedes(organizationId)) : null;
+  if (!row) return null;
+  return toListItem(
+    row,
+    resolved.timezone,
+    await hayVariasSedes(organizationId),
+    await sedesConCapacidad(actor, "agenda.operar")
+  );
 }
 
 /**
@@ -209,6 +219,7 @@ export async function listBookingsInRange(
   const start = zonedWallClockToUtc(range.from, "00:00", tz)!;
   const end = zonedWallClockToUtc(addDaysISO(range.to, 1), "00:00", tz)!;
 
+  const filtro = await filtroCitasDelActor(actor);
   const rows = await baseQuery(actor)
     .where(
       scoped(
@@ -216,7 +227,7 @@ export async function listBookingsInRange(
         organizationId,
         gte(schema.booking.scheduledAt, new Date(start.getTime() - LOOKBACK_MS)),
         lt(schema.booking.scheduledAt, end),
-        filtroLecturaCitas(actor)
+        filtro
       )
     )
     .orderBy(asc(schema.booking.scheduledAt))
@@ -229,13 +240,24 @@ export async function listBookingsInRange(
       start.getTime()
   );
   const mostrarSede = await hayVariasSedes(organizationId);
+  const gestionables = await sedesConCapacidad(actor, "agenda.operar");
   return {
-    bookings: inRange.map((r) => toListItem(r, tz, mostrarSede)),
+    bookings: inRange.map((r) => toListItem(r, tz, mostrarSede, gestionables)),
     truncated: rows.length === RANGE_LIMIT,
   };
 }
 
-export function toListItem(r: Row, timezone: string, mostrarSede: boolean): BookingListItem {
+/**
+ * `gestionables`: las sedes donde el actor puede mover, reasignar y cancelar
+ * (`sedesConCapacidad(actor, "agenda.operar")`, leída UNA vez por petición).
+ * Sin él nadie gestiona: la regla de hoy.
+ */
+export function toListItem(
+  r: Row,
+  timezone: string,
+  mostrarSede: boolean,
+  gestionables: "todas" | string[] = []
+): BookingListItem {
   const scheduledAtUtc = r.booking.scheduledAt.toISOString();
   const parts = partsInTz(scheduledAtUtc, timezone);
   const titulo = {
@@ -275,7 +297,7 @@ export function toListItem(r: Row, timezone: string, mostrarSede: boolean): Book
     sala: r.sala ?? null,
     servicio: r.servicio ?? null,
     limpiezaMinutos: r.booking.limpiezaMinutos ?? 0,
-    puedoGestionar: false,
+    puedoGestionar: puedeGestionarCitaEn(gestionables, r.booking.sedeId),
     linkDelivery: r.envio?.status ? { messageId: r.envio.id, author: r.envio.author, status: r.envio.status,
       hasReceipts: r.channel ? capabilitiesFor(r.channel).deliveryReceipts : true } : null,
     reconnectGoogle: r.booking.connector === "google" &&

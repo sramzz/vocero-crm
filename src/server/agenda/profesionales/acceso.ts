@@ -67,12 +67,23 @@ export async function puedeEditarHorario(
   return (await perfilDelActor(actor))?.id === profesionalId ? "propio" : "no";
 }
 
+/**
+ * La regla de `puedeGestionarCita` sobre unas sedes ya leídas: para el listado,
+ * que la aplica a cada cita con UNA sola lectura de `sedesConCapacidad`.
+ * Una cita sin sede solo la gestiona «todas».
+ */
+export function puedeGestionarCitaEn(
+  sedes: "todas" | string[],
+  sedeId: string | null | undefined
+): boolean {
+  if (sedes === "todas") return true;
+  return typeof sedeId === "string" && sedes.includes(sedeId);
+}
+
 /** Mover, reasignar o cancelar esta cita sin llevar el chat. */
 export async function puedeGestionarCita(
   actor: SessionContext,
   cita: { sedeId: string | null }
 ): Promise<boolean> {
-  const sedes = await sedesConCapacidad(actor, "agenda.operar");
-  if (sedes === "todas") return true;
-  return cita.sedeId !== null && sedes.includes(cita.sedeId);
+  return puedeGestionarCitaEn(await sedesConCapacidad(actor, "agenda.operar"), cita.sedeId);
 }

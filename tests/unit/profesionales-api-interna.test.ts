@@ -31,6 +31,10 @@ const state = vi.hoisted(() => ({
   /** La cita que se mueve (lo que devuelve `getBookingById`). */
   cita: null as unknown,
   llamadasCita: [] as unknown[][],
+  /** T39a: lo que el actor puede leer de contactos y conversaciones (el filtro de lectura). */
+  contactoLegible: true,
+  conversacionLegible: true,
+  llamadasLectura: [] as string[],
   /** T33b: lo que recibe `createSessionBooking`. */
   creaciones: [] as Record<string, unknown>[],
   resultadoCreacion: null as unknown,
@@ -58,6 +62,14 @@ vi.mock("@/server/agenda/acceso", () => ({
   puedeOperarContactoCita: async () => true,
   puedeOperarConversacionCita: async () => true,
   puedeOperarCita: async () => true,
+  contactoLegible: async (_actor: unknown, id: string) => {
+    state.llamadasLectura.push(`contacto ${id}`);
+    return state.contactoLegible;
+  },
+  conversacionLegible: async (_actor: unknown, id: string) => {
+    state.llamadasLectura.push(`conversacion ${id}`);
+    return state.conversacionLegible;
+  },
 }));
 // Sin `importOriginal`: `settings.ts` y `modo.ts` se importan entre sí.
 vi.mock("@/server/agenda/settings", () => ({
@@ -144,6 +156,9 @@ beforeEach(() => {
   state.predeterminado = state.servicios[0];
   state.cita = null;
   state.llamadasCita = [];
+  state.contactoLegible = true;
+  state.conversacionLegible = true;
+  state.llamadasLectura = [];
   state.creaciones = [];
   state.resultadoCreacion = null;
   state.errorCreacion = null;
@@ -310,6 +325,48 @@ describe("GET /api/calendar/availability — con el modo por profesional", () =>
     expect(state.llamadasMotor[0]?.profesionalId).toBeFalsy();
     expect(state.llamadasMotor[0]?.contactId).toBeFalsy();
     expect(state.llamadasMotor[0]?.sedeId).toBeFalsy();
+  });
+
+  it("075 A6 las horas no revelan el habitual de un paciente que no veo", async () => {
+    // El motor usa `contactId` para decidir el preferido (el doctor habitual) y
+    // `conversationId` para la sede del hilo: si el actor no puede leer ese
+    // paciente o ese hilo, el parámetro se ignora, igual que `excludeBookingId`.
+    state.contactoLegible = false;
+    state.conversacionLegible = false;
+    state.preferido = { id: "pr_ruiz", nombre: "Dra. Ruiz", motivo: "habitual" };
+    const res = await horas("?contactId=ct_ajeno&conversationId=cv_ajeno");
+    expect(res.status).toBe(200);
+    expect(state.llamadasMotor).toHaveLength(1);
+    expect(state.llamadasMotor[0]?.contactId).toBeUndefined();
+    expect(state.llamadasMotor[0]?.conversationId).toBeUndefined();
+    expect(state.llamadasLectura).toEqual(["contacto ct_ajeno", "conversacion cv_ajeno"]);
+  });
+
+  it("A6: lo que el actor sí puede leer llega al motor, cada uno por separado", async () => {
+    state.contactoLegible = true;
+    state.conversacionLegible = false;
+    await horas("?contactId=ct_1&conversationId=cv_ajeno");
+    expect(state.llamadasMotor[0]).toMatchObject({ contactId: "ct_1" });
+    expect(state.llamadasMotor[0]?.conversationId).toBeUndefined();
+
+    state.llamadasMotor = [];
+    state.contactoLegible = false;
+    state.conversacionLegible = true;
+    await horas("?contactId=ct_ajeno&conversationId=cv_1");
+    expect(state.llamadasMotor[0]?.contactId).toBeUndefined();
+    expect(state.llamadasMotor[0]).toMatchObject({ conversationId: "cv_1" });
+  });
+
+  it("A6: sin contactId ni conversationId no se consulta nada de lectura", async () => {
+    await horas("?servicioId=sv_dis");
+    expect(state.llamadasLectura).toEqual([]);
+  });
+
+  it("A6: con el modo apagado los parámetros se ignoran y tampoco se consulta su lectura", async () => {
+    state.modo = false;
+    await horas("?contactId=ct_ajeno&conversationId=cv_ajeno");
+    expect(state.llamadasLectura).toEqual([]);
+    expect(state.llamadasMotor).toHaveLength(0);
   });
 });
 
