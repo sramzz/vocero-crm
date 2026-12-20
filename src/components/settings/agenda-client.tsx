@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -19,6 +20,9 @@ import {
 } from "@/lib/agenda-connectors";
 import { ConnectorCredentials } from "@/components/settings/connector-credentials";
 import { RecordatoriosCard } from "@/components/settings/recordatorios-card";
+import { guardarEquipo } from "@/components/settings/guardar-equipo";
+import { useVocabulario } from "@/components/vocabulario";
+import { VOCABULARIOS, type Vocabulario } from "@/lib/vocabulario";
 
 /**
  * 015 — Ajustes → Agenda: cuándo atiende el negocio y cómo se entrega la
@@ -53,7 +57,130 @@ const DAYS: { key: DayKey; label: string }[] = [
 
 const DEFAULT_INTERVAL: Interval = { start: "09:00", end: "18:00" };
 
-export function AgendaClient({ esPropietario }: { esPropietario: boolean }) {
+type PalabraClave = keyof Vocabulario;
+
+const FILAS_DE_PALABRAS: { clave: PalabraClave; titulo: string }[] = [
+  { clave: "profesional", titulo: "Quien atiende" },
+  { clave: "sala", titulo: "Dónde se atiende" },
+  { clave: "servicio", titulo: "Lo que se agenda" },
+];
+
+/**
+ * 075 — Las palabras del negocio (plan § 11 y § 12): cómo se llama quien
+ * atiende, el lugar y lo que se agenda. Dos preajustes rellenan los campos;
+ * «Guardar» hace el PUT y refresca el servidor para que el menú cambie sin
+ * recargar la página.
+ */
+function PalabrasCard() {
+  const router = useRouter();
+  const actual = useVocabulario();
+  const [palabras, setPalabras] = useState<Vocabulario>(actual);
+  const [guardando, setGuardando] = useState(false);
+  const [guardado, setGuardado] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function cambiar(clave: PalabraClave, parte: "uno" | "varios", valor: string) {
+    setPalabras((p) => ({ ...p, [clave]: { ...p[clave], [parte]: valor } }));
+    setGuardado(false);
+  }
+
+  function preajuste(v: Vocabulario) {
+    setPalabras({
+      profesional: { ...v.profesional },
+      sala: { ...v.sala },
+      servicio: { ...v.servicio },
+    });
+    setGuardado(false);
+    setError(null);
+  }
+
+  const completas = FILAS_DE_PALABRAS.every(({ clave }) =>
+    [palabras[clave].uno, palabras[clave].varios].every((t) => t.trim().length > 0)
+  );
+
+  async function guardar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    setGuardando(true);
+    setError(null);
+    setGuardado(false);
+    const fallo = await guardarEquipo(
+      "/api/settings/vocabulario",
+      "PUT",
+      { vocabulario: palabras },
+      "No se pudieron guardar las palabras"
+    );
+    setGuardando(false);
+    if (fallo) {
+      setError(fallo);
+      return;
+    }
+    setGuardado(true);
+    router.refresh();
+  }
+
+  return (
+    <Card role="region" aria-labelledby="palabras-titulo">
+      <CardHeader>
+        <CardTitle id="palabras-titulo">Palabras</CardTitle>
+        <CardDescription>
+          Cómo llama tu negocio a quien atiende, al lugar y a lo que se agenda.
+          Se usan en el menú y en las pantallas de la agenda.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form className="space-y-4" onSubmit={guardar}>
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Preajustes">
+            <Button type="button" variant="outline" size="sm" disabled={guardando} onClick={() => preajuste(VOCABULARIOS.clinica)}>
+              Clínica
+            </Button>
+            <Button type="button" variant="outline" size="sm" disabled={guardando} onClick={() => preajuste(VOCABULARIOS.general)}>
+              General
+            </Button>
+          </div>
+          {FILAS_DE_PALABRAS.map(({ clave, titulo }) => (
+            <fieldset key={clave} className="space-y-1.5">
+              <legend className="text-sm font-medium">{titulo}</legend>
+              <div className="grid grid-cols-2 gap-3">
+                <Input
+                  aria-label={`${titulo}, singular`}
+                  placeholder="Singular"
+                  maxLength={30}
+                  disabled={guardando}
+                  value={palabras[clave].uno}
+                  onChange={(e) => cambiar(clave, "uno", e.target.value)}
+                />
+                <Input
+                  aria-label={`${titulo}, plural`}
+                  placeholder="Plural"
+                  maxLength={30}
+                  disabled={guardando}
+                  value={palabras[clave].varios}
+                  onChange={(e) => cambiar(clave, "varios", e.target.value)}
+                />
+              </div>
+            </fieldset>
+          ))}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="submit" disabled={guardando || !completas}>
+              {guardando ? "Guardando…" : "Guardar"}
+            </Button>
+            {guardado && <span role="status" className="text-sm text-brand-text">Guardado</span>}
+            {error && <span role="alert" className="text-sm text-destructive">{error}</span>}
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+export function AgendaClient({
+  esPropietario,
+  profesionales = false,
+}: {
+  esPropietario: boolean;
+  /** 075 — Con la bandera PROFESIONALES, la tarjeta «Palabras» al final. */
+  profesionales?: boolean;
+}) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [slots, setSlots] = useState<{ label: string }[] | null>(null);
   const [saving, setSaving] = useState(false);
@@ -446,6 +573,8 @@ export function AgendaClient({ esPropietario }: { esPropietario: boolean }) {
       </Card>
 
       <RecordatoriosCard />
+
+      {profesionales && <PalabrasCard />}
     </div>
   );
 }
