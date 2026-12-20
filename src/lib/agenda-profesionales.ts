@@ -1,4 +1,4 @@
-import type { WeekdayKey } from "@/lib/time/slots";
+import { addDaysISO, dayIsoInTz, labelInTz, timeInTz, zonedWallClockToUtc, type WeekdayKey } from "@/lib/time/slots";
 import { enFrase, type Vocabulario } from "@/lib/vocabulario";
 
 export const DIAS: WeekdayKey[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -284,4 +284,60 @@ export function mensajeDeAgendar(r: {
   if (r.modoProfesional && r.status === 409 && r.codigo === "slot_taken") return "Ese horario acaba de ocuparse.";
   if (r.status === 404) return "La conversación ya no está a tu cargo.";
   return r.mensaje ?? "No se pudo agendar la cita.";
+}
+
+/** El aviso del diálogo de una **ausencia**: cuántas citas caen en ella (singular con 1). */
+export function textoCitasEnAusencia(n: number): string {
+  return n === 1 ? "1 cita cae en esa ausencia" : `${n} citas caen en esa ausencia`;
+}
+
+export type RangoAusencia =
+  | { ok: true; desde: { dia: string; hora: string }; hasta: { dia: string; hora: string } }
+  | { ok: false; error: string };
+
+/**
+ * Del formulario de «No atiende» al rango de pared que se manda (T22d).
+ * «Hasta el día» vacío es un solo día; con valor, los dos días cuentan. Con
+ * «Todo el día», de las 00:00 del primero a las 24:00 del último; con horas,
+ * de «Desde» del primero a «Hasta» del último. Los días son `YYYY-MM-DD`.
+ */
+export function rangoDeAusencia(f: {
+  fecha: string;
+  hastaDia: string;
+  todoElDia: boolean;
+  desde: string;
+  hasta: string;
+}): RangoAusencia {
+  if (!f.fecha) return { ok: false, error: "Elige la fecha." };
+  if (f.hastaDia && f.hastaDia < f.fecha) {
+    return { ok: false, error: "El último día no puede ser anterior al primero." };
+  }
+  if (!f.todoElDia && (!f.desde || !f.hasta)) {
+    return { ok: false, error: "Elige desde qué hora y hasta cuál, o marca «Todo el día»." };
+  }
+  const ultimo = f.hastaDia || f.fecha;
+  return f.todoElDia
+    ? { ok: true, desde: { dia: f.fecha, hora: "00:00" }, hasta: { dia: addDaysISO(ultimo, 1), hora: "00:00" } }
+    : { ok: true, desde: { dia: f.fecha, hora: f.desde }, hasta: { dia: ultimo, hora: f.hasta } };
+}
+
+/**
+ * Una ausencia en una línea, en la zona del negocio. Un día: «lun 21 dic, 10:00
+ * a 12:00». Varios días enteros: «del lun 21 dic al vie 1 ene». Varios días con
+ * horas: «del lun 28 dic, 14:00 al mié 30 dic, 10:00».
+ */
+export function textoDeAusencia(desdeUtc: string, hastaUtc: string, zona: string): string {
+  const inicio = new Date(desdeUtc);
+  // Un instante dentro del último día: una ausencia que acaba a las 00:00 acaba el día anterior.
+  const ultimo = new Date(Date.parse(hastaUtc) - 1);
+  const diaDesde = dayIsoInTz(inicio, zona);
+  const diaHasta = dayIsoInTz(ultimo, zona);
+  if (diaDesde === diaHasta) return `${labelInTz(desdeUtc, zona)} a ${timeInTz(hastaUtc, zona)}`;
+  const empiezaALas00 = zonedWallClockToUtc(diaDesde, "00:00", zona)?.getTime() === inicio.getTime();
+  const acabaALas24 = zonedWallClockToUtc(addDaysISO(diaHasta, 1), "00:00", zona)?.getTime() === Date.parse(hastaUtc);
+  if (empiezaALas00 && acabaALas24) {
+    const corto = (iso: string) => labelInTz(iso, zona).split(",")[0] ?? "";
+    return `del ${corto(desdeUtc)} al ${corto(ultimo.toISOString())}`;
+  }
+  return `del ${labelInTz(desdeUtc, zona)} al ${labelInTz(hastaUtc, zona)}`;
 }

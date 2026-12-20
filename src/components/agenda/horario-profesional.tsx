@@ -9,12 +9,15 @@ import { useVocabulario } from "@/components/vocabulario";
 import {
   DIAS,
   ETIQUETA_DIA,
+  rangoDeAusencia,
+  textoCitasEnAusencia,
   textoCitasFuera,
+  textoDeAusencia,
   type AfectadaDto,
   type FranjaDto,
   type SolicitudDto,
 } from "@/lib/agenda-profesionales";
-import { dayIsoInTz, labelInTz, timeInTz, zonedWallClockToUtc } from "@/lib/time/slots";
+import { zonedWallClockToUtc } from "@/lib/time/slots";
 import { enFrase } from "@/lib/vocabulario";
 import { cn } from "@/lib/utils";
 
@@ -64,20 +67,6 @@ function ordenar(franjas: FranjaDto[]): FranjaDto[] {
   );
 }
 
-/** El día siguiente de un `YYYY-MM-DD`. */
-function diaSiguiente(dia: string): string {
-  const [y = 0, m = 1, d = 1] = dia.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
-}
-
-/** Una ausencia en una línea, en la zona del negocio: «lun 21 dic, 10:00 a 12:00». */
-function textoAusencia(a: Ausencia, zona: string): string {
-  const desde = labelInTz(a.desdeUtc, zona);
-  const mismoDia = dayIsoInTz(new Date(a.desdeUtc), zona) === dayIsoInTz(new Date(Date.parse(a.hastaUtc) - 1), zona);
-  const hasta = mismoDia ? timeInTz(a.hastaUtc, zona) : labelInTz(a.hastaUtc, zona);
-  return `${desde} a ${hasta}`;
-}
-
 /** «HH:mm» + horas, sin pasar de 23:55. */
 function sumarHoras(hhmm: string, horas: number): string {
   const [h = 0, m = 0] = hhmm.split(":").map(Number);
@@ -104,6 +93,7 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
   const [confirmacion, setConfirmacion] = useState<Confirmacion | null>(null);
   const [errorConfirmar, setErrorConfirmar] = useState<string | null>(null);
   const [fecha, setFecha] = useState("");
+  const [hastaDia, setHastaDia] = useState("");
   const [todoElDia, setTodoElDia] = useState(false);
   const [desde, setDesde] = useState("");
   const [hasta, setHasta] = useState("");
@@ -249,6 +239,7 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
     } else {
       setAvisoAusencia(r.status === 202 ? encolado : "Ausencia guardada.");
       setFecha("");
+      setHastaDia("");
       setTodoElDia(false);
       setDesde("");
       setHasta("");
@@ -263,10 +254,10 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
     if (!horario) return;
     setErrorAusencia(null);
     setAvisoAusencia(null);
-    if (!fecha) return setErrorAusencia("Elige la fecha.");
-    if (!todoElDia && (!desde || !hasta)) return setErrorAusencia("Elige desde qué hora y hasta cuál, o marca «Todo el día».");
-    const inicio = zonedWallClockToUtc(fecha, todoElDia ? "00:00" : desde, horario.timezone);
-    const fin = zonedWallClockToUtc(todoElDia ? diaSiguiente(fecha) : fecha, todoElDia ? "00:00" : hasta, horario.timezone);
+    const rango = rangoDeAusencia({ fecha, hastaDia, todoElDia, desde, hasta });
+    if (!rango.ok) return setErrorAusencia(rango.error);
+    const inicio = zonedWallClockToUtc(rango.desde.dia, rango.desde.hora, horario.timezone);
+    const fin = zonedWallClockToUtc(rango.hasta.dia, rango.hasta.hora, horario.timezone);
     if (!inicio || !fin) return setErrorAusencia("La fecha o la hora no es válida.");
     const cuerpo = {
       profesionalId,
@@ -318,6 +309,9 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
   // Con una sola sede el campo sobra; si una franja ya está en otra que quien edita no ve, se muestra.
   const solicitud = horario.solicitud;
   const soloLectura = solicitud !== null;
+  // El aviso de una ausencia cuenta citas que caen en ella; el de un horario, citas que quedan fuera.
+  const avisoDeCitas = (c: Confirmacion) =>
+    c.envio.tipo === "ausencia" ? textoCitasEnAusencia(c.afectadas.length) : textoCitasFuera(c.afectadas.length);
   const mostrarSede = sedes.length > 1 || filas.some((f) => !sedes.some((s) => s.id === f.sedeId));
 
   return (
@@ -488,7 +482,7 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
         ) : (
           <ul aria-label="Ausencias por venir" className="space-y-1.5">
             {horario.ausencias.map((a) => {
-              const cuando = textoAusencia(a, horario.timezone);
+              const cuando = textoDeAusencia(a.desdeUtc, a.hastaUtc, horario.timezone);
               return (
                 <li
                   key={a.id}
@@ -530,6 +524,11 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
               />
               Todo el día
             </label>
+            <div className="space-y-1.5">
+              <Label htmlFor="ausencia-hasta-dia">Hasta el día</Label>
+              <Input id="ausencia-hasta-dia" type="date" value={hastaDia} onChange={(e) => setHastaDia(e.target.value)} />
+            </div>
+            <p className="text-xs text-text-3 sm:self-end sm:pb-2">Opcional: vacío es solo ese día.</p>
             <div className="space-y-1.5">
               <Label htmlFor="ausencia-desde">Desde</Label>
               <Input
@@ -577,12 +576,12 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
 
       <Dialogo
         abierto={confirmacion !== null}
-        nombre={confirmacion ? textoCitasFuera(confirmacion.afectadas.length) : "Citas fuera del nuevo horario"}
+        nombre={confirmacion ? avisoDeCitas(confirmacion) : "Citas fuera del nuevo horario"}
         onCerrar={() => setConfirmacion(null)}
       >
         {confirmacion && (
           <div className="space-y-4">
-            <h4 className="font-semibold">{textoCitasFuera(confirmacion.afectadas.length)}</h4>
+            <h4 className="font-semibold">{avisoDeCitas(confirmacion)}</h4>
             <ul className="max-h-60 space-y-1.5 overflow-y-auto text-sm">
               {confirmacion.afectadas.map((a) => (
                 <li key={a.bookingId} className="rounded-md border px-3 py-2">

@@ -8,8 +8,11 @@ import {
   etiquetasDelPaso,
   hayVariasSedes,
   mensajeDeAgendar,
+  rangoDeAusencia,
   recursosDelPost,
+  textoCitasEnAusencia,
   textoCitasFuera,
+  textoDeAusencia,
   textoHabitual,
   textoServicioDeLista,
   textoSinHoras,
@@ -213,6 +216,78 @@ describe("Habitual primero y hora ocupada al confirmar (T35c)", () => {
     // Con el modo apagado un 409 conserva el mensaje del servidor.
     expect(mensajeDeAgendar({ status: 409, codigo: "slot_taken", mensaje: "Ese horario ya no está libre", modoProfesional: false })).toBe(
       "Ese horario ya no está libre"
+    );
+  });
+});
+
+describe("Ausencias de varios días (T22d)", () => {
+  it("075 D3 el aviso de una ausencia dice 1 cita o n citas", () => {
+    expect(textoCitasEnAusencia(1)).toBe("1 cita cae en esa ausencia");
+    expect(textoCitasEnAusencia(2)).toBe("2 citas caen en esa ausencia");
+    expect(textoCitasEnAusencia(31)).toBe("31 citas caen en esa ausencia");
+  });
+
+  it("sin «Hasta el día» la ausencia es de un solo día", () => {
+    expect(rangoDeAusencia({ fecha: "2026-12-21", hastaDia: "", todoElDia: false, desde: "10:00", hasta: "12:00" })).toEqual({
+      ok: true,
+      desde: { dia: "2026-12-21", hora: "10:00" },
+      hasta: { dia: "2026-12-21", hora: "12:00" },
+    });
+    expect(rangoDeAusencia({ fecha: "2026-12-21", hastaDia: "", todoElDia: true, desde: "", hasta: "" })).toEqual({
+      ok: true,
+      desde: { dia: "2026-12-21", hora: "00:00" },
+      hasta: { dia: "2026-12-22", hora: "00:00" },
+    });
+  });
+
+  it("con «Todo el día» va de las 00:00 del primer día a las 24:00 del último", () => {
+    expect(rangoDeAusencia({ fecha: "2026-12-28", hastaDia: "2026-12-30", todoElDia: true, desde: "", hasta: "" })).toEqual({
+      ok: true,
+      desde: { dia: "2026-12-28", hora: "00:00" },
+      hasta: { dia: "2026-12-31", hora: "00:00" },
+    });
+    // El último día cruza el fin de año.
+    expect(rangoDeAusencia({ fecha: "2026-12-30", hastaDia: "2026-12-31", todoElDia: true, desde: "", hasta: "" })).toMatchObject({
+      hasta: { dia: "2027-01-01", hora: "00:00" },
+    });
+  });
+
+  it("con horas va de «Desde» del primer día a «Hasta» del último", () => {
+    expect(rangoDeAusencia({ fecha: "2026-12-28", hastaDia: "2026-12-30", todoElDia: false, desde: "14:00", hasta: "10:00" })).toEqual({
+      ok: true,
+      desde: { dia: "2026-12-28", hora: "14:00" },
+      hasta: { dia: "2026-12-30", hora: "10:00" },
+    });
+  });
+
+  it("un último día anterior al primero se rechaza sin pedir nada al servidor", () => {
+    expect(rangoDeAusencia({ fecha: "2026-12-30", hastaDia: "2026-12-28", todoElDia: true, desde: "", hasta: "" })).toEqual({
+      ok: false,
+      error: "El último día no puede ser anterior al primero.",
+    });
+  });
+
+  it("el mismo día de principio y fin vale, y faltan la fecha o las horas se dice como siempre", () => {
+    expect(rangoDeAusencia({ fecha: "2026-12-28", hastaDia: "2026-12-28", todoElDia: true, desde: "", hasta: "" })).toMatchObject({ ok: true });
+    expect(rangoDeAusencia({ fecha: "", hastaDia: "", todoElDia: true, desde: "", hasta: "" })).toEqual({ ok: false, error: "Elige la fecha." });
+    expect(rangoDeAusencia({ fecha: "2026-12-28", hastaDia: "", todoElDia: false, desde: "10:00", hasta: "" })).toEqual({
+      ok: false,
+      error: "Elige desde qué hora y hasta cuál, o marca «Todo el día».",
+    });
+  });
+
+  it("la lista escribe «del lun 21 dic al vie 1 ene» para varios días enteros", () => {
+    // Bogotá no tiene horario de verano: 00:00 local = 05:00 UTC.
+    expect(textoDeAusencia("2026-12-21T05:00:00.000Z", "2027-01-02T05:00:00.000Z", "America/Bogota")).toBe("del lun 21 dic al vie 1 ene");
+  });
+
+  it("una ausencia de un solo día se escribe como siempre", () => {
+    expect(textoDeAusencia("2026-12-21T15:00:00.000Z", "2026-12-21T17:00:00.000Z", "America/Bogota")).toBe("lun 21 dic, 10:00 a 12:00");
+  });
+
+  it("varios días con horas conserva las horas de los dos extremos", () => {
+    expect(textoDeAusencia("2026-12-28T19:00:00.000Z", "2026-12-30T15:00:00.000Z", "America/Bogota")).toBe(
+      "del lun 28 dic, 14:00 al mié 30 dic, 10:00"
     );
   });
 });
