@@ -218,6 +218,13 @@ esto ignora `date`) no debe afirmar nada de ese día.
 - `{"slots":[]}` sin `date` = agenda sin huecos: ofrece otra salida (handoff),
   no reintentes.
 
+> 075 (aditivo): con el modo «agendar por profesional» encendido, esta ruta
+> acepta `servicioId`, `agendaId` y `cualquierProfesional`; cada hora trae
+> `agenda` y `lugar`; `query` gana `servicio`, `agendaPreferida` y
+> `motivoVacio`, y la oferta guardada recuerda profesional, servicio y sede.
+> Con el modo apagado la respuesta es la de arriba, sin una llave más. Ver
+> [§ 1.2](../../075-agenda-por-profesional/contracts/agenda-profesionales.md#12-get-apibotavailability).
+
 ### `POST /api/bot/bookings`
 
 ```json
@@ -256,6 +263,13 @@ la misma conversación no duplica — la segunda recibe `409` porque el hueco lo
 ocupa la primera; (4) la atomicidad es de base de datos: dos confirmaciones
 concurrentes jamás producen dos citas activas en el mismo instante.
 
+> 075 (aditivo): con el modo por profesional, la petición no cambia (un
+> `servicioId` o `agendaId` en el cuerpo se ignora; salen de la oferta) y la
+> respuesta gana `agenda`, `servicio` y `lugar` cuando la cita tiene
+> profesional. Un `slot_taken` o `slot_not_offered` lista las horas con
+> `agenda` y `lugar`. Ver
+> [§ 1.3](../../075-agenda-por-profesional/contracts/agenda-profesionales.md#13-post-apibotbookings-y-patch-apibotbookings).
+
 ### `PATCH /api/bot/bookings`
 
 ```json
@@ -274,6 +288,11 @@ humano (incidente real del fork).
 
 **Cancelar por esta superficie NO existe en v1**: esa decisión es del dueño —
 el camino es handoff.
+
+> 075 (aditivo): con el modo por profesional, **mover** (`PATCH`) también
+> responde `agenda`, `servicio` y `lugar` y, si la hora ya no está libre,
+> `409 slot_taken` con alternativas del mismo servicio (antes, `slots: []`).
+> Ver [§ 1.3](../../075-agenda-por-profesional/contracts/agenda-profesionales.md#13-post-apibotbookings-y-patch-apibotbookings).
 
 ### `GET /api/bot/profile` → `agenda`
 
@@ -385,6 +404,11 @@ citas solo por el historial acaba reservando una segunda cita para quien no
 llegó a la primera. Misma forma que la edición cloud (más `status`, `sede` y
 `recordatoriosEnviados` en las vigentes), para que un cerebro sirva contra las
 dos.
+
+> 075 (aditivo): con el modo por profesional, `booking` gana `agendas`,
+> `servicios` y `agendaHabitual`, y `next` y `unresolved` ganan `agenda`,
+> `servicio` y `lugar`. Con el modo apagado **faltan** (ni `null` ni vacías).
+> Ver [§ 1.1](../../075-agenda-por-profesional/contracts/agenda-profesionales.md#11-get-apibotcontext--booking).
 
 ---
 

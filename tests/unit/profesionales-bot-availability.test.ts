@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServicioDto } from "@/lib/agenda-profesionales";
 import type { CalendarSettings } from "@/server/agenda/settings";
@@ -556,5 +557,26 @@ describe("el modo apagado no sabe de agendas ni de lugares", () => {
     for (const o of h.replaceOffers.mock.calls[0]![2] as Record<string, unknown>[]) {
       expect(Object.keys(o).sort()).toEqual(["label", "startUtc"]);
     }
+  });
+});
+
+describe("el OpenAPI describe lo que devuelve la ruta", () => {
+  type Doc = {
+    paths: Record<string, { get: { parameters: { name: string }[] } }>;
+    components: { schemas: Record<string, { properties: Record<string, unknown> }> };
+  };
+  const doc = JSON.parse(readFileSync("docs/openapi.json", "utf8")) as Doc;
+
+  it("la ruta documenta los parámetros nuevos", () => {
+    const nombres = doc.paths["/api/bot/availability"]!.get.parameters.map((p) => p.name);
+    expect(nombres).toEqual(expect.arrayContaining(["servicioId", "agendaId", "cualquierProfesional", "date"]));
+  });
+
+  it("Hueco y ConsultaDeHuecos tienen exactamente las llaves del modo por profesional", async () => {
+    h.respuesta = { huecos: [hueco(DIEZ)], preferido: { id: "pr_ruiz", nombre: "Dra. Ruiz", motivo: "pedido" }, motivoVacio: null };
+    h.sedes = [POBLADO];
+    const { json } = await pedir(`${COMO_NEA}&date=2026-09-22`);
+    expect(Object.keys((json!.slots as object[])[0]!).sort()).toEqual(Object.keys(doc.components.schemas.Hueco!.properties).sort());
+    expect(Object.keys(queryDe(json)).sort()).toEqual(Object.keys(doc.components.schemas.ConsultaDeHuecos!.properties).sort());
   });
 });

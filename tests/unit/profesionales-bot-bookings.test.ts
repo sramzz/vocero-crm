@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { schema } from "@/lib/db";
 import { falsa } from "./helpers/db-falsa-075";
@@ -314,5 +315,25 @@ describe("el 409 con el modo por profesional trae agenda y lugar en cada hora (c
     h.fallo = () => new BookingError("slot_taken", "x", []);
     const { json } = await llamar(PATCH, cuerpo());
     expect(json.slots).toEqual([]);
+  });
+});
+
+describe("el OpenAPI describe lo que devuelve reservar", () => {
+  it("Cita tiene las llaves de la respuesta con agenda, servicio y lugar", async () => {
+    h.resultado = { ...RESERVA_DE_HOY, recursos: RECURSOS };
+    const { json } = await llamar(POST, cuerpo());
+    const doc = JSON.parse(readFileSync("docs/openapi.json", "utf8")) as {
+      components: { schemas: Record<string, { properties: Record<string, unknown> }> };
+    };
+    expect(Object.keys(json).sort()).toEqual(Object.keys(doc.components.schemas.Cita!.properties).sort());
+  });
+
+  it("el 409 describe sus horas con HoraOfrecida: startUtc, label, agenda y lugar", () => {
+    const doc = JSON.parse(readFileSync("docs/openapi.json", "utf8")) as {
+      components: { schemas: Record<string, { properties: Record<string, unknown> }> };
+    };
+    expect(Object.keys(doc.components.schemas.HoraOfrecida!.properties).sort()).toEqual(
+      ["agenda", "label", "lugar", "startUtc"]
+    );
   });
 });

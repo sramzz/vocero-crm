@@ -320,3 +320,28 @@ describe("citasParaContexto con el catálogo", () => {
     expect(fuente).toMatch(/\.\.\.\(booking \? \{ booking \} : \{\}\)/);
   });
 });
+
+describe("el OpenAPI describe lo que devuelve el contexto", () => {
+  type Esquemas = Record<string, { properties: Record<string, unknown> }>;
+  const esquemas = (JSON.parse(readFileSync("docs/openapi.json", "utf8")) as { components: { schemas: Esquemas } })
+    .components.schemas;
+  const llaves = (nombre: string) => Object.keys(esquemas[nombre]!.properties).sort();
+
+  it("AgendaEnContexto y ServicioEnContexto tienen las llaves que arma catalogoParaCerebro", async () => {
+    h.profesionales = [doctor("pr_a", "Dra. Ruiz", ["Odontología general"], ["Poblado"])];
+    h.servicios = [servicio("sv_v", { predeterminado: true })];
+    const r = await catalogoParaCerebro("org_1", "ct_1");
+    expect(Object.keys(r!.agendas[0]!).sort()).toEqual(llaves("AgendaEnContexto"));
+    expect(Object.keys(r!.servicios[0]!).sort()).toEqual(llaves("ServicioEnContexto"));
+  });
+
+  it("booking declara agendas, servicios y agendaHabitual; la cita, agenda, servicio y lugar", () => {
+    const booking = (esquemas.Contexto!.properties.booking as { properties: Record<string, unknown> }).properties;
+    for (const llave of ["agendas", "servicios", "agendaHabitual", "next", "unresolved"]) {
+      expect(booking, llave).toHaveProperty(llave);
+    }
+    for (const llave of ["agenda", "servicio", "lugar", "sede", "recordatoriosEnviados"]) {
+      expect(esquemas.CitaEnContexto!.properties, llave).toHaveProperty(llave);
+    }
+  });
+});

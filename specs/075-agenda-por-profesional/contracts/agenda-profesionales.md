@@ -64,8 +64,8 @@ Con el modo por profesional, `booking` gana tres llaves. Con el modo de hoy,
   "booking": {
     "timezone": "America/Bogota",
     "agendas": [
-      { "id": "prof_a1", "name": "Dra. Ruiz", "description": "Odontología general, Diseño de sonrisa · Poblado" },
-      { "id": "prof_b2", "name": "Dr. Gómez", "description": "Endodoncia, Diseño de sonrisa · Poblado, Laureles" }
+      { "id": "prof_a1", "name": "Dra. Ruiz", "description": "Diseño de sonrisa, Odontología general · Poblado" },
+      { "id": "prof_b2", "name": "Dr. Gómez", "description": "Diseño de sonrisa, Endodoncia · Laureles, Poblado" }
     ],
     "servicios": [
       { "id": "srv_v1", "name": "Valoración", "description": "Primera visita o cuando no está claro qué necesita.", "durationMinutes": 30, "bookable": true, "default": true },
@@ -81,11 +81,15 @@ Con el modo por profesional, `booking` gana tres llaves. Con el modo de hoy,
 
 - `agendas`: los profesionales **activos**, en el orden del negocio.
   `description` = sus especialidades separadas por coma, ` · `, y las sedes
-  donde atiende. Sin especialidades ni sedes, `""`.
+  donde atiende; unas y otras **por orden alfabético**. Sin especialidades ni
+  sedes, `""`; sin especialidades pero con sedes, `"· Poblado"` (el separador
+  queda por delante, para que una sede no se lea como especialidad).
 - `servicios`: los **activos**, en su orden. `bookable: false` ⇒ el cerebro no
   lo agenda: pasa la conversación al equipo. Exactamente uno trae
-  `default: true`.
-- `agendaHabitual`: quien atendió al contacto la última vez, o `null`.
+  `default: true`. `description` es `null` si no tiene o está en blanco.
+- `agendaHabitual`: quien atendió al contacto la última vez, o `null` (también
+  `null` si esa persona ya no atiende: solo se nombra a quien está en
+  `agendas`).
 - En `next` y `unresolved`: `agenda`, `servicio` y `lugar` son `null` si la
   cita no tiene profesional (cita anterior a la feature). `sede` (el nombre,
   como texto) sigue igual. `lugar.address` y `lugar.mapsUrl` pueden ser
@@ -142,7 +146,12 @@ Reglas:
 | `"profesional_no_apto"` | `agendaId` no existe, está inactivo o no hace ese servicio | dilo y ofrece sin `agendaId` |
 
 - Con `motivoVacio` distinto de `null`, la respuesta es `200`, `slots: []`, y
-  **no se toca la oferta vigente**.
+  **no se toca la oferta vigente**. Un `servicioId` o `agendaId` que no existe
+  se trata igual aunque sea un texto cualquiera (vacío cuenta como ausente;
+  larguísimo, con símbolos o de otra organización no existen): jamás un `5xx`.
+  `date` mal formada o imposible sigue siendo `422 invalid_body`; un día fuera
+  de lo agendable (`past`, `beyond_horizon`) responde `200` con `slots: []` y
+  `motivoVacio: null`, y `query.status` lo explica.
 - La oferta que se guarda recuerda, por cada hora, profesional, servicio y
   sede. Es lo que usa la reserva.
 - `date`, `limit`, `perDay`, `days` y `query.status` funcionan igual que hoy.
@@ -150,7 +159,8 @@ Reglas:
   si abre pero ningún profesional atiende ese servicio, es `"full"`.
 - Otra sede (O1): se devuelven primero las horas de la sede de la
   conversación; solo si no hay ninguna en la ventana, las de otras sedes. Por
-  eso `lugar` va en cada hora.
+  eso `lugar` va en cada hora. **Toda hora que se ofrece se puede reservar**,
+  también la de otra sede y también si se pidió con `date` (un solo día).
 
 En el modo de hoy la respuesta es **exactamente** la de la 015: sin `agenda`,
 sin `lugar`, y `query` sin las tres llaves nuevas.
@@ -180,7 +190,13 @@ Errores: los de hoy. Lo que cambia es **cuándo** ocurre `slot_taken`:
 | Caso | Código | `slots` |
 |---|---|---|
 | A esa hora ese profesional ya no puede, o no queda sala | `409 slot_taken` | alternativas del **mismo servicio**, con `agenda` y `lugar`, ya guardadas como oferta. En `PATCH` esto es nuevo: hoy (y en el modo de hoy) mover responde `slots: []`. |
-| La hora no se ofreció | `409 slot_not_offered` | lo ofrecido |
+| La hora no se ofreció | `409 slot_not_offered` | lo ofrecido, con `agenda` y `lugar` |
+
+Cada elemento de `slots` en un `409` es `{ "startUtc", "label" }` y, con el
+modo por profesional, además `agenda: { id, name }` y
+`lugar: { name, address, mapsUrl }` (los mismos de `GET /api/bot/availability`).
+**Nunca** trae los ids internos de la oferta (`profesionalId`, `servicioId`,
+`sedeId`). Con el modo apagado son solo `startUtc` y `label`, como siempre.
 
 El CRM **nunca** cambia de profesional en silencio: si el de la oferta ya no
 puede, responde `slot_taken`.
