@@ -82,8 +82,26 @@ export type DetallePendiente =
 /** Por qué se ofrece ese profesional a esa hora (regla M2). */
 export type MotivoOferta = "pedido" | "habitual" | "unico" | "orden" | "menos_citas";
 
-// `SolicitudDto` (contrato § 2.7) y `PendienteDto` (plan § 8) también viven
-// en este archivo: los añaden las tareas T21 y T20.
+/** Lo que el personal tiene por resolver en la agenda (plan § 8). */
+export type PendienteDto = {
+  id: string;
+  tipo: "solicitud_cambio" | "avisar_cliente" | "cambio_aplicado";
+  sede: { id: string; nombre: string } | null;
+  profesional: { id: string; nombre: string } | null;
+  bookingId: string | null;
+  solicitudId: string | null;
+  /** Para «Abrir chat»; null si el actor no puede verlo. */
+  conversationId: string | null;
+  detalle: DetallePendiente;
+  /**
+   * El aviso por plantilla se puede enviar: la plantilla está lista Y aún no
+   * hubo un intento para esa cita, ese tipo y ese horario (solo hay uno).
+   */
+  avisoDisponible: boolean;
+  createdAt: string;
+};
+
+// `SolicitudDto` (contrato § 2.7) también vive en este archivo: lo añade la T21b.
 
 /** Normaliza una etiqueta de equipamiento para compararla. */
 export function claveEquipamiento(texto: string): string {
