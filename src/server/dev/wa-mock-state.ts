@@ -101,6 +101,9 @@ export type MockUpload = {
   head: string;
 };
 
+/** 072 — Cuánto tarda en responder un id de `colgadas`: más que el límite de 15 s del CRM. */
+export const DEMORA_COLGADA_MS = 20_000;
+
 type WaMockState = {
   outbox: OutboxEntry[];
   uploads: MockUpload[];
@@ -141,7 +144,10 @@ type WaMockState = {
   plantillasPorCuenta: Record<string, string[]>;
   /** 074 — ids cuyas lecturas responden 500. */
   fallan: string[];
-  /** 074 — ids cuyas lecturas tardan 15 s en responder. */
+  /**
+   * 074 — ids cuyas lecturas tardan `DEMORA_COLGADA_MS` en responder.
+   * 072 — también los envíos desde ese número (`POST {id}/messages`).
+   */
   colgadas: string[];
   counter: number;
 };
