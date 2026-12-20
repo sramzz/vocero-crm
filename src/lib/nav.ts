@@ -10,7 +10,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { canConfigure } from "@/lib/auth/roles";
+import { canConfigure, esSoloProfesional } from "@/lib/auth/roles";
 import { politicaDelRol, tieneCapacidad } from "@/lib/auth/capacidades";
 import { VOCABULARIO_POR_DEFECTO, type Vocabulario } from "@/lib/vocabulario";
 
@@ -51,13 +51,31 @@ export const SETTINGS_ITEM: NavItem = {
  */
 export function appNavGroups({
   agenda = false,
+  profesionales = false,
   role,
 }: {
   /** 015 — "Citas" solo existe si esta instancia encendió la agenda. */
   agenda?: boolean;
+  /** 075 — Solo cambia el menú de la cuenta profesional: ningún otro rol lo nota. */
+  profesionales?: boolean;
   /** #86 — La guía de inicio solo para quien puede configurar. */
   role?: string | null;
 }): NavGroup[] {
+  // 075 — La cuenta del doctor ve su agenda y nada más. Sin la bandera no hay
+  // agenda propia a la que mandarla: el menú queda vacío (entra por «Mi
+  // cuenta», ver `src/app/page.tsx`). `profesionales` ya implica `AGENDA`.
+  if (esSoloProfesional(role)) {
+    if (!profesionales) return [];
+    return [
+      {
+        title: "Agenda",
+        items: [
+          { href: "/bookings", label: "Mis citas", icon: CalendarDays },
+          { href: "/bookings/disponibilidad", label: "Mi disponibilidad", icon: ListChecks },
+        ],
+      },
+    ];
+  }
   const trabajo: NavItem[] = [
     { href: "/inbox", label: "Bandeja", icon: Inbox, badge: true },
     { href: "/pipeline", label: "Pipeline", icon: Kanban },
@@ -127,6 +145,9 @@ export function settingsSections({
   vocabulario?: Vocabulario;
   role?: string | null;
 }): SettingsSection[] {
+  // 075 — La cuenta del doctor no ve Ajustes: solo «Mi cuenta», que no es una
+  // sección de este menú.
+  if (esSoloProfesional(role)) return [];
   const puedeConfigurar = role === undefined || canConfigure(role);
   const puedeConfigurarCanales =
     role === undefined || tieneCapacidad(role, "canales.editar");
