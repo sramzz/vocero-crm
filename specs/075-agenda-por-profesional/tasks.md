@@ -649,7 +649,9 @@ cargados por los guiones con `prepararBase()` y compañía
        echo "corrida $n exit=$? $(tail -1 scratch/q02-migracion-$n.log)"
      done
      ```
-     → dos veces `exit=0 13/13 comprobaciones OK`.
+     → dos veces `exit=0 14/14 comprobaciones OK` (13 hasta el 20 de
+     diciembre; la 14 es `M5 una cita realizada sigue reteniendo a su
+     profesional y su sala`).
   6. La base de los guiones: `sh scratch/base-075.sh` →
      `migrations applied successfully`; otra vez
      `DATABASE_URL=$(sh scratch/url-075.sh vocero_075_e2e) node node_modules/drizzle-kit/bin.cjs migrate 2>&1 | grep -o "migrations applied successfully"`
@@ -1568,6 +1570,73 @@ cargados por los guiones con `prepararBase()` y compañía
 >   (`ajustes,horario,agendar`) 33/33 dos veces; regresión con la bandera
 >   encendida y el interruptor apagado igual que la línea base (75/75,
 >   98/98, 438/438, bajas en verde, 298/298).
+>
+> **Revisión independiente del hito H3 (20 de diciembre) y sus arreglos.**
+> Un revisor que no construyó nada leyó el motor y la reserva, rompió el
+> código a propósito 28 veces y atacó la base real con unas 1.250 reservas
+> simultáneas o solapadas. **Cero dobles reservas, cero fugas entre
+> organizaciones, y el modo apagado igual que hoy.** Encontró y quedó
+> arreglado, cada cosa con su prueba primero:
+>
+> - **Un choque simultáneo respondía 500** (`40P01`, un deadlock entre las
+>   dos restricciones de exclusión). Ahora, en el modo por profesional,
+>   crear y mover vuelven a resolver los recursos y reintentan la escritura
+>   como máximo 2 veces ante `23P01` o `40P01`; sin hueco o agotados,
+>   `slot_taken` con alternativas. El reintento conserva al profesional
+>   pedido. En `createBlock` y `markBookingStatus`, y con el modo apagado,
+>   `40P01` es `slot_taken`. De diez simultáneas por una hora donde caben
+>   dos, entran dos.
+> - **Una fecha imposible daba 500** con el modo encendido: un `from`/`to`
+>   que no es un día real se trata como ausente y un `startUtc` fuera de
+>   rango responde lo mismo que con el modo apagado. La validación vive en
+>   `src/lib/time/slots.ts` y la usan `huecosProfesional` y `cargarEntrada`
+>   (cubre también las horas del cerebro, T37).
+> - **Una cita de antes de la feature cerraba la hora a toda la clínica.**
+>   Solo un **bloqueo** sin profesional ni sala es un cierre; una cita
+>   `session` sin ellos no ocupa a nadie en el motor nuevo (spec:
+>   «no retienen doctor ni consultorio»). El plan decía lo contrario y se
+>   corrigió.
+> - **Una hora ofrecida podía no ser confirmable** (la sede preferida se
+>   decidía con ventanas distintas al ofrecer y al confirmar). Ahora toda
+>   hora que devuelve `huecosProfesional` se confirma con `buscarHueco`:
+>   al confirmar, la sede es una preferencia (si la hora existe en dos
+>   sedes gana la preferida), no un descarte. **También la sede explícita:
+>   sin profesional pedido y sin hueco en ella a esa hora, confirma en la
+>   otra y la respuesta trae el `lugar`** (las pantallas y las ofertas del
+>   agente siempre llevan profesional, así que solo afecta a una llamada
+>   directa a la API; **lo confirma el dueño**). Mover conserva la sede
+>   cuando puede.
+> - **La ausencia que choca con una cita ya empezada o realizada** decía
+>   «Ya tiene una ausencia en esas horas»; ahora «Tiene una cita en esas
+>   horas.», con el mismo código `rango_invalido`.
+> - **Pruebas que faltaban**: los inicios desde la medianoche local (pasos
+>   120 y 45, y una zona de media hora); la cita `realizada` sigue
+>   reteniendo profesional y sala en la base (guion de la migración, ahora
+>   14 comprobaciones); la cita que empezó antes de la ventana pedida.
+> - **No era un fallo**: un paso con decimales ya se guardaba entero
+>   (`clampInt` redondea); quedó una prueba que lo fija.
+> - **Contrato § 0 corregido**: `GET /api/bookings` y
+>   `GET /api/calendar/settings` traen siempre las llaves nuevas con valor
+>   neutro; en las demás rutas no aparecen con el modo apagado.
+> - **Sin explicar**: una vez, en `M5 diez simultáneas…`, entró una en vez
+>   de dos (sin solapes ni 500), justo después de una corrida que se cayó y
+>   dejó una cita sin borrar. No se repitió en 19 corridas más; la fila
+>   imprime qué más ocupaba la hora si vuelve a pasar.
+> - **Queda anotado, sin tocar**: reservar mientras se desactiva una sala
+>   puede dejar una cita en una sala inactiva (carrera rara, sin doble
+>   reserva); un rango de 400 días con muchos doctores puede tardar; mover
+>   la cita de un doctor dado de baja elige a otro apto sin avisar hasta que
+>   exista el aviso «otro doctor» (T40–T42); **el interruptor no se enciende
+>   en Oral 10 antes de T37, T38 y T46** (hoy el diálogo «Mover a» de Citas
+>   y el cerebro no saben de doctores).
+> - **Números tras los arreglos, corrida del orquestador sobre bases
+>   nuevas**: 206 archivos y 3.067 pruebas con la bandera apagada y
+>   encendida; `pnpm build` en 0; `e2e-profesionales` 89/89 dos veces (3
+>   `SKIP`), `carrera` sola 6/6 tres veces más; la prueba de carga del
+>   revisor (900 peticiones) sin un solo 500; pantallas 33/33 dos veces;
+>   migración 14/14 dos veces; regresión igual que la línea base. Las
+>   secciones del guion de API tienen ahora: `motor` 20 filas, `carrera` 6,
+>   `agendar` 16 (13 sin los `SKIP`).
 
 - [x] **T23** [P] [M1, M4] · Motor: aptos, ventanas, inicios y libre. *Necesita: T02*
   - **Entrega** · archivos: `src/server/agenda/profesionales/motor.ts`, `tests/unit/profesionales-motor-base.test.ts` · commit `feat(075): motor, aptos, ventanas, inicios y libre`
