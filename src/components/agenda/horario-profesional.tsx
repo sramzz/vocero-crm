@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Dialogo, pedir } from "@/components/agenda/catalogo-ui";
 import { useVocabulario } from "@/components/vocabulario";
 import {
@@ -12,6 +14,7 @@ import {
   type FranjaDto,
   type SolicitudDto,
 } from "@/lib/agenda-profesionales";
+import { dayIsoInTz, labelInTz, timeInTz, zonedWallClockToUtc } from "@/lib/time/slots";
 import { enFrase } from "@/lib/vocabulario";
 import { cn } from "@/lib/utils";
 
@@ -27,18 +30,27 @@ type Sede = { id: string; nombre: string };
 type Servicio = { id: string; nombre: string };
 type FueraDelHorario = { dia: FranjaDto["dia"]; inicio: string; fin: string };
 
+/** Una ausencia por venir (contrato § 2.3): un rango de instantes UTC. */
+type Ausencia = { id: string; desdeUtc: string; hastaUtc: string; motivo: string | null };
+
 /** Lo que devuelve `GET /api/agenda/profesionales/{id}/franjas` (contrato § 2.3). */
 type Horario = {
   profesional: { id: string; nombre: string };
   franjas: FranjaDto[];
+  ausencias: Ausencia[];
   solicitud: SolicitudDto | null;
   fueraDelHorarioDelNegocio: FueraDelHorario[];
   timezone: string;
   puedo: "directo" | "propio";
 };
 
+/** Lo que se va a enviar al servidor: el horario entero o una ausencia. */
+type Envio =
+  | { tipo: "horario"; franjas: FranjaDto[] }
+  | { tipo: "ausencia"; cuerpo: { profesionalId: string; desdeUtc: string; hastaUtc: string; motivo: string | null } };
+
 /** Lo que el cambio deja sin horario, a la espera de que quien edita confirme. */
-type Confirmacion = { afectadas: AfectadaDto[]; franjas: FranjaDto[] };
+type Confirmacion = { afectadas: AfectadaDto[]; envio: Envio };
 
 /** Una franja en pantalla: lleva una clave propia para que quitar una no mueva los campos de las demás. */
 type FilaFranja = FranjaDto & { clave: number };
@@ -50,6 +62,20 @@ function ordenar(franjas: FranjaDto[]): FranjaDto[] {
   return [...franjas].sort(
     (a, b) => DIAS.indexOf(a.dia) - DIAS.indexOf(b.dia) || a.inicio.localeCompare(b.inicio)
   );
+}
+
+/** El día siguiente de un `YYYY-MM-DD`. */
+function diaSiguiente(dia: string): string {
+  const [y = 0, m = 1, d = 1] = dia.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+}
+
+/** Una ausencia en una línea, en la zona del negocio: «lun 21 dic, 10:00 a 12:00». */
+function textoAusencia(a: Ausencia, zona: string): string {
+  const desde = labelInTz(a.desdeUtc, zona);
+  const mismoDia = dayIsoInTz(new Date(a.desdeUtc), zona) === dayIsoInTz(new Date(Date.parse(a.hastaUtc) - 1), zona);
+  const hasta = mismoDia ? timeInTz(a.hastaUtc, zona) : labelInTz(a.hastaUtc, zona);
+  return `${desde} a ${hasta}`;
 }
 
 /** «HH:mm» + horas, sin pasar de 23:55. */
@@ -71,11 +97,20 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
   const [servicios, setServicios] = useState<Servicio[]>([]);
   const [filas, setFilas] = useState<FilaFranja[]>([]);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
-  const [guardando, setGuardando] = useState(false);
+  const [enCurso, setEnCurso] = useState<Envio["tipo"] | null>(null);
+  const guardando = enCurso !== null;
   const [errorGuardar, setErrorGuardar] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [confirmacion, setConfirmacion] = useState<Confirmacion | null>(null);
   const [errorConfirmar, setErrorConfirmar] = useState<string | null>(null);
+  const [fecha, setFecha] = useState("");
+  const [todoElDia, setTodoElDia] = useState(false);
+  const [desde, setDesde] = useState("");
+  const [hasta, setHasta] = useState("");
+  const [motivo, setMotivo] = useState("");
+  const [errorAusencia, setErrorAusencia] = useState<string | null>(null);
+  const [avisoAusencia, setAvisoAusencia] = useState<string | null>(null);
+  const [quitando, setQuitando] = useState<string | null>(null);
   const clave = useRef(0);
   const rutaFranjas = `/api/agenda/profesionales/${encodeURIComponent(profesionalId)}/franjas`;
 
@@ -170,7 +205,7 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
     setAviso(null);
     const preparado = franjasParaEnviar();
     if ("error" in preparado) return setErrorGuardar(preparado.error);
-    setGuardando(true);
+    setEnCurso("horario");
     const simulado = await pedir<{ afectadas: AfectadaDto[] }>(
       `${rutaFranjas}?simular=1`,
       "PUT",
@@ -178,38 +213,94 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
       "No se pudo revisar el horario"
     );
     if (!simulado.ok) {
-      setGuardando(false);
+      setEnCurso(null);
       return setErrorGuardar(simulado.message);
     }
     if (simulado.json.afectadas.length > 0) {
-      setGuardando(false);
+      setEnCurso(null);
       setErrorConfirmar(null);
-      return setConfirmacion({ afectadas: simulado.json.afectadas, franjas: preparado.franjas });
+      return setConfirmacion({
+        afectadas: simulado.json.afectadas,
+        envio: { tipo: "horario", franjas: preparado.franjas },
+      });
     }
-    await enviar(preparado.franjas, false);
+    await enviar({ tipo: "horario", franjas: preparado.franjas }, false);
   }
 
-  /** El `PUT` de verdad: 200 aplica el horario; 202 lo deja como solicitud. */
-  async function enviar(franjas: FranjaDto[], desdeConfirmacion: boolean) {
-    setGuardando(true);
-    const r = await pedir(rutaFranjas, "PUT", { franjas }, "No se pudo guardar el horario");
+  /** El `PUT` (horario) o el `POST` (ausencia) de verdad: 200 aplica; 202 lo deja como solicitud. */
+  async function enviar(envio: Envio, desdeConfirmacion: boolean) {
+    const esHorario = envio.tipo === "horario";
+    setEnCurso(envio.tipo);
+    const r = esHorario
+      ? await pedir(rutaFranjas, "PUT", { franjas: envio.franjas }, "No se pudo guardar el horario")
+      : await pedir("/api/agenda/ausencias", "POST", envio.cuerpo, "No se pudo guardar la ausencia");
     if (!r.ok) {
-      setGuardando(false);
+      setEnCurso(null);
       if (desdeConfirmacion) return setErrorConfirmar(r.message);
-      return setErrorGuardar(r.message);
+      return esHorario ? setErrorGuardar(r.message) : setErrorAusencia(r.message);
     }
     setConfirmacion(null);
-    if (r.status === 202) {
-      setAviso(
-        horario?.puedo === "directo"
-          ? "Quedó en Pendientes: resuelve las citas para aplicar el cambio."
-          : "Se envió al supervisor: el horario cambia cuando resuelva las citas."
-      );
+    const encolado =
+      horario?.puedo === "directo"
+        ? "Quedó en Pendientes: resuelve las citas para aplicar el cambio."
+        : "Se envió al supervisor: el cambio se aplica cuando resuelva las citas.";
+    if (esHorario) {
+      setAviso(r.status === 202 ? encolado : "Horario guardado.");
     } else {
-      setAviso("Horario guardado.");
+      setAvisoAusencia(r.status === 202 ? encolado : "Ausencia guardada.");
+      setFecha("");
+      setTodoElDia(false);
+      setDesde("");
+      setHasta("");
+      setMotivo("");
     }
     await cargar();
-    setGuardando(false);
+    setEnCurso(null);
+  }
+
+  /** «Guardar ausencia»: convierte la fecha y las horas a UTC y revisa antes qué citas toca. */
+  async function guardarAusencia() {
+    if (!horario) return;
+    setErrorAusencia(null);
+    setAvisoAusencia(null);
+    if (!fecha) return setErrorAusencia("Elige la fecha.");
+    if (!todoElDia && (!desde || !hasta)) return setErrorAusencia("Elige desde qué hora y hasta cuál, o marca «Todo el día».");
+    const inicio = zonedWallClockToUtc(fecha, todoElDia ? "00:00" : desde, horario.timezone);
+    const fin = zonedWallClockToUtc(todoElDia ? diaSiguiente(fecha) : fecha, todoElDia ? "00:00" : hasta, horario.timezone);
+    if (!inicio || !fin) return setErrorAusencia("La fecha o la hora no es válida.");
+    const cuerpo = {
+      profesionalId,
+      desdeUtc: inicio.toISOString(),
+      hastaUtc: fin.toISOString(),
+      motivo: motivo.trim() || null,
+    };
+    setEnCurso("ausencia");
+    const simulado = await pedir<{ afectadas: AfectadaDto[] }>(
+      "/api/agenda/ausencias?simular=1",
+      "POST",
+      cuerpo,
+      "No se pudo revisar la ausencia"
+    );
+    if (!simulado.ok) {
+      setEnCurso(null);
+      return setErrorAusencia(simulado.message);
+    }
+    if (simulado.json.afectadas.length > 0) {
+      setEnCurso(null);
+      setErrorConfirmar(null);
+      return setConfirmacion({ afectadas: simulado.json.afectadas, envio: { tipo: "ausencia", cuerpo } });
+    }
+    await enviar({ tipo: "ausencia", cuerpo }, false);
+  }
+
+  async function quitarAusencia(id: string) {
+    setErrorAusencia(null);
+    setAvisoAusencia(null);
+    setQuitando(id);
+    const r = await pedir(`/api/agenda/ausencias/${encodeURIComponent(id)}`, "DELETE", undefined, "No se pudo quitar la ausencia");
+    if (!r.ok) setErrorAusencia(r.message);
+    else await cargar();
+    setQuitando(null);
   }
 
   if (errorCarga && !horario) {
@@ -386,9 +477,103 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
       )}
       <div className="flex justify-end">
         <Button type="button" disabled={soloLectura || guardando} onClick={() => void guardar()}>
-          {guardando && !confirmacion ? "Guardando…" : "Guardar"}
+          {enCurso === "horario" && !confirmacion ? "Guardando…" : "Guardar"}
         </Button>
       </div>
+
+      <section aria-labelledby="no-atiende" className="space-y-3 rounded-lg border bg-card p-4">
+        <h4 id="no-atiende" className="text-sm font-semibold">No atiende</h4>
+        {horario.ausencias.length === 0 ? (
+          <p className="text-sm text-text-3">No hay ausencias por venir.</p>
+        ) : (
+          <ul aria-label="Ausencias por venir" className="space-y-1.5">
+            {horario.ausencias.map((a) => {
+              const cuando = textoAusencia(a, horario.timezone);
+              return (
+                <li
+                  key={a.id}
+                  aria-label={`Ausencia: ${cuando}`}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"
+                >
+                  <span className="min-w-0">
+                    <span className="font-medium">{cuando}</span>
+                    {a.motivo && <span className="text-text-2">{` · ${a.motivo}`}</span>}
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={quitando !== null || guardando}
+                    onClick={() => void quitarAusencia(a.id)}
+                  >
+                    Quitar
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        <fieldset disabled={soloLectura || guardando} className="m-0 min-w-0 space-y-3 border-0 p-0">
+          <legend className="sr-only">Nueva ausencia</legend>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="ausencia-fecha">Fecha</Label>
+              <Input id="ausencia-fecha" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+            </div>
+            <label className="flex items-center gap-2 text-sm sm:self-end sm:pb-2">
+              <input
+                type="checkbox"
+                className="size-4 accent-[var(--brand)]"
+                checked={todoElDia}
+                onChange={(e) => setTodoElDia(e.target.checked)}
+              />
+              Todo el día
+            </label>
+            <div className="space-y-1.5">
+              <Label htmlFor="ausencia-desde">Desde</Label>
+              <Input
+                id="ausencia-desde"
+                type="time"
+                step={300}
+                disabled={todoElDia}
+                value={desde}
+                onChange={(e) => setDesde(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="ausencia-hasta">Hasta</Label>
+              <Input
+                id="ausencia-hasta"
+                type="time"
+                step={300}
+                disabled={todoElDia}
+                value={hasta}
+                onChange={(e) => setHasta(e.target.value)}
+              />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="ausencia-motivo">Motivo</Label>
+            <Input id="ausencia-motivo" maxLength={200} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+          </div>
+        </fieldset>
+        {errorAusencia && (
+          <p role="alert" className="text-sm text-destructive">
+            {errorAusencia}
+          </p>
+        )}
+        {avisoAusencia && (
+          <p role="status" className="text-sm text-text-2">
+            {avisoAusencia}
+          </p>
+        )}
+        <div className="flex justify-end">
+          <Button type="button" variant="outline" disabled={soloLectura || guardando} onClick={() => void guardarAusencia()}>
+            {enCurso === "ausencia" && !confirmacion ? "Guardando…" : "Guardar ausencia"}
+          </Button>
+        </div>
+      </section>
 
       <Dialogo
         abierto={confirmacion !== null}
@@ -420,7 +605,7 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
               <Button type="button" variant="ghost" disabled={guardando} onClick={() => setConfirmacion(null)}>
                 Cancelar
               </Button>
-              <Button type="button" disabled={guardando} onClick={() => void enviar(confirmacion.franjas, true)}>
+              <Button type="button" disabled={guardando} onClick={() => void enviar(confirmacion.envio, true)}>
                 {guardando ? "Enviando…" : horario.puedo === "directo" ? "Continuar" : "Enviar al supervisor"}
               </Button>
             </div>
