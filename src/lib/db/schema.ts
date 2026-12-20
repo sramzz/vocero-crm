@@ -146,6 +146,10 @@ export const sede = pgTable("sede", {
    * su nombre sigue reservado (la unicidad de nombre no la excluye).
    */
   retiradaAt: timestamp("retirada_at"),
+  /** 075 — dirección para decirle al cliente dónde es. */
+  direccion: text("direccion"),
+  /** 075 — enlace de Google Maps. */
+  mapsUrl: text("maps_url"),
 }, (t) => [
   uniqueIndex("sede_org_id_uq").on(t.organizationId, t.id),
   uniqueIndex("sede_org_nombre_uq").on(t.organizationId, sql`lower(${t.nombre})`),
@@ -296,6 +300,8 @@ export const contact = pgTable(
     sinRecordatorios: boolean("sin_recordatorios").notNull().default(false),
     archivedAt: timestamp("archived_at"),
     sedeId: text("sede_id"),
+    /** 075 — quien lo atendió la última vez; se ofrece primero. */
+    profesionalHabitualId: text("profesional_habitual_id"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -314,6 +320,11 @@ export const contact = pgTable(
       columns: [t.organizationId, t.sedeId],
       foreignColumns: [sede.organizationId, sede.id],
       name: "contact_sede_fk",
+    }),
+    foreignKey({
+      columns: [t.organizationId, t.profesionalHabitualId],
+      foreignColumns: [profesional.organizationId, profesional.id],
+      name: "contact_profesional_habitual_fk",
     }),
   ]
 );
@@ -1376,6 +1387,13 @@ export const calendarSettings = pgTable(
      * compatibilidad: Google siempre pidió Meet.
      */
     googleMeetPorDefecto: boolean("google_meet_por_defecto").notNull().default(true),
+    /** 075 — el motor agenda por profesional + sala + servicio. */
+    agendarPorProfesional: boolean("agendar_por_profesional").notNull().default(false),
+    /** 075 — a quién se ofrece cuando hay varios libres. */
+    reglaProfesional: text("regla_profesional", { enum: ["orden", "menos_citas"] })
+      .notNull().default("orden"),
+    /** 075 — los avisos de cambio salen sin preguntar. */
+    avisosAutomaticos: boolean("avisos_automaticos").notNull().default(false),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -1455,6 +1473,19 @@ export const booking = pgTable(
     sedeId: text("sede_id"),
     /** 070 — el paciente rechazó los recordatorios al agendar con el cerebro. */
     sinRecordatorios: boolean("sin_recordatorios").notNull().default(false),
+    /** 075 — quién atiende; null en citas del modo de hoy y en bloqueos generales. */
+    profesionalId: text("profesional_id"),
+    /** 075 — dónde; null igual que arriba. En un bloqueo: sala fuera de servicio. */
+    salaId: text("sala_id"),
+    /** 075 — qué se agenda. */
+    servicioId: text("servicio_id"),
+    /**
+     * 075 — minutos que la sala queda ocupada después de la cita. Se COPIA al
+     * crear: cambiar la limpieza de la sala no reescribe el pasado.
+     */
+    limpiezaMinutos: integer("limpieza_minutos").notNull().default(0),
+    /** 075 — id en un sistema externo de gestión; hoy nadie lo escribe. */
+    referenciaExterna: text("referencia_externa"),
     /**
      * 069 — el EVENTO de Calendar falta por crear/sincronizar (fallo del
      * proveedor al insertar). Independiente de `linkPending` (falta el enlace
@@ -1490,15 +1521,35 @@ export const booking = pgTable(
     uniqueIndex("booking_org_external_event_uq")
       .on(t.organizationId, t.externalEventId)
       .where(sql`${t.externalEventId} is not null`),
+    // 075 — la unicidad por instante solo rige para las citas SIN profesional
+    // (el modo de hoy). Las que tienen profesional las protegen las dos
+    // restricciones de exclusión de la migración.
     uniqueIndex("booking_org_active_slot_uq")
       .on(t.organizationId, t.scheduledAt)
       .where(
-        sql`${t.status} in ('agendada','realizada') and ${t.isTest} = false`
+        sql`${t.status} in ('agendada','realizada') and ${t.isTest} = false and ${t.profesionalId} is null and ${t.salaId} is null`
       ),
+    index("booking_org_prof_when_idx").on(t.organizationId, t.profesionalId, t.scheduledAt),
+    index("booking_org_sala_when_idx").on(t.organizationId, t.salaId, t.scheduledAt),
     foreignKey({
       columns: [t.organizationId, t.sedeId],
       foreignColumns: [sede.organizationId, sede.id],
       name: "booking_sede_fk",
+    }),
+    foreignKey({
+      columns: [t.organizationId, t.profesionalId],
+      foreignColumns: [profesional.organizationId, profesional.id],
+      name: "booking_profesional_fk",
+    }),
+    foreignKey({
+      columns: [t.organizationId, t.salaId],
+      foreignColumns: [sala.organizationId, sala.id],
+      name: "booking_sala_fk",
+    }),
+    foreignKey({
+      columns: [t.organizationId, t.servicioId],
+      foreignColumns: [servicio.organizationId, servicio.id],
+      name: "booking_servicio_fk",
     }),
   ]
 );
@@ -1526,6 +1577,12 @@ export const offeredSlot = pgTable(
     /** La etiqueta EXACTA que se le mostró al cliente. */
     label: text("label").notNull(),
     offeredAt: timestamp("offered_at").notNull().defaultNow(),
+    /** 075 — con quién se ofreció; null en el modo de hoy. */
+    profesionalId: text("profesional_id"),
+    /** 075 — para qué servicio se ofreció. */
+    servicioId: text("servicio_id"),
+    /** 075 — en qué sede. */
+    sedeId: text("sede_id"),
   },
   (t) => [index("offered_slot_conv_idx").on(t.conversationId, t.startUtc)]
 );
@@ -2107,6 +2164,12 @@ export const ajustesRecordatorios = pgTable(
     nombreRespaldo: text("nombre_respaldo").notNull().default("paciente"),
     /** Si la cita no trae `ubicacion`. */
     ubicacionPorDefecto: text("ubicacion_por_defecto"),
+    /** 075 — aviso de cambio de profesional. */
+    plantillaCambioProfesionalId: text("plantilla_cambio_profesional_id"),
+    variablesCambioProfesional: jsonb("variables_cambio_profesional")
+      .notNull()
+      .$type<VariableCita[]>()
+      .default(sql`'[]'::jsonb`),
   },
   (t) => [
     uniqueIndex("ajustes_recordatorios_org_uq").on(t.organizationId),
@@ -2126,6 +2189,11 @@ export const ajustesRecordatorios = pgTable(
       foreignColumns: [template.id],
       name: "ajustes_recordatorios_tpl_reprogramacion_fk",
     }).onDelete("set null"),
+    foreignKey({
+      columns: [t.plantillaCambioProfesionalId],
+      foreignColumns: [template.id],
+      name: "ajustes_recordatorios_tpl_cambio_prof_fk",
+    }).onDelete("set null"),
   ]
 );
 
@@ -2141,7 +2209,7 @@ export const envioCita = pgTable(
       .notNull()
       .references(() => booking.id, { onDelete: "cascade" }),
     tipo: text("tipo", {
-      enum: ["recordatorio", "cancelacion", "reprogramacion"],
+      enum: ["recordatorio", "cancelacion", "reprogramacion", "cambio_profesional"],
     }).notNull(),
     /** Antelación en minutos; 0 en los avisos. */
     minutosAntes: integer("minutos_antes").notNull(),

@@ -225,7 +225,11 @@ export async function enviosDeCita(
   if (!cita) return { recordatoriosActivos, envios: [] };
   // Solo una cita real y aún agendada tiene alguno por delante.
   const losEspera = cita.kind === "session" && cita.status === "agendada" && !cita.isTest;
-  const leidos = envios.map((e) => comoQuedo(e, e.estadoDelMensaje));
+  // 075 — la columna ya admite `cambio_profesional`; `TipoEnvio` lo aprende en
+  // la T40. Hasta entonces nadie escribe esa fila, y aquí se deja fuera.
+  const leidos = envios
+    .filter((e): e is typeof e & { tipo: TipoEnvio } => e.tipo !== "cambio_profesional")
+    .map((e) => comoQuedo(e, e.estadoDelMensaje));
   const filas = filasDeEstado(losEspera ? ajustes.minutos : [], cita, leidos, ajustes.vigentesDesde, ahora, {
     activos: ajustes.activos,
     plantillaPendiente:
