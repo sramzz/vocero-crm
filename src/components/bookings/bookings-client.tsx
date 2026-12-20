@@ -520,6 +520,7 @@ export function BookingsClient({
             onClose={closeDrawer}
             onAct={(body) => act(selected, body)}
             onRescheduled={(startUtc) => reveal(dayIsoInTz(new Date(startUtc), timezone))}
+            modoProfesional={recursos !== null}
           />
         )}
       </div>

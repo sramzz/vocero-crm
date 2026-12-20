@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { CalendarClock, MessageSquareText, Sparkles, Video, X } from "lucide-react";
+import { useVocabulario } from "@/components/vocabulario";
+import { filasDeDetalle } from "@/lib/agenda-profesionales";
 import { bookingSegments, hhmm, longDayLabel } from "@/lib/time/calendar";
 import type { ResultadoEnvio } from "@/server/recordatorios/tipos";
 import { ConfirmarCambioCita, textoSinAviso, type CambioDeCita } from "./confirmar-cambio-cita";
@@ -39,6 +41,7 @@ export function BookingDrawer({
   onClose,
   onAct,
   onRescheduled,
+  modoProfesional = false,
 }: {
   booking: Booking;
   timezone: string;
@@ -49,7 +52,10 @@ export function BookingDrawer({
   onAct: (body: Record<string, unknown>) => Promise<ActResult>;
   /** La cita se movió: el calendario salta a su día nuevo. */
   onRescheduled: (startUtc: string) => void;
+  /** 075 — el modo por profesional corre: la cita dice quién, dónde y qué. */
+  modoProfesional?: boolean;
 }) {
+  const vocabulario = useVocabulario();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rescheduling, setRescheduling] = useState(false);
@@ -135,6 +141,7 @@ export function BookingDrawer({
   const active = b.status === "agendada";
   const endMs = Date.parse(b.scheduledAtUtc) + b.durationMinutes * 60_000;
   const tone = bookingTone(b);
+  const filas = filasDeDetalle(b, modoProfesional, vocabulario);
 
   return (
     <>
@@ -207,6 +214,16 @@ export function BookingDrawer({
                 <p className="text-xs text-text-3">
                   {b.durationMinutes} min · {timezone}
                 </p>
+                {filas.length > 0 && (
+                  <dl data-detalle="recursos" className="mt-2 space-y-0.5 text-sm">
+                    {filas.map((fila) => (
+                      <div key={fila.clave} data-detalle={fila.clave} className="flex flex-wrap items-baseline gap-x-1.5">
+                        <dt className="text-text-3">{fila.etiqueta}:</dt>
+                        <dd className="font-medium text-text-2">{fila.valor}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
                 {isSession && b.variasSedes && b.sede && (
                   <p className="mt-1 text-sm text-text-2">Sede: {b.sede.nombre}</p>
                 )}

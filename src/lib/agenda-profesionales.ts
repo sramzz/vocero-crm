@@ -356,3 +356,38 @@ export function textoDeAusencia(desdeUtc: string, hastaUtc: string, zona: string
   }
   return `del ${labelInTz(desdeUtc, zona)} al ${labelInTz(hastaUtc, zona)}`;
 }
+
+/** Una línea del detalle de la cita: «Doctor: Dra. Ruiz». */
+export type FilaDeDetalle = {
+  clave: "servicio" | "profesional" | "sala";
+  etiqueta: string;
+  valor: string;
+};
+
+/**
+ * Lo que el detalle de una cita dice de qué es, con quién y dónde (T46a).
+ * Solo con el modo por profesional encendido y solo para una cita que tiene
+ * profesional: el detalle de hoy no gana nada. Una fila sin dato no se
+ * inventa. La sede no va aquí: ya tiene su línea («Sede: …») desde la 070.
+ */
+export function filasDeDetalle(
+  cita: {
+    kind: "session" | "block";
+    servicio: { nombre: string } | null;
+    profesional: { nombre: string; activo: boolean } | null;
+    sala: { nombre: string } | null;
+  },
+  modoProfesional: boolean,
+  v: Pick<Vocabulario, "profesional" | "sala" | "servicio">
+): FilaDeDetalle[] {
+  if (!modoProfesional || cita.kind !== "session" || !cita.profesional) return [];
+  const filas: FilaDeDetalle[] = [];
+  if (cita.servicio) filas.push({ clave: "servicio", etiqueta: v.servicio.uno, valor: cita.servicio.nombre });
+  filas.push({
+    clave: "profesional",
+    etiqueta: v.profesional.uno,
+    valor: cita.profesional.activo ? cita.profesional.nombre : `${cita.profesional.nombre} · Ya no atiende`,
+  });
+  if (cita.sala) filas.push({ clave: "sala", etiqueta: v.sala.uno, valor: cita.sala.nombre });
+  return filas;
+}
