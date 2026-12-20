@@ -12,6 +12,10 @@
  *              encenderlo, el paso de las horas y el servicio por defecto.
  *   motor    — qué horas ofrece el motor (doctor, consultorio, sede, regla,
  *              ausencias) y qué se agenda cuando faltan consultorios.
+ *   carrera  — dos reservas a la vez por el último consultorio o por el mismo
+ *              doctor: una gana y la otra recibe alternativas.
+ *   laboratorio — una cita del Laboratorio no quita la hora a un paciente real
+ *              ni llega al conector.
  *
  * Cada fila de la tabla del diseño es UNA llamada a `ok(`; las etiquetas no se
  * cambian sin cambiar la tabla. Se puede repetir: lo que crea lleva nombres
@@ -25,8 +29,10 @@ import {
   C,
   CORRIDA,
   DATOS,
+  BASE,
   api,
   asumir,
+  cerebro,
   cuentaDeEquipo,
   elegir,
   encenderModo,
@@ -44,7 +50,7 @@ import {
 } from "./lib/profesionales-e2e.mjs";
 import { semana, utcDe } from "./lib/profesionales-fechas.mjs";
 
-const SECCIONES = ["catalogo", "horario", "modo", "motor"];
+const SECCIONES = ["catalogo", "horario", "modo", "motor", "carrera", "laboratorio"];
 const FECHAS = semana(new Date());
 
 /** Las cuentas que usan las secciones; las crea `main` una sola vez. */
@@ -753,8 +759,213 @@ async function seccionMotor() {
 }
 
 // ---------------------------------------------------------------------------
+// carrera
+// ---------------------------------------------------------------------------
 
-const SECCION = { catalogo: seccionCatalogo, horario: seccionHorario, modo: seccionModo, motor: seccionMotor };
+const RONDAS = 10;
+
+/** Pares de citas reales agendadas que se cruzan con el mismo doctor: debe haber 0. */
+async function crucesDelMismoDoctor() {
+  const filas = await sql`SELECT a.id AS a, b.id AS b FROM booking a
+    JOIN booking b ON b.organization_id = a.organization_id AND b.profesional_id = a.profesional_id AND a.id < b.id
+    WHERE a.organization_id = ${C.organizationId} AND a.status = 'agendada' AND b.status = 'agendada'
+      AND a.is_test = false AND b.is_test = false
+      AND a.scheduled_at < b.scheduled_at + make_interval(mins => b.duration_minutes)
+      AND b.scheduled_at < a.scheduled_at + make_interval(mins => a.duration_minutes)`;
+  return filas.map((f) => `${f.a}/${f.b}`);
+}
+
+/** Cancela una cita (propietario) para dejar libre la hora de la siguiente ronda. */
+async function cancelarCita(id) {
+  if (!id) return;
+  await api(`/api/bookings/${id}`, { method: "PATCH", body: { action: "cancel" } });
+}
+
+async function seccionCarrera() {
+  console.log("== carrera ==");
+  await limpiarEstado();
+  await encenderModo();
+  const { MIE, LUN } = FECHAS;
+  const { srv } = C;
+  const pacientes = [await pacienteNuevo(2), await pacienteNuevo(3)];
+  for (const p of pacientes) {
+    const r = await asumir(p.conversationId);
+    if (r.status >= 400) throw new Error(`no se tomó el hilo de ${p.telefono}: ${visto(r)}`);
+  }
+  const [uno] = pacientes;
+  const cruces = [];
+
+  try {
+    // Con un solo consultorio en Poblado, dos citas a la misma hora no caben.
+    const baja = await api(`/api/agenda/salas/${C.salas.c2}`, { method: "PATCH", body: { activa: false } });
+    if (baja.status !== 200) throw new Error(`no se desactivó el Consultorio 2: ${visto(baja)}`);
+
+    const libres = (await horas(`${unDia(MIE)}&servicioId=${srv.valoracion}`)).slots;
+    if (libres.length < RONDAS + 1) throw new Error(`faltan horas libres el miércoles: ${libres.length}`);
+    // Calentar: la primera reserva compila la ruta; esta se cancela y no cuenta.
+    const calentar = await agendar(uno, libres[libres.length - 1].startUtc, { servicioId: srv.valoracion });
+    if (calentar.status !== 201) throw new Error(`no se calentó POST /api/bookings: ${visto(calentar)}`);
+    await cancelarCita(calentar.json?.booking?.id);
+
+    const rondas = [];
+    for (let i = 0; i < RONDAS; i++) {
+      const inicio = libres[i].startUtc;
+      const respuestas = await Promise.all(pacientes.map((p) => agendar(p, inicio, { servicioId: srv.valoracion })));
+      const ganadoras = respuestas.filter((r) => r.status === 201);
+      const perdedoras = respuestas.filter((r) => r.status === 409);
+      const [{ n: enSala }] = await sql`SELECT count(*)::int AS n FROM booking
+        WHERE organization_id = ${C.organizationId} AND sala_id IS NOT NULL AND scheduled_at = ${inicio}::timestamp
+          AND status = 'agendada' AND is_test = false`;
+      const quienPierde = respuestas.findIndex((r) => r.status === 409);
+      const [{ n: delPerdedor }] =
+        quienPierde < 0 || ganadoras.length !== 1
+          ? [{ n: -1 }]
+          : await sql`SELECT count(*)::int AS n FROM booking
+              WHERE organization_id = ${C.organizationId} AND contact_id = ${pacientes[quienPierde].contactId} AND status = 'agendada'`;
+      cruces.push(...(await crucesDelMismoDoctor()));
+      rondas.push({
+        inicio,
+        estados: respuestas.map((r) => r.status).sort(),
+        enSala,
+        delPerdedor,
+        codigo: perdedoras[0] ? codigo(perdedoras[0]) : null,
+        alternativas: perdedoras[0]?.json?.slots?.length ?? 0,
+      });
+      // La hora queda libre para la ronda siguiente.
+      for (const g of ganadoras) await cancelarCita(g.json?.booking?.id);
+    }
+    ok(
+      "M5 diez carreras por la última sala: siempre un 201 y un 409",
+      rondas.length === RONDAS && rondas.every((r) => JSON.stringify(r.estados) === JSON.stringify([201, 409])),
+      rondas.map((r) => r.estados.join("+")).join(" ")
+    );
+    ok(
+      "M5 tras cada carrera hay una sola cita en esa sala",
+      rondas.length === RONDAS && rondas.every((r) => r.enSala === 1),
+      rondas.map((r) => r.enSala).join(" ")
+    );
+    ok(
+      "M5 quien pierde recibe alternativas y no se crea nada",
+      rondas.length === RONDAS && rondas.every((r) => r.codigo === "slot_taken" && r.alternativas > 0 && r.delPerdedor === 0),
+      rondas.map((r) => `${r.codigo}/${r.alternativas}/${r.delPerdedor}`).join(" ")
+    );
+
+    // Con las dos salas libres el límite es el doctor: Gómez es el único que hace Endodoncia.
+    const reactivar = await api(`/api/agenda/salas/${C.salas.c2}`, { method: "PATCH", body: { activa: true } });
+    if (reactivar.status !== 200) throw new Error(`no se activó el Consultorio 2: ${visto(reactivar)}`);
+    const delGomez = (await horas(`${unDia(LUN)}&servicioId=${srv.endodoncia}`)).slots;
+    if (delGomez.length < 3) throw new Error(`faltan horas de Endodoncia el lunes: ${delGomez.length}`);
+    const doble = await Promise.all(pacientes.map((p) => agendar(p, delGomez[2].startUtc, { servicioId: srv.endodoncia })));
+    cruces.push(...(await crucesDelMismoDoctor()));
+    ok(
+      "M5 dos reservas del mismo doctor con dos salas libres: un 201 y un 409",
+      JSON.stringify(doble.map((r) => r.status).sort()) === JSON.stringify([201, 409]) &&
+        doble.filter((r) => r.status === 409).every((r) => codigo(r) === "slot_taken"),
+      doble.map(visto).join(" | ")
+    );
+    for (const r of doble) await cancelarCita(r.json?.booking?.id);
+
+    ok("R2 la base nunca tiene dos citas cruzadas del mismo doctor", cruces.length === 0, cruces.join(" "));
+  } finally {
+    await api(`/api/agenda/salas/${C.salas.c2}`, { method: "PATCH", body: { activa: true } });
+    await limpiarEstado();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// laboratorio
+// ---------------------------------------------------------------------------
+
+/** Las credenciales que el Google simulado acepta (las mismas de e2e-calendario.mjs). */
+const GOOGLE_DE_PRUEBA = { clientId: "cliente-prueba", clientSecret: "secreto-prueba", refreshToken: "refresco-prueba" };
+
+async function seccionLaboratorio() {
+  console.log("== laboratorio ==");
+  await limpiarEstado();
+  await encenderModo();
+  const { LUN } = FECHAS;
+  const { srv, prof, salas, sedes } = C;
+  // Un paciente de prueba, su hilo del Laboratorio y una cita suya, escritos a mano
+  // como `citaDeLaboratorio` de e2e-recordatorios.mjs.
+  const contacto = `ct_lab_075_${CORRIDA}`;
+  const hilo = `cv_lab_075_${CORRIDA}`;
+  const cita = `bk_lab_075_${CORRIDA}`;
+  const wa = `52077${CORRIDA}`;
+  const hayGoogleMock =
+    process.env.GOOGLE_CAL_BASE_URL === `${BASE}/api/dev/google-mock` &&
+    process.env.GOOGLE_OAUTH_BASE_URL === `${BASE}/api/dev/google-mock` &&
+    Boolean(process.env.BOT_API_KEY);
+  let conectado = false;
+
+  try {
+    await sql`INSERT INTO contact (id, organization_id, wa_identity, phone, name)
+      VALUES (${contacto}, ${C.organizationId}, ${wa}, ${wa}, '[Prueba] Laboratorio 075')`;
+    await sql`INSERT INTO conversation (id, organization_id, contact_id, is_test)
+      VALUES (${hilo}, ${C.organizationId}, ${contacto}, true)`;
+    await sql`INSERT INTO booking (id, organization_id, kind, status, source, contact_id, conversation_id, scheduled_at,
+                                   duration_minutes, profesional_id, sala_id, servicio_id, sede_id, is_test)
+      VALUES (${cita}, ${C.organizationId}, 'session', 'agendada', 'ai', ${contacto}, ${hilo},
+              ${utcDe(LUN, "10:00")}::timestamp, 30, ${prof.ruiz}, ${salas.c1}, ${srv.valoracion}, ${sedes.poblado}, true)`;
+
+    const delLunes = await horas(`${unDia(LUN)}&servicioId=${srv.valoracion}`);
+    const alas10 = delLunes.slots.find((h) => h.time === "10:00");
+    ok(
+      "M6 una cita de prueba no quita la hora a un paciente real",
+      delLunes.status === 200 && alas10?.profesional?.id === prof.ruiz,
+      `status=${delLunes.status} 10:00=${JSON.stringify(alas10 ?? null)}`
+    );
+
+    // Desde la 015 la pantalla de Citas SÍ lista las citas del Laboratorio, con la
+    // «marca visible de prueba» (`isTest`): lo que no puede pasar es que una se
+    // presente como una cita real.
+    const lista = await api(`/api/bookings?from=${LUN}&to=${LUN}`);
+    const deLaLista = (lista.json?.bookings ?? []).find((b) => b.id === cita);
+    ok(
+      "AO7 la cita de prueba no cuenta en Citas",
+      lista.status === 200 && Array.isArray(lista.json?.bookings) && !(deLaLista && deLaLista.isTest !== true),
+      `${visto(lista)} citas=${lista.json?.bookings?.length} deLaPrueba=${JSON.stringify(deLaLista ? { isTest: deLaLista.isTest } : null)}`
+    );
+
+    if (!hayGoogleMock) {
+      ok("M6 la cita de prueba nunca llega al conector", false, "falta GOOGLE_CAL_BASE_URL / GOOGLE_OAUTH_BASE_URL del google-mock o BOT_API_KEY");
+    } else {
+      const conectar = await api("/api/settings/google", { method: "PUT", body: GOOGLE_DE_PRUEBA });
+      conectado = conectar.status === 200;
+      const conector = await api("/api/calendar/settings", { method: "PUT", body: { connector: "google" } });
+      const eventos = async () => (await api("/api/dev/google-mock/_state")).json?.events ?? [];
+      const antes = await eventos();
+      const oferta = await cerebro(`/api/bot/availability?conversationId=${hilo}&limit=8`);
+      const hueco = oferta.json?.slots?.[0];
+      const reserva = hueco
+        ? await cerebro("/api/bot/bookings", { method: "POST", body: { conversationId: hilo, startUtc: hueco.startUtc } })
+        : null;
+      const despues = await eventos();
+      const [guardada] = reserva?.json?.bookingId
+        ? await sql`SELECT is_test FROM booking WHERE id = ${reserva.json.bookingId}`
+        : [];
+      ok(
+        "M6 la cita de prueba nunca llega al conector",
+        conectar.status === 200 && conector.status === 200 && oferta.status === 200 && Boolean(hueco) &&
+          reserva?.status === 201 && guardada?.is_test === true &&
+          despues.length === antes.length && !despues.some((e) => e.start?.dateTime === hueco.startUtc),
+        `conectar=${conectar.status} conector=${conector.status} oferta=${oferta.status} hueco=${hueco?.startUtc ?? "—"} ` +
+          `reserva=${reserva?.status ?? "—"} ${JSON.stringify(reserva?.json?.error ?? null)} is_test=${guardada?.is_test} ` +
+          `eventos ${antes.length}→${despues.length}`
+      );
+    }
+  } finally {
+    await api("/api/calendar/settings", { method: "PUT", body: { connector: "enlace-fijo" } });
+    if (conectado) await api("/api/settings/google", { method: "DELETE" });
+    await sql`DELETE FROM booking WHERE contact_id = ${contacto}`;
+    await sql`DELETE FROM conversation WHERE id = ${hilo}`;
+    await sql`DELETE FROM contact WHERE id = ${contacto}`;
+    await limpiarEstado();
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+const SECCION = { catalogo: seccionCatalogo, horario: seccionHorario, modo: seccionModo, motor: seccionMotor, carrera: seccionCarrera, laboratorio: seccionLaboratorio };
 
 async function main() {
   await guardias({ profesionales: true });
