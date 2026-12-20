@@ -16,6 +16,8 @@
  *              doctor: una gana y la otra recibe alternativas.
  *   laboratorio — una cita del Laboratorio no quita la hora a un paciente real
  *              ni llega al conector.
+ *   agendar  — lo que guarda una cita por doctor, mover una cita, el doctor
+ *              habitual y la agenda de siempre con el interruptor apagado.
  *
  * Cada fila de la tabla del diseño es UNA llamada a `ok(`; las etiquetas no se
  * cambian sin cambiar la tabla. Se puede repetir: lo que crea lleva nombres
@@ -25,6 +27,7 @@
  * Requiere la app local en :3260 con AGENDA=on, PROFESIONALES=on y los mocks,
  * sobre la base `vocero_075_e2e` (ver scratch/app-075.sh).
  */
+import { randomUUID } from "node:crypto";
 import {
   C,
   CORRIDA,
@@ -40,17 +43,20 @@ import {
   limpiarEstado,
   navegador,
   ok,
+  omitir,
   pacienteNuevo,
   prepararBase,
   prepararCatalogo,
   prepararHorarios,
   resumen,
   secciones,
+  sesionDelPropietario,
+  sleep,
   sql,
 } from "./lib/profesionales-e2e.mjs";
 import { semana, utcDe } from "./lib/profesionales-fechas.mjs";
 
-const SECCIONES = ["catalogo", "horario", "modo", "motor", "carrera", "laboratorio"];
+const SECCIONES = ["catalogo", "horario", "modo", "motor", "carrera", "laboratorio", "agendar"];
 const FECHAS = semana(new Date());
 
 /** Las cuentas que usan las secciones; las crea `main` una sola vez. */
@@ -964,8 +970,206 @@ async function seccionLaboratorio() {
 }
 
 // ---------------------------------------------------------------------------
+// agendar
+// ---------------------------------------------------------------------------
 
-const SECCION = { catalogo: seccionCatalogo, horario: seccionHorario, modo: seccionModo, motor: seccionMotor, carrera: seccionCarrera, laboratorio: seccionLaboratorio };
+/** Lo que la base guardó de una cita por doctor: con quién, dónde, qué y cuánto dura. */
+async function citaGuardada(id) {
+  const [fila] = await sql`SELECT profesional_id, sala_id, servicio_id, sede_id, duration_minutes, limpieza_minutos
+    FROM booking WHERE id = ${id}`;
+  return fila ?? null;
+}
+
+/** El operador se conecta y el propietario le asigna el hilo de un paciente (como en e2e-recordatorios.mjs). */
+async function llevaElOperador(conversationId) {
+  const conectado = await api("/api/presencia", { method: "PUT", body: { sessionId: randomUUID(), accion: "conectar" } }, cuentas.operador.sesion);
+  const tomado = await asumir(conversationId);
+  let asignado;
+  for (let intento = 0; intento < 8; intento++) {
+    const hilo = ((await api("/api/conversations")).json?.conversations ?? []).find((c) => c.id === conversationId);
+    asignado = await api(`/api/conversations/${conversationId}/trabajo`, {
+      method: "POST",
+      body: { accion: "asignar", memberId: cuentas.operador.memberId, version: hilo?.trabajo?.version ?? 0 },
+    });
+    if (asignado.status !== 409) break;
+    await sleep(300);
+  }
+  if (conectado.status >= 400 || tomado.status >= 400 || asignado.status >= 400) {
+    throw new Error(`el operador no lleva el hilo: conectar=${conectado.status} asumir=${tomado.status} asignar=${visto(asignado)}`);
+  }
+}
+
+/** Quien lleva el hilo lo da por terminado: libera su cupo para la corrida siguiente. */
+async function soltarHilo(conversationId, sesion) {
+  for (let intento = 0; intento < 8; intento++) {
+    const hilo = ((await api("/api/conversations", {}, sesion)).json?.conversations ?? []).find((c) => c.id === conversationId);
+    const r = await api(
+      `/api/conversations/${conversationId}/trabajo`,
+      { method: "POST", body: { accion: "finalizar", version: hilo?.trabajo?.version ?? 0 } },
+      sesion
+    );
+    if (r.status !== 409) return r;
+    await sleep(300);
+  }
+}
+
+const citasDe = async (contactId) =>
+  (await sql`SELECT count(*)::int AS n FROM booking WHERE organization_id = ${C.organizationId} AND contact_id = ${contactId}`)[0].n;
+
+async function seccionAgendar() {
+  console.log("== agendar ==");
+  await limpiarEstado();
+  await quitarAusencias();
+  await encenderModo();
+  const { LUN, MAR } = FECHAS;
+  const { srv, prof } = C;
+  const { operador } = cuentas;
+  // Dos pacientes: el operador lleva el chat del primero (agenda y mueve); el propietario, el del segundo.
+  const [paciente, otro] = [await pacienteNuevo(4), await pacienteNuevo(5)];
+  await llevaElOperador(paciente.conversationId);
+  const delPropietario = await asumir(otro.conversationId);
+  if (delPropietario.status >= 400) throw new Error(`el propietario no tomó el hilo de ${otro.telefono}: ${visto(delPropietario)}`);
+  const agendarComo = (sesion, p, startUtc, extra = {}) =>
+    api(
+      "/api/bookings",
+      { method: "POST", body: { kind: "session", contactId: p.contactId, conversationId: p.conversationId, startUtc, ...extra } },
+      sesion
+    );
+
+  try {
+    // -- La cita guarda con quién, dónde y qué (A1) --------------------------
+    const ofrecidas = await horas(`${unDia(LUN)}&servicioId=${srv.sonrisa}`);
+    const primera = ofrecidas.slots[0];
+    const cita = primera ? await agendarComo(operador.sesion, paciente, primera.startUtc, { servicioId: srv.sonrisa }) : null;
+    const citaId = cita?.json?.booking?.id;
+    const fila = citaId ? await citaGuardada(citaId) : null;
+    ok(
+      "A1 la cita guarda tipo, doctor, sala, sede y duración",
+      cita?.status === 201 && Boolean(fila?.profesional_id) && Boolean(fila?.sala_id) && fila?.servicio_id === srv.sonrisa &&
+        Boolean(fila?.sede_id) && fila?.duration_minutes === 60 && fila?.limpieza_minutos === 10,
+      `${cita ? visto(cita) : "sin horas"} fila=${JSON.stringify(fila)}`
+    );
+    ok(
+      "A1 la respuesta trae agenda, servicio y lugar",
+      Boolean(cita?.json?.agenda?.name) && Boolean(cita?.json?.servicio?.name) && Boolean(cita?.json?.lugar?.address),
+      JSON.stringify({ agenda: cita?.json?.agenda, servicio: cita?.json?.servicio, lugar: cita?.json?.lugar })
+    );
+
+    // -- Un doctor que no hace el tratamiento no agenda (M1) -----------------
+    const antes = await citasDe(paciente.contactId);
+    const noHace = await agendarComo(operador.sesion, paciente, utcDe(LUN, "14:00"), { servicioId: srv.endodoncia, profesionalId: prof.ruiz });
+    const despues = await citasDe(paciente.contactId);
+    ok(
+      "M1 pedir un doctor que no hace el tratamiento no agenda",
+      es(noHace, 422, "invalid_body") && despues === antes,
+      `${visto(noHace)} citas ${antes}→${despues}`
+    );
+
+    // -- Mover (A3) ----------------------------------------------------------
+    const alMover = await horas(`${unDia(LUN)}&excludeBookingId=${citaId}&profesionalId=${prof.ruiz}&servicioId=${srv.sonrisa}`);
+    ok(
+      "A3 mover ofrece primero al mismo doctor",
+      alMover.slots.length > 0 &&
+        alMover.slots.every((h) => h.profesional?.id === prof.ruiz && Date.parse(h.endUtc) - Date.parse(h.startUtc) === 60 * 60 * 1000),
+      `${alMover.slots.length} horas; ${JSON.stringify([...new Set(alMover.slots.map((h) => h.profesional?.nombre))])}`
+    );
+    const destino = alMover.slots.find((h) => h.time === "15:00") ?? alMover.slots.find((h) => h.startUtc !== primera?.startUtc);
+    const movida = destino
+      ? await api(`/api/bookings/${citaId}`, { method: "PATCH", body: { action: "reschedule", startUtc: destino.startUtc } })
+      : null;
+    const trasMover = citaId ? await citaGuardada(citaId) : null;
+    ok(
+      "A3 mover conserva doctor, tipo y duración",
+      movida?.status === 200 && trasMover?.profesional_id === fila?.profesional_id && trasMover?.servicio_id === fila?.servicio_id &&
+        trasMover?.duration_minutes === fila?.duration_minutes,
+      `${movida ? visto(movida) : "sin destino"} antes=${JSON.stringify(fila)} después=${JSON.stringify(trasMover)}`
+    );
+
+    // -- El doctor habitual (A5, M2) -----------------------------------------
+    const otraDeRuiz = await agendarComo(operador.sesion, paciente, utcDe(MAR, "10:00"), {
+      servicioId: srv.valoracion,
+      profesionalId: prof.ruiz,
+    });
+    const asistio = otraDeRuiz.json?.booking?.id
+      ? await api(
+          `/api/bookings/${otraDeRuiz.json.booking.id}`,
+          { method: "PATCH", body: { action: "status", status: "realizada" } },
+          // Marcar el resultado lo hace quien lleva el chat (el propietario solo mueve y cancela sin él).
+          operador.sesion
+        )
+      : null;
+    const [habitual] = await sql`SELECT profesional_habitual_id FROM contact WHERE id = ${paciente.contactId}`;
+    ok(
+      "A5 marcar Asistió deja al doctor como habitual",
+      otraDeRuiz.status === 201 && asistio?.status === 200 && habitual?.profesional_habitual_id === prof.ruiz,
+      `${visto(otraDeRuiz)} asistió=${asistio?.status} habitual=${habitual?.profesional_habitual_id}`
+    );
+
+    const conHabitual = await api(`/api/calendar/availability?${unDia(LUN)}&servicioId=${srv.valoracion}&contactId=${paciente.contactId}`);
+    const delHabitual = conHabitual.json?.slots ?? [];
+    ok(
+      "M2 con doctor habitual todas las horas son suyas",
+      conHabitual.json?.preferido?.motivo === "habitual" && delHabitual.length > 0 &&
+        delHabitual.every((h) => h.profesional?.id === prof.ruiz),
+      `preferido=${JSON.stringify(conHabitual.json?.preferido)} ${delHabitual.length} horas; ${JSON.stringify([...new Set(delHabitual.map((h) => h.profesional?.nombre))])}`
+    );
+    const conCualquiera = await api(
+      `/api/calendar/availability?${unDia(LUN)}&servicioId=${srv.valoracion}&contactId=${paciente.contactId}&cualquiera=1`
+    );
+    const deCualquiera = conCualquiera.json?.slots ?? [];
+    ok(
+      "M2 con cualquiera=1 aparecen los demás",
+      deCualquiera.some((h) => h.profesional?.id !== prof.ruiz),
+      `${deCualquiera.length} horas; ${JSON.stringify([...new Set(deCualquiera.map((h) => h.profesional?.nombre))])}`
+    );
+
+    // [necesita T47] — recepción cambia el habitual con PATCH /api/contacts/{id}: la ruta llega con la fase 7.
+    omitir("A5 recepción cambia el habitual");
+    omitir("A5 recepción quita el habitual");
+    omitir("A5 un habitual inactivo se rechaza");
+
+    // -- Con el interruptor apagado, la agenda de siempre (R3, AO6) ----------
+    try {
+      const apagar = await ajustar({ agendarPorProfesional: false });
+      if (apagar.status !== 200) throw new Error(`no se apagó Agendar por doctor: ${visto(apagar)}`);
+      const deSiempre = await horas(unDia(MAR));
+      const hueco = deSiempre.slots[0];
+      const sinDoctor = hueco ? await agendarComo(sesionDelPropietario(), otro, hueco.startUtc) : null;
+      const filaSinDoctor = sinDoctor?.json?.booking?.id ? await citaGuardada(sinDoctor.json.booking.id) : null;
+      ok(
+        "R3 con el interruptor apagado se agenda como siempre",
+        sinDoctor?.status === 201 && filaSinDoctor !== null && filaSinDoctor.profesional_id === null,
+        `${sinDoctor ? visto(sinDoctor) : "sin horas"} fila=${JSON.stringify(filaSinDoctor)}`
+      );
+      const dela = await horas(unDia(LUN));
+      ok(
+        "AO6 sin profesionales la agenda de siempre ofrece horas",
+        dela.status === 200 && dela.slots.length > 0 && dela.slots.every((h) => h.profesional === undefined),
+        `status=${dela.status} ${dela.slots.length} horas; con profesional=${dela.slots.filter((h) => h.profesional !== undefined).length}`
+      );
+    } finally {
+      await encenderModo();
+    }
+  } finally {
+    // La cita que se marcó «Asistió» sigue ocupando su hora (solo se cancelan las agendadas): se borra para poder repetir.
+    await sql`DELETE FROM booking WHERE organization_id = ${C.organizationId} AND contact_id IN (${paciente.contactId}, ${otro.contactId})`;
+    await soltarHilo(paciente.conversationId, operador.sesion);
+    await soltarHilo(otro.conversationId, sesionDelPropietario());
+    await limpiarEstado();
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+const SECCION = {
+  catalogo: seccionCatalogo,
+  horario: seccionHorario,
+  modo: seccionModo,
+  motor: seccionMotor,
+  carrera: seccionCarrera,
+  laboratorio: seccionLaboratorio,
+  agendar: seccionAgendar,
+};
 
 async function main() {
   await guardias({ profesionales: true });
