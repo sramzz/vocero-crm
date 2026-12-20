@@ -73,7 +73,7 @@ vi.mock("@/server/whatsapp/media", () => ({
   deleteMediaFile: h2.deleteMediaFile,
 }));
 
-import { borrarImagen, leerImagen, subirImagen } from "@/server/imagenes/banco";
+import { borrarImagen, editarImagen, leerImagen, subirImagen } from "@/server/imagenes/banco";
 
 // El PNG de 1×1 (70 bytes) y un JPEG mínimo, como en banco-imagenes-lib.
 const PNG = Buffer.from(
@@ -213,5 +213,95 @@ describe("banco de imágenes: subir, leer y borrar", () => {
     h.lecturas = [[{ mimeType: "image/png" }]];
     h2.readMediaFile.mockRejectedValue(new Error("ENOENT"));
     expect(await leerImagen("org_1", "img_1")).toBeNull();
+  });
+});
+
+const fila = (id: string, orden: number, pie: string | null = null) => ({
+  id,
+  organizationId: "org_1",
+  albumId: "alb_1",
+  pie,
+  mimeType: "image/png",
+  fileSize: 70,
+  orden,
+  autorizadaPorUserId: "usr_1",
+  createdAt: new Date("2026-12-01T00:00:00Z"),
+});
+
+/** Los `update` de `imagen_banco`, en el orden en que se hicieron. */
+const updatesDeImagen = () =>
+  h.escrituras.filter((e) => e.op === "update" && e.tabla === schema.imagenBanco);
+
+describe("banco de imágenes: pie y orden", () => {
+  it("076 editarImagen: guarda el pie", async () => {
+    h.devueltas = [[fila("img_1", 0, "Caso 1")]];
+    const r = await editarImagen("org_1", "img_1", { pie: "Caso 1" });
+    if (typeof r === "string") throw new Error("se esperaba una imagen");
+    expect(r.imagen.pie).toBe("Caso 1");
+    const updates = updatesDeImagen();
+    expect(updates).toHaveLength(1);
+    expect(Object.keys(updates[0]!.valores as object)).toEqual(["pie"]);
+  });
+
+  it("076 editarImagen: no existe → no_encontrada", async () => {
+    h.devueltas = [[]];
+    expect(await editarImagen("org_1", "img_x", { pie: "Algo" })).toBe("no_encontrada");
+
+    h.lecturas = [[]];
+    expect(await editarImagen("org_1", "img_x", { mover: "abajo" })).toBe("no_encontrada");
+    expect(updatesDeImagen()).toHaveLength(1);
+  });
+
+  it("076 mover abajo intercambia el orden con la siguiente", async () => {
+    h.lecturas = [
+      [fila("b", 1)],
+      [
+        { id: "a", orden: 0 },
+        { id: "b", orden: 1 },
+        { id: "c", orden: 2 },
+      ],
+    ];
+    const r = await editarImagen("org_1", "b", { mover: "abajo" });
+    const updates = updatesDeImagen();
+    expect(updates.map((u) => u.valores)).toEqual([{ orden: 2 }, { orden: 1 }]);
+    expect(h.transacciones).toBe(1);
+    if (typeof r === "string") throw new Error("se esperaba una imagen");
+    expect(r.imagen.orden).toBe(2);
+  });
+
+  it("076 mover arriba en la primera no hace nada", async () => {
+    h.lecturas = [
+      [fila("a", 0)],
+      [
+        { id: "a", orden: 0 },
+        { id: "b", orden: 1 },
+      ],
+    ];
+    const r = await editarImagen("org_1", "a", { mover: "arriba" });
+    expect(updatesDeImagen()).toHaveLength(0);
+    if (typeof r === "string") throw new Error("se esperaba una imagen");
+    expect(r.imagen.orden).toBe(0);
+  });
+
+  it("076 mover con órdenes repetidos los renumera antes", async () => {
+    h.lecturas = [
+      [fila("c", 0)],
+      [
+        { id: "a", orden: 0 },
+        { id: "b", orden: 0 },
+        { id: "c", orden: 0 },
+      ],
+    ];
+    const r = await editarImagen("org_1", "c", { mover: "arriba" });
+    const escritos = updatesDeImagen().map((u) => (u.valores as { orden: number }).orden);
+    // Renumerar va en el orden de la lista (a, b, c); intercambiar escribe
+    // primero la que se mueve (c) y después su vecina (b).
+    expect(escritos).toEqual([0, 1, 2, 1, 2]);
+    const final: Record<string, number> = { a: escritos[0]!, b: escritos[1]!, c: escritos[2]! };
+    final.c = escritos[3]!;
+    final.b = escritos[4]!;
+    expect(final).toEqual({ a: 0, c: 1, b: 2 });
+    if (typeof r === "string") throw new Error("se esperaba una imagen");
+    expect(r.imagen.orden).toBe(1);
   });
 });

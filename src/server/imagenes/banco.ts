@@ -242,3 +242,70 @@ export async function leerImagen(
     return null;
   }
 }
+
+/**
+ * Cambia el pie y/o mueve la imagen un lugar. Si llegan los dos, primero el
+ * pie. Mover intercambia el `orden` con la vecina del mismo álbum, en una
+ * transacción; en un extremo no escribe nada.
+ */
+export async function editarImagen(
+  organizationId: string,
+  id: string,
+  cambios: { pie?: string | null; mover?: "arriba" | "abajo" }
+): Promise<{ imagen: ImagenDto } | "no_encontrada"> {
+  const db = getDb();
+  let actual: FilaImagen | undefined;
+
+  if (cambios.pie !== undefined) {
+    const [fila] = await db
+      .update(schema.imagenBanco)
+      .set({ pie: cambios.pie })
+      .where(scoped(schema.imagenBanco.organizationId, organizationId, eq(schema.imagenBanco.id, id)))
+      .returning();
+    if (!fila) return "no_encontrada";
+    actual = fila;
+  }
+
+  const direccion = cambios.mover;
+  if (direccion) {
+    const movida = await db.transaction(async (tx) => {
+      const [fila] = await tx
+        .select()
+        .from(schema.imagenBanco)
+        .where(scoped(schema.imagenBanco.organizationId, organizationId, eq(schema.imagenBanco.id, id)));
+      if (!fila) return null;
+      const lista = await tx
+        .select({ id: schema.imagenBanco.id, orden: schema.imagenBanco.orden })
+        .from(schema.imagenBanco)
+        .where(scoped(schema.imagenBanco.organizationId, organizationId, eq(schema.imagenBanco.albumId, fila.albumId)))
+        .orderBy(asc(schema.imagenBanco.orden), asc(schema.imagenBanco.createdAt));
+
+      const escribir = (imagenId: string, orden: number) =>
+        tx
+          .update(schema.imagenBanco)
+          .set({ orden })
+          .where(scoped(schema.imagenBanco.organizationId, organizationId, eq(schema.imagenBanco.id, imagenId)));
+
+      // Con órdenes repetidos no hay vecina bien definida: se renumera antes.
+      if (new Set(lista.map((i) => i.orden)).size !== lista.length) {
+        for (const [posicion, imagen] of lista.entries()) {
+          await escribir(imagen.id, posicion);
+          imagen.orden = posicion;
+        }
+      }
+
+      const yo = lista.find((i) => i.id === id);
+      const posicion = lista.findIndex((i) => i.id === id);
+      const vecina = lista[direccion === "abajo" ? posicion + 1 : posicion - 1];
+      if (!yo || !vecina) return { ...fila, orden: yo?.orden ?? fila.orden };
+      const miOrden = yo.orden;
+      await escribir(id, vecina.orden);
+      await escribir(vecina.id, miOrden);
+      return { ...fila, orden: vecina.orden };
+    });
+    if (!movida) return "no_encontrada";
+    actual = movida; // la lectura de la transacción ya trae el pie nuevo
+  }
+
+  return actual ? { imagen: aImagenDto(actual) } : "no_encontrada";
+}
