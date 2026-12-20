@@ -31,8 +31,9 @@
 #   curl -s https://<dominio>.up.railway.app/api/health
 #
 # Opcionales después, con `railway variable set`: OPENROUTER_API_TOKEN y
-# OPENROUTER_MODEL, META_APP_SECRET, AGENDA=on, CHANNELS, ATRIBUCION=on,
-# BOT_API_KEY. MEDIA_DIR no se define: la imagen ya trae /data/media.
+# OPENROUTER_MODEL, META_APP_SECRET, AGENDA=on, PROFESIONALES=on (exige AGENDA),
+# CHANNELS, ATRIBUCION=on, BOT_API_KEY. MEDIA_DIR no se define: la imagen ya
+# trae /data/media.
 # 037: sin volumen, los adjuntos pueden ir a un bucket S3-compatible con
 # MEDIA_STORE=bucket y las MEDIA_BUCKET_* (ver .env.example).
 #
