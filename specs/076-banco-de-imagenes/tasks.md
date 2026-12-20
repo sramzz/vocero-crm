@@ -28,7 +28,7 @@
   `Q` en verde cuando se dice `Q··`). No hay ciclos.
 - **[P]**: se puede hacer a la vez que las demás [P] de su fase. Dos tareas
   [P] nunca tocan el mismo archivo. **Hechas una tras otra también
-  funcionan**: ninguna [P] arranca la app ni toca la base (el puerto 3260 y
+  funcionan**: ninguna [P] arranca la app ni toca la base (el puerto 3270 y
   la base de pruebas son de una sola tarea a la vez).
 - **Entre corchetes**, los criterios que la tarea sirve (`B1.1`, `E3.2`…).
   Son los de la [trazabilidad](#trazabilidad).
@@ -224,6 +224,12 @@ forma estática (`vi.mock` se iza por encima). Los parámetros de ruta:
 
 ## Entorno de pruebas
 
+> **Puerto propio (desde el 20 de diciembre): la 076 usa el `3270`** (y el
+> `3271` para el cerebro de mentira), no el `3260` de las demás features, para
+> poder verificarse a la vez que la 075. `.env.e2e-076` y `.env.e2e-076-kb`
+> ya apuntan ahí. Los guiones leen `APP_BASE_URL`; ninguno de los que usa la
+> 076 lleva el puerto escrito.
+
 Comprobado el 20 de diciembre de 2026 en esta máquina:
 
 - Postgres 16 de Homebrew en `127.0.0.1:5432`, con los datos en
@@ -239,10 +245,10 @@ Comprobado el 20 de diciembre de 2026 en esta máquina:
 - Una segunda base, `vocero_076_kb`, para `e2e-kb-editar.mjs`, que necesita
   una base sin organización (`.env.e2e-076-kb`: el mismo archivo con otra
   base).
-- App en `http://localhost:3260`. **El puerto es compartido con otras
+- App en `http://localhost:3270`. **El puerto es compartido con otras
   tareas y otros agentes**: antes de arrancar, comprueba que está libre; si
   no lo está, no mates nada, espera o avisa. `BRAIN_DISPATCH_URL` apunta a
-  `127.0.0.1:3261`, donde solo `e2e-etapa.mjs` levanta su cerebro falso.
+  `127.0.0.1:3271`, donde solo `e2e-etapa.mjs` levanta su cerebro falso.
 - Chromium de Playwright ya descargado:
   `PLAYWRIGHT_CHROMIUM_EXECUTABLE=$HOME/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell`.
 - Los guiones se corren con `node --env-file=.env.e2e-076 scripts/<guion>.mjs`
@@ -290,7 +296,7 @@ Q06,T24 ─ T27 ─ T28 ─ T29 ─ T30 ─┴─ Q08 ─ T31, T32 [P] ─ Q09 �
   las fases 3 y 4. Sus cuatro tareas van en fila (comparten
   `album-card.tsx` o su prueba).
 - **Las `Q` con app (Q01, Q03, Q07, Q08, Q09) no van a la vez**: comparten
-  puerto 3260 y base. Las demás `Q` sí pueden ir a la vez que ellas.
+  puerto 3270 y base. Las demás `Q` sí pueden ir a la vez que ellas.
 
 ## Renumeración
 
@@ -479,7 +485,7 @@ Lo revisa el dueño en O03 y O04, o queda anotado como riesgo:
      const ARCHIVO = ".env.e2e-076";
      const ROL = "vocero_e2e_076";
      const BASE = "vocero_076_e2e";
-     const PUERTO_APP = 3260;
+     const PUERTO_APP = 3270;
 
      if (existsSync(ARCHIVO)) {
        console.error(`${ARCHIVO} ya existe: bórralo tú si quieres uno nuevo`);
@@ -538,7 +544,7 @@ Lo revisa el dueño en O03 y O04, o queda anotado como riesgo:
        AGENDA: "on",
        AGENT_COALESCE_MS: "1500",
        MEDIA_DIR: "./.dev-media/e2e-076",
-       BRAIN_DISPATCH_URL: "http://127.0.0.1:3261/vocero/dispatch",
+       BRAIN_DISPATCH_URL: "http://127.0.0.1:3271/vocero/dispatch",
      };
      writeFileSync(ARCHIVO, Object.entries(variables).map(([k, v]) => `${k}=${v}`).join("\n") + "\n", { mode: 0o600 });
      console.log(`listo: rol ${ROL}, base ${BASE}, ${ARCHIVO} con ${Object.keys(variables).length} variables`);
@@ -578,16 +584,16 @@ Lo revisa el dueño en O03 y O04, o queda anotado como riesgo:
 
      ```bash
      E=.env.e2e-076
-     test "$(lsof -tiTCP:3260 -sTCP:LISTEN | wc -l | tr -d ' ')" = 0 && echo "3260 libre"
-     node --env-file=$E node_modules/next/dist/bin/next dev -p 3260 > scratch/app-076.log 2>&1 &
-     for i in $(seq 1 90); do c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 http://localhost:3260/api/health); [ "$c" = "200" ] && break; sleep 2; done; echo "health=$c"
+     test "$(lsof -tiTCP:3270 -sTCP:LISTEN | wc -l | tr -d ' ')" = 0 && echo "3270 libre"
+     node --env-file=$E node_modules/next/dist/bin/next dev -p 3270 > scratch/app-076.log 2>&1 &
+     for i in $(seq 1 90); do c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 http://localhost:3270/api/health); [ "$c" = "200" ] && break; sleep 2; done; echo "health=$c"
      ```
 
-     → `3260 libre` y `health=200`. **Si no dice `3260 libre`, no sigas ni
+     → `3270 libre` y `health=200`. **Si no dice `3270 libre`, no sigas ni
      mates nada**: otra tarea o agente usa el puerto. Espera a que quede
      libre.
   9. **Parar la app** (al final de cada `Q` con app):
-     `lsof -tiTCP:3260 -sTCP:LISTEN | xargs kill; sleep 3; lsof -tiTCP:3260 -sTCP:LISTEN | wc -l` → `0`.
+     `lsof -tiTCP:3270 -sTCP:LISTEN | xargs kill; sleep 3; lsof -tiTCP:3270 -sTCP:LISTEN | wc -l` → `0`.
   10. Línea base de las regresiones (app arrancada en el paso 8, sobre la
       base del paso 6):
 

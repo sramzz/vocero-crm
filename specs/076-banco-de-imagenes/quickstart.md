@@ -16,7 +16,7 @@ y su salida esperada. En resumen:
 | Rol propio | `vocero_e2e_076`, con `CREATEDB` y clave nueva (nunca la de `.env`) |
 | Bases | `vocero_076_e2e` (guiones de la 076 y regresiones) y `vocero_076_kb` (`e2e-kb-editar`, que pide una base sin organización) |
 | Archivos de entorno | `.env.e2e-076` y `.env.e2e-076-kb` (23 variables, secretos generados al crearlos; ignorados por git) |
-| App | `http://localhost:3260`, con `WA_MOCK_ENABLED=true` y los mocks de Meta y de la IA |
+| App | `http://localhost:3270`, con `WA_MOCK_ENABLED=true` y los mocks de Meta y de la IA |
 | Adjuntos | `MEDIA_DIR=./.dev-media/e2e-076` (ignorado por git) |
 | Navegador | `PLAYWRIGHT_CHROMIUM_EXECUTABLE` del Chromium en caché y `PLAYWRIGHT_BROWSERS_PATH=scratch/pw-browsers` para los guiones de la 042 (Q01, paso 10) |
 
@@ -24,7 +24,7 @@ Los tres comandos que se repiten (en Q01, con su salida esperada):
 
 - **Base nueva** (Q01, paso 6): borra y crea **solo** una base
   `vocero_076_*` y aplica las migraciones. Con la app parada.
-- **Arrancar la app** (Q01, paso 8): solo si el puerto 3260 está libre. Si
+- **Arrancar la app** (Q01, paso 8): solo si el puerto 3270 está libre. Si
   no lo está, otra tarea o agente lo usa: no lo mates.
 - **Parar la app** (Q01, paso 9).
 
@@ -105,7 +105,7 @@ fetch(process.env.APP_BASE_URL + "/api/bot/images", {
 Lo que salió hacia «WhatsApp» y lo que se subió:
 
 ```bash
-curl -s http://localhost:3260/api/dev/wa-mock/outbox | node -e '
+curl -s http://localhost:3270/api/dev/wa-mock/outbox | node -e '
 let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
   const { outbox, uploads } = JSON.parse(s);
   console.log(outbox.filter((m) => m.type === "image").slice(-5).map((m) => ({ to: m.to, pie: m.body?.image?.caption ?? null })));
