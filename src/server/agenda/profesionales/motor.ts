@@ -15,7 +15,7 @@
  *   inicio del tramo.
  */
 import { claveEquipamiento, type MotivoOferta, type ReglaProfesional } from "@/lib/agenda-profesionales";
-import { weekdayKeyOf, zonedWallClockToUtc, type WeekdayKey } from "@/lib/time/slots";
+import { eachDateInRange, weekdayKeyOf, zonedWallClockToUtc, type WeekdayKey } from "@/lib/time/slots";
 import type { WeeklyHours } from "@/server/agenda/settings";
 
 export type IntervaloUtc = { startUtc: string; endUtc: string };
@@ -217,4 +217,126 @@ export function elegirProfesional(input: {
     return { profesional: elegido, motivo: "menos_citas" };
   }
   return { profesional: porOrden[0]!, motivo: "orden" };
+}
+
+type Candidato = {
+  t: number;
+  /** Día local en que cae el inicio (para contar las citas de ese día). */
+  diaISO: string;
+  profesional: ProfesionalMotor;
+  sedeId: string;
+  sala: SalaMotor;
+};
+
+/**
+ * Las horas que se pueden ofrecer, con quién y dónde (pasos del plan § 5):
+ *
+ * 1. los aptos del servicio; 2. la duración; 3. por día y por apto, cada
+ * inicio alineado de cada tramo que no choque con el aviso mínimo, con las
+ * citas o ausencias del profesional ni con un cierre general, y para el que
+ * haya sala libre en la sede del tramo; 4. «solo el preferido»; 5. la sede
+ * preferida (si no tiene ninguna hora, vale cualquiera); 6. un profesional por
+ * hora; 7. salida ordenada por inicio.
+ *
+ * Con citas pegadas del mismo doctor no se exige hueco entre ellas: la
+ * limpieza retiene la sala, no al doctor (M3).
+ */
+export function calcularHuecos(e: EntradaMotor): HuecoMotor[] {
+  const aptos = profesionalesAptos(e.servicio, e.profesionales);
+  if (aptos.length === 0) return [];
+  const duracion = e.duracionMinutos ?? e.servicio.duracionMinutos;
+  if (!(duracion > 0)) return [];
+  const duracionMs = duracion * MS_POR_MINUTO;
+
+  const franjasDe = new Map<string, FranjaMotor[]>();
+  for (const franja of e.franjas) {
+    const lista = franjasDe.get(franja.profesionalId) ?? [];
+    lista.push(franja);
+    franjasDe.set(franja.profesionalId, lista);
+  }
+
+  // 3. Candidatos.
+  let candidatos: Candidato[] = [];
+  for (const diaISO of eachDateInRange(e.desdeISO, e.hastaISO)) {
+    const medianoche = zonedWallClockToUtc(diaISO, "00:00", e.timezone);
+    if (medianoche === null) continue;
+    const medianocheMs = medianoche.getTime();
+    for (const profesional of aptos) {
+      const tramos = ventanasDelDia({
+        diaISO, timezone: e.timezone, servicioId: e.servicio.id,
+        franjas: franjasDe.get(profesional.id) ?? [], horarioNegocio: e.horarioNegocio,
+      });
+      for (const tramo of tramos) {
+        const inicios = iniciosAlineados({
+          desdeMs: tramo.desdeMs, hastaMs: tramo.hastaMs, medianocheMs,
+          pasoMinutos: e.pasoMinutos, duracionMinutos: duracion,
+        });
+        for (const t of inicios) {
+          if (t < e.minInicioMs) continue;
+          if (!estaLibre(e.ocupadoProfesional[profesional.id] ?? [], t, t + duracionMs)) continue;
+          if (!estaLibre(e.cierres, t, t + duracionMs)) continue;
+          const sala = elegirSala({
+            salas: e.salas, sedeId: tramo.sedeId, equipamientoRequerido: e.servicio.equipamientoRequerido,
+            ocupadoSala: e.ocupadoSala, inicioMs: t, duracionMinutos: duracion,
+          });
+          if (sala === null) continue;
+          candidatos.push({ t, diaISO, profesional, sedeId: tramo.sedeId, sala });
+        }
+      }
+    }
+  }
+
+  // Orden total y estable: la salida no depende del orden de la entrada.
+  candidatos.sort((a, b) =>
+    a.t - b.t
+    || a.profesional.orden - b.profesional.orden
+    || compararTexto(a.profesional.id, b.profesional.id)
+    || compararTexto(a.sedeId, b.sedeId)
+    || a.sala.orden - b.sala.orden
+    || compararTexto(a.sala.id, b.sala.id));
+
+  // 4. Preferido.
+  if (e.soloPreferido && e.preferidoId !== null) {
+    candidatos = candidatos.filter((c) => c.profesional.id === e.preferidoId);
+  }
+
+  // 5. Sede preferida (regla O1): si no queda ninguna hora allí, valen todas.
+  if (e.sedePreferidaId !== null) {
+    const deLaSede = candidatos.filter((c) => c.sedeId === e.sedePreferidaId);
+    if (deLaSede.length > 0) candidatos = deLaSede;
+  }
+
+  // 6. Un profesional por hora.
+  const porHora = new Map<number, Candidato[]>();
+  for (const c of candidatos) {
+    const grupo = porHora.get(c.t) ?? [];
+    grupo.push(c);
+    porHora.set(c.t, grupo);
+  }
+  const huecos: HuecoMotor[] = [];
+  for (const [t, grupo] of porHora) {
+    const citasDelDia: Record<string, number> = {};
+    for (const c of grupo) citasDelDia[c.profesional.id] = e.citasPorDia[c.profesional.id]?.[c.diaISO] ?? 0;
+    const { profesional, motivo } = elegirProfesional({
+      candidatos: grupo.map((c) => c.profesional),
+      totalAptos: aptos.length,
+      regla: e.regla,
+      citasDelDia,
+      preferidoId: e.preferidoId,
+      motivoPreferido: e.motivoPreferido,
+    });
+    // El grupo ya viene ordenado: la primera sede y sala de ese profesional.
+    const elegido = grupo.find((c) => c.profesional.id === profesional.id)!;
+    huecos.push({
+      startUtc: new Date(t).toISOString(),
+      endUtc: new Date(t + duracionMs).toISOString(),
+      profesionalId: profesional.id,
+      sedeId: elegido.sedeId,
+      salaId: elegido.sala.id,
+      motivo,
+    });
+  }
+
+  // 7. Orden de salida.
+  return huecos.sort((a, b) => Date.parse(a.startUtc) - Date.parse(b.startUtc));
 }
