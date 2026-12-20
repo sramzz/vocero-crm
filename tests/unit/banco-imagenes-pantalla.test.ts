@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AlbumCard, DialogoAlbum } from "@/components/agent/album-card";
+import { avisoHerramienta, ImagenesSection } from "@/components/agent/imagenes-section";
 import type { AlbumDto } from "@/lib/banco-imagenes";
 
 /**
@@ -74,5 +76,37 @@ describe("076 pantalla: la tarjeta de álbum", () => {
       createElement(DialogoAlbum, { modo: "editar", album: album(1), abierto: false, onCerrar: () => {}, onGuardado: () => {} })
     );
     expect(editar).toContain('aria-label="Editar álbum"');
+  });
+});
+
+describe("076 pantalla: la sección «Imágenes»", () => {
+  it("076 ImagenesSection: sin permiso no pinta nada", () => {
+    expect(
+      renderToStaticMarkup(createElement(ImagenesSection, { puedeEditar: false, herramientaEncendida: true }))
+    ).toBe("");
+  });
+
+  it("076 ImagenesSection: título, ayuda y «Nuevo álbum»", () => {
+    const html = renderToStaticMarkup(
+      createElement(ImagenesSection, { puedeEditar: true, herramientaEncendida: true })
+    );
+    expect(html).toContain('aria-label="Imágenes"');
+    expect(html).toContain("Fotos que el agente puede enviar cuando un cliente las pide. Agrúpalas por servicio.");
+    expect(html).toContain("Nuevo álbum");
+  });
+
+  it("076 avisoHerramienta: solo apagada y con alguna imagen", () => {
+    expect(avisoHerramienta(false, [album(1)])).toBe(
+      "El agente no las enviará hasta que enciendas «Enviar imágenes» en las herramientas de arriba."
+    );
+    expect(avisoHerramienta(true, [album(1)])).toBeNull();
+    expect(avisoHerramienta(false, [album(0)])).toBeNull();
+    expect(avisoHerramienta(false, [])).toBeNull();
+  });
+
+  it("076 agent-client monta la sección tras el conocimiento", () => {
+    const fuente = readFileSync("src/components/agent/agent-client.tsx", "utf8");
+    expect(fuente).toContain('herramientaEncendida={profile.tools.includes("imagenes")}');
+    expect(fuente.indexOf("<ImagenesSection")).toBeGreaterThan(fuente.indexOf("<KbSection"));
   });
 });
