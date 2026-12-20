@@ -98,6 +98,7 @@ Apagada, cada superficie responde 404 (no 403). El despliegue en producción est
 | `leads/` | Única puerta que escribe `lead.stage_id` (con bitácora) y prioridad del lead | `stage-history.ts`, `priority.ts` |
 | `messenger/` | Adaptador del canal de Messenger (Meta o Zernio), tras `CHANNELS` | `ingest.ts`, `send.ts`, `credentials.ts` |
 | `recordatorios/` | 070, tras `AGENDA` — Recordatorios de cita y avisos de cancelación o reprogramación: el barrido cada 5 minutos y su planificador puro, el envío como máximo una vez (reclamo, candado, registro en `envio_cita`), los avisos y lo que el detalle de la cita y el cerebro leen de ese registro. El porqué: [ADR-003](docs/adr-003-recordatorios-por-barrido.md) | `barrido.ts`, `envio.ts`, `avisos.ts`, `estado.ts`, `ajustes.ts` |
+| `imagenes/` | 076 — El banco de imágenes que el agente envía: álbumes e imágenes (`banco.ts`), el envío del cerebro con sus guardas (`envio.ts`: herramienta encendida, ventana de 24 h, sin repetir en 30 días, tope de 10 en 24 h, nada sale en el Laboratorio) y lo que el cerebro ve en su perfil (`perfil.ts`). Límites y reglas puras en `src/lib/banco-imagenes.ts`; pantalla en `src/components/agent/imagenes-section.tsx`; spec [076](specs/076-banco-de-imagenes/spec.md) |
 | `tiktok/` | 022 — Adaptador del canal de TikTok (solo Zernio), tras `CHANNELS` | `ingest.ts`, `send.ts`, `credentials.ts` |
 | `onboarding/` | Guía de inicio: perfil, IA, WhatsApp, «Conecta tu agente» (opcional: despacho configurado y `/health` sano; sin él, bandeja manual) y, con `AGENDA`, agenda; los pasos que ve el dueño y si la guía es la primera pantalla (`guideFirst`: una bandeja manual no se queda atrapada) | `status.ts`, `guide.ts`, `calendar-verifiers.ts` |
 | `seed/` | Negocio demo idempotente «Ferretería El Martillo» | `demo.ts` |
@@ -168,6 +169,7 @@ La ráfaga del despacho es lo posterior al último saliente más lo que el despa
 | `POST /api/bot/llm/{ruta}` | 036 — Proxy compatible con OpenAI hacia el proveedor de Ajustes → IA; cuerpo y respuesta tal cual. 402 `sin_credencial` sin IA, 504 `proveedor_sin_respuesta` si no contesta |
 | `PUT /api/bot/ficha` | Guardar lo que el bot descubre del lead (claves libres) |
 | `POST /api/bot/stage` | 038 — Mover al lead a una etapa abierta siguiente (`lead.nextStages` del contexto), con la herramienta `etapa` encendida. 409 `etapa_no_permitida`, `herramienta_apagada`, `ai_paused` |
+| `POST /api/bot/images` | 076 — Enviar hasta 3 imágenes de un álbum del banco (los álbumes llegan en `imagenes` del perfil), con la herramienta `imagenes` encendida. 409 `herramienta_apagada`, `ai_paused`, `album_vacio`, `canal_sin_imagenes`, `limite_imagenes`; 404 `album_no_encontrado`; 502 `meta_unavailable` (pudo haber salido: no repetir en el turno) |
 | `POST /api/bot/handoff` | Devolver la conversación a un humano |
 | `POST /api/bot/typing` | Marcar leído y «escribiendo…» |
 | `GET /api/bot/media/{mediaId}` | Descargar un adjunto entrante sin tocar Meta |
