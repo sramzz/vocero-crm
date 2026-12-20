@@ -40,7 +40,7 @@ import {
   prepararHorarios,
   until,
 } from "./lib/profesionales-e2e.mjs";
-import { semana, utcDe } from "./lib/profesionales-fechas.mjs";
+import { semana, sumarDias, utcDe } from "./lib/profesionales-fechas.mjs";
 
 const SECCIONES = ["ajustes", "horario"];
 
@@ -469,6 +469,33 @@ async function seccionHorario() {
       "D3 No atiende crea una ausencia y Quitar la borra",
       aparece && enApi.length === 1 && textoFila.includes("10:00 a 12:00") && desaparece && sobrante.length === 0,
       `aparece=${aparece} enApi=${enApi.length} fila="${textoFila}" desaparece=${desaparece} sobrante=${sobrante.length}`
+    );
+
+    // -- D3: una ausencia de varios días se guarda de una vez ----------------
+    // Del lunes al miércoles de la semana siguiente a LUN, todo el día, a quien no tiene citas esos días.
+    const primerDia = sumarDias(FECHAS.LUN, 7);
+    const ultimoDia = sumarDias(FECHAS.LUN, 9);
+    const motivoLargo = `Vacaciones ${CORRIDA}`;
+    await abrirEditor(page, C.prof.ruiz);
+    await campo(page, "Fecha").fill(primerDia);
+    await campo(page, "Hasta el día").fill(ultimoDia);
+    await page.getByLabel("Todo el día", { exact: true }).check();
+    await campo(page, "Motivo").fill(motivoLargo);
+    await page.getByRole("button", { name: "Guardar ausencia", exact: true }).click();
+    const filaLarga = page.getByRole("listitem").filter({ hasText: motivoLargo });
+    const apareceLarga = await until(() => filaLarga.first().isVisible(), 30000);
+    const filasEnPantalla = await filaLarga.count();
+    const textoLarga = apareceLarga ? (await filaLarga.first().innerText()).replace(/\s+/g, " ") : "";
+    const largasEnApi = ((await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`)).json?.ausencias ?? []).filter((a) => a.motivo === motivoLargo);
+    const horasDeLaAusencia = largasEnApi.map((a) => (Date.parse(a.hastaUtc) - Date.parse(a.desdeUtc)) / 3_600_000);
+    if (apareceLarga) await filaLarga.first().getByRole("button", { name: "Quitar", exact: true }).click();
+    const seQuita = await until(async () => (await filaLarga.count()) === 0, 30000);
+    const quedan = ((await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`)).json?.ausencias ?? []).filter((a) => a.motivo === motivoLargo);
+    ok(
+      "D3 una ausencia de varios días se guarda de una vez",
+      apareceLarga && filasEnPantalla === 1 && /^del .+ al .+/.test(textoLarga) && largasEnApi.length === 1 &&
+        horasDeLaAusencia[0] === 72 && seQuita && quedan.length === 0,
+      `aparece=${apareceLarga} filas=${filasEnPantalla} texto="${textoLarga}" api=${largasEnApi.length} horas=${horasDeLaAusencia.join(",")} quita=${seQuita} quedan=${quedan.length}`
     );
 
     // -- D1: cabe en 390 px --------------------------------------------------

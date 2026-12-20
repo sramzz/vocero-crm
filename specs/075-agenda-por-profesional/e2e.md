@@ -569,6 +569,7 @@ Comprobación común `ancho(page)`: `document.documentElement.scrollWidth <= win
 | `D2 Solo algunos se guarda y se conserva al recargar` | Gómez, jueves, «Solo algunos…» → Endodoncia, «Guardar», recargar | sigue «Endodoncia» |
 | `S2 un cambio que deja citas fuera avisa y cambia el botón` | cita de Ruiz `LUN` 15:00; quitar la franja de la tarde | «1 cita queda fuera del nuevo horario» (singular; texto de T22) y el botón «Continuar» |
 | `D3 No atiende crea una ausencia y Quitar la borra` | «No atiende» `LUN` 10:00–12:00, guardar; «Quitar» | aparece y desaparece de la lista |
+| `D3 una ausencia de varios días se guarda de una vez` | «No atiende»: «Fecha» el lunes siguiente a `LUN`, «Hasta el día» el miércoles de esa semana, «Todo el día»; a un doctor sin citas esos días; «Quitar» | la lista la muestra como **una** fila «del … al …»; por API, una sola ausencia de 72 h; «Quitar» la borra |
 | `D1 el editor cabe en 390 px` | — | `ancho(page)` |
 
 **`agendar`** — un paciente; el operador lleva el chat; `/inbox` con el hilo
