@@ -32,6 +32,10 @@ import {
 } from "@/server/agenda/modalidad";
 import { resolverSedeDeCita, sedesActivas } from "@/server/agenda/sede";
 import { tituloDeCita } from "@/server/agenda/titulo";
+import { huecosProfesional } from "@/server/agenda/profesionales/disponibilidad";
+import { modoProfesional } from "@/server/agenda/profesionales/modo";
+import { resolverRecursos, type RecursosDeCita } from "@/server/agenda/profesionales/reserva";
+import { servicioPredeterminado } from "@/server/agenda/profesionales/servicios";
 
 /**
  * 015 — Ciclo de vida de la cita y las dos reglas INNEGOCIABLES:
@@ -112,6 +116,13 @@ export async function createSessionBooking(input: {
   /** 070 — el paciente rechazó los recordatorios de esta cita. */
   sinRecordatorios?: boolean;
   /**
+   * 075 — qué se agenda y con quién (solo el modo por profesional; con el modo
+   * apagado se ignoran). Con `requireOffer` (el agente) los dos salen de la
+   * oferta encontrada y estos campos no cuentan.
+   */
+  servicioId?: string | null;
+  profesionalId?: string | null;
+  /**
    * true ⇒ exige que el instante figure entre los ofrecidos a la conversación
    * (agente/bot). El operador elige de la disponibilidad que está viendo, así
    * que reserva sin oferta previa.
@@ -179,6 +190,7 @@ export async function createSessionBooking(input: {
   });
 
   // REGLA 1: solo se reserva lo que se ofreció.
+  let oferta: OfferedSlot | null = null;
   if (input.requireOffer) {
     if (!input.conversationId) {
       throw new BookingError(
@@ -187,7 +199,8 @@ export async function createSessionBooking(input: {
       );
     }
     const offers = await getOffers(input.organizationId, input.conversationId);
-    if (!findOffered(offers, input.startUtc)) {
+    oferta = findOffered(offers, input.startUtc);
+    if (!oferta) {
       throw new BookingError(
         "slot_not_offered",
         "Ese horario no se ofreció en esta conversación",
@@ -196,19 +209,66 @@ export async function createSessionBooking(input: {
     }
   }
 
-  // REGLA 2 (primera mitad): el hueco debe seguir libre AHORA.
-  const slot = await findSlot(input.organizationId, input.startUtc, {
-    now: input.now,
-    settings,
-  });
-  if (!slot) {
-    throw new BookingError(
-      "slot_taken",
-      "Ese horario ya no está disponible",
-      await refreshOffer(input.organizationId, input.conversationId, {
+  // 075: con el modo por profesional, el agente reserva lo que se le ofreció
+  // (servicio y profesional salen de la oferta, no del cuerpo) y el operador
+  // lo que eligió. El modo apagado es la agenda de hoy, sin tocar nada.
+  const porProfesional = await modoProfesional(input.organizationId, settings);
+  const servicioPedido = (input.requireOffer ? oferta?.servicioId : input.servicioId) ?? null;
+  const profesionalPedido = (input.requireOffer ? oferta?.profesionalId : input.profesionalId) ?? null;
+  // Para re-ofrecer tras un choque: el operador conserva al profesional que
+  // pidió; el agente no fija ninguno (el choque pudo ser de ese profesional).
+  const opcionesRefresco = porProfesional
+    ? {
         now: input.now,
-      })
-    );
+        servicioId: servicioPedido,
+        profesionalId: input.requireOffer ? null : profesionalPedido,
+        contactId,
+      }
+    : { now: input.now };
+
+  // REGLA 2 (primera mitad): el hueco debe seguir libre AHORA.
+  let recursos: RecursosDeCita | null = null;
+  let inicioUtc: string;
+  if (porProfesional) {
+    try {
+      recursos = await resolverRecursos({
+        organizationId: input.organizationId,
+        startUtc: input.startUtc,
+        servicioId: servicioPedido,
+        profesionalId: profesionalPedido,
+        sedeId,
+        contactId,
+        conversationId: input.conversationId,
+        porAgente: input.requireOffer,
+        now: input.now,
+        settings,
+      });
+    } catch (err) {
+      if (err instanceof BookingError && err.code === "slot_taken") {
+        throw new BookingError(
+          "slot_taken",
+          err.message,
+          await refreshOffer(input.organizationId, input.conversationId, opcionesRefresco)
+        );
+      }
+      throw err;
+    }
+    inicioUtc = recursos.hueco.startUtc;
+  } else {
+    const slot = await findSlot(input.organizationId, input.startUtc, {
+      now: input.now,
+      settings,
+    });
+    if (!slot) {
+      throw new BookingError(
+        "slot_taken",
+        "Ese horario ya no está disponible",
+        await refreshOffer(input.organizationId, input.conversationId, {
+          now: input.now,
+        })
+      );
+    }
+    inicioUtc = slot.startUtc;
   }
 
   const leadRows = await db
@@ -240,10 +300,19 @@ export async function createSessionBooking(input: {
         contactId,
         conversationId: input.conversationId ?? null,
         leadId: leadRows[0]?.id ?? null,
-        scheduledAt: new Date(slot.startUtc),
+        scheduledAt: new Date(inicioUtc),
         horarioFijadoAt: new Date(),
-        durationMinutes: settings.slotMinutes,
-        sedeId,
+        durationMinutes: recursos?.duracionMinutos ?? settings.slotMinutes,
+        sedeId: recursos?.sedeId ?? sedeId,
+        // 075: solo el modo por profesional escribe estas cuatro columnas.
+        ...(recursos
+          ? {
+              profesionalId: recursos.profesionalId,
+              salaId: recursos.salaId,
+              servicioId: recursos.servicioId,
+              limpiezaMinutos: recursos.limpiezaMinutos,
+            }
+          : {}),
         sinRecordatorios: input.sinRecordatorios ?? false,
         // Copia histórica: si el negocio cambia de conector, esta cita conserva
         // el que le tocó y sigue hablando con él al moverse o cancelarse.
@@ -262,13 +331,13 @@ export async function createSessionBooking(input: {
     // REGLA 2 (segunda mitad): la llave única cierra la carrera exacta. Dos
     // confirmaciones simultáneas del mismo instante — la perdedora sale por
     // aquí, sin cita creada.
-    if (isUniqueViolation(err)) {
+    // 075: `23P01` es la restricción de exclusión (profesional o sala ya
+    // ocupados): la misma respuesta que la llave única de hoy.
+    if (isUniqueViolation(err) || isExclusionViolation(err)) {
       throw new BookingError(
         "slot_taken",
         "Ese horario acaba de ocuparse",
-        await refreshOffer(input.organizationId, input.conversationId, {
-          now: input.now,
-        })
+        await refreshOffer(input.organizationId, input.conversationId, opcionesRefresco)
       );
     }
     throw err;
@@ -302,7 +371,7 @@ export async function createSessionBooking(input: {
     booking: delivered,
     meetingLink: delivered.meetingLink,
     linkPending: delivered.linkPending,
-    label: labelInTz(slot.startUtc, settings.timezone),
+    label: recursos ? recursos.hueco.label : labelInTz(inicioUtc, settings.timezone),
   };
 }
 
@@ -760,22 +829,50 @@ async function withConnector(
 async function refreshOffer(
   organizationId: string,
   conversationId: string | null | undefined,
-  opts: { now?: Date }
+  opts: {
+    now?: Date;
+    /**
+     * 075 — con el modo por profesional, un `servicioId` (o `null` ⇒ el que se
+     * agenda por defecto) pide las alternativas al motor nuevo: las mismas
+     * horas de ese servicio, con quién y dónde. Sin él, las de hoy.
+     */
+    servicioId?: string | null;
+    /** 075 — el profesional que se pidió: las alternativas son solo de él. */
+    profesionalId?: string | null;
+    contactId?: string;
+  }
 ): Promise<OfferedSlot[]> {
-  let fresh: AvailableSlot[] = [];
+  let offers: OfferedSlot[] = [];
   try {
-    fresh = (await computeAvailability(organizationId, { now: opts.now })).slice(
-      0,
-      FRESH_ALTERNATIVES
-    );
+    const settings = opts.servicioId !== undefined ? await getSettings(organizationId) : null;
+    if (settings && (await modoProfesional(organizationId, settings))) {
+      const servicioId = opts.servicioId ?? (await servicioPredeterminado(organizationId))?.id ?? null;
+      if (!servicioId) return [];
+      const { huecos } = await huecosProfesional(organizationId, {
+        servicioId,
+        profesionalId: opts.profesionalId ?? null,
+        contactId: opts.contactId ?? null,
+        conversationId: conversationId ?? null,
+        now: opts.now,
+        settings,
+      });
+      offers = huecos.slice(0, FRESH_ALTERNATIVES).map((h) => ({
+        startUtc: h.startUtc,
+        label: h.label,
+        profesionalId: h.profesional.id,
+        servicioId,
+        sedeId: h.sede.id,
+      }));
+    } else {
+      const fresh: AvailableSlot[] = (
+        await computeAvailability(organizationId, { now: opts.now })
+      ).slice(0, FRESH_ALTERNATIVES);
+      offers = fresh.map((s) => ({ startUtc: s.startUtc, label: s.label }));
+    }
   } catch (err) {
     console.warn(`[agenda] no pude calcular alternativas: ${err}`);
     return [];
   }
-  const offers: OfferedSlot[] = fresh.map((s) => ({
-    startUtc: s.startUtc,
-    label: s.label,
-  }));
   if (conversationId && offers.length > 0) {
     await replaceOffers(organizationId, conversationId, offers).catch((err) => {
       console.warn(`[agenda] no pude registrar la nueva oferta: ${err}`);

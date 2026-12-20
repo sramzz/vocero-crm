@@ -14,14 +14,35 @@ const h = vi.hoisted(() => ({
   /** Lo que devolverá `buscarHueco`; `null` ⇒ ya no hay hora. */
   hueco: null as unknown,
   llamadasHueco: [] as { whenISO: string; consulta: Record<string, unknown> }[],
+  /** Lo que devolverá `huecosProfesional` (las alternativas tras un `slot_taken`). */
+  alternativas: [] as unknown[],
+  llamadasAlternativas: [] as Record<string, unknown>[],
+  /** La bandera de despliegue `PROFESIONALES` y los ajustes de la organización. */
+  bandera: true,
+  ajustes: null as unknown,
+  /** El hueco del motor de hoy (`findSlot`); `null` ⇒ ya no está libre. */
+  huecoDeHoy: null as unknown,
+  llamadasHoy: { findSlot: 0, computeAvailability: 0 },
+  creaciones: 0,
+  /** Los valores que cada `where` de la base simulada comparó (para saber QUÉ id se consultó). */
+  consultados: [] as unknown[],
 }));
+
+/** Los valores literales de una condición SQL de Drizzle (`eq(col, "x")` → `"x"`). */
+function parametros(nodo: unknown): unknown[] {
+  if (typeof nodo !== "object" || nodo === null) return [];
+  const o = nodo as { queryChunks?: unknown[]; value?: unknown; encoder?: unknown };
+  if (Array.isArray(o.queryChunks)) return o.queryChunks.flatMap(parametros);
+  if ("encoder" in o && "value" in o) return [o.value];
+  return [];
+}
 
 vi.mock("@/server/agenda/flag", () => ({
   agendaEnabled: () => true,
   agendaDisabledResponse: () => new Response(null, { status: 404 }),
 }));
 vi.mock("@/server/agenda/profesionales/flag", () => ({
-  profesionalesEnabled: () => true,
+  profesionalesEnabled: () => h.bandera,
   profesionalesDisabledResponse: () => new Response(null, { status: 404 }),
 }));
 vi.mock("@/server/agenda/profesionales/disponibilidad", () => ({
@@ -29,15 +50,65 @@ vi.mock("@/server/agenda/profesionales/disponibilidad", () => ({
     h.llamadasHueco.push({ whenISO, consulta });
     return h.hueco;
   },
+  huecosProfesional: async (_org: string, consulta: Record<string, unknown>) => {
+    h.llamadasAlternativas.push(consulta);
+    return { huecos: h.alternativas, preferido: null, motivoVacio: null };
+  },
 }));
+vi.mock("@/server/agenda/settings", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/agenda/settings")>()),
+  getSettings: async () => h.ajustes,
+}));
+vi.mock("@/server/agenda/availability", () => ({
+  findSlot: async () => {
+    h.llamadasHoy.findSlot++;
+    return h.huecoDeHoy;
+  },
+  computeAvailability: async () => {
+    h.llamadasHoy.computeAvailability++;
+    return [{ startUtc: "2026-12-22T15:00:00.000Z", endUtc: "2026-12-22T15:30:00.000Z", label: "mar 22 dic, 10:00" }];
+  },
+}));
+vi.mock("@/server/agenda/connectors", () => ({
+  bindConnector: async () => ({
+    createMeeting: async () => {
+      h.creaciones++;
+      return { externalId: null, joinUrl: null };
+    },
+  }),
+  markConnectorAuthError: async () => {},
+}));
+vi.mock("@/server/agenda/sede", () => ({
+  resolverSedeDeCita: async () => "sd_poblado",
+  sedesActivas: async () => [],
+}));
+vi.mock("@/server/leads/stage-history", () => ({ moveLeadToStage: async () => ({ ok: true }) }));
+vi.mock("@/server/events/bus", () => ({ publish: () => {} }));
 vi.mock("@/lib/db", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/db")>();
   const { dbFalsa } = await import("./helpers/db-falsa-075");
-  return { ...original, getDb: () => dbFalsa() };
+  return {
+    ...original,
+    getDb: () => {
+      const base = dbFalsa() as { select: () => Record<string, (...a: unknown[]) => unknown> } & Record<string, unknown>;
+      return {
+        ...base,
+        select: () => {
+          const consulta = base.select();
+          const donde = consulta.where!;
+          consulta.where = (condicion: unknown) => {
+            h.consultados.push(...parametros(condicion));
+            return donde(condicion);
+          };
+          return consulta;
+        },
+      };
+    },
+  };
 });
 
 import { resolverRecursos } from "@/server/agenda/profesionales/reserva";
-import { BookingError } from "@/server/agenda/service";
+import { BookingError, createSessionBooking } from "@/server/agenda/service";
 
 const SLOT = "2026-12-21T15:00:00.000Z";
 const ajustes: CalendarSettings = {
@@ -87,6 +158,14 @@ beforeEach(() => {
   falsa.reset();
   h.hueco = huecoDe();
   h.llamadasHueco = [];
+  h.alternativas = [];
+  h.llamadasAlternativas = [];
+  h.bandera = true;
+  h.ajustes = ajustes;
+  h.huecoDeHoy = { startUtc: SLOT, endUtc: "2026-12-21T15:30:00.000Z", label: "lun 21 dic, 10:00" };
+  h.llamadasHoy = { findSlot: 0, computeAvailability: 0 };
+  h.creaciones = 0;
+  h.consultados = [];
   falsa.con(schema.servicio, [servicioValoracion]);
   falsa.con(schema.sala, [{ limpiezaMinutos: null }]);
 });
@@ -227,5 +306,249 @@ describe("resolverRecursos — la limpieza", () => {
   it("una limpieza propia de 0 minutos se respeta (no cae a la del negocio)", async () => {
     falsa.con(schema.sala, [{ limpiezaMinutos: 0 }]);
     expect((await pedir()).limpiezaMinutos).toBe(0);
+  });
+});
+
+/* ───────────────────────── T30b · createSessionBooking ───────────────────────── */
+
+const AHORA = new Date("2026-12-20T12:00:00.000Z");
+const servicioDiseno = { ...servicioValoracion, id: "sv_dis", nombre: "Diseño de sonrisa", duracionMinutos: 60, predeterminado: false };
+
+function ofrecida(extra: Record<string, unknown> = {}) {
+  return {
+    startUtc: new Date(SLOT), label: "lun 21 dic, 10:00",
+    profesionalId: "pr_ruiz", servicioId: "sv_val", sedeId: "sd_poblado",
+    ...extra,
+  };
+}
+
+function alternativa(minuto: number, profesionalId = "pr_ruiz") {
+  const inicio = Date.parse(SLOT) + minuto * 60_000;
+  return {
+    startUtc: new Date(inicio).toISOString(),
+    endUtc: new Date(inicio + 30 * 60_000).toISOString(),
+    label: `lun 21 dic, +${minuto}`,
+    profesional: { id: profesionalId, nombre: "Dra. Ruiz" },
+    sede: { id: "sd_poblado", nombre: "Poblado" },
+    salaId: "sl_c1", motivo: "orden",
+  };
+}
+
+function agendar(extra: Partial<Parameters<typeof createSessionBooking>[0]> = {}) {
+  return createSessionBooking({
+    organizationId: "org_1", conversationId: "cv_1", startUtc: SLOT,
+    source: "manual", requireOffer: false, now: AHORA,
+    ...extra,
+  });
+}
+
+const insertada = () => falsa.de(schema.booking, "insert")[0]?.valores as Record<string, unknown> | undefined;
+
+describe("createSessionBooking — el modo por profesional", () => {
+  beforeEach(() => {
+    falsa.con(schema.conversation, [{ contactId: "ct_1", isTest: false }]);
+    falsa.con(schema.contact, [{ name: "Ana" }]);
+    // El UPDATE con que se guarda la entrega de la reunión devuelve la cita.
+    falsa.retornosUpdate.push([{
+      id: "bk_1", organizationId: "org_1", scheduledAt: new Date(SLOT), meetingLink: null,
+      linkPending: false, isTest: false, durationMinutes: 60,
+    }]);
+  });
+
+  it("075 A1 la cita del operador lleva profesional, sala, servicio y duración", async () => {
+    falsa.con(schema.servicio, [servicioDiseno]);
+    falsa.con(schema.sala, [{ limpiezaMinutos: null }]);
+    h.hueco = huecoDe({ endUtc: "2026-12-21T16:00:00.000Z" });
+
+    const resultado = await agendar({ servicioId: "sv_dis" });
+
+    expect(insertada()).toMatchObject({
+      kind: "session", profesionalId: "pr_ruiz", salaId: "sl_c1", servicioId: "sv_dis",
+      sedeId: "sd_poblado", durationMinutes: 60, limpiezaMinutos: 10,
+      scheduledAt: new Date(SLOT),
+    });
+    expect(resultado.label).toBe("lun 21 dic, 10:00");
+    // En el modo nuevo no se pregunta al motor de hoy.
+    expect(h.llamadasHoy.findSlot).toBe(0);
+  });
+
+  it("el operador sin servicio usa el predeterminado y sin profesional deja decidir a la regla", async () => {
+    await agendar();
+    expect(h.llamadasHueco[0]?.consulta).toMatchObject({
+      servicioId: "sv_val", profesionalId: null, contactId: "ct_1", conversationId: "cv_1", sedeId: "sd_poblado",
+    });
+    expect(insertada()).toMatchObject({ servicioId: "sv_val", durationMinutes: 30 });
+  });
+
+  it("el operador puede pedir a un profesional que sí hace el servicio", async () => {
+    falsa.con(schema.profesional, [{ id: "pr_ruiz", nombre: "Dra. Ruiz", orden: 1, activo: true }]);
+    await agendar({ profesionalId: "pr_ruiz" });
+    expect(h.llamadasHueco[0]?.consulta).toMatchObject({ profesionalId: "pr_ruiz" });
+    expect(insertada()).toMatchObject({ profesionalId: "pr_ruiz" });
+  });
+
+  it("operador con el profesional de alguien que no hace el servicio: invalid y no hay insert", async () => {
+    falsa.con(schema.servicio, [servicioEndo]);
+    falsa.con(schema.profesional, [{ id: "pr_ruiz", nombre: "Dra. Ruiz", orden: 1, activo: true }]);
+    falsa.con(schema.profesionalEspecialidad, [{ especialidadId: "es_general" }]);
+
+    const error = await falla(agendar({ servicioId: "sv_endo", profesionalId: "pr_ruiz" }));
+    expect(error).toMatchObject({ code: "invalid", message: "Ese profesional no hace ese servicio." });
+    expect(falsa.de(schema.booking, "insert")).toHaveLength(0);
+  });
+
+  it("agente con oferta: el servicio y el profesional salen de la oferta, no del cuerpo", async () => {
+    falsa.con(schema.offeredSlot, [ofrecida({ profesionalId: "pr_gomez", servicioId: "sv_val" })]);
+    falsa.con(schema.profesional, [{ id: "pr_gomez", nombre: "Dr. Gómez", orden: 2, activo: true }]);
+    h.hueco = huecoDe({ profesional: { id: "pr_gomez", nombre: "Dr. Gómez" } });
+
+    await agendar({ source: "ai", requireOffer: true, servicioId: "sv_otro", profesionalId: "pr_otro" });
+
+    expect(h.llamadasHueco[0]?.consulta).toMatchObject({ servicioId: "sv_val", profesionalId: "pr_gomez" });
+    expect(insertada()).toMatchObject({ source: "ai", servicioId: "sv_val", profesionalId: "pr_gomez" });
+    // Ni siquiera se consultó el servicio ni el profesional que traía el cuerpo.
+    expect(h.consultados).toContain("sv_val");
+    expect(h.consultados).toContain("pr_gomez");
+    expect(h.consultados).not.toContain("sv_otro");
+    expect(h.consultados).not.toContain("pr_otro");
+  });
+
+  it("075 A2 el agente no agenda un servicio de recepción", async () => {
+    falsa.con(schema.servicio, [servicioEndo]);
+    falsa.con(schema.offeredSlot, [ofrecida({ servicioId: "sv_endo", profesionalId: null })]);
+
+    const error = await falla(agendar({ source: "ai", requireOffer: true }));
+    expect(error).toMatchObject({ code: "invalid", message: "Ese servicio lo agenda el personal." });
+    expect(falsa.de(schema.booking, "insert")).toHaveLength(0);
+  });
+
+  it("agente: una hora que no se ofreció sigue siendo slot_not_offered", async () => {
+    falsa.con(schema.offeredSlot, [ofrecida({ startUtc: new Date("2026-12-21T16:00:00.000Z") })]);
+    const error = await falla(agendar({ source: "ai", requireOffer: true }));
+    expect(error.code).toBe("slot_not_offered");
+    expect(h.llamadasHueco).toHaveLength(0);
+  });
+
+  it("075 M5 una violación 23P01 es slot_taken con alternativas", async () => {
+    h.alternativas = [alternativa(30), alternativa(60), alternativa(90), alternativa(120)];
+    falsa.fallos.insert.push(Object.assign(new Error("conflicting key value violates exclusion constraint"), { code: "23P01" }));
+
+    const error = await falla(agendar({ profesionalId: undefined }));
+
+    expect(error).toMatchObject({ code: "slot_taken", message: "Ese horario acaba de ocuparse" });
+    expect(error.slots).toHaveLength(3);
+    // Cada alternativa recuerda con quién, qué y dónde: es la nueva oferta.
+    expect(error.slots[0]).toMatchObject({ profesionalId: "pr_ruiz", servicioId: "sv_val", sedeId: "sd_poblado" });
+    const guardada = falsa.de(schema.offeredSlot, "insert")[0]?.valores as unknown[];
+    expect(guardada).toHaveLength(3);
+    expect(guardada[0]).toMatchObject({ profesionalId: "pr_ruiz", servicioId: "sv_val", sedeId: "sd_poblado" });
+    expect(h.llamadasAlternativas[0]).toMatchObject({ servicioId: "sv_val", contactId: "ct_1" });
+  });
+
+  it("la violación 23P01 envuelta por Drizzle (en `cause`) también es slot_taken", async () => {
+    h.alternativas = [alternativa(30)];
+    falsa.fallos.insert.push(new Error("Failed query", { cause: { code: "23P01" } }));
+    const error = await falla(agendar());
+    expect(error.code).toBe("slot_taken");
+    expect(error.slots).toHaveLength(1);
+  });
+
+  it("un hueco que ya no está es slot_taken con alternativas del mismo servicio", async () => {
+    h.hueco = null;
+    h.alternativas = [alternativa(30)];
+    falsa.con(schema.servicio, [servicioDiseno]);
+    const error = await falla(agendar({ servicioId: "sv_dis" }));
+    expect(error).toMatchObject({ code: "slot_taken" });
+    expect(error.slots).toHaveLength(1);
+    expect(h.llamadasAlternativas[0]).toMatchObject({ servicioId: "sv_dis" });
+    expect(falsa.de(schema.booking, "insert")).toHaveLength(0);
+  });
+
+  it("si el operador pidió un profesional, las alternativas son de él; el agente no fija ninguno", async () => {
+    h.hueco = null;
+    h.alternativas = [alternativa(30)];
+    falsa.con(schema.profesional, [{ id: "pr_ruiz", nombre: "Dra. Ruiz", orden: 1, activo: true }]);
+    await falla(agendar({ profesionalId: "pr_ruiz" }));
+    expect(h.llamadasAlternativas[0]).toMatchObject({ profesionalId: "pr_ruiz" });
+
+    h.llamadasAlternativas = [];
+    falsa.con(schema.offeredSlot, [ofrecida()]);
+    await falla(agendar({ source: "ai", requireOffer: true }));
+    expect(h.llamadasAlternativas[0]).toMatchObject({ profesionalId: null });
+  });
+
+  it("sin el servicio por defecto definido, invalid y sin insert", async () => {
+    falsa.con(schema.servicio, []);
+    const error = await falla(agendar());
+    expect(error).toMatchObject({ code: "invalid", message: "Falta definir el servicio por defecto." });
+    expect(falsa.de(schema.booking, "insert")).toHaveLength(0);
+  });
+
+  it("una cita del Laboratorio también guarda sus recursos, pero nunca llega al conector", async () => {
+    falsa.con(schema.conversation, [{ contactId: "ct_1", isTest: true }]);
+    await agendar({ source: "ai" });
+    expect(insertada()).toMatchObject({ isTest: true, profesionalId: "pr_ruiz", salaId: "sl_c1" });
+    expect(h.creaciones).toBe(0);
+  });
+
+  it("una cita real sí llega al conector, con la misma fila", async () => {
+    await agendar();
+    expect(h.creaciones).toBe(1);
+  });
+});
+
+describe("createSessionBooking — con el modo apagado es la agenda de hoy", () => {
+  beforeEach(() => {
+    falsa.con(schema.conversation, [{ contactId: "ct_1", isTest: false }]);
+    falsa.con(schema.contact, [{ name: "Ana" }]);
+    falsa.retornosUpdate.push([{
+      id: "bk_1", organizationId: "org_1", scheduledAt: new Date(SLOT), meetingLink: null,
+      linkPending: false, isTest: false, durationMinutes: 30,
+    }]);
+  });
+
+  const sinRecursos = (valores: Record<string, unknown> | undefined) => {
+    expect(valores).toBeDefined();
+    for (const llave of ["profesionalId", "salaId", "servicioId", "limpiezaMinutos"]) {
+      expect(valores).not.toHaveProperty(llave);
+    }
+  };
+
+  it("con el interruptor apagado no corre el motor nuevo: findSlot, duración del paso, sin recursos", async () => {
+    h.ajustes = { ...ajustes, agendarPorProfesional: false };
+    const resultado = await agendar({ servicioId: "sv_dis", profesionalId: "pr_ruiz" });
+
+    expect(h.llamadasHoy.findSlot).toBe(1);
+    expect(h.llamadasHueco).toHaveLength(0);
+    sinRecursos(insertada());
+    expect(insertada()).toMatchObject({ durationMinutes: ajustes.slotMinutes, sedeId: "sd_poblado" });
+    expect(resultado.label).toBe("lun 21 dic, 10:00");
+  });
+
+  it("con la bandera apagada, el interruptor encendido se ignora", async () => {
+    h.bandera = false;
+    h.ajustes = { ...ajustes, agendarPorProfesional: true };
+    await agendar();
+    expect(h.llamadasHoy.findSlot).toBe(1);
+    expect(h.llamadasHueco).toHaveLength(0);
+    sinRecursos(insertada());
+  });
+
+  it("un hueco que ya no está sigue pidiendo alternativas al motor de hoy", async () => {
+    h.ajustes = { ...ajustes, agendarPorProfesional: false };
+    h.huecoDeHoy = null;
+    const error = await falla(agendar());
+    expect(error).toMatchObject({ code: "slot_taken", message: "Ese horario ya no está disponible" });
+    expect(h.llamadasHoy.computeAvailability).toBe(1);
+    expect(h.llamadasAlternativas).toHaveLength(0);
+    // La oferta que se guarda no lleva profesional ni servicio.
+    expect(error.slots[0]).not.toHaveProperty("profesionalId");
+  });
+
+  it("la violación única de hoy (23505) sigue siendo slot_taken", async () => {
+    h.ajustes = { ...ajustes, agendarPorProfesional: false };
+    falsa.fallos.insert.push(Object.assign(new Error("duplicate key"), { code: "23505" }));
+    const error = await falla(agendar());
+    expect(error).toMatchObject({ code: "slot_taken", message: "Ese horario acaba de ocuparse" });
   });
 });
