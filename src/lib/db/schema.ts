@@ -1143,6 +1143,210 @@ export const agentTestRun = pgTable(
  * misma estructura y la misma cadena de migraciones (ADR-001).
  * ============================================================ */
 
+/* ============================================================
+ * 075 — Agenda por profesional (tras las banderas AGENDA + PROFESIONALES)
+ * Nombres neutros: en pantalla cada negocio elige sus palabras.
+ * ============================================================ */
+
+/** Lo que un profesional sabe hacer. Decide quién puede atender un servicio. */
+export const especialidad = pgTable("especialidad", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  nombre: text("nombre").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("especialidad_org_id_uq").on(t.organizationId, t.id),
+  uniqueIndex("especialidad_org_nombre_uq").on(t.organizationId, sql`lower(${t.nombre})`),
+]);
+
+/** Quien atiende. Existe sin cuenta de acceso: `memberId` es opcional. */
+export const profesional = pgTable("profesional", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  /** Como se le dice al cliente: «Dra. Ruiz». */
+  nombre: text("nombre").notNull(),
+  /** Lugar en el orden del negocio: el menor se ofrece primero. */
+  orden: integer("orden").notNull().default(0),
+  activo: boolean("activo").notNull().default(true),
+  /** Cuenta del equipo vinculada; null ⇒ sin cuenta. */
+  memberId: text("member_id").references(() => member.id, { onDelete: "set null" }),
+  /** Id en un sistema externo de gestión; hoy nadie lo escribe. */
+  referenciaExterna: text("referencia_externa"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("profesional_org_id_uq").on(t.organizationId, t.id),
+  uniqueIndex("profesional_org_nombre_uq").on(t.organizationId, sql`lower(${t.nombre})`),
+  uniqueIndex("profesional_org_member_uq").on(t.organizationId, t.memberId)
+    .where(sql`${t.memberId} is not null`),
+  index("profesional_org_orden_idx").on(t.organizationId, t.orden),
+]);
+
+export const profesionalEspecialidad = pgTable("profesional_especialidad", {
+  organizationId: text("organization_id").notNull(),
+  profesionalId: text("profesional_id").notNull(),
+  especialidadId: text("especialidad_id").notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.organizationId, t.profesionalId, t.especialidadId] }),
+  foreignKey({
+    columns: [t.organizationId, t.profesionalId],
+    foreignColumns: [profesional.organizationId, profesional.id],
+    name: "profesional_especialidad_prof_fk",
+  }).onDelete("cascade"),
+  foreignKey({
+    columns: [t.organizationId, t.especialidadId],
+    foreignColumns: [especialidad.organizationId, especialidad.id],
+    name: "profesional_especialidad_esp_fk",
+  }).onDelete("cascade"),
+]);
+
+/** Donde se atiende. Pertenece a una sede. */
+export const sala = pgTable("sala", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  sedeId: text("sede_id").notNull(),
+  nombre: text("nombre").notNull(),
+  /** A igualdad de condiciones se asigna la de menor orden. */
+  orden: integer("orden").notNull().default(0),
+  /** Etiquetas libres: «Rayos X panorámico». Se comparan normalizadas. */
+  equipamiento: jsonb("equipamiento").notNull().$type<string[]>().default(sql`'[]'::jsonb`),
+  /** Minutos de limpieza tras cada cita; null ⇒ el valor del negocio. */
+  limpiezaMinutos: integer("limpieza_minutos"),
+  activa: boolean("activa").notNull().default(true),
+  referenciaExterna: text("referencia_externa"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("sala_org_id_uq").on(t.organizationId, t.id),
+  uniqueIndex("sala_org_sede_nombre_uq").on(t.organizationId, t.sedeId, sql`lower(${t.nombre})`),
+  foreignKey({
+    columns: [t.organizationId, t.sedeId],
+    foreignColumns: [sede.organizationId, sede.id],
+    name: "sala_sede_fk",
+  }),
+  check("sala_limpieza_ck", sql`${t.limpiezaMinutos} is null or ${t.limpiezaMinutos} between 0 and 120`),
+]);
+
+/** Lo que se agenda: duración y qué exige de quien atiende y de la sala. */
+export const servicio = pgTable("servicio", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  nombre: text("nombre").notNull(),
+  /** Una línea para el cerebro: cuándo elegir este servicio. */
+  descripcion: text("descripcion"),
+  duracionMinutos: integer("duracion_minutos").notNull(),
+  /** null ⇒ lo atiende cualquier profesional. */
+  especialidadId: text("especialidad_id"),
+  /** null ⇒ sirve cualquier sala. */
+  equipamientoRequerido: text("equipamiento_requerido"),
+  /** false ⇒ solo lo agenda el personal; el cerebro traspasa. */
+  agendablePorAgente: boolean("agendable_por_agente").notNull().default(true),
+  /** El que se agenda cuando no está claro qué necesita la persona. */
+  predeterminado: boolean("predeterminado").notNull().default(false),
+  activo: boolean("activo").notNull().default(true),
+  orden: integer("orden").notNull().default(0),
+  referenciaExterna: text("referencia_externa"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("servicio_org_id_uq").on(t.organizationId, t.id),
+  uniqueIndex("servicio_org_nombre_uq").on(t.organizationId, sql`lower(${t.nombre})`),
+  uniqueIndex("servicio_org_predeterminado_uq").on(t.organizationId)
+    .where(sql`${t.predeterminado} and ${t.activo}`),
+  foreignKey({
+    columns: [t.organizationId, t.especialidadId],
+    foreignColumns: [especialidad.organizationId, especialidad.id],
+    name: "servicio_especialidad_fk",
+  }),
+  check("servicio_duracion_ck", sql`${t.duracionMinutos} between 5 and 480`),
+]);
+
+/**
+ * Un bloque del horario semanal de un profesional, en una sede. Varias filas
+ * por día = turno partido. Hora de PARED, como `calendar_settings.weekly_hours`.
+ */
+export const franjaProfesional = pgTable("franja_profesional", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  profesionalId: text("profesional_id").notNull(),
+  sedeId: text("sede_id").notNull(),
+  dia: text("dia", { enum: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] }).notNull(),
+  /** «HH:mm». */
+  inicio: text("inicio").notNull(),
+  fin: text("fin").notNull(),
+  /** null ⇒ todo lo que el profesional hace; si no, solo estos servicios. */
+  servicioIds: jsonb("servicio_ids").$type<string[]>(),
+}, (t) => [
+  index("franja_profesional_org_prof_idx").on(t.organizationId, t.profesionalId),
+  foreignKey({
+    columns: [t.organizationId, t.profesionalId],
+    foreignColumns: [profesional.organizationId, profesional.id],
+    name: "franja_profesional_prof_fk",
+  }).onDelete("cascade"),
+  foreignKey({
+    columns: [t.organizationId, t.sedeId],
+    foreignColumns: [sede.organizationId, sede.id],
+    name: "franja_profesional_sede_fk",
+  }),
+]);
+
+/**
+ * Un cambio de horario que deja citas fuera: espera al supervisor. Mientras
+ * esté `pendiente`, las horas que suelta no se ofrecen.
+ */
+export const solicitudCambio = pgTable("solicitud_cambio", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  profesionalId: text("profesional_id").notNull(),
+  tipo: text("tipo", { enum: ["horario", "ausencia"] }).notNull(),
+  estado: text("estado", { enum: ["pendiente", "aprobada", "rechazada", "retirada"] })
+    .notNull().default("pendiente"),
+  /** Ver `PropuestaCambio` en `src/lib/agenda-profesionales.ts`. */
+  propuesta: jsonb("propuesta").notNull(),
+  autorUserId: text("autor_user_id").references(() => user.id, { onDelete: "set null" }),
+  resueltaPorUserId: text("resuelta_por_user_id").references(() => user.id, { onDelete: "set null" }),
+  resueltaAt: timestamp("resuelta_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("solicitud_cambio_org_id_uq").on(t.organizationId, t.id),
+  /** Una sola abierta por profesional. */
+  uniqueIndex("solicitud_cambio_abierta_uq").on(t.organizationId, t.profesionalId)
+    .where(sql`${t.estado} = 'pendiente'`),
+  foreignKey({
+    columns: [t.organizationId, t.profesionalId],
+    foreignColumns: [profesional.organizationId, profesional.id],
+    name: "solicitud_cambio_prof_fk",
+  }).onDelete("cascade"),
+]);
+
+/** Lo que el personal tiene por resolver en la agenda. */
+export const pendienteAgenda = pgTable("pendiente_agenda", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  tipo: text("tipo", { enum: ["solicitud_cambio", "avisar_cliente", "cambio_aplicado"] }).notNull(),
+  estado: text("estado", { enum: ["abierto", "resuelto"] }).notNull().default("abierto"),
+  /** Sede a la que pertenece; null ⇒ lo ve quien alcance toda la organización. */
+  sedeId: text("sede_id"),
+  profesionalId: text("profesional_id"),
+  bookingId: text("booking_id").references(() => booking.id, { onDelete: "cascade" }),
+  solicitudId: text("solicitud_id"),
+  /** Ver `DetallePendiente` en `src/lib/agenda-profesionales.ts`. */
+  detalle: jsonb("detalle").notNull().default(sql`'{}'::jsonb`),
+  resueltoPorUserId: text("resuelto_por_user_id").references(() => user.id, { onDelete: "set null" }),
+  resueltoAt: timestamp("resuelto_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  index("pendiente_agenda_org_estado_idx").on(t.organizationId, t.estado, t.createdAt),
+  index("pendiente_agenda_solicitud_idx").on(t.organizationId, t.solicitudId),
+]);
+
 /** Configuración de la agenda del negocio: una fila por organización. */
 export const calendarSettings = pgTable(
   "calendar_settings",
