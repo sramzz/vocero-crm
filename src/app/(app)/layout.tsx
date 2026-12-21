@@ -9,6 +9,7 @@ import { AppShell } from "@/components/app-shell";
 import { resolveCommit } from "@/lib/version";
 import { agendaEnabled } from "@/server/agenda/flag";
 import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
+import { modoProfesional } from "@/server/agenda/profesionales/modo";
 import { vocabularioDelNegocio } from "@/server/vocabulario";
 import { enabledChannels } from "@/server/channels/enabled";
 import { navKicker } from "@/lib/channels";
@@ -37,6 +38,10 @@ export default async function AppLayout({
   const vocabulario = profesionales
     ? await vocabularioDelNegocio(session.organizationId)
     : undefined;
+  // 075 — El contador de pendientes del menú solo existe con el modo encendido
+  // (bandera e interruptor) y no para la cuenta del doctor.
+  const conPendientes =
+    profesionales && !esSoloProfesional(session.role) && (await modoProfesional(session.organizationId));
 
   return (
     <AppShell
@@ -53,6 +58,7 @@ export default async function AppLayout({
       // cliente: no puede —ni debe— leer variables de entorno.
       agenda={agendaEnabled()}
       profesionales={profesionales}
+      pendientes={conPendientes}
       vocabulario={vocabulario}
       kicker={navKicker([...enabledChannels()])}
       aviso={<AvisoIaBanner aviso={aviso} />}

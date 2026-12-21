@@ -199,6 +199,7 @@ function ModoProfesionalCard({
   onGuardado: (cambio: Pick<Settings, "agendarPorProfesional" | "reglaProfesional">) => void;
 }) {
   const vocabulario = useVocabulario();
+  const router = useRouter();
   const [guardando, setGuardando] = useState(false);
   const [guardado, setGuardado] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -229,6 +230,8 @@ function ModoProfesionalCard({
       reglaProfesional: data.settings.reglaProfesional,
     });
     setGuardado(true);
+    // El menú (contador de pendientes de Citas) depende del interruptor: se vuelve a leer.
+    if (cambio.agendarPorProfesional !== undefined) router.refresh();
   }
 
   return (

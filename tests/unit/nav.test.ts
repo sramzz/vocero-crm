@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   appNavGroups,
+  contadorDeEntrada,
   isNavActive,
   SETTINGS_ITEM,
   settingsSections,
@@ -221,5 +222,60 @@ describe("075 · entradas del catálogo en Ajustes", () => {
   it("la sección Agenda va justo antes de la última, que sigue siendo Negocio", () => {
     const titulos = settingsSections({ profesionales: true, role: "owner" }).map((s) => s.title);
     expect(titulos).toEqual(["Canales", "Agente", "Agenda", "Negocio"]);
+  });
+});
+
+describe("075 S5 el contador de pendientes en el menú", () => {
+  const todos = (opciones: Parameters<typeof appNavGroups>[0]) => appNavGroups(opciones).flatMap((g) => g.items);
+
+  it("075 S5 la entrada Citas lleva contador solo con la opción", () => {
+    const con = todos({ agenda: true, profesionales: true, pendientes: true, role: "member" });
+    expect(con.filter((i) => i.contador).map((i) => [i.href, i.contador])).toEqual([["/bookings", "pendientes"]]);
+    // Sin la opción (modo apagado, con o sin bandera): ninguna entrada lleva contador.
+    for (const opciones of [
+      { agenda: true, role: "member" },
+      { agenda: true, profesionales: true, role: "member" },
+      { agenda: true, profesionales: true, pendientes: false, role: "owner" },
+    ]) {
+      expect(todos(opciones).filter((i) => i.contador)).toEqual([]);
+    }
+  });
+
+  it("sin agenda no hay Citas y, con ella, no hay contador que colgar", () => {
+    expect(todos({ pendientes: true, role: "owner" }).filter((i) => i.contador)).toEqual([]);
+  });
+
+  it("075 S5 nunca para el rol profesional", () => {
+    for (const opciones of [
+      { agenda: true, profesionales: true, pendientes: true, role: "profesional" },
+      { profesionales: true, pendientes: true, role: "profesional" },
+      { agenda: true, pendientes: true, role: "profesional" },
+    ]) {
+      expect(todos(opciones).filter((i) => i.contador)).toEqual([]);
+    }
+    expect(todos({ agenda: true, profesionales: true, pendientes: true, role: "profesional" }).map((i) => i.label)).toEqual([
+      "Mis citas",
+      "Mi disponibilidad",
+    ]);
+  });
+
+  it("los demás roles que ven Citas lo muestran", () => {
+    for (const role of ["owner", "admin", "supervisor", "member"]) {
+      const citas = todos({ agenda: true, profesionales: true, pendientes: true, role }).find((i) => i.href === "/bookings");
+      expect(citas?.contador, role).toBe("pendientes");
+    }
+  });
+
+  it("contadorDeEntrada: cada entrada pinta su número y solo si es mayor que cero", () => {
+    const entradas = todos({ agenda: true, profesionales: true, pendientes: true, role: "owner" });
+    const bandeja = entradas.find((i) => i.href === "/inbox")!;
+    const citas = entradas.find((i) => i.href === "/bookings")!;
+    const pipeline = entradas.find((i) => i.href === "/pipeline")!;
+    expect(contadorDeEntrada(bandeja, { unread: 4, pendientes: 9 })).toBe(4);
+    expect(contadorDeEntrada(citas, { unread: 4, pendientes: 9 })).toBe(9);
+    expect(contadorDeEntrada(pipeline, { unread: 4, pendientes: 9 })).toBeNull();
+    expect(contadorDeEntrada(citas, { unread: 4, pendientes: 0 })).toBeNull();
+    expect(contadorDeEntrada(citas, { unread: 4, pendientes: null })).toBeNull();
+    expect(contadorDeEntrada(bandeja, { unread: 0, pendientes: 3 })).toBeNull();
   });
 });

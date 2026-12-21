@@ -19,7 +19,8 @@ import {
 import type { Branding } from "@/lib/branding";
 import type { Apariencia } from "@/lib/temas";
 import { cn, initials } from "@/lib/utils";
-import { appNavGroups, isNavActive, SETTINGS_ITEM, type NavItem } from "@/lib/nav";
+import { appNavGroups, contadorDeEntrada, isNavActive, SETTINGS_ITEM, type NavItem } from "@/lib/nav";
+import { numeroDelContador } from "@/lib/pendientes-agenda";
 import { signOut } from "@/lib/auth/client";
 import { esSoloProfesional } from "@/lib/auth/roles";
 import { useEvents } from "@/components/use-events";
@@ -77,6 +78,7 @@ export function AppNav({
   commit,
   agenda = false,
   profesionales = false,
+  pendientes = false,
   kicker = "CRM · WhatsApp",
   open = false,
   onClose,
@@ -101,6 +103,8 @@ export function AppNav({
   agenda?: boolean;
   /** 075 — ¿esta instancia agenda por profesional? Decide el menú de la cuenta del doctor. */
   profesionales?: boolean;
+  /** 075 — el modo por profesional corre (bandera e interruptor): «Citas» lleva el contador de pendientes. */
+  pendientes?: boolean;
   /** Solo aplica por debajo de `lg`: en escritorio el lateral es fijo. */
   open?: boolean;
   onClose?: () => void;
@@ -147,6 +151,21 @@ export function AppNav({
 
   useEffect(() => setSonido(sonidoActivado()), []);
 
+  // 075 (T55b) — El contador de pendientes de la agenda: al montar y con cada
+  // evento. Solo con el modo encendido y nunca para la cuenta del doctor: sin
+  // eso no se pide nada (la ruta daría 404). Un fallo deja el último número.
+  const [pendientesCuenta, setPendientesCuenta] = useState<number | null>(null);
+  const contarPendientes = pendientes && !soloProfesional;
+  const pedirPendientes = useCallback(async () => {
+    if (!contarPendientes) return;
+    const res = await fetch("/api/agenda/pendientes/cuenta").catch(() => null);
+    const json = res?.ok ? ((await res.json().catch(() => null)) as { total?: unknown } | null) : null;
+    if (typeof json?.total === "number") setPendientesCuenta(json.total);
+  }, [contarPendientes]);
+  useEffect(() => {
+    void pedirPendientes();
+  }, [pedirPendientes]);
+
   useDesbloquearAudio();
   useTituloNoLeidos(chats);
 
@@ -165,6 +184,7 @@ export function AppNav({
 
   const revisionAvisos = useRef(0);
   useEvents({
+    onAgendaPendientes: () => void pedirPendientes(),
     onMessageNew: async ({ conversationId, message }) => {
       if (soloProfesional) return;
       const revision = revisionAvisos.current;
@@ -214,13 +234,14 @@ export function AppNav({
       revisionAvisos.current++;
       void retirarAvisosSistema();
       void refetchUnread();
+      void pedirPendientes();
     },
   });
 
   const version = commit ?? { commit: BUILD_COMMIT, verified: BUILD_COMMIT !== "" };
   // #87 — Qué hay en el menú y en qué grupo lo decide `appNavGroups`; aquí
   // solo se pinta.
-  const groups = appNavGroups({ agenda, profesionales, role });
+  const groups = appNavGroups({ agenda, profesionales, pendientes: contarPendientes, role });
 
   function renderItem(item: NavItem) {
     const active = isNavActive(pathname, item.href);
@@ -240,6 +261,15 @@ export function AppNav({
         {item.badge && unread > 0 && (
           <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1.5 text-[10.5px] font-bold text-brand-fg">
             {unread}
+          </span>
+        )}
+        {item.contador && contadorDeEntrada(item, { unread, pendientes: pendientesCuenta }) !== null && (
+          <span
+            data-contador={item.contador}
+            title={`${pendientesCuenta} pendientes`}
+            className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1.5 text-[10.5px] font-bold text-brand-fg"
+          >
+            {numeroDelContador(pendientesCuenta)}
           </span>
         )}
       </Link>
@@ -293,6 +323,7 @@ export function AppNav({
       groups={groups}
       pathname={pathname}
       unread={unread}
+      pendientes={pendientesCuenta}
       userName={userName}
       role={role}
       apariencia={apariencia}
@@ -421,6 +452,7 @@ function Riel({
   groups,
   pathname,
   unread,
+  pendientes,
   userName,
   role,
   apariencia,
@@ -434,6 +466,8 @@ function Riel({
   groups: ReturnType<typeof appNavGroups>;
   pathname: string;
   unread: number;
+  /** 075 — el número de pendientes de la agenda; `null` mientras no se sabe. */
+  pendientes: number | null;
   userName: string;
   role: string;
   apariencia: Apariencia;
@@ -483,6 +517,15 @@ function Riel({
         {item.badge && unread > 0 && (
           <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1 text-[10px] font-bold text-brand-fg">
             {unread > 99 ? "99+" : unread}
+          </span>
+        )}
+        {item.contador && contadorDeEntrada(item, { unread, pendientes }) !== null && (
+          <span
+            data-contador={item.contador}
+            title={`${pendientes} pendientes`}
+            className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1 text-[10px] font-bold text-brand-fg"
+          >
+            {numeroDelContador(pendientes)}
           </span>
         )}
       </Link>

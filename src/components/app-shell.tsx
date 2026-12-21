@@ -36,6 +36,7 @@ export function AppShell({
   commit,
   agenda = false,
   profesionales = false,
+  pendientes = false,
   vocabulario = VOCABULARIO_POR_DEFECTO,
   kicker,
   aviso = null,
@@ -51,6 +52,8 @@ export function AppShell({
   agenda?: boolean;
   /** 075 — ¿esta instancia agenda por profesional? Lo decide el servidor. */
   profesionales?: boolean;
+  /** 075 — ¿corre el modo por profesional (bandera e interruptor)? «Citas» lleva el contador de pendientes. */
+  pendientes?: boolean;
   /** 075 — Las palabras del negocio (Doctor, Consultorio…), para las pantallas. */
   vocabulario?: Vocabulario;
   /** 028 — La etiqueta bajo el logo (`navKicker`). */
@@ -111,6 +114,7 @@ export function AppShell({
           apariencia={apariencia}
           agenda={agenda}
           profesionales={profesionales}
+          pendientes={pendientes}
           kicker={kicker}
           open={navOpen}
           onClose={() => setNavOpen(false)}

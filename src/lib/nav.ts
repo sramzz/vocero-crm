@@ -30,7 +30,22 @@ export type NavItem = {
   icon: LucideIcon;
   /** Muestra el contador de no leídos (solo la Bandeja). */
   badge?: boolean;
+  /** 075 — Muestra el contador de pendientes de la agenda (solo Citas, con el modo por profesional). */
+  contador?: "pendientes";
 };
+
+/**
+ * 075 — El número que pinta una entrada del menú: los no leídos en la Bandeja,
+ * los pendientes en Citas. `null` si no lleva contador o si no hay nada que
+ * contar (cero, o aún no se sabe).
+ */
+export function contadorDeEntrada(
+  item: Pick<NavItem, "badge" | "contador">,
+  cuentas: { unread: number; pendientes: number | null }
+): number | null {
+  const n = item.badge ? cuentas.unread : item.contador === "pendientes" ? cuentas.pendientes : null;
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null;
+}
 
 export type NavGroup = {
   /** Encabezado pequeño; sin él, el grupo es una entrada suelta. */
@@ -52,12 +67,19 @@ export const SETTINGS_ITEM: NavItem = {
 export function appNavGroups({
   agenda = false,
   profesionales = false,
+  pendientes = false,
   role,
 }: {
   /** 015 — "Citas" solo existe si esta instancia encendió la agenda. */
   agenda?: boolean;
   /** 075 — Solo cambia el menú de la cuenta profesional: ningún otro rol lo nota. */
   profesionales?: boolean;
+  /**
+   * 075 — El modo por profesional corre (la bandera Y el interruptor): «Citas»
+   * lleva el contador de pendientes. Con el interruptor apagado el menú es el
+   * de siempre. La cuenta del doctor no lo ve nunca.
+   */
+  pendientes?: boolean;
   /** #86 — La guía de inicio solo para quien puede configurar. */
   role?: string | null;
 }): NavGroup[] {
@@ -83,7 +105,14 @@ export function appNavGroups({
   ];
   // Citas va después de Contactos: es el paso siguiente de un trato, no una
   // sección aparte.
-  if (agenda) trabajo.push({ href: "/bookings", label: "Citas", icon: CalendarDays });
+  if (agenda) {
+    trabajo.push({
+      href: "/bookings",
+      label: "Citas",
+      icon: CalendarDays,
+      ...(pendientes ? { contador: "pendientes" as const } : {}),
+    });
+  }
 
   const agente: NavItem[] = [];
   if (canConfigure(role)) {
