@@ -398,6 +398,30 @@ cargados por los guiones con `prepararBase()` y compañía
      done
      ```
 
+     `scratch/pantallas-075.sh` — el guion de pantallas **entero**, dos
+     corridas sobre la misma base **reiniciando la app entre una y otra**
+     (añadido al cerrar el hito H7). `next dev` se reinicia solo al llegar
+     al 80 % de su memoria —más o menos una corrida completa y un poco— y,
+     si lo hace con una página a medio cargar, esa página se queda sin sus
+     datos y la fila se cae. La biblioteca repite las llamadas de `api()` y
+     las navegaciones cortadas, pero eso no lo puede arreglar. Arranca y
+     para la app él mismo (no la arranques antes):
+
+     ```bash
+     #!/bin/sh
+     # Uso: sh scratch/pantallas-075.sh <prefijo de log> [secciones] [base]
+     cd "$(dirname "$0")/.." || exit 1
+     export PLAYWRIGHT_CHROMIUM_EXECUTABLE=$HOME/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell
+     P="$1"; S="$2"; B="${3:-vocero_075_e2e}"
+     for n in 1 2; do
+       [ "$(lsof -tiTCP:3260 -sTCP:LISTEN | wc -l | tr -d ' ')" = 0 ] || { sh scratch/parar-075.sh > /dev/null; sleep 2; }
+       sh scratch/app-075.sh scratch/app-$P-$n.log "$B" > /dev/null
+       SECCIONES="$S" node --env-file=.env.e2e-075 scripts/e2e-profesionales-pantallas.mjs > scratch/$P-$n.log 2>&1
+       echo "$P corrida $n exit=$? fallos=$(grep -c '  FAIL' scratch/$P-$n.log)"
+       sh scratch/parar-075.sh > /dev/null; sleep 2
+     done
+     ```
+
      `scratch/regresion-075.sh` — los guiones de regresión, cada uno sobre su
      base nueva, con la app arrancada contra ella:
 
@@ -3346,12 +3370,58 @@ cargados por los guiones con `prepararBase()` y compañía
 >   por la biblioteca), cerebro 28/28 y pantallas 75/75, dos veces cada
 >   uno; apagado 11/11 con la bandera y con el interruptor; ningún 500;
 >   regresión igual que la línea base.
+>
+> **Segundo bloque (pantallas), construido el 21 de diciembre (T53c,
+> T62c, T55, T56, T84, T85). Hito H7 cerrado (Q10). Lo que debe saber la
+> Fase 10:**
+>
+> - **Archivos nuevos**: `src/components/agenda/{pendientes-panel,resolver-solicitud}.tsx`,
+>   `src/lib/{pendientes-agenda,resolver-solicitud}.ts`. El botón
+>   «Pendientes» va en `calendar-toolbar.tsx`; el contador del menú sale
+>   de `cuentaPendientesDelMenu` (`src/lib/nav.ts`), calculado en el
+>   layout.
+> - **Todo depende del modo** (bandera e interruptor): con cualquiera de
+>   los dos apagado no hay botón, ni contador, ni una sola petición a
+>   `/api/agenda/pendientes` (comprobado en vivo para propietario,
+>   supervisor y operador). Nunca para el rol `profesional`.
+> - **`avisoMotivo`** (añadido de la revisión, `4552eba`): cada pendiente
+>   `avisar_cliente` dice por qué no ofrece el aviso (sin plantilla; ya se
+>   intentó; cita de prueba). La pantalla muestra ese texto en lugar del
+>   fijo «Sin plantilla aprobada», y para «ya se intentó» añade «Avísale
+>   por el chat.». Contrato § 2.8 al día.
+> - **Decisiones (las confirma el dueño)**: el botón «Pendientes» se ve
+>   siempre con el modo encendido (el número se oculta en 0); «Mover»
+>   ofrece primero las horas del mismo doctor, con un enlace a las de
+>   cualquiera; `ya_resuelta` cierra el diálogo y lo dice en el panel;
+>   singular «Falta 1 cita»; un doctor dado de baja con cuenta viva
+>   muestra «su cuenta ya no ve citas» con «Ir a Equipo».
+> - **Caminos infelices con prueba**: 409 `citas_sin_resolver` y
+>   `ya_resuelta`, `avisar` → `no_enviado`, y la lista que no carga
+>   («Reintentar», nunca «Nada pendiente.»): unitaria y fila en vivo.
+>   **Solo con unitaria**: el supervisor sin `puedoAprobar` (solo lectura)
+>   y retirar desde el editor del supervisor (en vivo se probó el del
+>   doctor).
+> - **Guiones**: pantallas 100 filas (la sección `pendientes`, 23); cada
+>   sección parte limpia: una corrida tumbada a mitad de `agendar` o de
+>   `pendientes` no deja en rojo a la siguiente. `visitar` repite una
+>   navegación cortada por un reinicio de `next dev`.
+> - **El guion de pantallas entero se corre con `scratch/pantallas-075.sh`**
+>   (reinicia la app entre corridas; está en «Entorno de pruebas»). Dos
+>   corridas seguidas sin reiniciar salieron verdes una vez y otra no: el
+>   reinicio de `next dev` cayó con `/settings/salas` a medio cargar y la
+>   página se quedó sin sus filas. La Q11 ya lo usa.
+> - **Corrida del orquestador (Q10) sobre bases nuevas**: 237 archivos y
+>   3.846 pruebas con la bandera apagada y encendida; `pnpm build` en 0;
+>   gestión 73/73, API 92/92, cuenta 36/36, cerebro 28/28 y pantallas
+>   100/100, dos veces cada uno; apagado (Pendientes, Citas y ficha) verde
+>   con la bandera y con el interruptor; ningún 500; regresión igual que
+>   la línea base.
 
-- [ ] **T53** [S2–S4] · Resolver una solicitud: servidor y rutas. *Necesita: T21, T22, T42*
+- [x] **T53** [S2–S4] · Resolver una solicitud: servidor y rutas. *Necesita: T21, T22, T42*
   - **Entrega**, en 3 commits (los «pasos» son los de **Qué hacer**):
     - [x] **T53a** · paso 1 · `src/server/agenda/profesionales/solicitudes.ts`, `tests/unit/profesionales-solicitudes.test.ts` · prueba: `aprobar` con afectadas → `citas_sin_resolver`; `rechazar` y `retirar`; `ya_resuelta` · commit `feat(075): resolver una solicitud de cambio`
     - [x] **T53b** · paso 2 · `src/app/api/agenda/solicitudes/[id]/route.ts`, `tests/unit/profesionales-solicitudes.test.ts` · prueba: códigos del contrato § 2.7 · commit `feat(075): rutas de una solicitud de cambio`
-    - [ ] **T53c** · paso 3 · `src/components/agenda/horario-profesional.tsx` · prueba: sección `doctor` y, por API, `S2 la doctora retira su solicitud` · commit `feat(075): retirar una solicitud desde el editor`
+    - [x] **T53c** · paso 3 · `src/components/agenda/horario-profesional.tsx` · prueba: sección `doctor` y, por API, `S2 la doctora retira su solicitud` · commit `feat(075): retirar una solicitud desde el editor`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 S4 aprobar con citas sin resolver se niega` (T53a, `tests/unit/profesionales-solicitudes.test.ts`).
   - **Qué hacer**
     1. En `solicitudes.ts`: `listarSolicitud`, `aprobarSolicitud`,
@@ -3385,11 +3455,11 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: tras rechazar, las horas vuelven a ofrecerse (lo
     comprueba `S4 rechazar deja el horario como estaba`, T82).
 
-- [ ] **T62** [C6] · Baja de un doctor: su solicitud y su cuenta. *Necesita: T53, T50*
+- [x] **T62** [C6] · Baja de un doctor: su solicitud y su cuenta. *Necesita: T53, T50*
   - **Entrega**, en 3 commits (los «pasos» son los de **Qué hacer**):
     - [x] **T62a** · pasos 1 y 2 · `src/server/agenda/profesionales/solicitudes.ts`, `src/server/agenda/profesionales/profesionales.ts`, `tests/unit/profesionales-catalogo-api.test.ts` · prueba: desactivar retira su solicitud abierta y resuelve su pendiente · commit `feat(075): al desactivar un profesional se retira su solicitud`
     - [x] **T62b** · paso 3 · `src/server/equipo/baja-miembro.ts` · prueba: sin prueba unitaria (ver la Prueba: `bajas-sedes-equipo.test.ts` sustituye el módulo); la cubre `C6 la cuenta se da de baja en Equipo` de la sección `baja`; `bajas-sedes-equipo.test.ts` sigue verde · commit `feat(075): retirar la cuenta de un profesional lo deja sin cuenta`
-    - [ ] **T62c** · paso 4 · `src/components/agenda/profesionales-client.tsx` · prueba: sección `baja` por API; «Sin cuenta» en la sección `ajustes` · commit `feat(075): la fila del profesional dice Sin cuenta`
+    - [x] **T62c** · paso 4 · `src/components/agenda/profesionales-client.tsx` · prueba: sección `baja` por API; «Sin cuenta» en la sección `ajustes` · commit `feat(075): la fila del profesional dice Sin cuenta`
   - **Qué hacer**
     1. En `solicitudes.ts`: saca de `retirarSolicitud` una función
        `cerrarSolicitudAbierta(tx, { organizationId, profesionalId, userId })`
@@ -3454,10 +3524,10 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: avisar dos veces el mismo pendiente no envía dos
     mensajes (la segunda responde 404: ya está resuelto).
 
-- [ ] **T55** [S5, S7] · Pendientes en pantalla y contador en el menú. *Necesita: T54, T45*
+- [x] **T55** [S5, S7] · Pendientes en pantalla y contador en el menú. *Necesita: T54, T45*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T55a** · paso 1 · `src/components/agenda/pendientes-panel.tsx` · prueba: sección `pendientes`: `S7 un aviso pendiente tiene sus tres botones`, `S5 Entendido resuelve un cambio aplicado` · commit `feat(075): panel de pendientes`
-    - [ ] **T55b** · pasos 2 y 3 · `src/lib/nav.ts`, `src/components/app-nav.tsx`, `tests/unit/nav.test.ts` · prueba: `nav.test.ts`: la entrada lleva contador; sección `pendientes`: `S5 el contador sube sin recargar` · commit `feat(075): contador de pendientes en el menú`
+    - [x] **T55a** · paso 1 · `src/components/agenda/pendientes-panel.tsx` · prueba: sección `pendientes`: `S7 un aviso pendiente tiene sus tres botones`, `S5 Entendido resuelve un cambio aplicado` · commit `feat(075): panel de pendientes`
+    - [x] **T55b** · pasos 2 y 3 · `src/lib/nav.ts`, `src/components/app-nav.tsx`, `tests/unit/nav.test.ts` · prueba: `nav.test.ts`: la entrada lleva contador; sección `pendientes`: `S5 el contador sube sin recargar` · commit `feat(075): contador de pendientes en el menú`
   - **Qué hacer**
     1. `src/components/agenda/pendientes-panel.tsx`: carga
        `GET /api/agenda/pendientes`; se vuelve a cargar con el evento
@@ -3495,10 +3565,10 @@ cargados por los guiones con `prepararBase()` y compañía
     `profesional`.
   - **Hecho cuando**: el número baja solo al resolver, en otra pestaña.
 
-- [ ] **T56** [S4] · Resolver una solicitud (pantalla). *Necesita: T53, T46, T55*
+- [x] **T56** [S4] · Resolver una solicitud (pantalla). *Necesita: T53, T46, T55*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T56a** · pasos 1 y 2 · `src/components/agenda/resolver-solicitud.tsx` · prueba: sección `pendientes`: `S4 Resolver abre la solicitud con sus citas`, `S4 sin nadie libre Pasar a otro doctor está apagado` · commit `feat(075): resolver una solicitud, las citas afectadas`
-    - [ ] **T56b** · pasos 3 y 4 · `src/components/agenda/resolver-solicitud.tsx` · prueba: sección `pendientes`: `S4 Aprobar cambio está apagado hasta resolver todas`, `S4 resolver las dos enciende Aprobar` · commit `feat(075): aprobar o rechazar una solicitud`
+    - [x] **T56a** · pasos 1 y 2 · `src/components/agenda/resolver-solicitud.tsx` · prueba: sección `pendientes`: `S4 Resolver abre la solicitud con sus citas`, `S4 sin nadie libre Pasar a otro doctor está apagado` · commit `feat(075): resolver una solicitud, las citas afectadas`
+    - [x] **T56b** · pasos 3 y 4 · `src/components/agenda/resolver-solicitud.tsx` · prueba: sección `pendientes`: `S4 Aprobar cambio está apagado hasta resolver todas`, `S4 resolver las dos enciende Aprobar` · commit `feat(075): aprobar o rechazar una solicitud`
   - **Qué hacer**: `src/components/agenda/resolver-solicitud.tsx`, mockup F.
     Props `{ solicitudId, onCerrar }`. Carga
     `GET /api/agenda/solicitudes/{id}`.
@@ -3539,12 +3609,12 @@ cargados por los guiones con `prepararBase()` y compañía
     cada corrida.
   - **Prueba**: `node --check` y `pnpm lint`; lo corre Q10.
 
-- [ ] **T84** · Guion de pantallas: sección `pendientes`. *Necesita: T81, T55, T56*
+- [x] **T84** · Guion de pantallas: sección `pendientes`. *Necesita: T81, T55, T56*
   - **Entrega** · archivos: `scripts/e2e-profesionales-pantallas.mjs` · commit `test(075): guion E2E de Pendientes y resolver una solicitud`
   - **Qué hacer**: la sección `pendientes` (11 filas).
   - **Prueba**: `node --check` y `pnpm lint`; lo corre Q10.
 
-- [ ] **T85** · El guion de pantallas completo cabe en una corrida. *Necesita: T84*
+- [x] **T85** · El guion de pantallas completo cabe en una corrida. *Necesita: T84*
   - **Entrega** · archivos: `scripts/e2e-profesionales-pantallas.mjs` · commit `test(075): el guion de pantallas corre entero dos veces`
   - **Qué hacer**: corre el guion entero dos veces seguidas en tu copia con
     la app (como Q10, pasos 4–6). Si la segunda corrida falla por estado que
@@ -3553,14 +3623,14 @@ cargados por los guiones con `prepararBase()` y compañía
     espera más larga.
   - **Prueba**: dos corridas `exit=0 fallos=0`.
 
-- [ ] **Q10** · Solicitudes, pendientes y avisos — hito H7. *Necesita: T53–T56, T62, T82–T85*
+- [x] **Q10** · Solicitudes, pendientes y avisos — hito H7. *Necesita: T53–T56, T62, T82–T85*
   1. `sh scratch/commits-075.sh T53 T54 T55 T56 T62 T82 T83 T84 T85` → nada.
   2. `pnpm typecheck && pnpm lint && pnpm test; echo "exit=$?"` → `exit=0`.
   3. `pnpm test tests/unit/profesionales-solicitudes.test.ts tests/unit/profesionales-pendientes.test.ts tests/unit/profesionales-catalogo-api.test.ts tests/unit/bajas-sedes-equipo.test.ts tests/unit/nav.test.ts`
      → `5 passed` en archivos.
   4. `sh scratch/base-075.sh > /dev/null && sh scratch/app-075.sh scratch/app-q10.log` → `health=200`.
   5. `sh scratch/correr-075.sh e2e-profesionales-gestion q10-gestion` → dos veces `exit=0 fallos=0`.
-  6. `sh scratch/correr-075.sh e2e-profesionales-pantallas q10-pantallas` → dos veces `exit=0 fallos=0`.
+  6. `sh scratch/parar-075.sh` → `0`; `sh scratch/pantallas-075.sh q10-pantallas` → dos veces `exit=0 fallos=0` (el ayudante reinicia la app entre corridas).
   7. `sh scratch/parar-075.sh` → `0`.
 
 ---
@@ -3639,16 +3709,19 @@ cargados por los guiones con `prepararBase()` y compañía
      ```bash
      sh scratch/base-075.sh vocero_075_migracion vacia > /dev/null
      DATABASE_URL=$(sh scratch/url-075.sh vocero_075_migracion) node scripts/e2e-profesionales-migracion.mjs > scratch/q11-migracion-1.log 2>&1; echo "migracion exit=$?"
-     sh scratch/base-075.sh > /dev/null && sh scratch/app-075.sh scratch/app-q11.log
-     for G in e2e-profesionales e2e-profesionales-cerebro e2e-profesionales-gestion e2e-profesionales-cuenta e2e-profesionales-pantallas; do
+     sh scratch/base-075.sh > /dev/null
+     # La app se reinicia antes de cada guion: `next dev` no aguanta todos seguidos.
+     for G in e2e-profesionales e2e-profesionales-cerebro e2e-profesionales-gestion e2e-profesionales-cuenta; do
+       sh scratch/app-075.sh scratch/app-q11-${G#e2e-}.log
        sh scratch/correr-075.sh $G q11-${G#e2e-}
+       sh scratch/parar-075.sh; sleep 2
      done
-     sh scratch/parar-075.sh
+     sh scratch/pantallas-075.sh q11-profesionales-pantallas
      sh scratch/app-075.sh scratch/app-q11-sin.log vocero_075_e2e PROFESIONALES=off
      sh scratch/correr-075.sh e2e-profesionales-sin-bandera q11-sin-bandera
      sh scratch/parar-075.sh
      ```
-     → `migracion exit=0`, `health=200` dos veces, y doce líneas
+     → `migracion exit=0`, `health=200` cinco veces, y doce líneas
      `exit=0 fallos=0`.
   4. `grep -h "  FAIL\|  SKIP" scratch/q11-*.log` → nada.
   5. **Trazabilidad.** Crea `scratch/trazabilidad-075.mjs`:
