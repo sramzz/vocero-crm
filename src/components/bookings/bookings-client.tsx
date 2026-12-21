@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PendientesPanel } from "@/components/agenda/pendientes-panel";
 import { useEvents } from "@/components/use-events";
 import { useVocabulario } from "@/components/vocabulario";
 import { Switch } from "@/components/ui/switch";
@@ -134,6 +135,11 @@ export function BookingsClient({
   const [agrupar, setAgrupar] = useState<"profesional" | "sala">("profesional");
   const [sedeFiltro, setSedeFiltro] = useState<string | null>(null);
   const [profesionalFiltro, setProfesionalFiltro] = useState(FILTRO_TODOS);
+  // 075 (T55) — «Pendientes»: solo con el modo por profesional encendido.
+  const [pendientesAbierto, setPendientesAbierto] = useState(false);
+  const [pendientesCuenta, setPendientesCuenta] = useState<number | null>(null);
+  /** Sube con cada evento `agenda.pendientes`: el panel abierto vuelve a pedir su lista. */
+  const [revisionPendientes, setRevisionPendientes] = useState(0);
   const seq = useRef(0);
 
   useEffect(() => {
@@ -201,6 +207,17 @@ export function BookingsClient({
     if (rangeKey) void load(rangeKey);
   }, [rangeKey, load]);
 
+  // El número del botón «Pendientes»: al montar y con cada evento. Un fallo deja el último número.
+  const pedirCuentaPendientes = useCallback(async () => {
+    if (!modoProfesional) return;
+    const res = await fetch("/api/agenda/pendientes/cuenta").catch(() => null);
+    const json = res?.ok ? ((await res.json().catch(() => null)) as { total?: unknown } | null) : null;
+    if (typeof json?.total === "number") setPendientesCuenta(json.total);
+  }, [modoProfesional]);
+  useEffect(() => {
+    void pedirCuentaPendientes();
+  }, [pedirCuentaPendientes]);
+
   // La agenda cambia también cuando agenda la IA. Antes cada evento pedía la
   // lista Y la disponibilidad de toda la ventana; ahora una ráfaga de eventos
   // se paga con UNA consulta del rango visible, y la disponibilidad solo se
@@ -209,7 +226,17 @@ export function BookingsClient({
   useEffect(() => () => sse.cancel(), [sse]);
   useEvents({
     onBookingUpdated: sse.trigger,
-    onReconnect: sse.trigger,
+    onAgendaPendientes: () => {
+      if (!modoProfesional) return;
+      void pedirCuentaPendientes();
+      setRevisionPendientes((n) => n + 1);
+    },
+    onReconnect: () => {
+      sse.trigger();
+      if (!modoProfesional) return;
+      void pedirCuentaPendientes();
+      setRevisionPendientes((n) => n + 1);
+    },
     onMessageStatus: ({ messageId }) => {
       if (loaded?.bookings.some((cita) => cita.linkDelivery?.messageId === messageId)) sse.trigger();
     },
@@ -362,6 +389,23 @@ export function BookingsClient({
     setBlockDraft({ day: base, time: hhmm(start) });
   }
 
+  /**
+   * 075 (T55) — «Ver» de una fila fija de Pendientes: cierra el panel y pone la
+   * Lista, de hoy al tope de días que cabe, con el filtro «Sin {profesional}» o
+   * «Ya no atienden». El filtro se queda aunque aún no haya citas cargadas que lo
+   * cumplan: `filtroVigente` lo aplica en cuanto llegan.
+   */
+  function verCitasPorRevisar(filtro: string) {
+    if (!today) return;
+    setPendientesAbierto(false);
+    setNotice(null);
+    setSelectedId(null);
+    setProfesionalFiltro(filtro);
+    setAnchor(today);
+    setListTo(addDaysISO(today, MAX_RANGE_DAYS - 1));
+    setView("lista");
+  }
+
   async function act(b: Booking, body: Record<string, unknown>): Promise<ActResult> {
     const res = await fetch(`/api/bookings/${b.id}`, {
       method: "PATCH",
@@ -407,6 +451,8 @@ export function BookingsClient({
         onView={changeView}
         onListRange={changeListRange}
         onBlock={puedeBloquear ? () => openBlock() : undefined}
+        onPendientes={modoProfesional ? () => setPendientesAbierto(true) : undefined}
+        pendientes={pendientesCuenta}
       />
 
       {/* En escritorio ancho el panel de la cita EMPUJA el calendario en vez
@@ -547,6 +593,14 @@ export function BookingsClient({
           />
         )}
       </div>
+
+      {modoProfesional && pendientesAbierto && (
+        <PendientesPanel
+          revision={revisionPendientes}
+          onCerrar={() => setPendientesAbierto(false)}
+          onVer={verCitasPorRevisar}
+        />
+      )}
 
       {blockDraft && (
         <BlockDialog

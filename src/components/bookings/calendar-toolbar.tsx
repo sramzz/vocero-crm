@@ -1,9 +1,10 @@
 "use client";
 
 import { useRef } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Plus } from "lucide-react";
 import { MAX_RANGE_DAYS, type CalendarView } from "@/lib/time/calendar";
 import { Button } from "@/components/ui/button";
+import { numeroDelContador } from "@/lib/pendientes-agenda";
 import { cn } from "@/lib/utils";
 
 /**
@@ -39,6 +40,8 @@ export function CalendarToolbar({
   onView,
   onListRange,
   onBlock,
+  onPendientes,
+  pendientes = null,
 }: {
   view: CalendarView;
   anchor: string;
@@ -52,6 +55,10 @@ export function CalendarToolbar({
   onListRange: (from: string, to: string) => void;
   /** 075 — sin él, el botón no sale (con el modo encendido, quien no puede bloquear nada). */
   onBlock?: () => void;
+  /** 075 — sin él, el botón «Pendientes» no sale (con el modo por profesional apagado, la barra es la de siempre). */
+  onPendientes?: () => void;
+  /** 075 — cuántos pendientes hay (el de `GET /api/agenda/pendientes/cuenta`); `null` mientras no se sabe. */
+  pendientes?: number | null;
 }) {
   const picker = useRef<HTMLInputElement>(null);
 
@@ -151,6 +158,20 @@ export function CalendarToolbar({
             </button>
           ))}
         </div>
+        {onPendientes && (
+          <Button size="sm" variant="outline" onClick={onPendientes} data-pendientes>
+            <ClipboardList className="h-4 w-4" aria-hidden />
+            <span>Pendientes</span>
+            {numeroDelContador(pendientes) && (
+              <span
+                data-contador="pendientes"
+                className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1.5 text-[10.5px] font-bold text-brand-fg"
+              >
+                {numeroDelContador(pendientes)}
+              </span>
+            )}
+          </Button>
+        )}
         {onBlock && (
           <Button size="sm" onClick={onBlock} aria-label="Bloquear horario">
             <Plus className="h-4 w-4" />
