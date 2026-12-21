@@ -14,6 +14,9 @@
  *   detalle — el panel de la cita: quién, dónde y qué; «Cambiar» doctor o consultorio, «Mover a»
  *             del mismo doctor, bloquear un consultorio y el título del evento de Google.
  *   ficha   — el doctor habitual en el panel del contacto del chat.
+ *   pendientes — el panel «Pendientes» de Citas: el contador del botón y del menú, los avisos por WhatsApp,
+ *             «Resolver» una solicitud del doctor, retirarla desde su editor, «Entendido» y las citas de
+ *             doctores que ya no atienden.
  *   doctor  — la cuenta del doctor (rol «profesional»): Mis citas y Mi disponibilidad,
  *             el menú que solo tiene esas dos y las páginas de chats que la devuelven.
  *
@@ -43,6 +46,7 @@ import {
   limpiarEstado,
   navegador,
   ok,
+  outbox,
   pacienteNuevo,
   prepararBase,
   prepararCatalogo,
@@ -56,7 +60,7 @@ import {
 } from "./lib/profesionales-e2e.mjs";
 import { semana, sumarDias, utcDe } from "./lib/profesionales-fechas.mjs";
 
-const SECCIONES = ["ajustes", "horario", "agendar", "citas", "detalle", "ficha", "doctor"];
+const SECCIONES = ["ajustes", "horario", "agendar", "citas", "detalle", "ficha", "pendientes", "doctor"];
 
 const FECHAS = semana(new Date());
 
@@ -1620,6 +1624,529 @@ async function seccionFicha() {
 }
 
 // ---------------------------------------------------------------------------
+// pendientes
+// ---------------------------------------------------------------------------
+
+/** Una cuenta del equipo, una vez por corrida: cada inicio de sesión cuenta en el límite de 10 cada 10 minutos. */
+const cuentasDelEquipo = new Map();
+async function cuentaUnaVez(email, rol, sedeIds) {
+  if (!cuentasDelEquipo.has(email)) cuentasDelEquipo.set(email, await cuentaDeEquipo(email, rol, sedeIds));
+  return cuentasDelEquipo.get(email);
+}
+
+const rutaDeFranjas = (clave) => `/api/agenda/profesionales/${C.prof[clave]}/franjas`;
+const visto = (r) => `status=${r.status} ${JSON.stringify(r.json?.error ?? null)}`;
+const plantillasEnviadas = async () => (await outbox()).filter((m) => m.type === "template");
+const CUERPO_CANCELACION = "Hola {{1}}, tu cita de las {{2}} del {{3}} quedó cancelada. Si quieres agendar otra, escríbenos por aquí.";
+const VARIABLES_DE_AVISO = ["nombre", "hora", "fecha"];
+const horaBogota = (iso) =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: "America/Bogota", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
+
+/** Un paciente nuevo con su chat y una cita con ese chat (el hilo se suelta al terminar de agendar). */
+async function pacienteConCita(n, dia, hora, doctor = C.prof.ruiz) {
+  const paciente = await pacienteNuevo(n);
+  const tomado = await asumir(paciente.conversationId);
+  if (tomado.status >= 400) throw new Error(`no se tomó el hilo del paciente ${n}: ${tomado.status}`);
+  const r = await api("/api/bookings", {
+    method: "POST",
+    body: {
+      kind: "session",
+      contactId: paciente.contactId,
+      conversationId: paciente.conversationId,
+      startUtc: utcDe(dia, hora),
+      servicioId: C.srv.valoracion,
+      profesionalId: doctor,
+    },
+  });
+  await soltarHilo(paciente.conversationId);
+  if (r.status !== 201) throw new Error(`no se agendó el paciente ${n}: ${visto(r)}`);
+  return { ...paciente, citaId: r.json.booking.id, inicio: utcDe(dia, hora) };
+}
+
+/** La doctora suelta su lunes por la mañana: con citas encima responde 202 y queda la solicitud. */
+async function ruizSueltaElLunes(sesionRuiz) {
+  const vigentes = (await api(rutaDeFranjas("ruiz"), {}, sesionRuiz)).json?.franjas ?? [];
+  const sinLaManana = vigentes.filter((f) => !(f.dia === "mon" && f.inicio === "08:00"));
+  return api(rutaDeFranjas("ruiz"), { method: "PUT", body: { franjas: sinLaManana } }, sesionRuiz);
+}
+
+const botonPendientes = (page) => page.locator("button[data-pendientes]");
+/** El número del botón «Pendientes» de Citas (null si no se pinta). */
+const contadorDelBoton = async (page) =>
+  (await page.locator('button[data-pendientes] [data-contador="pendientes"]').first().textContent({ timeout: 1000 }).catch(() => null))?.trim() ?? null;
+/** El número de la entrada «Citas» del menú lateral. */
+const contadorDelMenu = async (page) =>
+  (await page.locator('nav[aria-label="Secciones"] [data-contador="pendientes"]:visible').first().textContent({ timeout: 1000 }).catch(() => null))?.trim() ?? null;
+const totalDePendientes = async (sesion) => (await api("/api/agenda/pendientes/cuenta", {}, sesion)).json?.total;
+
+/** Abre el panel «Pendientes» (el clic se repite hasta que aparece: antes de hidratar no abre nada) y espera a que cargue. */
+async function abrirPendientes(page) {
+  const dialogo = page.getByRole("dialog", { name: "Pendientes", exact: true });
+  await botonPendientes(page).waitFor({ timeout: 90000 });
+  for (let i = 0; i < 8 && !(await dialogo.isVisible()); i++) {
+    await botonPendientes(page).click();
+    await until(() => dialogo.isVisible(), 5000);
+  }
+  await until(async () => (await dialogo.getByText("Cargando…").count()) === 0, 30000);
+  return dialogo;
+}
+
+const cerrarPendientes = async (page) => {
+  const dialogo = page.getByRole("dialog", { name: "Pendientes", exact: true });
+  if (await dialogo.isVisible()) await dialogo.getByRole("button", { name: "Cerrar", exact: true }).click();
+  await until(async () => !(await dialogo.isVisible()), 10000);
+};
+
+async function seccionPendientes() {
+  console.log("== pendientes ==");
+  await limpiarEstado();
+  await encenderModo();
+  const { LUN, SAB } = FECHAS;
+  const { prof } = C;
+  const supervisor = cuentas.supervisor;
+  const ruiz = await cuentaUnaVez(EMAIL_DOCTOR, "profesional", []);
+  const vincular = await api(`/api/agenda/profesionales/${prof.ruiz}`, { method: "PATCH", body: { memberId: ruiz.memberId } });
+  if (vincular.status !== 200) throw new Error(`no se vinculó la cuenta de Ruiz: ${visto(vincular)}`);
+  const original = (await api("/api/calendar/recordatorios")).json?.ajustes ?? {};
+  const pacientes = [];
+  const citas = [];
+  const conCita = async (n, dia, hora, doctor) => {
+    const p = await pacienteConCita(n, dia, hora, doctor);
+    pacientes.push(p);
+    citas.push(p.citaId);
+    return p;
+  };
+  const cancelarConRecepcion = (p) => api(`/api/bookings/${p.citaId}`, { method: "PATCH", body: { action: "cancel", aviso: "recepcion" } });
+
+  const page = await sesionDelPropietario().newPage();
+
+  try {
+    // La plantilla de cancelación, aprobada y elegida: sin ella no se ofrece «Enviar aviso por WhatsApp».
+    const plantilla = await crearPlantilla("pend_cancelada", CUERPO_CANCELACION);
+    if (!(await aprobar(plantilla.name))) throw new Error(`no se aprobó ${plantilla.name}`);
+    const elegida = await api("/api/calendar/recordatorios", {
+      method: "PUT",
+      body: {
+        activos: false,
+        plantillaCancelacionId: plantilla.id,
+        variablesCancelacion: VARIABLES_DE_AVISO,
+        plantillaReprogramacionId: null,
+        variablesReprogramacion: [],
+        plantillaCambioProfesionalId: null,
+        variablesCambioProfesional: [],
+      },
+    });
+    if (elegida.status !== 200) throw new Error(`no se dejó la plantilla de cancelación: ${visto(elegida)}`);
+
+    // Los pacientes: dos avisos de recepción (uno que sale, uno que Meta rechaza), un cambio de doctor sin plantilla,
+    // las dos citas de la mañana de Ruiz (y una de Gómez a las 11:00, que deja a esa hora sin nadie libre).
+    const delAviso = await conCita(0, LUN, "15:00");
+    const delCambio = await conCita(1, LUN, "08:00");
+    const a = await conCita(2, LUN, "10:00");
+    const b = await conCita(3, LUN, "11:00");
+    await conCita(4, LUN, "11:00", prof.gomez);
+    const rechazado = await conCita(6, LUN, "17:00");
+    const delContador = await conCita(7, LUN, "14:00");
+    const cuando = await conCita(5, LUN, "16:00");
+
+    const rAviso = await cancelarConRecepcion(delAviso);
+    const rRechazado = await cancelarConRecepcion(rechazado);
+    const rCambio = await api(`/api/bookings/${delCambio.citaId}`, { method: "PATCH", body: { action: "reassign", profesionalId: prof.gomez, aviso: "crm" } });
+    if (typeof rAviso.json?.pendienteId !== "string" || typeof rRechazado.json?.pendienteId !== "string" || typeof rCambio.json?.pendienteId !== "string") {
+      throw new Error(`no nacieron los pendientes: ${visto(rAviso)} ${visto(rRechazado)} ${visto(rCambio)}`);
+    }
+    const primera = await ruizSueltaElLunes(ruiz.sesion);
+    if (primera.status !== 202 || primera.json?.afectadas !== 2) throw new Error(`no nació la solicitud: ${visto(primera)} ${JSON.stringify(primera.json)}`);
+
+    // -- S5: el contador del botón y del menú ---------------------------------------------
+    await visitar(page, "/bookings");
+    await botonPendientes(page).waitFor({ timeout: 90000 });
+    const total = await totalDePendientes();
+    const delBoton = await until(async () => (await contadorDelBoton(page)) === String(total), 30000);
+    const delMenu = await until(async () => (await contadorDelMenu(page)) === String(total), 30000);
+    await capturar(page, "pendientes-contador");
+    ok(
+      "S5 el menú muestra el contador de pendientes",
+      typeof total === "number" && total >= 4 && delBoton && delMenu,
+      `total=${total} botón=${await contadorDelBoton(page)} menú=${await contadorDelMenu(page)}`
+    );
+
+    // -- S5: sube sin recargar -------------------------------------------------------------
+    const otroAviso = await cancelarConRecepcion(delContador);
+    const subio = await until(async () => (await contadorDelBoton(page)) === String(total + 1), 12000);
+    ok(
+      "S5 el contador sube sin recargar",
+      typeof otroAviso.json?.pendienteId === "string" && subio && (await totalDePendientes()) === total + 1,
+      `antes=${total} ahora botón=${await contadorDelBoton(page)} api=${await totalDePendientes()}`
+    );
+
+    // -- Retirar desde el editor de la doctora ----------------------------------------------
+    const doctora = await ruiz.sesion.newPage();
+    try {
+      await visitar(doctora, "/bookings/disponibilidad");
+      const retirar = doctora.getByRole("button", { name: "Retirar solicitud", exact: true });
+      const visible = await retirar.waitFor({ timeout: 90000 }).then(() => true, () => false);
+      const antesDeRetirar = await totalDePendientes();
+      let respuesta = null;
+      if (visible) {
+        [respuesta] = await Promise.all([
+          doctora.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname.startsWith("/api/agenda/solicitudes/"), { timeout: 60000 }),
+          retirar.click(),
+        ]);
+      }
+      const dice = await doctora.getByText("Solicitud retirada: el horario sigue como estaba.").waitFor({ timeout: 30000 }).then(() => true, () => false);
+      const sinBoton = await until(async () => (await retirar.count()) === 0, 15000);
+      const [{ n: retiradas }] = await sql`SELECT count(*)::int AS n FROM solicitud_cambio WHERE organization_id = ${C.organizationId} AND estado = 'retirada'
+        AND resuelta_at > now() - interval '5 minutes'`;
+      const [{ n: abiertas }] = await sql`SELECT count(*)::int AS n FROM pendiente_agenda WHERE organization_id = ${C.organizationId} AND tipo = 'solicitud_cambio' AND estado = 'abierto'`;
+      await capturar(doctora, "pendientes-retirar-desde-el-editor");
+      ok(
+        "S2 la doctora retira su solicitud desde el editor",
+        visible && respuesta?.status() === 200 && dice && sinBoton && retiradas >= 1 && abiertas === 0 && (await franjasDelDia(prof.ruiz, "mon")).join(",") === "08:00-12:00,14:00-18:00",
+        `botón=${visible} PATCH=${respuesta?.status()} dice=${dice} sinBoton=${sinBoton} retiradas=${retiradas} pendientesAbiertos=${abiertas}`
+      );
+      // El contador del propietario baja sin recargar: la solicitud ya no es un pendiente.
+      const bajo = await until(async () => (await contadorDelBoton(page)) === String(antesDeRetirar - 1), 12000);
+      ok("S5 el contador baja al retirar la solicitud", bajo, `antes=${antesDeRetirar} botón=${await contadorDelBoton(page)} api=${await totalDePendientes()}`);
+    } finally {
+      await doctora.close().catch(() => {});
+    }
+
+    // La doctora vuelve a pedirlo: esta solicitud sí se resuelve desde el panel.
+    const segunda = await ruizSueltaElLunes(ruiz.sesion);
+    if (segunda.status !== 202 || segunda.json?.afectadas !== 2) throw new Error(`no nació la segunda solicitud: ${visto(segunda)} ${JSON.stringify(segunda.json)}`);
+
+    // -- S7: un aviso pendiente y sus botones -----------------------------------------------
+    await visitar(page, "/bookings");
+    let panel = await abrirPendientes(page);
+    const filaAviso = panel.locator(`li[data-pendiente="${rAviso.json.pendienteId}"]`);
+    await filaAviso.waitFor({ timeout: 30000 });
+    const tres = {
+      enviar: await filaAviso.getByRole("button", { name: "Enviar aviso por WhatsApp", exact: true }).count(),
+      chat: await filaAviso.getByRole("link", { name: "Abrir chat", exact: true }).count(),
+      avise: await filaAviso.getByRole("button", { name: "Ya le avisé", exact: true }).count(),
+    };
+    await capturar(page, "pendientes-panel");
+    ok("S7 un aviso pendiente tiene sus tres botones", tres.enviar === 1 && tres.chat === 1 && tres.avise === 1, JSON.stringify(tres));
+
+    // -- S7: el motivo cuando no se ofrece el aviso ---------------------------------------------
+    const lista = ((await api("/api/agenda/pendientes")).json?.pendientes ?? []);
+    const delApi = lista.find((p) => p.id === rCambio.json.pendienteId);
+    const filaCambio = panel.locator(`li[data-pendiente="${rCambio.json.pendienteId}"]`);
+    await filaCambio.waitFor({ timeout: 30000 });
+    const textoCambio = (await filaCambio.innerText()).replace(/\s+/g, " ");
+    ok(
+      "S7 el pendiente que no ofrece el aviso dice por qué",
+      delApi?.avisoDisponible === false && typeof delApi.avisoMotivo === "string" && delApi.avisoMotivo.length > 0 &&
+        textoCambio.includes(delApi.avisoMotivo) && (await filaCambio.getByRole("button", { name: "Enviar aviso por WhatsApp", exact: true }).count()) === 0 &&
+        (await filaCambio.getByRole("button", { name: "Ya le avisé", exact: true }).count()) === 1,
+      `motivo="${delApi?.avisoMotivo}" fila="${textoCambio}"`
+    );
+
+    // -- S7: Meta rechaza el aviso ---------------------------------------------------------------
+    const filaRechazada = panel.locator(`li[data-pendiente="${rRechazado.json.pendienteId}"]`);
+    await filaRechazada.waitFor({ timeout: 30000 });
+    await sql`UPDATE contact SET phone = 'no-es-un-telefono' WHERE id = ${rechazado.contactId}`;
+    let intento = null;
+    try {
+      const enviarRechazado = filaRechazada.getByRole("button", { name: "Enviar aviso por WhatsApp", exact: true });
+      const enviadosAntes = (await plantillasEnviadas()).length;
+      [intento] = await Promise.all([
+        page.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname === `/api/agenda/pendientes/${rRechazado.json.pendienteId}`, { timeout: 60000 }),
+        enviarRechazado.click(),
+      ]);
+      const alerta = await filaRechazada.getByRole("alert").waitFor({ timeout: 30000 }).then(() => true, () => false);
+      const textoAlerta = alerta ? (await filaRechazada.getByRole("alert").innerText()).replace(/\s+/g, " ") : "";
+      // En el instante en que se lee el motivo el botón ya no gira (el intento se gastó y se ofrece otra cosa): nunca «Enviando…».
+      const girando = await filaRechazada.getByRole("button", { name: "Enviando…" }).count();
+      const sigue = await filaRechazada.count();
+      const [{ estado }] = await sql`SELECT estado FROM pendiente_agenda WHERE id = ${rRechazado.json.pendienteId}`;
+      ok(
+        "S7 si Meta rechaza el aviso la fila lo dice y el pendiente sigue abierto",
+        (await intento.json())?.estado === "no_enviado" && alerta && /No se envió el aviso/.test(textoAlerta) && girando === 0 && sigue === 1 &&
+          estado === "abierto" && (await plantillasEnviadas()).length === enviadosAntes,
+        `PATCH=${intento.status()} ${textoAlerta} girando=${girando} fila=${sigue} base=${estado}`
+      );
+    } finally {
+      await sql`UPDATE contact SET phone = ${rechazado.telefono} WHERE id = ${rechazado.contactId}`;
+    }
+
+    const tras = ((await api("/api/agenda/pendientes")).json?.pendientes ?? []).find((p) => p.id === rRechazado.json.pendienteId);
+    const sigueOfreciendo = await until(async () => (await filaRechazada.getByRole("button", { name: "Enviar aviso por WhatsApp", exact: true }).count()) === 0, 15000);
+    ok(
+      "S7 después de un intento que falló el aviso no se ofrece otra vez",
+      tras?.avisoDisponible === false && typeof tras.avisoMotivo === "string" && tras.avisoMotivo.startsWith("Ya hubo un intento") && sigueOfreciendo &&
+        (await filaRechazada.getByRole("button", { name: "Ya le avisé", exact: true }).count()) === 1,
+      `motivo="${tras?.avisoMotivo}" botón fuera=${sigueOfreciendo}`
+    );
+
+    // -- S7: Enviar aviso por WhatsApp lo envía y lo quita ---------------------------------------------
+    const antesDelEnvio = (await plantillasEnviadas()).length;
+    const [envio] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname === `/api/agenda/pendientes/${rAviso.json.pendienteId}`, { timeout: 60000 }),
+      filaAviso.getByRole("button", { name: "Enviar aviso por WhatsApp", exact: true }).click(),
+    ]);
+    const seFue = await until(async () => (await filaAviso.count()) === 0, 30000);
+    const salidos = (await plantillasEnviadas()).slice(antesDelEnvio);
+    ok(
+      "S7 Enviar aviso por WhatsApp lo envía y lo quita",
+      envio.status() === 200 && (await envio.json())?.estado === "enviado" && seFue && salidos.length === 1 && salidos[0].to === delAviso.telefono &&
+        salidos[0].body?.template?.name === plantilla.name,
+      `PATCH=${envio.status()} fila quitada=${seFue} envíos=${salidos.length} a=${salidos[0]?.to}`
+    );
+    await cerrarPendientes(page);
+
+    // -- S4: Resolver abre la solicitud con sus citas ------------------------------------------------
+    panel = await abrirPendientes(page);
+    const filaSolicitud = panel.locator('li[data-tipo="solicitud_cambio"]').first();
+    await filaSolicitud.waitFor({ timeout: 30000 });
+    const dialogo = page.getByRole("dialog", { name: "Resolver solicitud", exact: true });
+    for (let i = 0; i < 8 && !(await dialogo.isVisible()); i++) {
+      await filaSolicitud.getByRole("button", { name: "Resolver", exact: true }).click();
+      await until(() => dialogo.isVisible(), 5000);
+    }
+    const titulo = dialogo.getByRole("heading", { name: /^Dra\. Ruiz pide: / });
+    const conTitulo = await titulo.waitFor({ timeout: 30000 }).then(() => true, () => false);
+    const tarjetas = dialogo.locator("li[data-afectada]");
+    await until(async () => (await tarjetas.count()) === 2, 30000);
+    const idsDeTarjetas = await tarjetas.evaluateAll((els) => els.map((e) => e.getAttribute("data-afectada")));
+    await capturar(page, "pendientes-resolver");
+    ok(
+      "S4 Resolver abre la solicitud con sus citas",
+      conTitulo && idsDeTarjetas.length === 2 && idsDeTarjetas.includes(a.citaId) && idsDeTarjetas.includes(b.citaId),
+      `título=${conTitulo} (${conTitulo ? await titulo.innerText() : ""}) tarjetas=${JSON.stringify(idsDeTarjetas)}`
+    );
+
+    // -- S4: Aprobar cambio está apagado hasta resolver todas ----------------------------------------------
+    const aprobarCambio = dialogo.getByRole("button", { name: /^(Faltan? \d+ citas?|Aprobar cambio)$/ });
+    ok(
+      "S4 Aprobar cambio está apagado hasta resolver todas",
+      (await aprobarCambio.isDisabled()) && (await aprobarCambio.innerText()).trim() === "Faltan 2 citas",
+      `texto="${await aprobarCambio.innerText()}" apagado=${await aprobarCambio.isDisabled()}`
+    );
+
+    // -- S4: sin nadie libre Pasar a otro doctor está apagado ------------------------------------------------
+    const tarjetaA = dialogo.locator(`li[data-afectada="${a.citaId}"]`);
+    const tarjetaB = dialogo.locator(`li[data-afectada="${b.citaId}"]`);
+    const pasarB = tarjetaB.getByRole("radio", { name: /Pasar a otro doctor/ });
+    const nadie = await until(async () => /nadie puede/.test((await tarjetaB.innerText()).replace(/\s+/g, " ")), 30000);
+    ok(
+      "S4 sin nadie libre Pasar a otro doctor está apagado",
+      nadie && (await pasarB.isDisabled()),
+      `apagado=${await pasarB.isDisabled()} tarjeta="${(await tarjetaB.innerText()).replace(/\s+/g, " ").slice(0, 160)}"`
+    );
+
+    // -- S4: el botón Aplicar no se enciende sin elegir y dice lo que pasará ---------------------------------
+    const aplicarA = tarjetaA.getByRole("button", { name: "Aplicar", exact: true });
+    const apagadoAlInicio = await aplicarA.isDisabled();
+    const pasarA = tarjetaA.getByRole("radio", { name: /Pasar a otro doctor/ });
+    await until(async () => pasarA.isEnabled().catch(() => false), 30000);
+    await pasarA.check();
+    await tarjetaA.getByRole("button", { name: DATOS.profesionales.gomez.nombre, exact: true }).click();
+    await tarjetaA.getByRole("radio", { name: "Recepción habla con el cliente" }).check();
+    const dice = (await tarjetaA.locator("[data-que-pasara]").innerText()).replace(/\s+/g, " ");
+    const [pasada] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname === `/api/bookings/${a.citaId}`, { timeout: 60000 }),
+      aplicarA.click(),
+    ]);
+    const cuentaDeA = await sql`SELECT profesional_id FROM booking WHERE id = ${a.citaId}`;
+    ok(
+      "S4 Pasar a otro doctor aplica, lo dice antes y deja la tarjeta Resuelta",
+      apagadoAlInicio && dice.includes(DATOS.profesionales.gomez.nombre) && pasada.status() === 200 && cuentaDeA[0]?.profesional_id === prof.gomez &&
+        (await dialogo.locator(`li[data-resuelta="${a.citaId}"]`).waitFor({ timeout: 30000 }).then(() => true, () => false)),
+      `Aplicar apagado=${apagadoAlInicio} dice="${dice}" PATCH=${pasada.status()} doctor=${cuentaDeA[0]?.profesional_id}`
+    );
+
+    // -- S4: mientras tanto se añade una cita: aprobar dice cuántas faltan y vuelve a pedir la solicitud -------
+    const aplicarB = tarjetaB.getByRole("button", { name: "Aplicar", exact: true });
+    await tarjetaB.getByRole("radio", { name: "Cancelar", exact: true }).check();
+    await tarjetaB.getByRole("radio", { name: "Recepción habla con el cliente" }).check();
+    const [cancelada] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname === `/api/bookings/${b.citaId}`, { timeout: 60000 }),
+      aplicarB.click(),
+    ]);
+    // Con las dos resueltas, «Aprobar cambio» se enciende (la pantalla no sabe de la cita nueva).
+    const aprobarListo = dialogo.getByRole("button", { name: "Aprobar cambio", exact: true });
+    const enciende = await until(async () => aprobarListo.isEnabled().catch(() => false), 30000);
+    ok(
+      "S4 resolver las dos enciende Aprobar",
+      cancelada.status() === 200 && enciende,
+      `cancelar=${cancelada.status()} Aprobar habilitado=${enciende}`
+    );
+    // Mientras la pantalla estaba abierta, otra cita de Ruiz cae en la mañana que suelta (la pantalla no lo sabe).
+    await sql`UPDATE booking SET scheduled_at = ${utcDe(LUN, "09:00")}::timestamptz WHERE id = ${cuando.citaId}`;
+    const [intentoDeAprobar] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname.startsWith("/api/agenda/solicitudes/"), { timeout: 60000 }),
+      aprobarListo.click(),
+    ]);
+    const jsonDelIntento = await intentoDeAprobar.json().catch(() => ({}));
+    const avisoFaltan = await dialogo.getByText(/Mientras tanto se añadió una cita que también hay que resolver\. Falta 1 cita\./).waitFor({ timeout: 30000 }).then(() => true, () => false);
+    const tarjetaNueva = dialogo.locator(`li[data-afectada="${cuando.citaId}"]`);
+    const aparece = await tarjetaNueva.waitFor({ timeout: 30000 }).then(() => true, () => false);
+    const sigueApagado = await dialogo.getByRole("button", { name: "Falta 1 cita", exact: true }).isDisabled().catch(() => false);
+    ok(
+      "S4 si se añadió una cita mientras tanto, aprobar lo dice y vuelve a pedir la solicitud",
+      intentoDeAprobar.status() === 409 && jsonDelIntento?.error?.code === "citas_sin_resolver" && avisoFaltan && aparece && sigueApagado,
+      `PATCH=${intentoDeAprobar.status()} ${JSON.stringify(jsonDelIntento?.error?.code)} mensaje=${avisoFaltan} tarjeta nueva=${aparece} «Falta 1 cita» apagado=${sigueApagado}`
+    );
+
+    // -- S4: se resuelve la que faltaba y se aprueba ----------------------------------------------------------
+    await tarjetaNueva.getByRole("radio", { name: "Cancelar", exact: true }).check();
+    await tarjetaNueva.getByRole("radio", { name: "Recepción habla con el cliente" }).check();
+    await Promise.all([
+      page.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname === `/api/bookings/${cuando.citaId}`, { timeout: 60000 }),
+      tarjetaNueva.getByRole("button", { name: "Aplicar", exact: true }).click(),
+    ]);
+    await until(async () => aprobarListo.isEnabled().catch(() => false), 30000);
+    const [aprobada] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname.startsWith("/api/agenda/solicitudes/"), { timeout: 60000 }),
+      aprobarListo.click(),
+    ]);
+    const cerro = await until(async () => !(await dialogo.isVisible()), 30000);
+    const avisoDeAprobar = await page.getByText("Cambio aprobado.").first().waitFor({ timeout: 15000 }).then(() => true, () => false);
+    ok(
+      "S4 aprobar con todo resuelto aplica el horario y cierra",
+      aprobada.status() === 200 && cerro && avisoDeAprobar && (await franjasDelDia(prof.ruiz, "mon")).join(",") === "14:00-18:00",
+      `PATCH=${aprobada.status()} cerró=${cerro} aviso=${avisoDeAprobar} lunes=${(await franjasDelDia(prof.ruiz, "mon")).join(",")}`
+    );
+    await cerrarPendientes(page);
+
+    // -- S4: otra persona ya la resolvió: se dice y se cierra -----------------------------------------------------
+    // La doctora recupera su mañana y vuelve a pedir soltarla, con una cita encima; mientras el supervisor tiene abierta
+    // la pantalla, otra persona rechaza la solicitud por API.
+    await prepararHorarios();
+    const d = await conCita(9, LUN, "10:00");
+    const tercera = await ruizSueltaElLunes(ruiz.sesion);
+    if (tercera.status !== 202) throw new Error(`no nació la tercera solicitud: ${visto(tercera)}`);
+    panel = await abrirPendientes(page);
+    const filaTercera = panel.locator('li[data-tipo="solicitud_cambio"]').first();
+    await filaTercera.waitFor({ timeout: 30000 });
+    for (let i = 0; i < 8 && !(await dialogo.isVisible()); i++) {
+      await filaTercera.getByRole("button", { name: "Resolver", exact: true }).click();
+      await until(() => dialogo.isVisible(), 5000);
+    }
+    await dialogo.locator(`li[data-afectada="${d.citaId}"]`).waitFor({ timeout: 30000 });
+    const otraPersona = await api(`/api/agenda/solicitudes/${tercera.json.solicitudId}`, { method: "PATCH", body: { accion: "rechazar" } }, supervisor.sesion);
+    await dialogo.getByRole("button", { name: "Rechazar", exact: true }).click();
+    const [yaResuelta] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname.startsWith("/api/agenda/solicitudes/"), { timeout: 60000 }),
+      dialogo.getByRole("button", { name: "Rechazar solicitud", exact: true }).click(),
+    ]);
+    const cerroYa = await until(async () => !(await dialogo.isVisible()), 30000);
+    const diceYa = await page.getByText("Otra persona ya resolvió esta solicitud.").first().waitFor({ timeout: 15000 }).then(() => true, () => false);
+    ok(
+      "S4 si otra persona ya la resolvió se dice y se cierra",
+      otraPersona.status === 200 && yaResuelta.status() === 409 && cerroYa && diceYa,
+      `otra=${otraPersona.status} PATCH=${yaResuelta.status()} cerró=${cerroYa} dice=${diceYa}`
+    );
+    await cerrarPendientes(page);
+
+    // -- S5: Entendido resuelve un cambio aplicado ------------------------------------------------------------------
+    // Sin citas encima, la doctora añade el sábado: se aplica y deja un aviso «cambio aplicado».
+    const conSabado = [...((await api(rutaDeFranjas("ruiz"))).json?.franjas ?? []), { dia: "sat", inicio: "08:00", fin: "12:00", sedeId: C.sedes.poblado, servicioIds: null }];
+    const sabado = await api(rutaDeFranjas("ruiz"), { method: "PUT", body: { franjas: conSabado } }, ruiz.sesion);
+    const [{ id: avisoAplicado }] = await sql`SELECT id FROM pendiente_agenda
+      WHERE organization_id = ${C.organizationId} AND tipo = 'cambio_aplicado' AND estado = 'abierto' LIMIT 1`;
+    panel = await abrirPendientes(page);
+    const filaAplicada = panel.locator(`li[data-pendiente="${avisoAplicado}"]`);
+    const llegaAplicada = await filaAplicada.waitFor({ timeout: 30000 }).then(() => true, () => false);
+    const [entendido] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname === `/api/agenda/pendientes/${avisoAplicado}`, { timeout: 60000 }),
+      filaAplicada.getByRole("button", { name: "Entendido", exact: true }).click(),
+    ]);
+    const quitada = await until(async () => (await filaAplicada.count()) === 0, 30000);
+    ok(
+      "S5 Entendido resuelve un cambio aplicado",
+      [200, 202].includes(sabado.status) && llegaAplicada && entendido.status() === 200 && quitada,
+      `PUT=${sabado.status} fila=${llegaAplicada} PATCH=${entendido.status()} quitada=${quitada}`
+    );
+    await cerrarPendientes(page);
+
+    // -- C6: Pendientes muestra las citas de doctores que ya no atienden ----------------------------------------------------
+    const dePerez = await conCita(8, SAB, "08:00", prof.perez);
+    const baja = await api(`/api/agenda/profesionales/${prof.perez}`, { method: "PATCH", body: { activo: false, confirmarConCitas: true } });
+    if (baja.status !== 200) throw new Error(`no se dio de baja a Pérez: ${visto(baja)}`);
+    await visitar(page, "/bookings");
+    panel = await abrirPendientes(page);
+    const filaBaja = panel.locator('[data-fila="ya-no-atienden"]');
+    const hayFila = await filaBaja.waitFor({ timeout: 30000 }).then(() => true, () => false);
+    const textoBaja = hayFila ? (await filaBaja.innerText()).replace(/\s+/g, " ") : "";
+    await capturar(page, "pendientes-ya-no-atienden");
+    await filaBaja.getByRole("button", { name: "Ver", exact: true }).click();
+    const cerroPanel = await until(async () => !(await panel.isVisible()), 15000);
+    const filtro = page.getByLabel("Doctor", { exact: true });
+    await filtro.waitFor({ timeout: 60000 });
+    const filtrado = await until(async () => (await filtro.inputValue()) === "ya-no-atienden", 15000);
+    const vistaLista = await page.getByRole("group", { name: "Vista" }).getByRole("button", { name: "Lista", exact: true }).getAttribute("aria-pressed");
+    const veLaCita = await page.getByText(`Paciente ${CORRIDA}-8`).first().waitFor({ timeout: 30000 }).then(() => true, () => false);
+    ok(
+      "C6 Pendientes muestra las citas de doctores que ya no atienden",
+      hayFila && /1 cita de Doctores que ya no atienden/i.test(textoBaja) && cerroPanel && filtrado && vistaLista === "true" && veLaCita,
+      `fila="${textoBaja}" cerró=${cerroPanel} filtro=${filtrado} lista=${vistaLista} cita=${veLaCita}`
+    );
+    void dePerez;
+
+    // -- S5: la lista no carga: se dice y se puede reintentar ----------------------------------------------------------------
+    const esLaLista = (u) => /^\/api\/agenda\/pendientes(\?.*)?$/.test(u.pathname + u.search);
+    const cortarLaLista = (ruta) => ruta.abort();
+    await page.route(esLaLista, cortarLaLista);
+    panel = await abrirPendientes(page);
+    const reintentar = panel.getByRole("button", { name: "Reintentar", exact: true });
+    const avisaFallo = await reintentar.waitFor({ timeout: 30000 }).then(() => true, () => false);
+    const diceElFallo = (await panel.getByText("No se pudieron cargar los pendientes.").count()) === 1;
+    const sinVacio = (await panel.getByText("Nada pendiente.").count()) === 0;
+    await page.unroute(esLaLista, cortarLaLista);
+    await reintentar.click();
+    const volvio = await until(async () => (await panel.locator("ul[aria-label='Pendientes abiertos'] li").count()) > 0 || (await panel.locator("[data-fila]").count()) > 0, 30000);
+    ok(
+      "S5 si la lista no carga dice «No se pudieron cargar» con Reintentar, no «Nada pendiente»",
+      avisaFallo && diceElFallo && sinVacio && volvio && (await reintentar.count()) === 0,
+      `reintentar=${avisaFallo} mensaje=${diceElFallo} sinVacio=${sinVacio} volvió=${volvio}`
+    );
+
+    // -- S5: cabe en 390 px --------------------------------------------------------------------------------------------------------
+    await cerrarPendientes(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await visitar(page, "/bookings");
+    panel = await abrirPendientes(page);
+    await panel.locator("[data-fila]").first().waitFor({ timeout: 30000 });
+    const cabe = await ancho(page);
+    const dentro = await panel.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return r.left >= 0 && r.right <= window.innerWidth + 1;
+    });
+    await capturar(page, "pendientes-390");
+    ok("S5 Pendientes cabe en 390 px", cabe && dentro, `ancho ok=${cabe} panel dentro=${dentro}`);
+  } finally {
+    await page.close().catch(() => {});
+    await api(`/api/agenda/profesionales/${prof.ruiz}`, { method: "PATCH", body: { memberId: null } }).catch(() => {});
+    // Lo que la sección dejó: citas marcadas o movidas, el teléfono, los ajustes de recordatorios y los pendientes.
+    for (const p of pacientes) {
+      await sql`UPDATE contact SET phone = ${p.telefono} WHERE id = ${p.contactId}`.catch(() => {});
+      await soltarHilo(p.conversationId).catch(() => {});
+    }
+    if (citas.length > 0) await sql`UPDATE booking SET status = 'cancelada' WHERE id IN ${sql(citas)} AND status <> 'cancelada'`;
+    await api("/api/calendar/recordatorios", { method: "PUT", body: { activos: false } }).catch(() => {});
+    await api("/api/calendar/recordatorios", {
+      method: "PUT",
+      body: {
+        activos: original.activos ?? false,
+        minutos: original.minutos,
+        plantillaRecordatorioId: original.plantillaRecordatorioId ?? null,
+        variablesRecordatorio: original.variablesRecordatorio ?? [],
+        plantillaCancelacionId: original.plantillaCancelacionId ?? null,
+        variablesCancelacion: original.variablesCancelacion ?? [],
+        plantillaReprogramacionId: original.plantillaReprogramacionId ?? null,
+        variablesReprogramacion: original.variablesReprogramacion ?? [],
+        plantillaCambioProfesionalId: original.plantillaCambioProfesionalId ?? null,
+        variablesCambioProfesional: original.variablesCambioProfesional ?? [],
+      },
+    }).catch(() => {});
+    await limpiarEstado();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // doctor
 // ---------------------------------------------------------------------------
 
@@ -1637,7 +2164,7 @@ async function seccionDoctor() {
   console.log("== doctor ==");
   await limpiarEstado();
   await encenderModo();
-  const doctor = await cuentaDeEquipo(EMAIL_DOCTOR, "profesional", []);
+  const doctor = await cuentaUnaVez(EMAIL_DOCTOR, "profesional", []);
   const vincular = await api(`/api/agenda/profesionales/${C.prof.ruiz}`, { method: "PATCH", body: { memberId: doctor.memberId } });
   if (vincular.status !== 200) throw new Error(`no se vinculó la cuenta de Ruiz: ${vincular.status}`);
   const propio = await pacienteNuevo(8);
@@ -1676,6 +2203,12 @@ async function seccionDoctor() {
   const cerradas = [];
   page.on("response", (r) => {
     if (r.status() === 403 && r.url().startsWith(`${BASE}/api/`)) cerradas.push(`${r.request().method()} ${new URL(r.url()).pathname}`);
+  });
+  /** Lo que el doctor pidió de los pendientes de la agenda: nada (no ve el panel ni el contador). */
+  const pidioPendientes = [];
+  page.on("request", (r) => {
+    const ruta = new URL(r.url()).pathname;
+    if (ruta.startsWith("/api/agenda/pendientes")) pidioPendientes.push(`${r.method()} ${ruta}`);
   });
 
   try {
@@ -1809,6 +2342,9 @@ async function seccionDoctor() {
 
     // -- P1: nada de lo que pidió el navegador dio 403 ---------------------------------------
     ok("P1 las dos pantallas no piden nada que el servidor le cierre", cerradas.length === 0, JSON.stringify([...new Set(cerradas)]));
+    ok("P1 el doctor no pide los pendientes ni su contador", pidioPendientes.length === 0, JSON.stringify([...new Set(pidioPendientes)]));
+    const contadorDelDoctor = await page.locator('[data-contador="pendientes"], button[data-pendientes]').count();
+    ok("P1 el doctor no ve el botón ni el contador de Pendientes", contadorDelDoctor === 0, `elementos=${contadorDelDoctor}`);
 
     // -- P2: cabe en 390 px ------------------------------------------------------------------------
     await page.setViewportSize({ width: 390, height: 844 });
@@ -1831,7 +2367,7 @@ async function seccionDoctor() {
 
 // ---------------------------------------------------------------------------
 
-const SECCION = { ajustes: seccionAjustes, horario: seccionHorario, agendar: seccionAgendar, citas: seccionCitas, detalle: seccionDetalle, ficha: seccionFicha, doctor: seccionDoctor };
+const SECCION = { ajustes: seccionAjustes, horario: seccionHorario, agendar: seccionAgendar, citas: seccionCitas, detalle: seccionDetalle, ficha: seccionFicha, pendientes: seccionPendientes, doctor: seccionDoctor };
 
 async function main() {
   await guardias({ profesionales: true });
