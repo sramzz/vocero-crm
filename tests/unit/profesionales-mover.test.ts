@@ -26,6 +26,8 @@ const h = vi.hoisted(() => ({
   huecoDeHoy: null as unknown,
   findSlots: [] as Record<string, unknown>[],
   ofertas: [] as unknown[],
+  /** Cuántas veces se tomó el turno de la agenda (M5). */
+  turnos: 0,
 }));
 
 vi.mock("@/server/agenda/flag", () => ({
@@ -62,6 +64,16 @@ vi.mock("@/server/agenda/profesionales/habitual", async (importOriginal) => {
 // Sin `importOriginal`: `settings.ts` importa `modo.ts` y éste a `settings.ts`
 // (un ciclo que en producción no estorba). Con el original a medio cargar,
 // `modo.ts` se quedaría con el `getSettings` verdadero y no con éste.
+vi.mock("@/server/agenda/profesionales/turno", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/server/agenda/profesionales/turno")>();
+  return {
+    ...original,
+    tomarTurnoDeAgenda: async (...a: Parameters<typeof original.tomarTurnoDeAgenda>) => {
+      h.turnos++;
+      return original.tomarTurnoDeAgenda(...a);
+    },
+  };
+});
 vi.mock("@/server/agenda/settings", () => ({ getSettings: async () => h.ajustes }));
 vi.mock("@/server/agenda/availability", () => ({
   findSlot: async (_org: string, startUtc: string, opts: Record<string, unknown>) => {
@@ -95,6 +107,7 @@ import {
   rescheduleBooking,
   rescheduleForConversation,
 } from "@/server/agenda/service";
+import { turnosEnCola } from "@/server/agenda/profesionales/turno";
 
 const ORG = "org_1";
 
@@ -248,6 +261,7 @@ describe("rescheduleBooking — la cita con profesional", () => {
     h.huecoDeHoy = { startUtc: NUEVA, endUtc: "…", label: "mar 22 dic, 10:00" };
     h.findSlots = [];
     h.ofertas = [];
+    h.turnos = 0;
     falsa.con(schema.booking, [filaDeCita()]);
     falsa.con(schema.profesional, [{ id: "pr_ruiz", activo: true }]);
     falsa.retornosUpdate.push([filaDeCita({ scheduledAt: new Date(NUEVA) })]);
@@ -359,6 +373,27 @@ describe("rescheduleBooking — la cita con profesional", () => {
 
   const choque = (code: string) => Object.assign(new Error("choque en la base"), { code });
   const updatesDeCita = () => falsa.de(schema.booking, "update");
+
+  it("075 M5 mover una cita con profesional toma el turno y lo suelta, entre o no", async () => {
+    await mover();
+    expect(h.turnos).toBe(1);
+    expect(turnosEnCola("org_1")).toBe(false);
+
+    h.errorRecursos = new BookingError("slot_taken", "Ese horario acaba de ocuparse.");
+    await falla(mover());
+    expect(h.turnos).toBe(2);
+    expect(turnosEnCola("org_1")).toBe(false);
+  });
+
+  it("075 M5 mover por el camino de hoy no toma turno", async () => {
+    h.ajustes = { ...ajustes, agendarPorProfesional: false };
+    await mover();
+    falsa.retornosUpdate.push([filaDeCita({ scheduledAt: new Date(NUEVA) })]);
+    h.ajustes = ajustes;
+    h.bandera = false;
+    await mover();
+    expect(h.turnos).toBe(0);
+  });
 
   it("075 M5 un deadlock 40P01 al mover no es un 500: reintenta y entra si aún cabe", async () => {
     h.secuenciaRecursos = [

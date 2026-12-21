@@ -29,6 +29,8 @@ const h = vi.hoisted(() => ({
   eventos: [] as { organizationId: string; evento: unknown }[],
   /** Los valores que cada `where` de la base simulada comparó. */
   consultados: [] as unknown[],
+  /** Cuántas veces se tomó el turno de la agenda (M5). */
+  turnos: 0,
   /** T41b — la ruta: la sesión, la bandera, la cita que ve el actor y lo que puede gestionar. */
   ruta: {
     sesion: { userId: "usr_1", organizationId: "org_1", role: "owner" } as unknown,
@@ -58,6 +60,16 @@ vi.mock("@/server/agenda/profesionales/carga", async (original) => ({
 vi.mock("@/server/agenda/settings", () => ({
   getSettings: async () => ({ timezone: "America/Bogota", bufferMinutes: 10 }) as unknown as CalendarSettings,
 }));
+vi.mock("@/server/agenda/profesionales/turno", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/server/agenda/profesionales/turno")>();
+  return {
+    ...original,
+    tomarTurnoDeAgenda: async (...a: Parameters<typeof original.tomarTurnoDeAgenda>) => {
+      h.turnos++;
+      return original.tomarTurnoDeAgenda(...a);
+    },
+  };
+});
 vi.mock("@/server/events/bus", () => ({
   publish: (organizationId: string, evento: unknown) => {
     h.eventos.push({ organizationId, evento });
@@ -128,6 +140,7 @@ vi.mock("@/server/agenda/service", async (importOriginal) => {
 });
 
 import { opcionesDeReasignacion, quienesPueden, reasignarCita } from "@/server/agenda/profesionales/reserva";
+import { turnosEnCola } from "@/server/agenda/profesionales/turno";
 import { BookingError, sincronizarTituloDeCita } from "@/server/agenda/service";
 
 const ms = (dia: string, hhmm: string): number => {
@@ -391,6 +404,17 @@ describe("reasignarCita", () => {
 
   beforeEach(() => {
     falsa.retornosUpdate = [[{ ...FILA }]];
+    h.turnos = 0;
+  });
+
+  it("075 M5 reasignar comprueba y escribe dentro del turno, y lo suelta entre o no", async () => {
+    await reasignarCita({ organizationId: "org_1", bookingId: "bk_1", profesionalId: "pr_gomez" });
+    expect(h.turnos).toBe(1);
+    expect(turnosEnCola("org_1")).toBe(false);
+
+    await motivo(reasignarCita({ organizationId: "org_1", bookingId: "bk_1", profesionalId: "pr_perez" }));
+    expect(h.turnos).toBe(2);
+    expect(turnosEnCola("org_1")).toBe(false);
   });
 
   it("un destino que no está en las opciones es slot_taken: no escribe ni publica", async () => {

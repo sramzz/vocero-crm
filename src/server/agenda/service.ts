@@ -36,6 +36,7 @@ import { huecosProfesional } from "@/server/agenda/profesionales/disponibilidad"
 import { fijarHabitualAlAsistir } from "@/server/agenda/profesionales/habitual";
 import { modoProfesional } from "@/server/agenda/profesionales/modo";
 import { resolverRecursos, type RecursosDeCita } from "@/server/agenda/profesionales/reserva";
+import { tomarTurnoDeAgenda } from "@/server/agenda/profesionales/turno";
 import { servicioPredeterminado } from "@/server/agenda/profesionales/servicios";
 
 /**
@@ -259,113 +260,122 @@ export async function createSessionBooking(input: {
   let inicioUtc: string;
   let booking: BookingRow;
   let reintentos = 0;
-  for (;;) {
-    if (porProfesional) {
-      try {
-        recursos = await resolverRecursos({
-          organizationId: input.organizationId,
-          startUtc: input.startUtc,
-          servicioId: servicioPedido,
-          profesionalId: profesionalPedido,
-          sedeId,
-          contactId,
-          conversationId: input.conversationId,
-          porAgente: input.requireOffer,
+  // M5: en el modo por profesional, resolver y escribir van dentro del turno
+  // de la organización (`turno.ts`): las reservas simultáneas pasan de una en
+  // una y cada una ve lo que escribió la anterior. Es orden, no seguridad: la
+  // carrera la siguen cerrando la base y los reintentos de abajo.
+  const soltarTurno = porProfesional ? await tomarTurnoDeAgenda(input.organizationId) : null;
+  try {
+    for (;;) {
+      if (porProfesional) {
+        try {
+          recursos = await resolverRecursos({
+            organizationId: input.organizationId,
+            startUtc: input.startUtc,
+            servicioId: servicioPedido,
+            profesionalId: profesionalPedido,
+            sedeId,
+            contactId,
+            conversationId: input.conversationId,
+            porAgente: input.requireOffer,
+            now: input.now,
+            settings,
+          });
+        } catch (err) {
+          if (err instanceof BookingError && err.code === "slot_taken") {
+            throw new BookingError(
+              "slot_taken",
+              err.message,
+              await refreshOffer(input.organizationId, input.conversationId, opcionesRefresco)
+            );
+          }
+          throw err;
+        }
+        inicioUtc = recursos.hueco.startUtc;
+      } else {
+        const slot = await findSlot(input.organizationId, input.startUtc, {
           now: input.now,
           settings,
         });
-      } catch (err) {
-        if (err instanceof BookingError && err.code === "slot_taken") {
+        if (!slot) {
           throw new BookingError(
             "slot_taken",
-            err.message,
+            "Ese horario ya no está disponible",
+            await refreshOffer(input.organizationId, input.conversationId, {
+              now: input.now,
+            })
+          );
+        }
+        inicioUtc = slot.startUtc;
+      }
+
+      try {
+        const id = newId("booking");
+        // Una cita de Google real nace con el evento por crear y con su identidad
+        // idempotente ya asignada: si el proceso muere o la respuesta se pierde, el
+        // reintento sabe qué evento buscar. Las de prueba jamás llegan al proveedor.
+        const sincronizaGoogle = settings.connector === "google" && !isTest;
+        const inserted = await db
+          .insert(schema.booking)
+          .values({
+            id,
+            organizationId: input.organizationId,
+            kind: "session",
+            source: input.source === "ai" ? "ai" : "manual",
+            contactId,
+            conversationId: input.conversationId ?? null,
+            leadId: leadRows[0]?.id ?? null,
+            scheduledAt: new Date(inicioUtc),
+            horarioFijadoAt: new Date(),
+            durationMinutes: recursos?.duracionMinutos ?? settings.slotMinutes,
+            sedeId: recursos?.sedeId ?? sedeId,
+            // 075: solo el modo por profesional escribe estas cuatro columnas.
+            ...(recursos
+              ? {
+                  profesionalId: recursos.profesionalId,
+                  salaId: recursos.salaId,
+                  servicioId: recursos.servicioId,
+                  limpiezaMinutos: recursos.limpiezaMinutos,
+                }
+              : {}),
+            sinRecordatorios: input.sinRecordatorios ?? false,
+            // Copia histórica: si el negocio cambia de conector, esta cita conserva
+            // el que le tocó y sigue hablando con él al moverse o cancelarse.
+            connector: settings.connector,
+            isTest,
+            notes: input.notes ?? null,
+            incluyeGoogleMeet: modalidad.incluyeGoogleMeet,
+            titulo: input.title?.trim() || null,
+            ubicacion: input.location?.trim() || null,
+            calendarSyncPending: sincronizaGoogle,
+            externalEventId: sincronizaGoogle ? eventoIdDeCita(id) : null,
+          })
+          .returning();
+        booking = inserted[0]!;
+        break;
+      } catch (err) {
+        // La escritura que falló no creó nada: reintentarla no duplica la cita.
+        if (porProfesional && esChoqueDeRecursos(err) && reintentos < REINTENTOS_DE_CHOQUE) {
+          reintentos++;
+          continue;
+        }
+        // La llave única cierra la carrera exacta. Dos confirmaciones simultáneas
+        // del mismo instante — la perdedora sale por aquí, sin cita creada.
+        // 075: `23P01` es la restricción de exclusión (profesional o sala ya
+        // ocupados) y `40P01` un deadlock entre las dos: la misma respuesta que
+        // la llave única de hoy, nunca un 500.
+        if (isUniqueViolation(err) || esChoqueDeRecursos(err)) {
+          throw new BookingError(
+            "slot_taken",
+            "Ese horario acaba de ocuparse",
             await refreshOffer(input.organizationId, input.conversationId, opcionesRefresco)
           );
         }
         throw err;
       }
-      inicioUtc = recursos.hueco.startUtc;
-    } else {
-      const slot = await findSlot(input.organizationId, input.startUtc, {
-        now: input.now,
-        settings,
-      });
-      if (!slot) {
-        throw new BookingError(
-          "slot_taken",
-          "Ese horario ya no está disponible",
-          await refreshOffer(input.organizationId, input.conversationId, {
-            now: input.now,
-          })
-        );
-      }
-      inicioUtc = slot.startUtc;
     }
-
-    try {
-      const id = newId("booking");
-      // Una cita de Google real nace con el evento por crear y con su identidad
-      // idempotente ya asignada: si el proceso muere o la respuesta se pierde, el
-      // reintento sabe qué evento buscar. Las de prueba jamás llegan al proveedor.
-      const sincronizaGoogle = settings.connector === "google" && !isTest;
-      const inserted = await db
-        .insert(schema.booking)
-        .values({
-          id,
-          organizationId: input.organizationId,
-          kind: "session",
-          source: input.source === "ai" ? "ai" : "manual",
-          contactId,
-          conversationId: input.conversationId ?? null,
-          leadId: leadRows[0]?.id ?? null,
-          scheduledAt: new Date(inicioUtc),
-          horarioFijadoAt: new Date(),
-          durationMinutes: recursos?.duracionMinutos ?? settings.slotMinutes,
-          sedeId: recursos?.sedeId ?? sedeId,
-          // 075: solo el modo por profesional escribe estas cuatro columnas.
-          ...(recursos
-            ? {
-                profesionalId: recursos.profesionalId,
-                salaId: recursos.salaId,
-                servicioId: recursos.servicioId,
-                limpiezaMinutos: recursos.limpiezaMinutos,
-              }
-            : {}),
-          sinRecordatorios: input.sinRecordatorios ?? false,
-          // Copia histórica: si el negocio cambia de conector, esta cita conserva
-          // el que le tocó y sigue hablando con él al moverse o cancelarse.
-          connector: settings.connector,
-          isTest,
-          notes: input.notes ?? null,
-          incluyeGoogleMeet: modalidad.incluyeGoogleMeet,
-          titulo: input.title?.trim() || null,
-          ubicacion: input.location?.trim() || null,
-          calendarSyncPending: sincronizaGoogle,
-          externalEventId: sincronizaGoogle ? eventoIdDeCita(id) : null,
-        })
-        .returning();
-      booking = inserted[0]!;
-      break;
-    } catch (err) {
-      // La escritura que falló no creó nada: reintentarla no duplica la cita.
-      if (porProfesional && esChoqueDeRecursos(err) && reintentos < REINTENTOS_DE_CHOQUE) {
-        reintentos++;
-        continue;
-      }
-      // La llave única cierra la carrera exacta. Dos confirmaciones simultáneas
-      // del mismo instante — la perdedora sale por aquí, sin cita creada.
-      // 075: `23P01` es la restricción de exclusión (profesional o sala ya
-      // ocupados) y `40P01` un deadlock entre las dos: la misma respuesta que
-      // la llave única de hoy, nunca un 500.
-      if (isUniqueViolation(err) || esChoqueDeRecursos(err)) {
-        throw new BookingError(
-          "slot_taken",
-          "Ese horario acaba de ocuparse",
-          await refreshOffer(input.organizationId, input.conversationId, opcionesRefresco)
-        );
-      }
-      throw err;
-    }
+  } finally {
+    soltarTurno?.();
   }
 
   // La oferta cumplió su propósito.
@@ -480,70 +490,77 @@ export async function rescheduleBooking(input: {
   let etiqueta: string;
   let next: BookingRow;
   let reintentos = 0;
-  for (;;) {
-    if (conMotorNuevo) {
-      recursos = await resolverRecursos({
-        organizationId: input.organizationId,
-        startUtc: input.startUtc,
-        servicioId: booking.servicioId,
-        profesionalId: profesionalAlMover,
-        sedeId: booking.sedeId,
-        contactId: booking.contactId ?? "",
-        conversationId: booking.conversationId,
-        porAgente: false,
-        excludeBookingId: booking.id,
-        duracionMinutos: booking.durationMinutes,
-        now: input.now,
-        settings,
-      });
-      inicioUtc = recursos.hueco.startUtc;
-      etiqueta = recursos.hueco.label;
-    } else {
-      // excludeBookingId: la propia cita no debe bloquearse a sí misma.
-      const slot = await findSlot(input.organizationId, input.startUtc, {
-        excludeBookingId: booking.id,
-        now: input.now,
-        settings,
-      });
-      if (!slot) {
-        throw new BookingError("slot_taken", "Ese horario ya no está disponible");
+  // M5: como al crear, con el motor nuevo se resuelve y se escribe dentro del
+  // turno de la organización.
+  const soltarTurno = conMotorNuevo ? await tomarTurnoDeAgenda(input.organizationId) : null;
+  try {
+    for (;;) {
+      if (conMotorNuevo) {
+        recursos = await resolverRecursos({
+          organizationId: input.organizationId,
+          startUtc: input.startUtc,
+          servicioId: booking.servicioId,
+          profesionalId: profesionalAlMover,
+          sedeId: booking.sedeId,
+          contactId: booking.contactId ?? "",
+          conversationId: booking.conversationId,
+          porAgente: false,
+          excludeBookingId: booking.id,
+          duracionMinutos: booking.durationMinutes,
+          now: input.now,
+          settings,
+        });
+        inicioUtc = recursos.hueco.startUtc;
+        etiqueta = recursos.hueco.label;
+      } else {
+        // excludeBookingId: la propia cita no debe bloquearse a sí misma.
+        const slot = await findSlot(input.organizationId, input.startUtc, {
+          excludeBookingId: booking.id,
+          now: input.now,
+          settings,
+        });
+        if (!slot) {
+          throw new BookingError("slot_taken", "Ese horario ya no está disponible");
+        }
+        inicioUtc = slot.startUtc;
+        etiqueta = labelInTz(slot.startUtc, settings.timezone);
       }
-      inicioUtc = slot.startUtc;
-      etiqueta = labelInTz(slot.startUtc, settings.timezone);
-    }
 
-    try {
-      const updated = await db
-        .update(schema.booking)
-        .set({
-          scheduledAt: new Date(inicioUtc),
-          horarioFijadoAt: new Date(),
-          updatedAt: new Date(),
-          ...(recursos
-            ? {
-                profesionalId: recursos.profesionalId,
-                salaId: recursos.salaId,
-                sedeId: recursos.sedeId,
-                limpiezaMinutos: recursos.limpiezaMinutos,
-              }
-            : {}),
-        })
-        .where(eq(schema.booking.id, booking.id))
-        .returning();
-      next = updated[0]!;
-      break;
-    } catch (err) {
-      // 075: como al crear, un choque de la base no es una hora perdida:
-      // se vuelve a resolver (la propia cita sigue excluida) y se reintenta.
-      if (conMotorNuevo && esChoqueDeRecursos(err) && reintentos < REINTENTOS_DE_CHOQUE) {
-        reintentos++;
-        continue;
+      try {
+        const updated = await db
+          .update(schema.booking)
+          .set({
+            scheduledAt: new Date(inicioUtc),
+            horarioFijadoAt: new Date(),
+            updatedAt: new Date(),
+            ...(recursos
+              ? {
+                  profesionalId: recursos.profesionalId,
+                  salaId: recursos.salaId,
+                  sedeId: recursos.sedeId,
+                  limpiezaMinutos: recursos.limpiezaMinutos,
+                }
+              : {}),
+          })
+          .where(eq(schema.booking.id, booking.id))
+          .returning();
+        next = updated[0]!;
+        break;
+      } catch (err) {
+        // 075: como al crear, un choque de la base no es una hora perdida:
+        // se vuelve a resolver (la propia cita sigue excluida) y se reintenta.
+        if (conMotorNuevo && esChoqueDeRecursos(err) && reintentos < REINTENTOS_DE_CHOQUE) {
+          reintentos++;
+          continue;
+        }
+        if (isUniqueViolation(err) || esChoqueDeRecursos(err)) {
+          throw new BookingError("slot_taken", "Ese horario acaba de ocuparse");
+        }
+        throw err;
       }
-      if (isUniqueViolation(err) || esChoqueDeRecursos(err)) {
-        throw new BookingError("slot_taken", "Ese horario acaba de ocuparse");
-      }
-      throw err;
     }
+  } finally {
+    soltarTurno?.();
   }
 
   // Mover la reunión en el proveedor conserva el enlace: es la MISMA reunión,

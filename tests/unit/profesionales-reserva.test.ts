@@ -30,6 +30,10 @@ const h = vi.hoisted(() => ({
   temas: [] as string[],
   /** Los valores que cada `where` de la base simulada comparó (para saber QUÉ id se consultó). */
   consultados: [] as unknown[],
+  /** Cuántas veces se tomó el turno de la agenda (M5). */
+  turnos: 0,
+  /** Cuántas citas había ya escritas cada vez que se resolvió un hueco (M5). */
+  citasEscritasAlResolver: [] as number[],
 }));
 
 /** Los valores literales de una condición SQL de Drizzle (`eq(col, "x")` → `"x"`). */
@@ -52,6 +56,7 @@ vi.mock("@/server/agenda/profesionales/flag", () => ({
 vi.mock("@/server/agenda/profesionales/disponibilidad", () => ({
   buscarHueco: async (_org: string, whenISO: string, consulta: Record<string, unknown>) => {
     h.llamadasHueco.push({ whenISO, consulta });
+    h.citasEscritasAlResolver.push(falsa.de(schema.booking, "insert").length);
     return h.secuenciaHuecos.length > 0 ? h.secuenciaHuecos.shift() : h.hueco;
   },
   huecosProfesional: async (_org: string, consulta: Record<string, unknown>) => {
@@ -83,6 +88,16 @@ vi.mock("@/server/agenda/connectors", () => ({
   }),
   markConnectorAuthError: async () => {},
 }));
+vi.mock("@/server/agenda/profesionales/turno", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/server/agenda/profesionales/turno")>();
+  return {
+    ...original,
+    tomarTurnoDeAgenda: async (...a: Parameters<typeof original.tomarTurnoDeAgenda>) => {
+      h.turnos++;
+      return original.tomarTurnoDeAgenda(...a);
+    },
+  };
+});
 vi.mock("@/server/agenda/sede", () => ({
   resolverSedeDeCita: async () => "sd_poblado",
   sedesActivas: async () => [],
@@ -114,6 +129,7 @@ vi.mock("@/lib/db", async (importOriginal) => {
 
 import { resolverRecursos } from "@/server/agenda/profesionales/reserva";
 import { BookingError, createSessionBooking } from "@/server/agenda/service";
+import { turnosEnCola } from "@/server/agenda/profesionales/turno";
 
 const SLOT = "2026-12-21T15:00:00.000Z";
 const ajustes = {
@@ -179,6 +195,8 @@ beforeEach(() => {
   h.creaciones = 0;
   h.temas = [];
   h.consultados = [];
+  h.turnos = 0;
+  h.citasEscritasAlResolver = [];
   falsa.con(schema.servicio, [servicioValoracion]);
   falsa.con(schema.sala, [{ limpiezaMinutos: null }]);
 });
@@ -492,6 +510,32 @@ describe("createSessionBooking — el modo por profesional", () => {
     expect(insertsDeCita()[1]?.valores).toMatchObject({ profesionalId: "pr_gomez", salaId: "sl_c2" });
   });
 
+  it("075 M5 dos reservas a la vez no se cruzan: la segunda resuelve cuando la primera ya escribió", async () => {
+    // La segunda cita también pasa por la entrega del enlace (un `update` más).
+    falsa.retornosUpdate.push([{ id: "bk_2", organizationId: "org_1", scheduledAt: new Date(SLOT), meetingLink: null, linkPending: false, isTest: false }]);
+    await Promise.all([agendar(), agendar()]);
+    // Sin turno las dos resolverían antes de que ninguna escribiera ([0, 0]) y
+    // elegirían al mismo doctor y la misma sala: la base tendría que ordenarlas.
+    expect(h.citasEscritasAlResolver).toEqual([0, 1]);
+    expect(h.turnos).toBe(2);
+    expect(turnosEnCola("org_1")).toBe(false);
+  });
+
+  it("075 M5 una reserva que no entra suelta el turno", async () => {
+    h.hueco = null;
+    await falla(agendar());
+    expect(h.turnos).toBe(1);
+    expect(turnosEnCola("org_1")).toBe(false);
+  });
+
+  it("075 M5 los reintentos de un choque van dentro del mismo turno", async () => {
+    falsa.fallos.insert.push(choque("23P01"));
+    await agendar();
+    expect(insertsDeCita()).toHaveLength(2);
+    expect(h.turnos).toBe(1);
+    expect(turnosEnCola("org_1")).toBe(false);
+  });
+
   it("075 M5 un choque 23P01 también reintenta, y envuelto por Drizzle", async () => {
     falsa.fallos.insert.push(new Error("Failed query", { cause: { code: "23P01" } }));
     await agendar();
@@ -685,6 +729,17 @@ describe("createSessionBooking — con el modo apagado es la agenda de hoy", () 
   it("con el modo apagado la respuesta no trae recursos", async () => {
     h.ajustes = { ...ajustes, agendarPorProfesional: false };
     expect((await agendar()).recursos).toBeUndefined();
+  });
+
+  it("075 M5 con el modo apagado no se toma turno: agendar es lo de hoy", async () => {
+    h.ajustes = { ...ajustes, agendarPorProfesional: false };
+    falsa.retornosUpdate.push([{ id: "bk_2", organizationId: "org_1", scheduledAt: new Date(SLOT), meetingLink: null, linkPending: false, isTest: false }], [{ id: "bk_3", organizationId: "org_1", scheduledAt: new Date(SLOT), meetingLink: null, linkPending: false, isTest: false }]);
+    await Promise.all([agendar(), agendar()]);
+    expect(h.turnos).toBe(0);
+    h.bandera = false;
+    h.ajustes = ajustes;
+    await agendar();
+    expect(h.turnos).toBe(0);
   });
 
   it("075 M5 con el modo apagado un 40P01 es slot_taken", async () => {

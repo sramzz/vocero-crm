@@ -12,6 +12,7 @@ import { scoped } from "@/lib/db/tenant";
 import { claveEquipamiento } from "@/lib/agenda-profesionales";
 import { dayIsoInTz } from "@/lib/time/slots";
 import { cargarEntrada } from "@/server/agenda/profesionales/carga";
+import { tomarTurnoDeAgenda } from "@/server/agenda/profesionales/turno";
 import {
   buscarHueco,
   type HuecoProfesional,
@@ -367,33 +368,40 @@ export async function reasignarCita(input: {
     throw new BookingError("invalid", "No hay nada que cambiar en esa cita.");
   }
 
-  const opciones = await opcionesDe(organizationId, fila);
-  const profesionalOk = !cambiaProfesional || opciones.profesionales.some((p) => p.id === input.profesionalId);
-  const salaElegida = cambiaSala ? opciones.salas.find((s) => s.id === input.salaId) : undefined;
-  if (!profesionalOk || (cambiaSala && !salaElegida)) {
-    throw new BookingError("slot_taken", "Ese profesional o ese consultorio ya no está libre a esa hora.");
-  }
-
-  const cambios: Partial<typeof schema.booking.$inferInsert> = {};
-  if (cambiaProfesional) cambios.profesionalId = input.profesionalId;
-  if (salaElegida) {
-    cambios.salaId = salaElegida.id;
-    cambios.limpiezaMinutos = salaElegida.limpiezaMinutos;
-  }
-
   const { booking } = schema;
+  const cambios: Partial<typeof schema.booking.$inferInsert> = {};
   let actualizada: CitaLeida | undefined;
+  // M5: comprobar que el destino sigue libre y escribirlo van dentro del turno
+  // de la organización, como al crear y al mover (`turno.ts`).
+  const soltarTurno = await tomarTurnoDeAgenda(organizationId);
   try {
-    [actualizada] = await getDb()
-      .update(booking)
-      .set(cambios)
-      .where(scoped(booking.organizationId, organizationId, eq(booking.id, bookingId)))
-      .returning();
-  } catch (err) {
-    if (esChoque(err)) {
-      throw new BookingError("slot_taken", "Ese profesional o ese consultorio acaba de ocuparse.");
+    const opciones = await opcionesDe(organizationId, fila);
+    const profesionalOk = !cambiaProfesional || opciones.profesionales.some((p) => p.id === input.profesionalId);
+    const salaElegida = cambiaSala ? opciones.salas.find((s) => s.id === input.salaId) : undefined;
+    if (!profesionalOk || (cambiaSala && !salaElegida)) {
+      throw new BookingError("slot_taken", "Ese profesional o ese consultorio ya no está libre a esa hora.");
     }
-    throw err;
+
+    if (cambiaProfesional) cambios.profesionalId = input.profesionalId;
+    if (salaElegida) {
+      cambios.salaId = salaElegida.id;
+      cambios.limpiezaMinutos = salaElegida.limpiezaMinutos;
+    }
+
+    try {
+      [actualizada] = await getDb()
+        .update(booking)
+        .set(cambios)
+        .where(scoped(booking.organizationId, organizationId, eq(booking.id, bookingId)))
+        .returning();
+    } catch (err) {
+      if (esChoque(err)) {
+        throw new BookingError("slot_taken", "Ese profesional o ese consultorio acaba de ocuparse.");
+      }
+      throw err;
+    }
+  } finally {
+    soltarTurno();
   }
   if (!actualizada) throw new BookingError("not_found", "La cita no existe");
 
