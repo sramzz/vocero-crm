@@ -693,14 +693,16 @@ una ausencia de Ruiz `LUN` 16:00–18:00.
 | Etiqueta | Cómo | Esperado |
 |---|---|---|
 | `P2 al entrar cae en Mis citas` | `/` | la URL termina en `/bookings` y se ve «Mis citas» |
-| `P1 el menú solo tiene Mis citas y Mi disponibilidad` | — | esos dos enlaces y «Mi cuenta»; no hay «Bandeja», «Pipeline», «Contactos», «Resultados», «Ajustes», «Equipo» |
+| `P1 el menú solo tiene Mis citas y Mi disponibilidad` | — | esos dos enlaces y el botón «Tu cuenta» (el texto real de la pantalla; este documento decía «Mi cuenta»); no hay «Bandeja», «Pipeline», «Contactos», «Resultados», «Ajustes», «Equipo» |
+| `P1 la barra de comandos y la ayuda de atajos solo hablan de sus pantallas` | `Ctrl+K`, buscar «Bandeja»; `?` | la barra ofrece exactamente Mis citas y Mi disponibilidad y buscar «Bandeja» no ofrece nada; la ayuda de atajos no nombra la Bandeja |
 | `P1 las páginas de chats lo devuelven` | `goto` a `/inbox`, `/contacts`, `/pipeline`, `/results` | cada una termina fuera de esa ruta |
-| `P2 Mis citas muestra paciente, tipo, hora y consultorio` | — | fila con el nombre, «Valoración», la hora y «Consultorio 1» |
-| `P2 marcar Asistió desde la pantalla` | «Asistió» | `PATCH` `200`; la fila cambia de estado |
+| `P2 Mis citas muestra paciente, tipo, hora y consultorio` | una cita de hoy que ya empezó (agendada por API y adelantada por SQL; los botones se habilitan a la hora de inicio) | fila con el nombre, «Valoración», la hora y «Consultorio 1»; ni el paciente de Gómez ni un teléfono en la página |
+| `P2 marcar Asistió desde la pantalla` | «Asistió» | `PATCH` `200`; la fila pasa a «Realizada» y la base dice `realizada` |
 | `P2 no hay botones de mover ni cancelar` | — | no existen «Reprogramar» ni «Cancelar cita» |
 | `P3 Mi disponibilidad es el editor de su horario` | «Mi disponibilidad» | el editor con sus franjas |
 | `S2 un cambio con citas dice Pendiente del supervisor` | quitar una franja con cita, «Enviar al supervisor» | se ve «Pendiente del supervisor» |
 | `P1 sin turno no hay control de presencia` | — | no existe el control de turno del menú |
+| `P1 las dos pantallas no piden nada que el servidor le cierre` | todo el recorrido | ninguna petición a `/api/` del navegador del doctor respondió `403` |
 | `P2 Mis citas cabe en 390 px` | — | `ancho(page)` |
 
 ### 4.7 `scripts/e2e-profesionales-sin-bandera.mjs` — la bandera apagada

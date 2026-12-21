@@ -14,6 +14,8 @@
  *   detalle — el panel de la cita: quién, dónde y qué; «Cambiar» doctor o consultorio, «Mover a»
  *             del mismo doctor, bloquear un consultorio y el título del evento de Google.
  *   ficha   — el doctor habitual en el panel del contacto del chat.
+ *   doctor  — la cuenta del doctor (rol «profesional»): Mis citas y Mi disponibilidad,
+ *             el menú que solo tiene esas dos y las páginas de chats que la devuelven.
  *
  * Cada sección prepara sus datos por API y usa el navegador solo para lo que
  * se ve. Selectores por rol y texto. Cada página se visita una vez en
@@ -54,7 +56,7 @@ import {
 } from "./lib/profesionales-e2e.mjs";
 import { semana, sumarDias, utcDe } from "./lib/profesionales-fechas.mjs";
 
-const SECCIONES = ["ajustes", "horario", "agendar", "citas", "detalle", "ficha"];
+const SECCIONES = ["ajustes", "horario", "agendar", "citas", "detalle", "ficha", "doctor"];
 
 const FECHAS = semana(new Date());
 
@@ -1618,8 +1620,213 @@ async function seccionFicha() {
 }
 
 // ---------------------------------------------------------------------------
+// doctor
+// ---------------------------------------------------------------------------
 
-const SECCION = { ajustes: seccionAjustes, horario: seccionHorario, agendar: seccionAgendar, citas: seccionCitas, detalle: seccionDetalle, ficha: seccionFicha };
+const EMAIL_DOCTOR = "ruiz075@prueba.test";
+
+/** Las etiquetas de los enlaces del menú lateral (sin el logo). */
+const enlacesDelMenu = (page) =>
+  page.locator('nav[aria-label="Secciones"]:visible a').evaluateAll((els) =>
+    els.map((e) => (e.getAttribute("aria-label") || e.textContent || "").trim()).filter(Boolean));
+
+/** El pathname actual de la página. */
+const rutaDe = (page) => new URL(page.url()).pathname;
+
+async function seccionDoctor() {
+  console.log("== doctor ==");
+  await limpiarEstado();
+  await encenderModo();
+  const doctor = await cuentaDeEquipo(EMAIL_DOCTOR, "profesional", []);
+  const vincular = await api(`/api/agenda/profesionales/${C.prof.ruiz}`, { method: "PATCH", body: { memberId: doctor.memberId } });
+  if (vincular.status !== 200) throw new Error(`no se vinculó la cuenta de Ruiz: ${vincular.status}`);
+  const propio = await pacienteNuevo(8);
+  const ajeno = await pacienteNuevo(9);
+  // Para agendar a un paciente, quien agenda lleva su hilo (como en `ficha`).
+  for (const p of [propio, ajeno]) {
+    const tomado = await asumir(p.conversationId);
+    if (tomado.status >= 400) throw new Error(`no se tomó el hilo de ${p.telefono}: ${tomado.status}`);
+  }
+  const agendar = async (paciente, dia, hora, profesionalId) => {
+    const r = await api("/api/bookings", {
+      method: "POST",
+      body: { kind: "session", contactId: paciente.contactId, conversationId: paciente.conversationId, startUtc: utcDe(dia, hora), servicioId: C.srv.valoracion, profesionalId },
+    });
+    if (r.status !== 201) throw new Error(`no se agendó ${dia} ${hora}: status=${r.status} ${JSON.stringify(r.json?.error ?? null)}`);
+    return r.json.booking.id;
+  };
+  // Una cita de hoy que ya empezó (los botones «Asistió» se habilitan a la hora de inicio): se agenda por API y se adelanta por SQL.
+  const citaDeHoy = await agendar(propio, FECHAS.LUN, "09:00", C.prof.ruiz);
+  await sql`UPDATE booking SET scheduled_at = (now() AT TIME ZONE 'UTC') - interval '30 minutes' WHERE id = ${citaDeHoy}`;
+  // Una cita futura de Ruiz dentro de la franja de la tarde (para S2) y una de Gómez (ajena).
+  const citaDeLaTarde = await agendar(propio, FECHAS.LUN, "15:00", C.prof.ruiz);
+  const citaAjena = await agendar(ajeno, FECHAS.LUN, "10:00", C.prof.gomez);
+  const [inicio] = await sql`SELECT to_char(scheduled_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS iso FROM booking WHERE id = ${citaDeHoy}`;
+  const horaLocal = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Bogota", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(inicio.iso));
+  const nombrePropio = `Paciente ${CORRIDA}-8`;
+  const nombreAjeno = `Paciente ${CORRIDA}-9`;
+
+  const page = await doctor.sesion.newPage();
+  /** Lo que el servidor le cerró al doctor mientras miraba las pantallas: ninguna petición debe dar 403. */
+  const cerradas = [];
+  page.on("response", (r) => {
+    if (r.status() === 403 && r.url().startsWith(`${BASE}/api/`)) cerradas.push(`${r.request().method()} ${new URL(r.url()).pathname}`);
+  });
+
+  try {
+    // -- P2: al entrar cae en Mis citas ---------------------------------------
+    await visitar(page, "/");
+    const cae = await until(async () => rutaDe(page) === "/bookings", 60000);
+    const titulo = await page.getByRole("heading", { name: "Mis citas", exact: true }).waitFor({ timeout: 90000 }).then(() => true, () => false);
+    ok("P2 al entrar cae en Mis citas", cae && titulo, `ruta=${rutaDe(page)} titulo=${titulo}`);
+
+    // -- P1: el menú ------------------------------------------------------------
+    await until(async () => (await page.locator('nav[aria-label="Secciones"]:visible a').count()) > 0, 45000);
+    const menu = (await enlacesDelMenu(page)).filter((t) => !/vocero/i.test(t));
+    const prohibidos = [];
+    for (const nombre of ["Bandeja", "Pipeline", "Contactos", "Resultados", "Ajustes", "Equipo"]) {
+      if ((await page.getByRole("link", { name: nombre, exact: true }).count()) > 0) prohibidos.push(nombre);
+    }
+    const cuenta = await page.getByRole("button", { name: "Tu cuenta" }).count();
+    ok(
+      "P1 el menú solo tiene Mis citas y Mi disponibilidad",
+      JSON.stringify(menu.slice().sort()) === JSON.stringify(["Mi disponibilidad", "Mis citas"]) && prohibidos.length === 0 && cuenta === 1,
+      `menu=${JSON.stringify(menu)} enlaces cerrados=${JSON.stringify(prohibidos)} «Tu cuenta»=${cuenta}`
+    );
+    // La barra de comandos y la ayuda de atajos hablan solo de sus dos pantallas.
+    await page.keyboard.press("Control+k");
+    const barra = page.getByRole("dialog", { name: "Barra de comandos" });
+    const abre = await until(() => barra.isVisible(), 15000);
+    const opciones = (await barra.getByRole("option").allTextContents()).map((t) => t.trim());
+    await barra.getByRole("combobox").fill("Bandeja");
+    await sleep(500);
+    const conBandeja = await barra.getByRole("option").count();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Shift+?");
+    const ayuda = page.getByRole("dialog", { name: "Atajos de teclado" });
+    const abreAyuda = await until(() => ayuda.isVisible(), 15000);
+    const ayudaConBandeja = await ayuda.getByText("Bandeja", { exact: true }).count();
+    await page.keyboard.press("Escape");
+    ok(
+      "P1 la barra de comandos y la ayuda de atajos solo hablan de sus pantallas",
+      abre && opciones.length === 2 && opciones.some((t) => t.includes("Mis citas")) && opciones.some((t) => t.includes("Mi disponibilidad")) &&
+        conBandeja === 0 && abreAyuda && ayudaConBandeja === 0,
+      `barra=${abre} opciones=${JSON.stringify(opciones)} «Bandeja»=${conBandeja} ayuda=${abreAyuda} ayuda con Bandeja=${ayudaConBandeja}`
+    );
+
+    // -- P1: las páginas de chats lo devuelven -----------------------------------
+    const devueltas = [];
+    for (const ruta of ["/inbox", "/contacts", "/pipeline", "/results"]) {
+      await visitar(page, ruta);
+      const fuera = await until(async () => rutaDe(page) !== ruta, 45000);
+      devueltas.push(`${ruta}→${rutaDe(page)}${fuera ? "" : " (NO)"}`);
+    }
+    ok("P1 las páginas de chats lo devuelven", devueltas.every((d) => !d.includes("(NO)")), devueltas.join(" "));
+
+    // -- P2: Mis citas muestra paciente, tipo, hora y consultorio ------------------
+    await visitar(page, "/bookings");
+    const fila = page.locator(`li[data-cita="${citaDeHoy}"]`);
+    const llega = await fila.waitFor({ timeout: 90000 }).then(() => true, () => false);
+    const textoFila = llega ? (await fila.innerText()).replace(/\s+/g, " ") : "";
+    const textoPagina = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+    await capturar(page, "doctor-mis-citas");
+    ok(
+      "P2 Mis citas muestra paciente, tipo, hora y consultorio",
+      llega && textoFila.includes(nombrePropio) && textoFila.includes("Valoración") && textoFila.includes(horaLocal) && textoFila.includes("Consultorio 1") &&
+        !textoPagina.includes(nombreAjeno) && !new RegExp(`57300${CORRIDA}`).test(textoPagina),
+      `fila="${textoFila}" hora esperada=${horaLocal} ajeno visible=${textoPagina.includes(nombreAjeno)}`
+    );
+
+    // -- P2: marcar Asistió desde la pantalla ----------------------------------------
+    const asistio = fila.getByRole("button", { name: "Asistió", exact: true });
+    await until(async () => asistio.isEnabled().catch(() => false), 30000);
+    const [marca] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname === `/api/bookings/${citaDeHoy}`, { timeout: 60000 }),
+      asistio.click(),
+    ]);
+    const cambia = await until(async () => (await fila.getAttribute("data-estado")) === "realizada", 30000);
+    const chip = await fila.getByTestId("estado-de-la-cita").innerText().catch(() => "");
+    const [enBase] = await sql`SELECT status FROM booking WHERE id = ${citaDeHoy}`;
+    ok(
+      "P2 marcar Asistió desde la pantalla",
+      marca.status() === 200 && cambia && chip.trim() === "Realizada" && enBase?.status === "realizada",
+      `PATCH=${marca.status()} estado en pantalla=${cambia} chip="${chip}" base=${enBase?.status}`
+    );
+
+    // -- P2: no hay botones de mover ni cancelar ---------------------------------------
+    const sobran = await page.getByRole("button", { name: /reprogramar|mover|cancelar|reasignar|cambiar/i }).count();
+    const enlacesSobran = await page.getByRole("link", { name: /reprogramar|mover|cancelar/i }).count();
+    ok("P2 no hay botones de mover ni cancelar", sobran === 0 && enlacesSobran === 0, `botones=${sobran} enlaces=${enlacesSobran}`);
+
+    // -- P3: Mi disponibilidad ----------------------------------------------------------
+    await page.getByRole("link", { name: "Mi disponibilidad", exact: true }).first().click();
+    const enDisponibilidad = await until(async () => rutaDe(page) === "/bookings/disponibilidad", 60000);
+    const editor = await campo(page, "Lunes, franja 2: inicio").waitFor({ timeout: 90000 }).then(() => true, () => false);
+    const encabezado = await page.getByRole("heading", { name: "Mi disponibilidad", exact: true }).count();
+    const inicio1 = editor ? await campo(page, "Lunes, franja 1: inicio").inputValue() : null;
+    await capturar(page, "doctor-mi-disponibilidad");
+    ok(
+      "P3 Mi disponibilidad es el editor de su horario",
+      enDisponibilidad && editor && encabezado === 1 && inicio1 === "08:00",
+      `ruta=${rutaDe(page)} editor=${editor} encabezado=${encabezado} lunes 1 inicio=${inicio1}`
+    );
+
+    // -- S2: un cambio con citas dice «Pendiente del supervisor» ----------------------
+    await page.getByRole("button", { name: "Quitar franja 2 del lunes", exact: true }).click();
+    await botonGuardar(page).click();
+    const dialogo = page.getByRole("dialog", { name: "1 cita queda fuera del nuevo horario", exact: true });
+    const aviso = await until(() => dialogo.isVisible(), 30000);
+    const botonEnviar = dialogo.getByRole("button", { name: "Enviar al supervisor", exact: true });
+    const conEnviar = aviso && (await botonEnviar.isVisible().catch(() => false));
+    const sinContinuar = (await dialogo.getByRole("button", { name: "Continuar", exact: true }).count()) === 0;
+    let enviado = null;
+    if (conEnviar) {
+      [enviado] = await Promise.all([
+        page.waitForResponse(esElPutDeFranjas(C.prof.ruiz), { timeout: 60000 }),
+        botonEnviar.click(),
+      ]);
+    }
+    const pendiente = await page.getByText(/pendiente del supervisor/i).first().waitFor({ timeout: 30000 }).then(() => true, () => false);
+    const lunesEnBase = await franjasDelDia(C.prof.ruiz, "mon");
+    const [{ n: solicitudes }] = await sql`SELECT count(*)::int AS n FROM solicitud_cambio WHERE organization_id = ${C.organizationId} AND estado = 'pendiente'`;
+    await capturar(page, "doctor-pendiente-del-supervisor");
+    ok(
+      "S2 un cambio con citas dice Pendiente del supervisor",
+      conEnviar && sinContinuar && enviado?.status() === 202 && pendiente && lunesEnBase.join(",") === "08:00-12:00,14:00-18:00" && solicitudes === 1,
+      `aviso=${aviso} enviar=${conEnviar} sinContinuar=${sinContinuar} PUT=${enviado?.status()} texto=${pendiente} servidor=${lunesEnBase.join(",")} solicitudes=${solicitudes}`
+    );
+
+    // -- P1: sin turno no hay control de presencia --------------------------------------
+    await visitar(page, "/bookings");
+    await page.getByRole("heading", { name: "Mis citas", exact: true }).waitFor({ timeout: 90000 });
+    const turno = await page.getByRole("group", { name: "Mi turno" }).count();
+    ok("P1 sin turno no hay control de presencia", turno === 0, `controles de turno=${turno}`);
+
+    // -- P1: nada de lo que pidió el navegador dio 403 ---------------------------------------
+    ok("P1 las dos pantallas no piden nada que el servidor le cierre", cerradas.length === 0, JSON.stringify([...new Set(cerradas)]));
+
+    // -- P2: cabe en 390 px ------------------------------------------------------------------------
+    await page.setViewportSize({ width: 390, height: 844 });
+    await visitar(page, "/bookings");
+    await page.getByRole("heading", { name: "Mis citas", exact: true }).waitFor({ timeout: 90000 });
+    await page.locator(`li[data-cita="${citaDeHoy}"]`).waitFor({ timeout: 60000 });
+    const cabe = await ancho(page);
+    await capturar(page, "doctor-mis-citas-390");
+    ok("P2 Mis citas cabe en 390 px", cabe, `ancho ok=${cabe}`);
+  } finally {
+    await page.close().catch(() => {});
+    await api(`/api/agenda/profesionales/${C.prof.ruiz}`, { method: "PATCH", body: { memberId: null } }).catch(() => {});
+    // `limpiarEstado` solo cancela las citas agendadas: la que se marcó «realizada» se cancela aquí.
+    await sql`UPDATE booking SET status = 'cancelada' WHERE id IN (${citaDeHoy}, ${citaDeLaTarde}, ${citaAjena})`;
+    await soltarHilo(propio.conversationId);
+    await soltarHilo(ajeno.conversationId);
+    await limpiarEstado();
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+const SECCION = { ajustes: seccionAjustes, horario: seccionHorario, agendar: seccionAgendar, citas: seccionCitas, detalle: seccionDetalle, ficha: seccionFicha, doctor: seccionDoctor };
 
 async function main() {
   await guardias({ profesionales: true });
