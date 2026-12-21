@@ -392,7 +392,9 @@ export async function reasignarCita(input: {
       [actualizada] = await getDb()
         .update(booking)
         .set(cambios)
-        .where(scoped(booking.organizationId, organizationId, eq(booking.id, bookingId)))
+        // Sigue agendada: si la cancelaron entre la lectura y esta escritura no
+        // se toca ninguna fila (reasignar no revive una cancelación).
+        .where(scoped(booking.organizationId, organizationId, eq(booking.id, bookingId), eq(booking.status, "agendada")))
         .returning();
     } catch (err) {
       if (esChoque(err)) {
@@ -403,7 +405,7 @@ export async function reasignarCita(input: {
   } finally {
     soltarTurno();
   }
-  if (!actualizada) throw new BookingError("not_found", "La cita no existe");
+  if (!actualizada) throw new BookingError("invalid", "Solo se reasigna una cita agendada.");
 
   publish(organizationId, { type: "booking.updated", data: { bookingId } });
   // El título del evento externo dice quién y dónde: se pone al día sin

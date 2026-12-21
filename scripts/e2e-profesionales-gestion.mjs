@@ -717,6 +717,13 @@ async function seccionAvisos() {
       Boolean(delRepetido) && delRepetido.avisoDisponible === false && Boolean(delControl) && delControl.avisoDisponible === true,
       `repetido=${JSON.stringify(delRepetido?.avisoDisponible)} control=${JSON.stringify(delControl?.avisoDisponible)}`
     );
+    // R09: el motivo dice la verdad —el paciente ya recibió el aviso de OTRO cambio—, no «ya hubo un intento».
+    ok(
+      "R09 el segundo cambio de doctor explica que el paciente ya fue avisado de otro cambio",
+      typeof delRepetido?.avisoMotivo === "string" && delRepetido.avisoMotivo.includes("ya se le avisó de otro cambio") &&
+        !delRepetido.avisoMotivo.includes("Ya hubo un intento"),
+      `avisoMotivo=${JSON.stringify(delRepetido?.avisoMotivo)}`
+    );
 
     // -- Cancelar y mover avisan como siempre ------------------------------------------
     const antesE = (await plantillasEnviadas()).length;

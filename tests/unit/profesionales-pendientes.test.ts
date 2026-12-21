@@ -587,6 +587,37 @@ describe("075 S7 avisoMotivo: por qué no se ofrece el aviso", () => {
     expect(await motivoDe()).toMatchObject({ avisoDisponible: false, avisoMotivo: "Es una cita de prueba: no se avisa por WhatsApp" });
   });
 
+  describe("075 R09 el segundo cambio de profesional a la misma hora", () => {
+    const YA_AVISADO_DE_OTRO =
+      "A este paciente ya se le avisó de otro cambio de profesional para esta misma cita. Este cambio no sale solo: avísale por el chat.";
+
+    it("si el aviso es cambio_profesional y el envío de la clave SALIÓ, dice la verdad: ya se le avisó de otro cambio", async () => {
+      avisoPendiente("cambio_profesional");
+      falsa.con(schema.envioCita, [{ id: "env_0", estado: "enviado", motivo: null, estadoDelMensaje: null }]);
+      expect(await motivoDe()).toMatchObject({ avisoDisponible: false, avisoMotivo: YA_AVISADO_DE_OTRO });
+    });
+
+    it("si el envío previo de un cambio de profesional falló, sigue el texto de siempre", async () => {
+      avisoPendiente("cambio_profesional");
+      falsa.con(schema.envioCita, [{ id: "env_0", estado: "fallido", motivo: "meta_error", estadoDelMensaje: null }]);
+      expect(await motivoDe()).toMatchObject({ avisoMotivo: "Ya hubo un intento de aviso para este cambio, y no se repite" });
+    });
+
+    it("los demás tipos no cambian aunque su envío haya salido", async () => {
+      for (const tipo of ["reprogramacion", "cancelacion"] as const) {
+        avisoPendiente(tipo);
+        falsa.con(schema.envioCita, [{ id: "env_0", estado: "enviado", motivo: null, estadoDelMensaje: null }]);
+        expect(await motivoDe(), tipo).toMatchObject({ avisoMotivo: "Ya hubo un intento de aviso para este cambio, y no se repite" });
+      }
+    });
+
+    it("«Enviar aviso» de ese pendiente (una carrera) también dice la verdad", async () => {
+      const f = avisoPendiente("cambio_profesional");
+      h.resultadoDelAviso = { estado: "ya_reclamado", envioId: "env_1", motivo: "ya_avisado" };
+      expect(await avisarDesdePendiente(actorDe("member"), f.id)).toEqual({ estado: "no_enviado", motivo: YA_AVISADO_DE_OTRO });
+    });
+  });
+
   it("los tres motivos son textos distintos entre sí", async () => {
     const textos = new Set<string | null | undefined>();
     avisoPendiente();

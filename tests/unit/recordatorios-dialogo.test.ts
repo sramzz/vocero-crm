@@ -119,6 +119,18 @@ describe("070 A03 textoSinAviso", () => {
     );
   });
 
+  it("075 R09 el segundo cambio de profesional a la misma hora: dice que ya se le avisó de OTRO cambio y que este no sale solo", () => {
+    expect(textoSinAviso("cambio_profesional", aviso("ya_reclamado", "ya_avisado"))).toBe(
+      "El cambio quedó guardado. A este paciente ya se le avisó de otro cambio de profesional para esta misma cita. Este cambio no sale solo: avísale por el chat."
+    );
+  });
+
+  it("075 R09 un intento anterior que falló sigue diciendo lo de siempre", () => {
+    expect(textoSinAviso("cambio_profesional", aviso("ya_reclamado", "aviso_ya_intentado"))).toBe(
+      "El cambio quedó guardado. No le enviamos otro aviso: ya se había intentado uno para este horario. Si hace falta, escríbele desde la conversación."
+    );
+  });
+
   it("al repetir una cancelación ya avisada no hay otra hora que confirmar", () => {
     expect(textoSinAviso("cancelacion", aviso("ya_reclamado", "ya_avisado"))).toBe(
       "La cita quedó cancelada. No le enviamos otro aviso: ya se le había avisado de este horario. Si hace falta, escríbele desde la conversación."

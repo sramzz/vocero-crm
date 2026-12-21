@@ -29,6 +29,8 @@ const h = vi.hoisted(() => ({
   eventos: [] as { organizationId: string; evento: unknown }[],
   /** Los valores que cada `where` de la base simulada comparó. */
   consultados: [] as unknown[],
+  /** Los valores del `where` de cada UPDATE (R09). */
+  escritos: [] as unknown[][],
   /** Cuántas veces se tomó el turno de la agenda (M5). */
   turnos: 0,
   /** T41b — la ruta: la sesión, la bandera, la cita que ve el actor y lo que puede gestionar. */
@@ -84,6 +86,20 @@ vi.mock("@/lib/db", async (importOriginal) => {
       const base = dbFalsa() as { select: () => Record<string, (...a: unknown[]) => unknown> } & Record<string, unknown>;
       return {
         ...base,
+        update: (...a: unknown[]) => {
+          const escritura = (base.update as (...x: unknown[]) => Record<string, (...y: unknown[]) => unknown>)(...a);
+          const poner = escritura.set!;
+          escritura.set = (...v: unknown[]) => {
+            const siguiente = poner(...v) as Record<string, (...y: unknown[]) => unknown>;
+            const donde = siguiente.where!;
+            siguiente.where = (condicion: unknown) => {
+              h.escritos.push(parametros(condicion));
+              return donde(condicion);
+            };
+            return siguiente;
+          };
+          return escritura;
+        },
         select: () => {
           const consulta = base.select();
           const donde = consulta.where!;
@@ -347,6 +363,7 @@ beforeEach(() => {
   h.llamadasCarga = [];
   h.eventos = [];
   h.consultados = [];
+  h.escritos = [];
   h.ruta.sesion = { userId: "usr_1", organizationId: "org_1", role: "owner" };
   h.ruta.bandera = true;
   h.ruta.cita = { id: "bk_1", sede: { id: "sd_poblado", nombre: "Poblado" } };
@@ -532,13 +549,21 @@ describe("reasignarCita", () => {
     expect(h.eventos).toEqual([]);
   });
 
-  it("la cita desaparece entre leerla y escribirla: not_found", async () => {
+  it("075 R09 la cita se cancela entre leerla y escribirla: invalid (no se reasigna una cancelada) y no se publica", async () => {
+    // El UPDATE llevaba `status = 'agendada'`: si la cancelaron en medio no toca ninguna fila.
     falsa.retornosUpdate = [[]];
 
     await expect(
       reasignarCita({ organizationId: "org_1", bookingId: "bk_1", profesionalId: "pr_gomez" })
-    ).rejects.toMatchObject({ code: "not_found" });
+    ).rejects.toMatchObject({ code: "invalid", message: "Solo se reasigna una cita agendada." });
     expect(h.eventos).toEqual([]);
+  });
+
+  it("075 R09 el UPDATE lleva la organización, la cita y que siga agendada", async () => {
+    await reasignarCita({ organizationId: "org_1", bookingId: "bk_1", profesionalId: "pr_gomez" });
+
+    expect(h.escritos).toHaveLength(1);
+    expect(h.escritos[0]).toEqual(expect.arrayContaining(["org_1", "bk_1", "agendada"]));
   });
 
   it("una cita que no existe en esa organización: not_found", async () => {

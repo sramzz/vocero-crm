@@ -432,6 +432,7 @@ Todas: `limpiarEstado()`, `encenderModo()`.
 | `S7 un segundo cambio de doctor a la misma hora no reenvía` | A → B → A con `aviso: "crm"` | el segundo `aviso.estado === "ya_reclamado"` y hay pendiente |
 | `S7 el aviso de un mismo cambio queda una sola vez en el registro de envíos` | `select count(*)` de `envio_cita` de esa cita, tipo `cambio_profesional` | `1` |
 | `S7 ese pendiente no ofrece enviar otra vez` | `GET /api/agenda/pendientes` | `avisoDisponible: false` |
+| `R09 el segundo cambio de doctor explica que el paciente ya fue avisado de otro cambio` | el mismo pendiente del A → B → A | `avisoMotivo` dice «ya se le avisó de otro cambio de profesional» y no «Ya hubo un intento» |
 | `S7 el ajuste de avisos automáticos viaja a las pantallas` | `PUT /api/calendar/settings { avisosAutomaticos: true }`; `GET /api/bookings?from=&to=` | `recursos.avisosAutomaticos === true`; después `false` |
 | `C4 el recordatorio usa la dirección de la sede` | plantilla propia `recordatorio_dir_${CORRIDA}` con `{{1}}` = «Ubicación»; recordatorios encendidos (forma de `guardarAjustes` de `e2e-recordatorios.mjs`); cita sin ubicación en Poblado; `POST /api/dev/recordatorios/barrer { ahora }` con `ahora` dentro de la ventana del recordatorio | el envío del `outbox` lleva «Cra 43A # 1-50» |
 | `S6 cancelar con notificar sigue avisando con la plantilla de cancelación` | `cancel` con `notificar: true` (el parámetro de 070) | `aviso.estado === "enviado"`; el `outbox` suma una plantilla `cita_cancelada_${CORRIDA}` al teléfono del paciente |

@@ -15,6 +15,7 @@
 import { and, asc, count, eq, gt, inArray, isNull } from "drizzle-orm";
 import {
   MOTIVO_AVISO_YA_INTENTADO,
+  MOTIVO_YA_AVISADO_DE_OTRO_CAMBIO,
   type DetallePendiente,
   type PendienteDto,
   type TipoAvisoCambio,
@@ -166,7 +167,11 @@ async function impedimentoDeAviso(
   if (!plantilla.disponible) return plantilla.motivo ?? "La plantilla del aviso no está lista";
   // Un envío por (cita, tipo, horario): si ya hubo un intento, no se vuelve a ofrecer.
   const previo = await envioDeLaClave(organizationId, { bookingId, tipo: aviso, minutosAntes: 0, horario: cita.scheduledAt });
-  if (previo) return MOTIVO_AVISO_YA_INTENTADO;
+  if (previo) {
+    // El único envío de la clave ya salió, pero era de un cambio de profesional ANTERIOR a la misma hora: no se
+    // afirma que «ya hubo un intento para este cambio».
+    return aviso === "cambio_profesional" && previo.estado === "enviado" ? MOTIVO_YA_AVISADO_DE_OTRO_CAMBIO : MOTIVO_AVISO_YA_INTENTADO;
+  }
   return null;
 }
 
@@ -317,8 +322,10 @@ const MOTIVOS_DE_AVISO: Record<string, string> = {
   error_desconocido: "No se pudo enviar el aviso",
 };
 
-const motivoLegible = (resultado: { estado: string; motivo?: string }) =>
-  MOTIVOS_DE_AVISO[resultado.motivo ?? ""] ?? resultado.motivo ?? resultado.estado;
+const motivoLegible = (resultado: { estado: string; motivo?: string }, aviso: TipoAvisoCambio) =>
+  aviso === "cambio_profesional" && resultado.motivo === "ya_avisado"
+    ? MOTIVO_YA_AVISADO_DE_OTRO_CAMBIO
+    : (MOTIVOS_DE_AVISO[resultado.motivo ?? ""] ?? resultado.motivo ?? resultado.estado);
 
 /**
  * «Enviar aviso por WhatsApp» desde un pendiente `avisar_cliente`: manda la
@@ -366,7 +373,7 @@ export async function avisarDesdePendiente(
   });
   // Quien tenga la cita abierta ve el envío (o su fallo) sin recargar.
   if (resultado.envioId) publish(organizationId, { type: "booking.updated", data: { bookingId: fila.bookingId } });
-  if (resultado.estado !== "enviado") return { estado: "no_enviado", motivo: motivoLegible(resultado) };
+  if (resultado.estado !== "enviado") return { estado: "no_enviado", motivo: motivoLegible(resultado, detalle.aviso) };
 
   // El mensaje ya salió: que otro cerrara el pendiente antes no cambia lo que se le dice a quien lo mandó.
   const [hecho] = await getDb()

@@ -128,6 +128,15 @@ export type PendienteDto = {
 export const MOTIVO_AVISO_YA_INTENTADO = "Ya hubo un intento de aviso para este cambio, y no se repite";
 
 /**
+ * Un cambio de profesional a la hora en que la cita YA había cambiado de
+ * profesional y a ese paciente SÍ se le avisó: el envío es uno por (cita, tipo,
+ * horario) y no se repite, pero el aviso que salió era del cambio anterior. Se
+ * dice tal cual, sin afirmar que este cambio ya se avisó.
+ */
+export const MOTIVO_YA_AVISADO_DE_OTRO_CAMBIO =
+  "A este paciente ya se le avisó de otro cambio de profesional para esta misma cita. Este cambio no sale solo: avísale por el chat.";
+
+/**
  * T62c — El texto de apoyo de la fila de un profesional que ya no atiende y
  * conserva una cuenta: esa cuenta ya no ve citas, pero entrar sí puede hasta
  * que el propietario la desactive en Equipo. `null` si no hay nada que avisar.

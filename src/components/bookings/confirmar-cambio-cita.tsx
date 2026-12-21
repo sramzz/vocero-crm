@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import type { TipoAvisoCambio } from "@/lib/agenda-profesionales";
+import { MOTIVO_YA_AVISADO_DE_OTRO_CAMBIO, type TipoAvisoCambio } from "@/lib/agenda-profesionales";
 import { hora12, longDayLabel, wallClock } from "@/lib/time/calendar";
 import type { DisponibilidadAviso } from "@/server/recordatorios/avisos";
 import type { ModoDeAviso, ResultadoEnvio } from "@/server/recordatorios/tipos";
@@ -187,6 +187,8 @@ export function textoSinAviso(tipo: TipoAvisoCambio, aviso: ResultadoEnvio): str
   if (aviso.estado === "incierto") return `${hecho}. No sabemos si le llegó el aviso: revisa la conversación.`;
   const motivo = motivoDeEnvio(aviso.motivo);
   if (aviso.estado !== "ya_reclamado") return `${hecho}, pero no pudimos avisarle: ${motivo}`;
+  // 075: el segundo cambio de profesional a la misma hora. El aviso que salió era del cambio anterior.
+  if (tipo === "cambio_profesional" && aviso.motivo === "ya_avisado") return `${hecho}. ${MOTIVO_YA_AVISADO_DE_OTRO_CAMBIO}`;
   // Un doble clic, o la cita volvió a un horario del que ya hubo aviso: no es un fallo de ahora.
   const repetido = `${hecho}. No le enviamos otro aviso: ${motivo}. Si hace falta, escríbele desde la conversación.`;
   // Al volver a un horario ya avisado, entre medias pudo salir un aviso con otra hora.
