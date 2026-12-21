@@ -253,7 +253,7 @@ async function apiUnaVez(path, opts, sesion) {
       headers: { origin: BASE, "content-type": "application/json", ...opts.headers },
       data: opts.body,
       failOnStatusCode: false,
-      timeout: 60000,
+      timeout: opts.timeout ?? 60000,
     });
   } catch (e) {
     // El error de Playwright trae el registro de la petición, cookie incluida (regla 10): solo su primera línea.
@@ -312,8 +312,11 @@ export async function pacienteNuevo(n) {
   if (!Number.isInteger(n) || n < 0 || n > 9) throw new Error(`pacienteNuevo(${n}): n va de 0 a 9`);
   const telefono = `57300${CORRIDA}${n}`;
   const texto = `Hola, una cita por favor (${CORRIDA}.${n})`;
+  // `next dev` suelta las rutas que lleva más de ~25 s sin usar y las compila otra vez al pedirlas: este mensaje
+  // compila el mock y, dentro, el webhook (medido: 41 s + 31 s con la máquina cargada). 60 s no alcanzan.
   await api("/api/dev/wa-mock/inbound", {
     method: "POST",
+    timeout: 180000,
     body: {
       phoneNumberId: PN,
       from: telefono,
