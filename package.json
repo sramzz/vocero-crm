@@ -36,6 +36,7 @@
     "test:e2e:profesionales-gestion": "node --env-file=.env scripts/e2e-profesionales-gestion.mjs",
     "test:e2e:profesionales-pantallas": "node --env-file=.env scripts/e2e-profesionales-pantallas.mjs",
     "test:e2e:profesionales-cuenta": "node --env-file=.env scripts/e2e-profesionales-cuenta.mjs",
+    "test:e2e:profesionales-sin-bandera": "node --env-file=.env scripts/e2e-profesionales-sin-bandera.mjs",
     "test:e2e:embedded-signup": "node --env-file=.env scripts/e2e-embedded-signup.mjs",
     "eval:silencios": "esbuild scripts/eval-silencios.ts --bundle --platform=node --format=esm --outfile=.tmp-eval-silencios.mjs --alias:@=./src --log-level=warning && node --env-file=.env .tmp-eval-silencios.mjs",
     "test:watch": "vitest",

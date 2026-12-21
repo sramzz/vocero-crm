@@ -490,6 +490,15 @@ cuenta `perez075-${CORRIDA}@prueba.test` vinculada (con la corrida: la sección 
 | `C6 la cuenta se da de baja en Equipo` | `PATCH /api/settings/team/{id}/estado { activo: false }` y `DELETE /api/settings/team/{id}` (como `retirarOperador`) | `200` y `200`; `GET /api/agenda/profesionales?todos=1` → Pérez con `cuenta === null` |
 | `C6 activarla la devuelve con su horario` | `PATCH { activo: true }`; horas Ortodoncia `SAB` | hay slots de Pérez |
 
+**`dejar-cita`** (solo cuando corren todas las secciones; al final) — deja una
+cita **por venir** con doctor y consultorio para `e2e-profesionales-sin-bandera`
+(cada sección de `gestion` cancela las suyas, así que si no, ese guion no tiene
+una cita de antes de la bandera que leer).
+
+| Etiqueta | Cómo | Esperado |
+|---|---|---|
+| `A4 queda una cita con doctor y consultorio para el guion de la bandera apagada` | enciende el modo, agenda a `poblado` con Ruiz `LUN 09:00` y lee la fila | `profesional_id` de Ruiz, `sala_id` presente, `servicio_id` Valoración, `agendada` |
+
 ### 4.5 `scripts/e2e-profesionales-cuenta.mjs` — la cuenta del doctor
 
 Secciones: `api`, `sse`, `reparto`, `marcar`, `horario-propio`.
@@ -707,28 +716,104 @@ una ausencia de Ruiz `LUN` 16:00–18:00.
 
 ### 4.7 `scripts/e2e-profesionales-sin-bandera.mjs` — la bandera apagada
 
-La app se arranca con la bandera apagada **sobre la misma base**:
-`PROFESIONALES=off node --env-file=.env.e2e-075 node_modules/next/dist/bin/next dev -p 3260`
-(una variable del proceso gana a la del archivo, como en
-`scripts/e2e-recordatorios-sin-agenda.mjs`). Guardia:
-`features.profesionales === false` y `features.agenda === true`.
-No llama a `limpiarEstado()` ni a los `preparar*` del catálogo (sus rutas
-dan 404 con la bandera apagada); usa las cuentas y la organización que dejó
-`gestion` y lo que crea en la misma corrida.
+Dos modos, los dos con `pnpm test:e2e:profesionales-sin-bandera` (o
+`node --env-file=.env.e2e-075 scripts/e2e-profesionales-sin-bandera.mjs`):
 
-| Etiqueta | Cómo | Esperado |
+- **`MODO=bandera`** (el de siempre): la app se arranca con la bandera apagada
+  **sobre la misma base**:
+  `PROFESIONALES=off node --env-file=.env.e2e-075 node_modules/next/dist/bin/next dev -p 3260`
+  (una variable del proceso gana a la del archivo, como en
+  `scripts/e2e-recordatorios-sin-agenda.mjs`). Guardia:
+  `features.profesionales === false` y `features.agenda === true`.
+- **`MODO=interruptor`**: la app con las dos banderas encendidas y el
+  interruptor «Agendar por doctor» apagado. El guion lo apaga al empezar y lo
+  deja como estaba en un `finally` (fila `R3 el interruptor queda como
+  estaba`). Las filas que no tienen sentido ahí (las de «la ruta no existe» y
+  las del rol Profesional rechazado) se imprimen como `NO APLICA <fila> —
+  <porqué>` y se cuentan al final; nunca como un `SKIP` mudo. Con la bandera
+  encendida las rutas nuevas **sí** existen y las cubren los demás guiones.
+
+No llama a `limpiarEstado()` ni a los `preparar*` del catálogo (sus rutas dan
+404 con la bandera apagada); usa las cuentas, la organización y la cita que
+dejó `gestion` (por eso corre **justo después** de `gestion`: los demás guiones
+cancelan las citas por venir). Lo que cambia lo deshace en un `finally`.
+
+> **Corrección (075).** La fila `A6` de la primera versión de esta tabla decía
+> que, con la bandera apagada, el supervisor cancela la cita de su sede sin
+> tomar el chat. **Es falso**: sin la bandera el supervisor recibe `403` con el
+> texto de siempre y la cita sigue agendada (lo fija
+> `profesionales-lectura.test.ts`); el permiso nuevo depende de la **bandera**
+> y no del interruptor. Las filas de abajo dicen lo que hace el código.
+
+Con la bandera apagada, **toda** fila de esta tabla vale. Cuando el modo
+cambia el resultado se dice en la última columna.
+
+| Etiqueta | Cómo | Esperado (`bandera` / `interruptor`) |
 |---|---|---|
-| `R3 sin sesión las rutas nuevas piden sesión` | `GET` de cada ruta de contrato §§ 2.1–2.9 | `401` |
-| `R3 con sesión las rutas nuevas no existen` | las mismas con sesión del propietario | `404` |
+| `R3 la lista de rutas nuevas sale del disco` | recorre `src/app/api` y toma toda ruta bajo `/api/agenda/`, las que usan `profesionalesDisabledResponse` y las extras de `EXTRAS_FUERA_DE_AGENDA` | la lista no está vacía y cubre las clasificadas de la cuenta del doctor |
+| `R3 sin sesión las rutas nuevas piden sesión` | todas las rutas de la lista, todos sus métodos | `401` / no aplica |
+| `R3 con sesión las rutas nuevas no existen` | las mismas con la sesión del propietario | `404` sin cuerpo (el de la guardia, no un `not_found` del manejador) / no aplica |
+| `R3 con sesión las mutaciones nuevas no existen` | `POST`, `PUT`, `PATCH`, `DELETE` de la lista | `404`, nunca `2xx` ni `500`; `R3 las mutaciones nuevas no escribieron nada` lo comprueba en la base |
+| `R3 con sesión las pantallas nuevas responden 404` | las cinco pantallas nuevas (`/settings/profesionales`, `/settings/profesionales/{id}`, `/settings/salas`, `/settings/servicios`, `/bookings/disponibilidad`) | `404` / no aplica |
 | `R3 la sede se sigue editando` | `PATCH /api/settings/sedes/{id}` | `200` |
-| `R3 las horas son las de hoy` `[ya pasa]` | `/api/calendar/availability` | sin `profesional`; `opciones` sin `modoProfesional` |
-| `R3 el cerebro recibe lo de hoy` `[ya pasa]` | contexto y horas del cerebro | sin `agendas`, `servicios`, `agendaHabitual`; slots sin `agenda` ni `lugar` |
-| `R3 se agenda como siempre` `[ya pasa]` | `POST /api/bookings` sin `servicioId` | `201` |
-| `A6 el supervisor cancela una cita de su sede sin tomar el chat` | `cancel` como supervisor de la cita que acaba de crear `R3 se agenda como siempre` (sede Poblado) | `200` |
-| `R3 reassign sin la bandera responde 422` | `reassign` | `422 invalid_body` |
-| `R3 Equipo no ofrece el rol Profesional` | `POST /api/settings/team` con `role: "profesional"` | `422` |
-| `R3 una cuenta Profesional que ya existía entra sin romperse` | sesión de `ruiz`; `/` | termina en `/settings/account`; el menú sin «Mis citas» |
-| `R3 el menú de Ajustes no tiene las pantallas nuevas` | propietario, `/settings` | sin «Doctores», «Consultorios», «Tipos de cita» |
+| `R3 /api/health dice que la bandera está apagada` | `GET /api/health` | `features.profesionales === false` y `agenda === true` / los dos `true` |
+| `R3 GET /api/bookings con rango trae las llaves de siempre` | llaves exactas | sin `recursos`; con el interruptor apagado tampoco |
+| `R3 cada cita de la lista trae las llaves de siempre y las cinco que § 0 admite` | llaves exactas de una cita | 28 de antes + `profesional`, `sala`, `servicio`, `limpiezaMinutos`, `puedoGestionar` |
+| `R3 GET /api/bookings/{id}` y `R3 el detalle trae avisos con las dos llaves de hoy` | llaves exactas | sin `cambio_profesional` |
+| `R3 la cita de siempre trae los valores neutros` | cita agendada sin doctor | `null`, `null`, `null`, `0`; `puedoGestionar` `false` / `true` para el propietario (el permiso es de la bandera) |
+| `R3 GET /api/contacts/{id}` y `R3 el doctor habitual se ignora` | llaves exactas; `PATCH { profesionalHabitualId }` | sin `profesionalHabitual`; `200` y nada guardado |
+| `R3 las horas son las de hoy` `[ya pasa]` | `/api/calendar/availability` | `opciones` de tres llaves y cada hora sin `profesional`, `sede` ni `motivo` / `opciones` gana `modoProfesional: false`, `servicios: []`, `profesionales: []` |
+| `R3 los parámetros nuevos de las horas se ignoran` | la misma consulta con `servicioId`, `profesionalId`… | la misma respuesta |
+| `R3 GET /api/calendar/settings` y `R3 settings trae las de siempre` | llaves exactas | `settings` con las 9 de siempre + `agendarPorProfesional`, `reglaProfesional`, `avisosAutomaticos`; la llave `profesionales` solo con la bandera |
+| `R3 pedir encender el interruptor sin la bandera` | `PUT { agendarPorProfesional: true }` | `200` y lo guardado no cambia / no aplica |
+| `R3 GET /api/calendar/recordatorios` y `R3 los ajustes de recordatorios son los de siempre` | llaves exactas | las 11 de siempre / + `plantillaCambioProfesionalId` y `variablesCambioProfesional` |
+| `R3 la variable «profesional» de los recordatorios se rechaza sin la bandera` | `PUT { variablesRecordatorio: ["profesional"] }` | `422` y no se guarda / `200` (control) |
+| `R3 el contexto del cerebro es el de hoy` y sus filas `booking`, `query`, `agenda`, `lugar` | `GET /api/bot/context` y `GET /api/bot/availability` | sin `agendas`, `servicios`, `agendaHabitual`, `servicio`, `agendaPreferida`, `motivoVacio`; hora sin `agenda` ni `lugar` |
+| `R3 se agenda como siempre` / `R3 el cerebro agenda como siempre` `[ya pasa]` | `POST /api/bookings` y `POST /api/bot/bookings` sin `servicioId` | `201` con las llaves de siempre; la cita sin doctor, consultorio ni tipo de cita |
+| `R3 el 409 del cerebro trae solo startUtc y label en cada hora` | hora ocupada | `409` con `slots` de dos llaves |
+| `R3 reassign sin la bandera responde 422` | `reassign` | `422 invalid_body` / no aplica (el esquema existe con la bandera) |
+| `R3 mover con profesionalId y aviso…`, `R3 cancelar con aviso…`, `R3 un bloqueo con salaId…` | `PATCH` y `POST` con los campos nuevos | `200`, sin doctor, sin pendiente; el campo se ignora |
+| `R3 Citas no ofrece vista por recurso, filtros ni Pendientes` (+ control `R3 Citas se pinta entera`) | `/bookings?vista=lista` | ningún botón nuevo; la lista, «Bloquear horario» y la cita de la prueba sí están |
+| `R3 el cajón de la cita no muestra «Cambiar» ni filas de doctor…` | abrir la cita de la prueba | cero «Cambiar», cero filas de doctor, consultorio o tipo de cita |
+| `R3 «Mover a» pide las horas de siempre` | «Reprogramar» | sin `excludeBookingId` ni `profesionalId`, sin enlace de «cualquiera» |
+| `R3 el diálogo de bloqueo es el de siempre` | «Bloquear horario» | día, hora, duración y motivo; sin «Aplica a» |
+| `R3 la ficha del contacto no tiene fila de doctor habitual` | `/inbox` con un contacto | sin la fila |
+| `R3 el menú del propietario…`, `R3 el menú de Ajustes…`, `R3 Ajustes → Agenda no trae el interruptor` | menú y Ajustes | sin Mis citas, Mi disponibilidad, contador, Doctores, Consultorios ni Tipos de cita; el interruptor «Agendar por …» no aparece con la bandera apagada / sí aparece, con el catálogo |
+| `R3 el supervisor no ve el botón Pendientes…` y `R3 el operador no ve…` | Citas como cada rol | sin botón, sin contador y sin petición a `/api/agenda/pendientes/cuenta` |
+| `R3 ninguna de esas pantallas pide una ruta de /api/agenda/` | todas las peticiones del navegador | cero con la bandera apagada y cero también con el interruptor apagado (la regla es del modo, no solo de la bandera) |
+| `R3 una cita con doctor y consultorio se sigue leyendo` | la cita que dejó `gestion` (doctor, consultorio y tipo de cita) | `200`, con su doctor, su consultorio y su tipo de cita |
+| `R3 esa cita sale en las listas` / `R3 esa cita trae las mismas llaves que las demás` | listas con y sin rango | sale, con las mismas llaves; `puedoGestionar` `false` / `true` |
+| `R3 esa cita se mueve sin romperse` / `R3 al moverla conserva a su doctor y su consultorio` | `reschedule` | `200`, hora nueva, mismo doctor y consultorio (camino de antes) |
+| `R3 esa cita se cancela sin romperse` | `cancel` | `200` y `cancelada` |
+| `R3 el cajón de una cita con doctor y consultorio no los muestra ni ofrece «Cambiar»` | abrir esa cita | cero «Cambiar» y cero filas de doctor, consultorio o tipo de cita (con el interruptor apagado también) |
+| `A6 el supervisor lee la cita de su sede…` | `GET /api/bookings/{id}` como supervisor | `puedoGestionar` `false` / `true` |
+| `A6 el supervisor que no lleva el chat recibe lo de siempre…` | `cancel` y `reschedule` sin el chat | `403 forbidden` con «Para cambiar esta cita tienes que llevar la conversación del paciente…» y la cita sigue agendada / `200` (A6 vale: el permiso es de la bandera) |
+| `A6 el supervisor que lleva el chat sí la cancela` `[ya pasa]` | `cancel` con el chat tomado | `200` |
+| `A6 el operador que no lleva el chat…` `[ya pasa]` | `cancel` como operador | `403` o `404` y la cita sigue agendada, en los dos modos |
+| `A6 el propietario sí cancela cualquier cita` `[ya pasa]` | `cancel` como propietario | `200` |
+| `R3 Equipo no acepta el rol Profesional` y `R3 cambiar el rol de un miembro a Profesional se rechaza` | `POST` y `PATCH` de Equipo | `422 «Rol no disponible»`, sin cuenta nueva y con el rol igual / no aplica |
+| `R3 el formulario de Equipo no ofrece el rol Profesional` | `/settings/team` | los roles de siempre sin el del doctor / con el rol del doctor |
+| `R3 una cuenta Profesional que ya existía entra sin romperse` | sesión de `ruiz`; `/` | termina en `/settings/account`, sin «Mis citas», sin pedir `/api/agenda/` / no aplica |
+| `R3 el interruptor queda como estaba` | el valor guardado al terminar | el de antes (solo `MODO=interruptor`) |
+
+**Cuántas filas.** Con la base que deja `gestion`: 79 en `MODO=bandera`, 71 en
+`MODO=interruptor` (más las tres `NO APLICA`).
+
+**Qué hay que romper para ver una fila roja** (comprobado a mano, cada uno por
+separado y deshecho; no es automático):
+
+| Se rompe | La fila que se pone roja |
+|---|---|
+| quitar la guardia de `GET /api/agenda/salas` | `R3 con sesión las rutas nuevas no existen` |
+| `GET /api/bookings` devuelve `recursos` con la bandera apagada | `R3 GET /api/bookings con rango trae las llaves de siempre…` |
+| el cajón de la cita ignora el modo (filas y «Cambiar») con el interruptor apagado | `R3 el cajón de una cita con doctor y consultorio no los muestra ni ofrece «Cambiar»` (solo en `MODO=interruptor`) |
+| Equipo acepta el rol `profesional` con la bandera apagada | `R3 Equipo no acepta el rol Profesional…` y `R3 cambiar el rol de un miembro…` |
+| el menú pide `/api/agenda/pendientes/cuenta` con la bandera apagada | `R3 el supervisor no ve el botón Pendientes…`, `R3 el operador no ve…` y `R3 ninguna de esas pantallas pide…` |
+
+Una trampa de esa prueba: quitar **solo** `modoProfesional &&` de
+`puedeCambiar` en el cajón no pone nada en rojo, porque «Cambiar» cuelga de
+las filas de doctor y consultorio y estas no existen con el interruptor
+apagado; hay que romper las dos cosas juntas.
 
 ### 4.8 Lo que ningún guion afirma
 

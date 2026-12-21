@@ -32,7 +32,14 @@ con un valor neutro; son aditivas y quien las ignora no nota nada:
 
 En las demás rutas existentes (disponibilidad, `/api/bot/*`, contactos…) las
 llaves nuevas **no aparecen** hasta que el modo por profesional esté
-encendido.
+encendido. Hay tres excepciones, todas con la **bandera** encendida y el
+interruptor apagado (con la bandera apagada no aparece nada de esto):
+`opciones` de `GET /api/calendar/availability` trae `modoProfesional: false`,
+`servicios: []` y `profesionales: []` (§ 3.1); `ajustes` de
+`GET /api/calendar/recordatorios` trae `plantillaCambioProfesionalId` y
+`variablesCambioProfesional` (§ 3.7); y los permisos de gestión por sede
+(`puedoGestionar`, el supervisor que mueve o cancela las citas de sus sedes
+sin llevar el chat) dependen de la bandera, no del interruptor.
 
 En cada ruta nueva de sesión la bandera es la primera línea del handler,
 dentro de `withAuth`, igual que en `/api/bookings`:
