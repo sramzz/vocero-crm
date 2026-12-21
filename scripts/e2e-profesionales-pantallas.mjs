@@ -1656,8 +1656,13 @@ async function seccionDoctor() {
     return r.json.booking.id;
   };
   // Una cita de hoy que ya empezó (los botones «Asistió» se habilitan a la hora de inicio): se agenda por API y se adelanta por SQL.
+  // Media hora antes de ahora, pero nunca antes de la medianoche de Bogotá: en la primera media hora del día caería en ayer
+  // y Mis citas, que abre en hoy, no la mostraría.
   const citaDeHoy = await agendar(propio, FECHAS.LUN, "09:00", C.prof.ruiz);
-  await sql`UPDATE booking SET scheduled_at = (now() AT TIME ZONE 'UTC') - interval '30 minutes' WHERE id = ${citaDeHoy}`;
+  await sql`UPDATE booking SET scheduled_at = GREATEST(
+      (now() AT TIME ZONE 'UTC') - interval '30 minutes',
+      date_trunc('day', now() AT TIME ZONE 'America/Bogota') AT TIME ZONE 'America/Bogota' AT TIME ZONE 'UTC'
+    ) WHERE id = ${citaDeHoy}`;
   // Una cita futura de Ruiz dentro de la franja de la tarde (para S2) y una de Gómez (ajena).
   const citaDeLaTarde = await agendar(propio, FECHAS.LUN, "15:00", C.prof.ruiz);
   const citaAjena = await agendar(ajeno, FECHAS.LUN, "10:00", C.prof.gomez);
