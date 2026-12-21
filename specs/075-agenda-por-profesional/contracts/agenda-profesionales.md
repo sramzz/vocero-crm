@@ -51,6 +51,15 @@ if (!profesionalesEnabled()) return profesionalesDisabledResponse();
 Sin sesión, 401; con sesión y la bandera apagada, 404. (En `/api/bot/*` la
 bandera `AGENDA` se sigue evaluando antes que la llave, como hoy.)
 
+**Lo que ocupa el modo de hoy.** Con la bandera encendida y el interruptor
+apagado se pueden cargar ausencias de un doctor y consultorios fuera de
+servicio (son bloques con `profesional_id` o `sala_id`). La disponibilidad
+«de siempre» (`GET /api/calendar/availability`, `/api/bot/availability`,
+reservar y mover) **no cuenta esos bloques**: son de un recurso, no del
+negocio, y quitarían huecos a una agenda que no conoce doctores ni salas.
+Las citas con doctor sí ocupan, y un bloqueo sin doctor ni sala sigue
+cerrando la hora a todos.
+
 `PATCH /api/settings/sedes/{id}` es la excepción: existe siempre (la dirección
 de la sede sirve a los recordatorios aunque no haya profesionales).
 

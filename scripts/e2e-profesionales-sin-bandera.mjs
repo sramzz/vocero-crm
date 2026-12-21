@@ -70,7 +70,7 @@ import {
   usarPropietario,
 } from "./lib/profesionales-e2e.mjs";
 import { RUTAS_ROL_PROFESIONAL, MUTACIONES_ROL_PROFESIONAL } from "./lib/profesionales-rutas.mjs";
-import { semana, sumarDias } from "./lib/profesionales-fechas.mjs";
+import { semana, sumarDias, utcDe } from "./lib/profesionales-fechas.mjs";
 
 const TODAS = ["rutas", "llaves", "pantallas", "citas", "equipo"];
 const MODO = process.env.MODO ?? "bandera";
@@ -1038,6 +1038,41 @@ async function seccionCitas() {
   );
   const duenio = await api(`/api/bookings/${otraId}`, { method: "PATCH", body: { action: "cancel" } });
   ok("A6 el propietario sí cancela cualquier cita, sin llevar el chat [ya pasa]", duenio.status === 200, visto(duenio));
+
+  // -- R03: la ausencia de un doctor no cierra la agenda de siempre ------------------------
+  // Con la bandera encendida y el interruptor apagado, «No atiende» crea un bloque con `profesional_id`; la agenda
+  // de siempre (que no conoce doctores) debe ofrecer las mismas horas que antes de crearlo. Con la bandera apagada
+  // esas filas no existen (la ruta responde 404): no hay nada que comprobar.
+  if (!CON_BANDERA) {
+    noAplica("R03 la ausencia de un doctor no quita huecos a la agenda de siempre", "con la bandera apagada no existen las ausencias (la ruta responde 404)");
+    return;
+  }
+  const horasDe = async (dia) => ((await api(`/api/calendar/availability?from=${dia}&to=${dia}`)).json?.slots ?? []).map((h) => h.startUtc);
+  const diaAusencia = FECHAS.MIE;
+  const [libre] = await sql`SELECT p.id FROM profesional p WHERE p.organization_id = ${C.organizationId}
+    AND NOT EXISTS (SELECT 1 FROM booking b WHERE b.profesional_id = p.id AND b.kind = 'session' AND b.status = 'agendada' AND b.scheduled_at > now())
+    ORDER BY p.created_at LIMIT 1`;
+  const desde = utcDe(diaAusencia, "08:00");
+  const hasta = utcDe(diaAusencia, "12:00");
+  let creadaAusencia = null;
+  try {
+    const antes = await horasDe(diaAusencia);
+    const pone = libre
+      ? await api("/api/agenda/ausencias", { method: "POST", body: { profesionalId: libre.id, desdeUtc: desde, hastaUtc: hasta, motivo: `075 R03 ${CORRIDA}` } })
+      : { status: 0, json: { error: "no hay un doctor sin citas por venir" } };
+    [creadaAusencia] = libre
+      ? await sql`SELECT id FROM booking WHERE organization_id = ${C.organizationId} AND kind = 'block' AND profesional_id = ${libre.id}
+          AND to_char(scheduled_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') = ${desde}`
+      : [];
+    const despues = await horasDe(diaAusencia);
+    ok(
+      "R03 con el interruptor apagado la ausencia de un doctor no quita huecos a la agenda de siempre",
+      pone.status === 200 && creadaAusencia !== undefined && antes.length > 0 && JSON.stringify(antes) === JSON.stringify(despues),
+      `${visto(pone)} bloque=${creadaAusencia?.id ?? "no creado"} antes=${antes.length} despues=${despues.length}`
+    );
+  } finally {
+    if (creadaAusencia?.id) await api(`/api/agenda/ausencias/${creadaAusencia.id}`, { method: "DELETE" }).catch(() => null);
+  }
 }
 
 // ---------------------------------------------------------------------------
