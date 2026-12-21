@@ -25,6 +25,8 @@
 export const RUTAS_ROL_PROFESIONAL = {
   // El catálogo de la agenda: lo lee quien agenda, sin datos de pacientes.
   "/api/agenda/especialidades": "libre",
+  // Quién es la cuenta como profesional: solo `id` y `nombre`, o `null` sin vincular.
+  "/api/agenda/mi-perfil": "libre",
   "/api/agenda/profesionales": "libre",
   "/api/agenda/salas": "libre",
   "/api/agenda/servicios": "libre",

@@ -25,19 +25,27 @@ const h = vi.hoisted(() => ({
   /** Lo que `puedeOperarCita` contesta (llevar el chat). */
   opera: false,
   llamadas: [] as string[],
+  /** La bandera `PROFESIONALES`. */
+  bandera: true,
 }));
 
-vi.mock("@/lib/auth/session", () => ({
-  UnauthorizedError: class UnauthorizedError extends Error {},
-  requireSession: async () => h.sesion,
-  getSessionOrNull: async () => h.sesion,
-}));
+vi.mock("@/lib/auth/session", () => {
+  class UnauthorizedError extends Error {}
+  return {
+    UnauthorizedError,
+    requireSession: async () => {
+      if (!h.sesion) throw new UnauthorizedError("sin sesión");
+      return h.sesion;
+    },
+    getSessionOrNull: async () => h.sesion,
+  };
+});
 vi.mock("@/server/agenda/flag", () => ({
   agendaEnabled: () => true,
   agendaDisabledResponse: () => new Response(null, { status: 404 }),
 }));
 vi.mock("@/server/agenda/profesionales/flag", () => ({
-  profesionalesEnabled: () => true,
+  profesionalesEnabled: () => h.bandera,
   profesionalesDisabledResponse: () => new Response(null, { status: 404 }),
 }));
 vi.mock("@/lib/db", async () => {
@@ -117,6 +125,7 @@ vi.mock("@/server/events/bus", () => ({ publish: () => {} }));
 const { listBookings, getBookingById, listBookingsInRange, citaParaElRol } = await import("@/server/agenda/queries");
 const rutaCita = await import("@/app/api/bookings/[id]/route");
 const rutaCitas = await import("@/app/api/bookings/route");
+const rutaMiPerfil = await import("@/app/api/agenda/mi-perfil/route");
 
 function actor(role: string): SessionContext {
   const politica = politicaDelRol(role);
@@ -214,6 +223,7 @@ beforeEach(() => {
   h.perfil = { id: "pr_ruiz", nombre: "Dra. Ruiz" };
   h.opera = false;
   h.llamadas = [];
+  h.bandera = true;
 });
 
 const RANGO = { from: "2026-12-21", to: "2026-12-27" };
@@ -412,5 +422,40 @@ describe("075 P2 la cuenta del doctor solo marca el resultado de lo suyo", () =>
       expect(r.json.error?.code).toBe("forbidden");
     }
     expect(h.llamadas).toEqual([]);
+  });
+});
+
+describe("075 P1 GET /api/agenda/mi-perfil", () => {
+  const miPerfil = async () => {
+    const respuesta = await rutaMiPerfil.GET();
+    return { status: respuesta.status, json: (await respuesta.json().catch(() => null)) as unknown };
+  };
+
+  it("dice quién es: solo id y nombre del profesional vinculado", async () => {
+    // El perfil real trae más cosas (cuenta, contacto…): no salen.
+    h.perfil = { id: "pr_ruiz", nombre: "Dra. Ruiz", memberId: "mem_profesional" } as never;
+
+    const { status, json } = await miPerfil();
+
+    expect(status).toBe(200);
+    expect(json).toEqual({ profesional: { id: "pr_ruiz", nombre: "Dra. Ruiz" } });
+  });
+
+  it("una cuenta sin vincular recibe { profesional: null }, no un error", async () => {
+    h.perfil = null;
+
+    const { status, json } = await miPerfil();
+
+    expect(status).toBe(200);
+    expect(json).toEqual({ profesional: null });
+  });
+
+  it("sin sesión es 401 y con la bandera apagada es 404 (la ruta no existe)", async () => {
+    h.bandera = false;
+    expect((await miPerfil()).status).toBe(404);
+
+    h.bandera = true;
+    h.sesion = null as never;
+    expect((await miPerfil()).status).toBe(401);
   });
 });
