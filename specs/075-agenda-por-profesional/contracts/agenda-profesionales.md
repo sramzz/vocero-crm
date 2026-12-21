@@ -398,6 +398,14 @@ type SolicitudDto = {
 - Un pendiente `solicitud_cambio` no se resuelve a mano: `422 invalid_body`.
 - `avisoDisponible` es `false` si ya hubo un intento de envío para esa cita,
   ese tipo y ese horario: solo se puede intentar una vez.
+- `avisoMotivo: string | null` (solo en `avisar_cliente`; los demás tipos no
+  llevan la llave): `null` cuando `avisoDisponible` es `true`; si no, el motivo
+  legible por el que no se ofrece el aviso: sin plantilla aprobada (el texto de
+  la plantilla), «Ya hubo un intento de aviso para este cambio, y no se
+  repite» (un intento fallido también gasta la llave: se avisa por el chat),
+  «Es una cita de prueba: no se avisa por WhatsApp», «La cita ya no existe»,
+  «La cita cambió desde que se creó este pendiente»… La pantalla lo enseña
+  tal cual en lugar de un texto fijo.
 - Un pendiente que el actor no ve: `404`.
 - `citasDeInactivos`: citas por venir, agendadas y reales, cuyo profesional
   está inactivo, en las sedes del actor. Solo para quien tiene

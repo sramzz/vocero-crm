@@ -781,6 +781,8 @@ export type PendienteDto = {
    * hubo un intento para esa cita, ese tipo y ese horario (solo hay uno).
    */
   avisoDisponible: boolean;
+  /** Solo en `avisar_cliente`: null si `avisoDisponible`; si no, por qué no se ofrece (texto legible). */
+  avisoMotivo?: string | null;
   createdAt: string;
 };
 

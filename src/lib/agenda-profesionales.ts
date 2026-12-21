@@ -114,8 +114,18 @@ export type PendienteDto = {
    * hubo un intento para esa cita, ese tipo y ese horario (solo hay uno).
    */
   avisoDisponible: boolean;
+  /**
+   * Solo en `avisar_cliente`: `null` si `avisoDisponible`; si no, el motivo
+   * legible por el que no se ofrece (sin plantilla aprobada, ya se intentó,
+   * cita de prueba…). Un intento fallido también gasta la llave: ese aviso se
+   * da por el chat, no con un botón. Los demás tipos no llevan la llave.
+   */
+  avisoMotivo?: string | null;
   createdAt: string;
 };
+
+/** El aviso de este cambio ya se intentó (salió o falló) y la llave de «una sola vez» está gastada. */
+export const MOTIVO_AVISO_YA_INTENTADO = "Ya hubo un intento de aviso para este cambio, y no se repite";
 
 /** Una cita que un cambio de horario deja sin horario. */
 export type AfectadaDto = {

@@ -13,7 +13,12 @@
  * a mirar antes de mandar. Una cita de prueba no manda nada ni gasta la clave.
  */
 import { and, asc, count, eq, gt, inArray, isNull } from "drizzle-orm";
-import type { DetallePendiente, PendienteDto, TipoAvisoCambio } from "@/lib/agenda-profesionales";
+import {
+  MOTIVO_AVISO_YA_INTENTADO,
+  type DetallePendiente,
+  type PendienteDto,
+  type TipoAvisoCambio,
+} from "@/lib/agenda-profesionales";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -120,6 +125,9 @@ export async function crearPendiente(input: {
 /** Tope de avisos cuya disponibilidad se evalúa en cada lectura: pasado, no se ofrece. */
 export const MAXIMO_AVISOS_A_EVALUAR = 100;
 
+const MOTIVO_SIN_EVALUAR = "Hay muchos avisos por revisar: resuelve los primeros para ver si a este se le puede avisar";
+const MOTIVO_NO_SE_PUDO_DECIDIR = "No se pudo comprobar si se le puede avisar por WhatsApp";
+
 type CitaDelAviso = { scheduledAt: Date; isTest: boolean; status: string };
 
 /** Lo que `pendientes.ts` necesita de cada cita: su horario actual, si es de prueba y cómo está. */
@@ -158,7 +166,7 @@ async function impedimentoDeAviso(
   if (!plantilla.disponible) return plantilla.motivo ?? "La plantilla del aviso no está lista";
   // Un envío por (cita, tipo, horario): si ya hubo un intento, no se vuelve a ofrecer.
   const previo = await envioDeLaClave(organizationId, { bookingId, tipo: aviso, minutosAntes: 0, horario: cita.scheduledAt });
-  if (previo) return "Ya hubo un intento de aviso para este cambio, y no se repite";
+  if (previo) return MOTIVO_AVISO_YA_INTENTADO;
   return null;
 }
 
@@ -188,17 +196,20 @@ export async function listarPendientes(
     visibles.filter((f) => f.tipo === "avisar_cliente" && f.bookingId).slice(0, MAXIMO_AVISOS_A_EVALUAR).map((f) => f.id)
   );
   const citas = await citasDelAviso(actor.organizationId, bookingIds);
-  const disponible = new Set<string>();
+  // Por cada aviso: `null` si se ofrece; si no, por qué (el texto que la pantalla enseña).
+  const motivoDe = new Map<string, string | null>();
   for (const f of visibles) {
-    if (!avisables.has(f.id) || !f.bookingId) continue;
+    if (f.tipo !== "avisar_cliente") continue;
     const detalle = f.detalle as DetallePendiente;
-    if (detalle.tipo !== "avisar_cliente") continue;
+    if (!avisables.has(f.id) || !f.bookingId || detalle.tipo !== "avisar_cliente") {
+      motivoDe.set(f.id, !f.bookingId ? "La cita ya no existe" : MOTIVO_SIN_EVALUAR);
+      continue;
+    }
     try {
-      if ((await impedimentoDeAviso(actor.organizationId, f.bookingId, detalle.aviso, citas.get(f.bookingId))) === null) {
-        disponible.add(f.id);
-      }
+      motivoDe.set(f.id, await impedimentoDeAviso(actor.organizationId, f.bookingId, detalle.aviso, citas.get(f.bookingId)));
     } catch {
       // Ante la duda, no se ofrece: un fallo al decidirlo no tumba la lista.
+      motivoDe.set(f.id, MOTIVO_NO_SE_PUDO_DECIDIR);
     }
   }
 
@@ -212,7 +223,9 @@ export async function listarPendientes(
     solicitudId: f.solicitudId,
     conversationId: f.bookingId ? conversacionDe.get(f.bookingId) ?? null : null,
     detalle: f.detalle as DetallePendiente,
-    avisoDisponible: disponible.has(f.id),
+    avisoDisponible: motivoDe.get(f.id) === null,
+    // Solo los avisos llevan la llave: el motivo de por qué no se ofrece (null si se ofrece).
+    ...(f.tipo === "avisar_cliente" ? { avisoMotivo: motivoDe.get(f.id) === undefined ? MOTIVO_SIN_EVALUAR : motivoDe.get(f.id) } : {}),
     createdAt: f.createdAt.toISOString(),
   }));
   const { citasSinProfesional, citasDeInactivos } = await citasPorRevisar(actor);
@@ -291,7 +304,7 @@ export async function resolverPendiente(
 const MOTIVOS_DE_AVISO: Record<string, string> = {
   cita_de_prueba: "Es una cita de prueba: no se avisa por WhatsApp",
   ya_avisado: "Ya se le avisó a este paciente de este cambio",
-  aviso_ya_intentado: "Ya hubo un intento de aviso para este cambio, y no se repite",
+  aviso_ya_intentado: MOTIVO_AVISO_YA_INTENTADO,
   plantilla_no_lista: "La plantilla del aviso ya no está lista",
   cita_cambio: "La cita cambió desde que se creó este pendiente",
   sin_conversacion: "La cita no tiene conversación",

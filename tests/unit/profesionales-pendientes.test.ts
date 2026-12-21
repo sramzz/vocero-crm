@@ -90,6 +90,7 @@ import {
   contarPendientes,
   crearPendiente,
   listarPendientes,
+  MAXIMO_AVISOS_A_EVALUAR,
   resolverPendiente,
 } from "@/server/agenda/profesionales/pendientes";
 
@@ -260,7 +261,7 @@ describe("listarPendientes · quién ve qué", () => {
     expect(dto).toEqual({
       id: f.id, tipo: "avisar_cliente", sede: POBLADO, profesional: { id: "prof_1", nombre: "Dra. Ruiz" },
       bookingId: "bk_1", solicitudId: null, conversationId: null, detalle: f.detalle,
-      avisoDisponible: false, createdAt: f.createdAt.toISOString(),
+      avisoDisponible: false, avisoMotivo: "La cita ya no existe", createdAt: f.createdAt.toISOString(),
     });
   });
 
@@ -559,6 +560,89 @@ describe("075 S7 avisoDisponible: el aviso por WhatsApp se ofrece una sola vez",
     const r = await listarPendientes(actorDe("member"));
     expect(r.pendientes).toHaveLength(1);
     expect(r.pendientes[0]?.avisoDisponible).toBe(false);
+  });
+});
+
+describe("075 S7 avisoMotivo: por qué no se ofrece el aviso", () => {
+  const motivoDe = async () => (await listarPendientes(actorDe("member"))).pendientes[0];
+
+  it("075 S7 el pendiente dice por qué no se ofrece el aviso", async () => {
+    // Disponible: la llave existe y es null.
+    avisoPendiente();
+    expect(await motivoDe()).toMatchObject({ avisoDisponible: true, avisoMotivo: null });
+
+    // Sin plantilla aprobada: el texto de la plantilla.
+    avisoPendiente("reprogramacion");
+    h.disponibilidad = { ...todasListas, reprogramacion: { disponible: false, motivo: "La plantilla de reprogramación no está aprobada" } };
+    expect(await motivoDe()).toMatchObject({ avisoDisponible: false, avisoMotivo: "La plantilla de reprogramación no está aprobada" });
+
+    // Ya se intentó (salió o falló): un texto propio.
+    avisoPendiente();
+    falsa.con(schema.envioCita, [{ id: "env_0", estado: "fallido", motivo: "meta_error", estadoDelMensaje: null }]);
+    expect(await motivoDe()).toMatchObject({ avisoDisponible: false, avisoMotivo: "Ya hubo un intento de aviso para este cambio, y no se repite" });
+
+    // Cita de prueba: otro texto distinto.
+    avisoPendiente();
+    falsa.con(schema.booking, [citaEn({ isTest: true })]);
+    expect(await motivoDe()).toMatchObject({ avisoDisponible: false, avisoMotivo: "Es una cita de prueba: no se avisa por WhatsApp" });
+  });
+
+  it("los tres motivos son textos distintos entre sí", async () => {
+    const textos = new Set<string | null | undefined>();
+    avisoPendiente();
+    h.disponibilidad = { ...todasListas, reprogramacion: { disponible: false, motivo: "Sin plantilla aprobada" } };
+    textos.add((await motivoDe())?.avisoMotivo);
+    avisoPendiente();
+    falsa.con(schema.envioCita, [{ id: "env_0", estado: "enviado", motivo: null, estadoDelMensaje: null }]);
+    textos.add((await motivoDe())?.avisoMotivo);
+    avisoPendiente();
+    falsa.con(schema.booking, [citaEn({ isTest: true })]);
+    textos.add((await motivoDe())?.avisoMotivo);
+    expect(textos.size).toBe(3);
+    expect(textos.has(null)).toBe(false);
+  });
+
+  it("una cita que ya no existe o cambió dice su motivo", async () => {
+    avisoPendiente();
+    falsa.con(schema.booking, []);
+    expect((await motivoDe())?.avisoMotivo).toBe("La cita ya no existe");
+    avisoPendiente("cancelacion");
+    falsa.con(schema.booking, [citaEn({ status: "agendada" })]);
+    expect((await motivoDe())?.avisoMotivo).toBe("La cita cambió desde que se creó este pendiente");
+  });
+
+  it("ante un fallo al decidirlo, el motivo lo dice (nunca null con avisoDisponible falso)", async () => {
+    avisoPendiente();
+    h.disponibilidad = new Proxy({}, { get() { throw new Error("la base se cayó"); } }) as typeof h.disponibilidad;
+    const p = await motivoDe();
+    expect(p?.avisoDisponible).toBe(false);
+    expect(typeof p?.avisoMotivo).toBe("string");
+    expect(p?.avisoMotivo).not.toBe("");
+  });
+
+  it("los demás tipos de pendiente no llevan la llave", async () => {
+    falsa.con(schema.pendienteAgenda, [fila("cambio_aplicado", POBLADO, { bookingId: "bk_1" }), fila("solicitud_cambio", POBLADO)]);
+    falsa.con(schema.booking, [citaEn()]);
+    h.sedes = [{ id: POBLADO.id }];
+    h.disponibilidad = todasListas;
+    const r = await listarPendientes(actorDe("supervisor"));
+    expect(r.pendientes.length).toBe(2);
+    for (const p of r.pendientes) expect("avisoMotivo" in p).toBe(false);
+  });
+
+  it("pasado el tope de avisos evaluados el motivo lo dice", async () => {
+    const muchos = Array.from({ length: MAXIMO_AVISOS_A_EVALUAR + 1 }, (_, i) =>
+      fila("avisar_cliente", POBLADO, { bookingId: "bk_1", detalle: { tipo: "avisar_cliente", aviso: "reprogramacion", resumen: `Cita ${i}`, anteriorUtc: ANTERIOR } }));
+    falsa.con(schema.pendienteAgenda, muchos);
+    falsa.con(schema.booking, [citaEn()]);
+    falsa.con(schema.envioCita, []);
+    h.sedes = [{ id: POBLADO.id }];
+    h.disponibilidad = todasListas;
+    const { pendientes } = await listarPendientes(actorDe("member"));
+    const ultimo = pendientes[pendientes.length - 1];
+    expect(ultimo?.avisoDisponible).toBe(false);
+    expect(typeof ultimo?.avisoMotivo).toBe("string");
+    expect(pendientes[0]?.avisoMotivo).toBeNull();
   });
 });
 
