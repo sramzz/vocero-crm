@@ -127,6 +127,16 @@ export type PendienteDto = {
 /** El aviso de este cambio ya se intentó (salió o falló) y la llave de «una sola vez» está gastada. */
 export const MOTIVO_AVISO_YA_INTENTADO = "Ya hubo un intento de aviso para este cambio, y no se repite";
 
+/**
+ * T62c — El texto de apoyo de la fila de un profesional que ya no atiende y
+ * conserva una cuenta: esa cuenta ya no ve citas, pero entrar sí puede hasta
+ * que el propietario la desactive en Equipo. `null` si no hay nada que avisar.
+ */
+export function avisoDeCuentaDeInactivo(p: Pick<ProfesionalDto, "activo" | "cuenta">): string | null {
+  if (p.activo || !p.cuenta) return null;
+  return `Su cuenta (${p.cuenta.nombre}) ya no ve citas. Para que no pueda entrar, el propietario la desactiva en Ajustes → Equipo.`;
+}
+
 /** Una cita que un cambio de horario deja sin horario. */
 export type AfectadaDto = {
   bookingId: string;

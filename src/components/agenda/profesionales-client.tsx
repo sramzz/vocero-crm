@@ -10,7 +10,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialogo, pedir } from "@/components/agenda/catalogo-ui";
 import { useVocabulario } from "@/components/vocabulario";
-import { cuentasParaVincular, type EspecialidadDto, type ProfesionalDto } from "@/lib/agenda-profesionales";
+import {
+  avisoDeCuentaDeInactivo,
+  cuentasParaVincular,
+  type EspecialidadDto,
+  type ProfesionalDto,
+} from "@/lib/agenda-profesionales";
 import type { MiembroEquipo } from "@/lib/equipo";
 import { enFrase } from "@/lib/vocabulario";
 import { cn } from "@/lib/utils";
@@ -381,6 +386,14 @@ export function ProfesionalesClient({ puedeVincular = false }: { puedeVincular?:
                 </td>
                 <td className="px-3 py-2.5">
                   {p.cuenta ? p.cuenta.nombre : <span className="text-text-3">Sin cuenta</span>}
+                  {avisoDeCuentaDeInactivo(p) && (
+                    <p className="mt-1 max-w-[16rem] text-xs text-text-3">
+                      {avisoDeCuentaDeInactivo(p)}{" "}
+                      <Link href="/settings/team" className="font-semibold text-brand-text underline-offset-2 hover:underline">
+                        Ir a Equipo
+                      </Link>
+                    </p>
+                  )}
                 </td>
                 <td className="px-3 py-2.5">{p.activo ? "Activo" : "Inactivo"}</td>
                 <td className="px-3 py-2.5">
