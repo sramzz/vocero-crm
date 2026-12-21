@@ -2117,6 +2117,34 @@ async function seccionPendientes() {
       `reintentar=${avisaFallo} mensaje=${diceElFallo} sinVacio=${sinVacio} volvió=${volvio}`
     );
 
+    // -- S5: con el interruptor apagado la pantalla es la de siempre ---------------------------------------------------------
+    // El modo es la bandera Y el interruptor de Ajustes → Agenda: apagado el segundo no hay botón, ni número en el menú,
+    // ni una sola petición a los pendientes (el servidor los cierra con 404 y no se le pregunta).
+    await cerrarPendientes(page);
+    const apagado = await api("/api/calendar/settings", { method: "PUT", body: { agendarPorProfesional: false } });
+    const pidioConElInterruptorApagado = [];
+    const alPedir = (r) => {
+      const ruta = new URL(r.url()).pathname;
+      if (ruta.startsWith("/api/agenda/pendientes")) pidioConElInterruptorApagado.push(`${r.method()} ${ruta}`);
+    };
+    page.on("request", alPedir);
+    try {
+      await visitar(page, "/bookings");
+      await page.getByRole("button", { name: "Lista", exact: true }).first().waitFor({ timeout: 90000 });
+      await page.locator("nav[aria-label='Secciones']:visible").first().waitFor({ timeout: 60000 });
+      await sleep(3000);
+      const conBoton = await botonPendientes(page).count();
+      const conContador = await page.locator('[data-contador="pendientes"]').count();
+      ok(
+        "S5 con el interruptor apagado no hay botón Pendientes, ni contador, ni peticiones",
+        apagado.status === 200 && conBoton === 0 && conContador === 0 && pidioConElInterruptorApagado.length === 0,
+        `PUT=${apagado.status} botón=${conBoton} contador=${conContador} pedidas=${JSON.stringify(pidioConElInterruptorApagado)}`
+      );
+    } finally {
+      page.off("request", alPedir);
+      await encenderModo();
+    }
+
     // -- S5: cabe en 390 px --------------------------------------------------------------------------------------------------------
     await cerrarPendientes(page);
     await page.setViewportSize({ width: 390, height: 844 });
