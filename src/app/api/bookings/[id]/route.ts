@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
+import { esSoloProfesional } from "@/lib/auth/roles";
 import type { TipoAvisoCambio } from "@/lib/agenda-profesionales";
 import { labelInTz } from "@/lib/time/slots";
 import { agendaDisabledResponse, agendaEnabled } from "@/server/agenda/flag";
@@ -96,6 +97,9 @@ export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
   const { id } = await ctx.params;
   const booking = await getBookingById(session.organizationId, id, session);
   if (!booking) return apiError(404, "not_found", "Cita no encontrada");
+  // 075: la cuenta del doctor no recibe envíos, avisos ni recordatorios (son
+  // del chat y de recepción): ni siquiera se leen.
+  if (esSoloProfesional(session.role)) return Response.json({ booking });
   // 070: los recordatorios y avisos solo van en el detalle; el calendario no los pinta.
   const [{ recordatoriosActivos, envios }, avisos] = await Promise.all([
     enviosDeCita(session.organizationId, id),

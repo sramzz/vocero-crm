@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gte, lt, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import type { SessionContext } from "@/lib/auth/session";
+import { esSoloProfesional } from "@/lib/auth/roles";
 import type { DateRange } from "@/lib/time/calendar";
 import { addDaysISO, partsInTz, zonedWallClockToUtc } from "@/lib/time/slots";
 import { filtroCitasDelActor, sedesGestionables } from "@/server/agenda/acceso";
@@ -175,7 +176,8 @@ export async function listBookings(
     .limit(LIST_LIMIT);
   const mostrarSede = await hayVariasSedes(organizationId);
   const gestionables = await sedesGestionables(actor);
-  return rows.map((r) => toListItem(r, resolved.timezone, mostrarSede, gestionables));
+  const delRol = esSoloProfesional(actor.role);
+  return rows.map((r) => toListItem(r, resolved.timezone, mostrarSede, gestionables, delRol));
 }
 
 /** Detalle por URL: el mismo ámbito de lectura del calendario. */
@@ -203,7 +205,8 @@ export async function getBookingById(
     row,
     resolved.timezone,
     await hayVariasSedes(organizationId),
-    await sedesGestionables(actor)
+    await sedesGestionables(actor),
+    esSoloProfesional(actor.role)
   );
 }
 
@@ -259,8 +262,9 @@ export async function listBookingsInRange(
   );
   const mostrarSede = await hayVariasSedes(organizationId);
   const gestionables = await sedesGestionables(actor);
+  const delRol = esSoloProfesional(actor.role);
   return {
-    bookings: inRange.map((r) => toListItem(r, tz, mostrarSede, gestionables)),
+    bookings: inRange.map((r) => toListItem(r, tz, mostrarSede, gestionables, delRol)),
     truncated: rows.length === RANGE_LIMIT,
   };
 }
@@ -269,12 +273,97 @@ export async function listBookingsInRange(
  * `gestionables`: las sedes donde el actor puede mover, reasignar y cancelar
  * (`sedesGestionables(actor)`, leída UNA vez por petición).
  * Sin él nadie gestiona: la regla de hoy.
+ *
+ * `paraProfesional` (075 · T51): el actor es la cuenta del doctor. Es el ÚNICO
+ * sitio donde se decide, y lo que sale pasa por `citaParaElRol`.
  */
 export function toListItem(
   r: Row,
   timezone: string,
   mostrarSede: boolean,
-  gestionables: "todas" | string[] = []
+  gestionables: "todas" | string[] = [],
+  paraProfesional = false
+): BookingListItem {
+  if (paraProfesional) {
+    // El título se arma con el nombre del paciente: el nombre que se le
+    // enseña al doctor también debe ser el del título.
+    r = { ...r, contactName: r.contactName === null ? null : nombreParaElRol(r.contactName) };
+  }
+  const item = armarItem(r, timezone, mostrarSede, gestionables);
+  return paraProfesional ? citaParaElRol(item) : item;
+}
+
+/** Lo que el doctor lee en lugar de un nombre que es un teléfono. */
+export const PACIENTE_SIN_NOMBRE = "Paciente sin nombre";
+/** Lo que se pone en lugar de un teléfono escrito dentro de un texto libre. */
+const TELEFONO_OCULTO = "(teléfono oculto)";
+/** Un nombre que es solo un teléfono: la ingesta lo pone cuando WhatsApp no trae perfil. */
+const SOLO_TELEFONO = /^\+?[\d\s().-]+$/;
+/** 9 dígitos seguidos (con un espacio, punto, guion o paréntesis entre uno y otro): una fecha de 8 no cuenta. */
+const TELEFONO_EN_TEXTO = /\+?\d(?:[\s().-]?\d){8,}/g;
+
+function nombreParaElRol(nombre: string): string {
+  const limpio = nombre.trim();
+  return limpio === "" || SOLO_TELEFONO.test(limpio) ? PACIENTE_SIN_NOMBRE : nombre;
+}
+
+function sinTelefonos(texto: string | null): string | null {
+  return texto === null ? null : texto.replace(TELEFONO_EN_TEXTO, TELEFONO_OCULTO);
+}
+
+/**
+ * 075 · T51 — La cita tal como la recibe la cuenta del doctor (contrato § 3.5).
+ *
+ * Se arma por LISTA de lo que se queda, llave por llave: si mañana
+ * `BookingListItem` gana un campo, el rol no lo recibe hasta que alguien lo
+ * escriba aquí. Lo que no es suyo va con su valor neutro, para que quien lee la
+ * lista no note una llave de menos: el hilo (`conversationId`), el envío del
+ * enlace, lo que mueve el conector (`connector`, `linkPending`,
+ * `calendarSyncPending`, `incluyeGoogleMeet`, `ubicacion`), el permiso de
+ * gestionar. `contact` es `{ id, name }` y ningún texto libre lleva un teléfono.
+ */
+export function citaParaElRol(c: BookingListItem): BookingListItem {
+  return {
+    id: c.id,
+    kind: c.kind,
+    status: c.status,
+    source: c.source,
+    scheduledAtUtc: c.scheduledAtUtc,
+    durationMinutes: c.durationMinutes,
+    date: c.date,
+    time: c.time,
+    weekday: c.weekday,
+    contact: c.contact ? { id: c.contact.id, name: c.contact.name } : null,
+    conversationId: null,
+    connector: null,
+    meetingLink: c.meetingLink,
+    linkPending: false,
+    incluyeGoogleMeet: null,
+    titulo: sinTelefonos(c.titulo),
+    ubicacion: null,
+    calendarSyncPending: false,
+    sede: c.sede,
+    tituloMostrado: sinTelefonos(c.tituloMostrado) ?? "",
+    sedeEnTitulo: c.sedeEnTitulo,
+    variasSedes: c.variasSedes,
+    profesional: c.profesional,
+    sala: c.sala,
+    servicio: c.servicio,
+    limpiezaMinutos: c.limpiezaMinutos,
+    puedoGestionar: false,
+    linkDelivery: null,
+    reconnectGoogle: false,
+    canManageLink: false,
+    isTest: c.isTest,
+    notes: sinTelefonos(c.notes),
+  };
+}
+
+function armarItem(
+  r: Row,
+  timezone: string,
+  mostrarSede: boolean,
+  gestionables: "todas" | string[]
 ): BookingListItem {
   const scheduledAtUtc = r.booking.scheduledAt.toISOString();
   const parts = partsInTz(scheduledAtUtc, timezone);
