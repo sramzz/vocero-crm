@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { getAuth } from "@/lib/auth";
 import { getSessionOrNull } from "@/lib/auth/session";
 import { esSoloProfesional } from "@/lib/auth/roles";
+import { cuentaPendientesDelMenu } from "@/lib/nav";
 import { aparienciaActual } from "@/server/apariencia";
 import { getBranding } from "@/server/branding";
 import { AppShell } from "@/components/app-shell";
@@ -41,7 +42,7 @@ export default async function AppLayout({
   // 075 — El contador de pendientes del menú solo existe con el modo encendido
   // (bandera e interruptor) y no para la cuenta del doctor.
   const conPendientes =
-    profesionales && !esSoloProfesional(session.role) && (await modoProfesional(session.organizationId));
+    profesionales && cuentaPendientesDelMenu({ modo: true, role: session.role }) && (await modoProfesional(session.organizationId));
 
   return (
     <AppShell

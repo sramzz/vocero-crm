@@ -19,7 +19,7 @@ import {
 import type { Branding } from "@/lib/branding";
 import type { Apariencia } from "@/lib/temas";
 import { cn, initials } from "@/lib/utils";
-import { appNavGroups, contadorDeEntrada, isNavActive, SETTINGS_ITEM, type NavItem } from "@/lib/nav";
+import { appNavGroups, contadorDeEntrada, cuentaPendientesDelMenu, isNavActive, SETTINGS_ITEM, type NavItem } from "@/lib/nav";
 import { numeroDelContador } from "@/lib/pendientes-agenda";
 import { signOut } from "@/lib/auth/client";
 import { esSoloProfesional } from "@/lib/auth/roles";
@@ -155,7 +155,7 @@ export function AppNav({
   // evento. Solo con el modo encendido y nunca para la cuenta del doctor: sin
   // eso no se pide nada (la ruta daría 404). Un fallo deja el último número.
   const [pendientesCuenta, setPendientesCuenta] = useState<number | null>(null);
-  const contarPendientes = pendientes && !soloProfesional;
+  const contarPendientes = cuentaPendientesDelMenu({ modo: pendientes, role });
   const pedirPendientes = useCallback(async () => {
     if (!contarPendientes) return;
     const res = await fetch("/api/agenda/pendientes/cuenta").catch(() => null);

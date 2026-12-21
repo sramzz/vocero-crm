@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   appNavGroups,
   contadorDeEntrada,
+  cuentaPendientesDelMenu,
   isNavActive,
   SETTINGS_ITEM,
   settingsSections,
@@ -222,6 +223,17 @@ describe("075 · entradas del catálogo en Ajustes", () => {
   it("la sección Agenda va justo antes de la última, que sigue siendo Negocio", () => {
     const titulos = settingsSections({ profesionales: true, role: "owner" }).map((s) => s.title);
     expect(titulos).toEqual(["Canales", "Agente", "Agenda", "Negocio"]);
+  });
+});
+
+describe("075 S5 a quién se le cuentan los pendientes del menú", () => {
+  it("075 S5 solo con el modo encendido y nunca para el rol profesional", () => {
+    expect(cuentaPendientesDelMenu({ modo: true, role: "owner" })).toBe(true);
+    expect(cuentaPendientesDelMenu({ modo: true, role: "admin" })).toBe(true);
+    expect(cuentaPendientesDelMenu({ modo: true, role: "member" })).toBe(true);
+    expect(cuentaPendientesDelMenu({ modo: true, role: "profesional" })).toBe(false);
+    expect(cuentaPendientesDelMenu({ modo: false, role: "owner" })).toBe(false);
+    expect(cuentaPendientesDelMenu({ modo: false, role: "profesional" })).toBe(false);
   });
 });
 

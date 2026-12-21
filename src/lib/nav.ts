@@ -64,6 +64,16 @@ export const SETTINGS_ITEM: NavItem = {
  * Grupos de la barra lateral, en el orden en que se leen: lo que se atiende
  * cada día, lo que configura al agente y, al final, cómo va el negocio.
  */
+/**
+ * 075 (T55b) — ¿Se cuentan los pendientes de la agenda en el menú? Solo con el
+ * modo encendido (bandera e interruptor) y nunca para la cuenta del doctor,
+ * que no los ve ni puede pedirlos. Una sola regla: la usan el layout (qué
+ * prop baja) y el menú (qué pide).
+ */
+export function cuentaPendientesDelMenu({ modo, role }: { modo: boolean; role?: string | null }): boolean {
+  return modo && !esSoloProfesional(role);
+}
+
 export function appNavGroups({
   agenda = false,
   profesionales = false,
