@@ -36,6 +36,7 @@ export function PendientesPanel({
   onCerrar,
   onVer,
   onResolver,
+  aviso: avisoDeFuera = null,
 }: {
   /** Sube cuando algo cambió (el evento `agenda.pendientes`): se vuelve a pedir la lista. */
   revision: number;
@@ -44,6 +45,8 @@ export function PendientesPanel({
   onVer: (filtro: string) => void;
   /** «Resolver» de una solicitud de cambio (sin él, el botón no sale). */
   onResolver?: (solicitudId: string) => void;
+  /** Un aviso que viene de fuera (la solicitud que se acaba de resolver, o que otra persona resolvió). */
+  aviso?: string | null;
 }) {
   const vocabulario = useVocabulario();
   const dialogo = useRef<HTMLDialogElement>(null);
@@ -162,10 +165,13 @@ export function PendientesPanel({
         </header>
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
-          {aviso && (
-            <p role="status" className="rounded-sm bg-success-tint px-3 py-2 text-sm text-success-text">
-              {aviso}
-            </p>
+          {[avisoDeFuera, aviso].map(
+            (texto, i) =>
+              texto && (
+                <p key={i} role="status" className="rounded-sm bg-success-tint px-3 py-2 text-sm text-success-text">
+                  {texto}
+                </p>
+              )
           )}
 
           {fallo && (

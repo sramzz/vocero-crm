@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PendientesPanel } from "@/components/agenda/pendientes-panel";
+import { ResolverSolicitud } from "@/components/agenda/resolver-solicitud";
 import { useEvents } from "@/components/use-events";
 import { useVocabulario } from "@/components/vocabulario";
 import { Switch } from "@/components/ui/switch";
@@ -138,6 +139,9 @@ export function BookingsClient({
   // 075 (T55) — «Pendientes»: solo con el modo por profesional encendido.
   const [pendientesAbierto, setPendientesAbierto] = useState(false);
   const [pendientesCuenta, setPendientesCuenta] = useState<number | null>(null);
+  /** La solicitud que se está resolviendo (T56) y lo que se le dice a Pendientes al cerrarla. */
+  const [resolviendo, setResolviendo] = useState<string | null>(null);
+  const [avisoPendientes, setAvisoPendientes] = useState<string | null>(null);
   /** Sube con cada evento `agenda.pendientes`: el panel abierto vuelve a pedir su lista. */
   const [revisionPendientes, setRevisionPendientes] = useState(0);
   const seq = useRef(0);
@@ -597,8 +601,30 @@ export function BookingsClient({
       {modoProfesional && pendientesAbierto && (
         <PendientesPanel
           revision={revisionPendientes}
-          onCerrar={() => setPendientesAbierto(false)}
+          onCerrar={() => {
+            setPendientesAbierto(false);
+            setAvisoPendientes(null);
+          }}
           onVer={verCitasPorRevisar}
+          onResolver={setResolviendo}
+          aviso={avisoPendientes}
+        />
+      )}
+
+      {modoProfesional && resolviendo && (
+        <ResolverSolicitud
+          solicitudId={resolviendo}
+          avisosAutomaticos={recursos?.avisosAutomaticos ?? false}
+          timezone={timezone}
+          today={today}
+          onCerrar={(cierre) => {
+            setResolviendo(null);
+            setAvisoPendientes(cierre?.aviso ?? null);
+            // Lo que se movió o canceló cambió el calendario, y la solicitud ya no está en la lista.
+            setRevisionPendientes((n) => n + 1);
+            void pedirCuentaPendientes();
+            void reload();
+          }}
         />
       )}
 
