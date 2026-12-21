@@ -3052,6 +3052,59 @@ cargados por los guiones con `prepararBase()` y compañía
 >   apagado 5/5, bandera apagada 13/13, límite 5/5); API 92/92, pantallas
 >   63/63, gestión 35/35 (2 `SKIP`) y cerebro 28/28, dos veces cada uno;
 >   ningún 500; regresión igual que la línea base.
+>
+> **Segundo bloque, construido el 20–21 de diciembre (T51, T52, T80, T81).
+> Hito H6 cerrado (Q09). Lo que deben saber las fases 9–10:**
+>
+> - **La cita del rol sale por lista blanca** (`citaParaElRol` en
+>   `src/server/agenda/queries.ts`): 32 llaves; `contact` es `{ id, name }`;
+>   `conversationId`, `connector`, `linkDelivery`, `ubicacion` van en
+>   neutro; `titulo`, `tituloMostrado` y `notes` salen sin teléfonos. **Una
+>   llave nueva de `BookingListItem` no le llega al rol hasta que alguien
+>   la añada ahí.** El detalle del rol es `{ booking }`: ni consulta envíos
+>   ni avisos.
+> - **Archivos nuevos**: `src/app/api/agenda/mi-perfil/route.ts`,
+>   `src/components/bookings/{mis-citas,cuenta-sin-vincular}.tsx`,
+>   `src/lib/mis-citas.ts`, `src/app/(app)/bookings/disponibilidad/page.tsx`,
+>   `scripts/e2e-profesionales-cuenta.mjs` (35 filas, 0 `SKIP`) y la
+>   sección `doctor` del guion de pantallas (12 filas).
+> - **Arreglos fuera de la lista**: `8d9a7c3` (`GET …/franjas` trae
+>   `sedes` cuando `puedo === "propio"`: sin eso el editor del doctor no
+>   servía) y `e8c967a` (mover con cambio de profesional o de sala pone al
+>   día el título del evento: el cabo suelto de la Fase 7).
+> - **Decisiones (las confirma el dueño)**: `notes` se queda (es la nota de
+>   la cita, no del chat), sin teléfonos; Mis citas oculta canceladas, de
+>   prueba y bloqueos, y va de hoy a hoy + 7, un día a la vez; «Asistió» /
+>   «No asistió» se habilitan desde la hora de inicio **solo en pantalla**:
+>   el servidor deja marcar una cita futura a quien puede gestionarla (ya
+>   era así para el operador).
+> - **Para los guiones de la Fase 9**: `limpiarEstado` no cancela las
+>   citas `realizada` (cada sección cancela las suyas); el reparto solo
+>   asigna a `member` y `supervisor` y dentro del horario de la sede;
+>   `desconectar` del turno responde 409 mientras el miembro tenga
+>   cualquier fila en `trabajo_conversacion` (sin investigar: anterior a la
+>   075).
+> - **Lo que la T85 debe resolver** (visto al cerrar el hito): (1) `next
+>   dev` se reinicia solo al llegar al 80 % de su memoria (8 GB aquí; subir
+>   `--max-old-space-size` no cambia nada: ya es el valor por defecto) y
+>   corta las peticiones en curso: `api()` de la biblioteca debe esperar
+>   `/api/health` y repetir una vez ante un corte de conexión, como ya
+>   hace el guion de la cuenta; (2) una corrida que se cae deja citas que
+>   la siguiente no limpia: la fila «S2 un cambio con citas dice Pendiente
+>   del supervisor» exige exactamente «1 cita» y falló una vez así. La
+>   sección `doctor` debe dejar a Ruiz sin otras citas el lunes por la
+>   tarde antes de medir. (3) El guion completo (7 secciones, 75 filas)
+>   sale verde dos veces sobre base nueva **reiniciando la app entre
+>   corridas**.
+> - **Arreglo de guion (`56f938a`)**: la sección `doctor` fallaba entre
+>   las 00:00 y las 00:30 de Bogotá (la cita «que ya empezó» caía en ayer).
+> - **Corrida del orquestador (Q09) sobre bases nuevas**: 231 archivos y
+>   3.658 pruebas con la bandera apagada y encendida; `pnpm build` en 0;
+>   cuenta 35/35 dos veces (una corrida anterior se cayó por un reinicio
+>   de `next dev` y se repitió); pantallas completas 75/75 dos veces; API
+>   92/92; gestión 35/35 (2 `SKIP`); cerebro 28/28; estados de la cuenta
+>   193/193, 5/5, 13/13, 5/5; apagado 11/11 con la bandera y con el
+>   interruptor; ningún 500; regresión igual que la línea base.
 
 - [x] **T49** [P1] · El rol `profesional` no ve nada que no sea suyo. *Necesita: T39*
   - **Entrega**, en 4 commits (los «pasos» son los de **Qué hacer**):
@@ -3145,11 +3198,11 @@ cargados por los guiones con `prepararBase()` y compañía
     importa `ambitoEquipoSchema`), añade los dos casos del punto 2.
   - **Hecho cuando**: una cuenta vinculada entra y cae en «Mis citas».
 
-- [ ] **T51** [P2] · «Mis citas». *Necesita: T50, T42*
+- [x] **T51** [P2] · «Mis citas». *Necesita: T50, T42*
   - **Entrega**, en 3 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T51a** · pasos 1 y 2 · `src/server/agenda/queries.ts`, `tests/unit/profesionales-mis-citas.test.ts` · prueba: los casos de la Prueba sobre la forma de la cita para el rol · commit `feat(075): la cuenta profesional lee solo sus citas`
-    - [ ] **T51b** · pasos 3 y 4 · `src/app/(app)/bookings/page.tsx`, `src/components/bookings/mis-citas.tsx` · prueba: sección `doctor`: `P2 Mis citas muestra…`, `P2 marcar Asistió desde la pantalla`, `P2 no hay botones de mover ni cancelar` · commit `feat(075): pantalla Mis citas`
-    - [ ] **T51c** · paso 5 · `src/app/api/agenda/mi-perfil/route.ts`, `tests/unit/profesionales-mis-citas.test.ts` · prueba: sin vincular → `{ profesional: null }` · commit `feat(075): GET /api/agenda/mi-perfil`
+    - [x] **T51a** · pasos 1 y 2 · `src/server/agenda/queries.ts`, `tests/unit/profesionales-mis-citas.test.ts` · prueba: los casos de la Prueba sobre la forma de la cita para el rol · commit `feat(075): la cuenta profesional lee solo sus citas`
+    - [x] **T51b** · pasos 3 y 4 · `src/app/(app)/bookings/page.tsx`, `src/components/bookings/mis-citas.tsx` · prueba: sección `doctor`: `P2 Mis citas muestra…`, `P2 marcar Asistió desde la pantalla`, `P2 no hay botones de mover ni cancelar` · commit `feat(075): pantalla Mis citas`
+    - [x] **T51c** · paso 5 · `src/app/api/agenda/mi-perfil/route.ts`, `tests/unit/profesionales-mis-citas.test.ts` · prueba: sin vincular → `{ profesional: null }` · commit `feat(075): GET /api/agenda/mi-perfil`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 P2 la cita del rol no trae teléfono ni conversación` (T51a, `tests/unit/profesionales-mis-citas.test.ts`); `075 R7 el detalle del rol va sin envíos ni avisos` (T51a, `tests/unit/profesionales-mis-citas.test.ts`).
   - **Qué hacer**
     1. `src/server/agenda/queries.ts`: cuando el actor es
@@ -3179,7 +3232,7 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: en la pestaña Red del navegador, ninguna respuesta
     trae un teléfono ni un id de conversación (`cv_…`).
 
-- [ ] **T52** [P3] · «Mi disponibilidad». *Necesita: T22, T51*
+- [x] **T52** [P3] · «Mi disponibilidad». *Necesita: T22, T51*
   - **Entrega** · archivos: `src/app/(app)/bookings/disponibilidad/page.tsx` · commit `feat(075): Mi disponibilidad`
   - **Qué hacer**: `src/app/(app)/bookings/disponibilidad/page.tsx`:
     bandera → `notFound()`; lee `perfilDelActor`; sin perfil, el mismo
@@ -3210,10 +3263,10 @@ cargados por los guiones con `prepararBase()` y compañía
     ninguna); caso `075 P1 las rutas que el plan cierra son 403` (las cinco
     del plan § 7 valen `"403"`).
 
-- [ ] **T80** · Guion `e2e-profesionales-cuenta.mjs`. *Necesita: T79, T50, T51, T52*
+- [x] **T80** · Guion `e2e-profesionales-cuenta.mjs`. *Necesita: T79, T50, T51, T52*
   - **Entrega**, en 2 commits:
-    - [ ] **T80a** · `api`, `marcar` y `horario-propio` · `scripts/e2e-profesionales-cuenta.mjs`, `package.json` · commit `test(075): guion E2E de la cuenta del doctor por API`
-    - [ ] **T80b** · `sse` y `reparto` · `scripts/e2e-profesionales-cuenta.mjs` · commit `test(075): guion E2E de eventos y reparto de la cuenta del doctor`
+    - [x] **T80a** · `api`, `marcar` y `horario-propio` · `scripts/e2e-profesionales-cuenta.mjs`, `package.json` · commit `test(075): guion E2E de la cuenta del doctor por API`
+    - [x] **T80b** · `sse` y `reparto` · `scripts/e2e-profesionales-cuenta.mjs` · commit `test(075): guion E2E de eventos y reparto de la cuenta del doctor`
   - **Qué hacer**: [e2e.md § 4.5](e2e.md#45-scriptse2e-profesionales-cuentamjs--la-cuenta-del-doctor).
     `api` recorre `RUTAS_ROL_PROFESIONAL` y busca en **cada** respuesta el
     teléfono de la corrida y `cv_`. Las de `sse` abren `EventSource` dentro
@@ -3222,12 +3275,12 @@ cargados por los guiones con `prepararBase()` y compañía
     `"test:e2e:profesionales-cuenta": "node --env-file=.env scripts/e2e-profesionales-cuenta.mjs"`.
   - **Prueba**: `node --check` y `pnpm lint`; lo corre Q09.
 
-- [ ] **T81** · Guion de pantallas: sección `doctor`. *Necesita: T78, T49–T52*
+- [x] **T81** · Guion de pantallas: sección `doctor`. *Necesita: T78, T49–T52*
   - **Entrega** · archivos: `scripts/e2e-profesionales-pantallas.mjs` · commit `test(075): guion E2E de Mis citas y Mi disponibilidad`
   - **Qué hacer**: la sección `doctor` (10 filas).
   - **Prueba**: `node --check` y `pnpm lint`; lo corre Q09.
 
-- [ ] **Q09** · La cuenta del doctor — hito H6. *Necesita: T49–T52, T79–T81*
+- [x] **Q09** · La cuenta del doctor — hito H6. *Necesita: T49–T52, T79–T81*
   1. `sh scratch/commits-075.sh T49 T50 T51 T52 T79 T80 T81` → nada.
   2. `pnpm typecheck && pnpm lint && pnpm test; echo "exit=$?"` → `exit=0`.
   3. `pnpm test tests/unit/profesionales-rol.test.ts tests/unit/profesionales-rutas-rol.test.ts tests/unit/equipo-capacidades.test.ts tests/unit/profesionales-mis-citas.test.ts`
