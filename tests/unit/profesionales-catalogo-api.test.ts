@@ -7,7 +7,7 @@ import { falsa } from "./helpers/db-falsa-075";
  * mentira; las banderas y la sesión se simulan (reglas 4 y 5).
  */
 
-const h = vi.hoisted(() => ({ on: true, sesion: true, rol: "owner" }));
+const h = vi.hoisted(() => ({ on: true, sesion: true, rol: "owner", publicados: [] as unknown[] }));
 
 vi.mock("@/server/agenda/flag", () => ({
   agendaEnabled: () => true,
@@ -37,6 +37,14 @@ vi.mock("@/lib/db", async (importOriginal) => {
   return { ...original, getDb: () => dbFalsa() };
 });
 
+// T62: desactivar publica `agenda.pendientes` si retiró una solicitud.
+vi.mock("@/server/events/bus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/events/bus")>()),
+  publish: (_organizationId: string, evento: unknown) => {
+    h.publicados.push(evento);
+  },
+}));
+
 import { GET, POST } from "@/app/api/agenda/profesionales/route";
 import { PATCH } from "@/app/api/agenda/profesionales/[id]/route";
 
@@ -56,6 +64,7 @@ const fila = (id: string, nombre: string, extra: Record<string, unknown> = {}) =
 
 beforeEach(() => {
   falsa.reset();
+  h.publicados = [];
   h.on = true;
   h.sesion = true;
   h.rol = "owner";
@@ -310,6 +319,65 @@ describe("PATCH /api/agenda/profesionales/{id}", () => {
     falsa.con(schema.booking, [{ n: 0 }]);
     expect((await patch({ activo: false })).status).toBe(200);
     expect(falsa.de(schema.contact, "update")[0]?.valores).toEqual({ profesionalHabitualId: null });
+  });
+
+  describe("075 C6 desactivar retira la solicitud de cambio abierta", () => {
+    // Los `update` de la baja, en orden: el profesional, el «habitual» de los contactos,
+    // la solicitud (reclamada con `returning`) y sus pendientes.
+    const conSolicitud = () => {
+      falsa.con(schema.profesional, [fila("prof_1", "Dra. Ruiz")]);
+      falsa.con(schema.booking, [{ n: 0 }]);
+      falsa.retornosUpdate = [[], [], [{ id: "sol_1" }]];
+    };
+    const eventosDePendientes = () =>
+      h.publicados.filter((e) => (e as { type?: string }).type === "agenda.pendientes");
+
+    it("075 C6 desactivar con una solicitud abierta la deja retirada por quien desactiva y resuelve su pendiente", async () => {
+      conSolicitud();
+      expect((await patch({ activo: false })).status).toBe(200);
+      expect(falsa.de(schema.solicitudCambio, "update")[0]?.valores).toMatchObject({
+        estado: "retirada", resueltaPorUserId: "u_1",
+      });
+      expect(falsa.de(schema.pendienteAgenda, "update")[0]?.valores).toMatchObject({
+        estado: "resuelto", resueltoPorUserId: "u_1",
+      });
+      expect(eventosDePendientes()).toHaveLength(1);
+    });
+
+    it("075 C6 sin solicitud abierta no resuelve pendientes ni publica", async () => {
+      falsa.con(schema.profesional, [fila("prof_1", "Dra. Ruiz")]);
+      falsa.con(schema.booking, [{ n: 0 }]);
+      falsa.retornosUpdate = [[], [], []];
+      expect((await patch({ activo: false })).status).toBe(200);
+      expect(falsa.de(schema.solicitudCambio, "update")).toHaveLength(1);
+      expect(falsa.de(schema.pendienteAgenda)).toHaveLength(0);
+      expect(eventosDePendientes()).toHaveLength(0);
+    });
+
+    it("075 C6 desactivar sin confirmar con citas NO toca la solicitud", async () => {
+      conSolicitud();
+      falsa.con(schema.booking, [{ n: 2 }]);
+      expect((await patch({ activo: false })).status).toBe(409);
+      expect(falsa.escrituras).toHaveLength(0);
+      expect(eventosDePendientes()).toHaveLength(0);
+    });
+
+    it("editar sin desactivar (nombre, orden) o reactivar no toca solicitudes", async () => {
+      falsa.con(schema.profesional, [fila("prof_1", "Dra. Ruiz")]);
+      expect((await patch({ nombre: "Dra. Ruiz López" })).status).toBe(200);
+      falsa.reset();
+      falsa.con(schema.profesional, [fila("prof_1", "Dra. Ruiz", { activo: false })]);
+      expect((await patch({ activo: true })).status).toBe(200);
+      expect(falsa.de(schema.solicitudCambio)).toHaveLength(0);
+      expect(falsa.de(schema.pendienteAgenda)).toHaveLength(0);
+    });
+
+    it("si la transacción falla no se publica nada", async () => {
+      conSolicitud();
+      falsa.fallos.update = [undefined, undefined, new Error("se cayó la base")];
+      expect((await patch({ activo: false })).status).toBe(500);
+      expect(eventosDePendientes()).toHaveLength(0);
+    });
   });
 
   it("reactivar solo comprueba el límite; con 60 activos → 409 limite", async () => {

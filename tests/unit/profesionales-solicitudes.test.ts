@@ -3,7 +3,7 @@ import type { FranjaDto, PropuestaCambio } from "@/lib/agenda-profesionales";
 import { politicaDelRol } from "@/lib/auth/capacidades";
 import type { SessionContext } from "@/lib/auth/session";
 import { schema } from "@/lib/db";
-import { falsa } from "./helpers/db-falsa-075";
+import { dbFalsa as dbFalsaAhora, falsa } from "./helpers/db-falsa-075";
 
 /**
  * 075 T53 — Resolver una solicitud de cambio: leerla con sus permisos,
@@ -89,6 +89,7 @@ import {
   rechazarSolicitud,
   retirarSolicitud,
   solicitudPendienteDe,
+  cerrarSolicitudAbierta,
 } from "@/server/agenda/profesionales/solicitudes";
 import { BookingError } from "@/server/agenda/service";
 
@@ -691,5 +692,23 @@ describe("PATCH /api/agenda/solicitudes/{id}", () => {
     const r = await patchSol({ accion: "aprobar" });
     expect(r.status).toBe(409);
     expect((await errorDe(r)).code).toBe("no_aplicable");
+  });
+});
+
+describe("075 C6 cerrarSolicitudAbierta: la baja de un profesional retira su solicitud", () => {
+  const tx = () => dbFalsaAhora();
+  const entrada = { organizationId: "org_1", profesionalId: "prof_1", userId: "u_boss" };
+
+  it("con una solicitud pendiente: la deja retirada, resuelve sus pendientes y devuelve true", async () => {
+    falsa.retornosUpdate = [[{ id: "sol_1" }]];
+    expect(await cerrarSolicitudAbierta(tx() as never, entrada)).toBe(true);
+    expect(falsa.de(schema.solicitudCambio, "update")[0]?.valores).toMatchObject({ estado: "retirada", resueltaPorUserId: "u_boss" });
+    expect(falsa.de(schema.pendienteAgenda, "update")[0]?.valores).toMatchObject({ estado: "resuelto", resueltoPorUserId: "u_boss" });
+  });
+
+  it("sin solicitud pendiente (o ya resuelta por otro): false y no toca pendientes", async () => {
+    falsa.retornosUpdate = [[]];
+    expect(await cerrarSolicitudAbierta(tx() as never, entrada)).toBe(false);
+    expect(falsa.de(schema.pendienteAgenda)).toHaveLength(0);
   });
 });

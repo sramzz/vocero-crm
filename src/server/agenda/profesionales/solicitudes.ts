@@ -655,6 +655,25 @@ async function reclamarYCerrar(
   return reclamada.id;
 }
 
+/**
+ * La solicitud abierta de un profesional pasa a `retirada` y sus pendientes se
+ * resuelven. DENTRO de la transacción que recibe (la baja de un profesional,
+ * `retirarSolicitud`); quien llama publica `agenda.pendientes` después de
+ * confirmar. Devuelve `true` si había una.
+ */
+export async function cerrarSolicitudAbierta(
+  tx: Escribe,
+  input: { organizationId: string; profesionalId: string; userId: string }
+): Promise<boolean> {
+  const id = await reclamarYCerrar(tx, {
+    organizationId: input.organizationId,
+    userId: input.userId,
+    estado: "retirada",
+    donde: eq(schema.solicitudCambio.profesionalId, input.profesionalId),
+  });
+  return id !== null;
+}
+
 type Cargada = { ok: true; leida: Leida } | { ok: false; resultado: "no_encontrada" | "sin_permiso" };
 
 /** Lee la solicitud para resolverla: «no existe o no la ves» y «la ves pero no puedes» se dicen distinto. */

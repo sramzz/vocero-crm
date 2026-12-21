@@ -17,6 +17,8 @@ import {
   restriccionViolada,
   type CodigoCatalogo,
 } from "@/server/agenda/profesionales/errores";
+import { avisarPendientes } from "@/server/agenda/profesionales/pendientes";
+import { cerrarSolicitudAbierta } from "@/server/agenda/profesionales/solicitudes";
 import type {
   profesionalCrearSchema,
   profesionalEditarSchema,
@@ -205,8 +207,10 @@ export async function editarProfesional(
 ): Promise<ResultadoProfesional> {
   const { organizationId } = actor;
   const { profesional, profesionalEspecialidad, contact } = schema;
+  // Se publica DESPUÉS de confirmar la transacción: antes, una pantalla podría leer el estado viejo.
+  let solicitudRetirada = false;
   try {
-    return await getDb().transaction(async (tx) => {
+    const resultado: ResultadoProfesional = await getDb().transaction(async (tx) => {
       const [actual] = await tx
         .select({ activo: profesional.activo, memberId: profesional.memberId })
         .from(profesional)
@@ -255,10 +259,14 @@ export async function editarProfesional(
       if (desactiva) {
         await tx.update(contact).set({ profesionalHabitualId: null })
           .where(scoped(contact.organizationId, organizationId, eq(contact.profesionalHabitualId, id)));
+        // Su solicitud de cambio abierta ya no tiene a quién ir: queda retirada y su pendiente resuelto.
+        solicitudRetirada = await cerrarSolicitudAbierta(tx, { organizationId, profesionalId: id, userId: actor.userId });
       }
       const [dto] = await cargar(tx, organizationId, { incluirInactivos: true, id });
       return { ok: true, profesional: dto! } satisfies ResultadoProfesional;
     });
+    if (solicitudRetirada) avisarPendientes(organizationId);
+    return resultado;
   } catch (err) {
     const fallo = falloDeUnicidad(err);
     if (fallo) return fallo;
