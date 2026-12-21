@@ -975,6 +975,25 @@ describe("POST /api/agenda/ausencias", () => {
     expect(falsa.escrituras).toEqual([]);
   });
 
+  it("075 R04 una fecha fuera de 2000–2100 es 422 rango_invalido (no 500), también simulando, y no escribe", async () => {
+    escenario();
+    const fuera: [string, string][] = [
+      ["+010000-01-01T00:00:00.000Z", "+010000-01-02T00:00:00.000Z"],
+      ["+275759-01-01T00:00:00.000Z", "+275759-01-02T00:00:00.000Z"],
+      ["9999-12-31T23:00:00Z", "+010000-01-01T02:00:00.000Z"],
+      ["9999-06-01T00:00:00Z", "9999-06-02T00:00:00Z"],
+      ["2026-02-30T10:00:00Z", manana("17:00").toISOString()],
+    ];
+    for (const [desdeUtc, hastaUtc] of fuera) {
+      for (const simular of [false, true]) {
+        const r = await postAusencia({ profesionalId: "prof_1", desdeUtc, hastaUtc }, simular);
+        expect(r.status, `${desdeUtc} → ${hastaUtc}`).toBe(422);
+        expect((await codigoDe(r)).code).toBe("rango_invalido");
+      }
+    }
+    expect(falsa.escrituras).toEqual([]);
+  });
+
   it("más de 31 días → 422 rango_invalido", async () => {
     escenario();
     const hasta = new Date(manana("15:00").getTime() + 32 * 86_400_000);

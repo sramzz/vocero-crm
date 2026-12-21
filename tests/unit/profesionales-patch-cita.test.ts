@@ -454,6 +454,27 @@ describe("075 T42a — reassign", () => {
   });
 });
 
+describe("075 R04 — reschedule con profesionalId y una fecha imposible", () => {
+  it("fuera de 2000–2100 es 422 invalid_body (no 500) y no llama al servicio", async () => {
+    for (const startUtc of ["+010000-01-01T00:00:00.000Z", "+275760-09-13T00:00:00.000Z", "9999-12-31T23:00:00Z", "2026-02-30T10:00:00Z"]) {
+      const respuesta = await patch({ action: "reschedule", startUtc, profesionalId: "pr_gomez" });
+      expect(respuesta.status, startUtc).toBe(422);
+      expect(respuesta.body.error.code).toBe("invalid_body");
+    }
+    expect(h.llamadas).not.toContain("mover");
+  });
+
+  it("sin los campos de la 075 la ruta es la de siempre: la fecha la valida el servicio", async () => {
+    expect((await patch({ action: "reschedule", startUtc: "+010000-01-01T00:00:00.000Z" })).status).toBe(200);
+    expect(h.llamadas).toContain("mover");
+  });
+
+  it("una fecha normal con profesionalId sigue pasando", async () => {
+    expect((await patch({ action: "reschedule", startUtc: "2026-12-22T15:00:00.000Z", profesionalId: "pr_gomez" })).status).toBe(200);
+    expect(h.llamadas).toContain("mover");
+  });
+});
+
 describe("075 T42a — reschedule con profesionalId", () => {
   it("lo pasa a rescheduleBooking (mover y cambiar de profesional)", async () => {
     await patch({ action: "reschedule", startUtc: "2026-12-22T15:00:00Z", profesionalId: "pr_gomez" });

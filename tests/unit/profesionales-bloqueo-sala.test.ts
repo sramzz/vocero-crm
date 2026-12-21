@@ -122,6 +122,23 @@ describe("POST /api/bookings — bloquear una sala", () => {
     expect(state.bloqueos).toEqual([]);
   });
 
+  it("075 R04 una sala con una fecha fuera de 2000–2100 es 422 invalid_body (no 500) y no escribe", async () => {
+    for (const startUtc of ["+010000-01-01T00:00:00.000Z", "+275760-09-13T00:00:00.000Z", "9999-12-31T23:30:00Z", "2026-02-30T10:00:00Z"]) {
+      const res = await bloquear({ salaId: "sl_poblado", startUtc });
+      expect(res.status, startUtc).toBe(422);
+      expect((await res.json()).error.code).toBe("invalid_body");
+    }
+    expect(state.bloqueos).toEqual([]);
+  });
+
+  it("075 R04 la fecha solo se mira donde la sala cuenta: sin el modo, salaId y su fecha se ignoran como siempre", async () => {
+    state.modo = false;
+    state.actor = PROPIETARIO;
+    const res = await bloquear({ salaId: "sl_poblado", startUtc: "+010000-01-01T00:00:00.000Z" });
+    expect(res.status).toBe(201);
+    expect(Object.keys(state.bloqueos[0]!)).not.toContain("salaId");
+  });
+
   it("sin salaId y sin ser propietario sigue siendo 403 (lo de hoy)", async () => {
     const res = await bloquear();
     expect(res.status).toBe(403);

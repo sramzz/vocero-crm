@@ -8,6 +8,7 @@ import { recursosParaCalendario } from "@/server/agenda/profesionales/contexto";
 import { modoProfesional } from "@/server/agenda/profesionales/modo";
 import { puedeConfigurarSede } from "@/server/agenda/profesionales/acceso";
 import { obtenerSala } from "@/server/agenda/profesionales/salas";
+import { esInstanteValido, MENSAJE_INSTANTE } from "@/server/agenda/profesionales/validacion";
 import { BookingError, createBlock, createSessionBooking } from "@/server/agenda/service";
 import { camposCitaShape } from "@/server/agenda/modalidad";
 import { bookingErrorResponse, bookingPayload } from "@/server/agenda/http";
@@ -115,6 +116,10 @@ export const POST = withAuth(async (session, req: Request) => {
       // supervisor bloquea la suya); sin él —o con el modo apagado, que lo
       // ignora— sigue siendo solo el propietario, como siempre.
       if (salaId && (await modoProfesional(session.organizationId))) {
+        // Un instante que Postgres no entiende (año 10000…) es 422, no un 500.
+        if (!esInstanteValido(body.data.startUtc)) {
+          return apiError(422, "invalid_body", `startUtc: ${MENSAJE_INSTANTE}`);
+        }
         const sala = await obtenerSala(session.organizationId, salaId);
         if (!sala) return apiError(404, "not_found", "La sala no existe");
         if (!(await puedeConfigurarSede(session, sala.sedeId))) {

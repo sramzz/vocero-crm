@@ -24,6 +24,7 @@ import { esViolacionDeLlave, esViolacionUnica } from "@/server/agenda/profesiona
 import { leerFranjas, reemplazarFranjas, validarFranjas } from "@/server/agenda/profesionales/franjas";
 import { avisarPendientes, crearPendiente } from "@/server/agenda/profesionales/pendientes";
 import { BookingError, createBlock } from "@/server/agenda/service";
+import { esInstanteValido } from "@/server/agenda/profesionales/validacion";
 import { getSettings } from "@/server/agenda/settings";
 
 export type CitaParaRevisar = {
@@ -214,6 +215,10 @@ function problemaDeAusencia(propuesta: Extract<PropuestaCambio, { tipo: "ausenci
   const desde = Date.parse(propuesta.desdeUtc);
   const hasta = Date.parse(propuesta.hastaUtc);
   if (Number.isNaN(desde) || Number.isNaN(hasta)) return "Las fechas de la ausencia no son válidas.";
+  // Un año que Postgres no guarda (≥ 10000) o que no es de esta década: la ruta ya lo filtra; aquí, por si llega de otro lado.
+  if (!esInstanteValido(new Date(desde).toISOString()) || !esInstanteValido(new Date(hasta).toISOString())) {
+    return "Las fechas de la ausencia no son válidas.";
+  }
   if (hasta <= desde) return "La hora de fin debe ser posterior a la de inicio.";
   if (hasta - desde > MAXIMO_AUSENCIA_MS) return "Una ausencia dura como máximo 31 días.";
   if (hasta <= ahora.getTime()) return "Esa ausencia ya pasó.";

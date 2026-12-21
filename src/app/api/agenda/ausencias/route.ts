@@ -11,16 +11,19 @@ import {
   respuestaDeRechazo,
 } from "@/server/agenda/profesionales/horario-http";
 import { proponerCambio, simularCambio } from "@/server/agenda/profesionales/solicitudes";
+import { instanteSchema } from "@/server/agenda/profesionales/validacion";
 
 export const dynamic = "force-dynamic";
 
 const ausenciaSchema = z.object({
   profesionalId: z.string().min(1),
-  // Las fechas se validan en `proponerCambio`, que responde `rango_invalido`.
+  // Las fechas se validan abajo y en `proponerCambio`: ambos responden `rango_invalido`.
   desdeUtc: z.string().min(1).max(40),
   hastaUtc: z.string().min(1).max(40),
   motivo: z.string().max(200).nullish(),
 });
+
+const instantes = z.object({ desde: instanteSchema, hasta: instanteSchema });
 
 /** Un instante válido se normaliza a ISO con `Z`; uno que no lo es pasa tal cual (y se rechaza). */
 const normalizar = (instante: string) => {
@@ -39,6 +42,11 @@ export const POST = withAuth(async (session, req: Request) => {
   if (!body.ok) return body.response;
   const { profesionalId, desdeUtc, hastaUtc, motivo } = body.data;
   if (!(await buscarProfesional(session.organizationId, profesionalId))) return respuestaDeError("not_found");
+  // Una fecha que no es de verdad (año ≥ 10000, fuera de 2000–2100, un 30 de febrero…) es 422, no un 500
+  // de Postgres. Se contesta con el código de siempre de esta ruta (§ 2.4): `rango_invalido`.
+  if (!instantes.safeParse({ desde: desdeUtc, hasta: hastaUtc }).success) {
+    return respuestaDePropuesta({ estado: "rechazado", codigo: "rango_invalido", mensaje: "Las fechas de la ausencia no son válidas." });
+  }
 
   const propuesta = {
     tipo: "ausencia" as const,

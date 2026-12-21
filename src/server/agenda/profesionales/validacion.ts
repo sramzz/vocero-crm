@@ -71,6 +71,35 @@ export const franjasSchema = z.object({
   franjas: z.array(franjaSchema).max(LIMITES_075.franjasPorProfesional),
 });
 
+/**
+ * 075 R04 — un «instante» que llega a una ruta: ISO 8601 con año de cuatro
+ * dígitos, un día que existe, y (en UTC) entre 2000 y 2100. Fuera de ahí
+ * Postgres lo rechaza (`+010000-01-01T…`) o la fecha ya no es de verdad, y sin
+ * este filtro eso terminaba en un 500. Devuelve el texto tal cual.
+ */
+const INSTANTE_ISO = /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})?)?$/;
+export const AÑO_MINIMO_INSTANTE = 2000;
+export const AÑO_MAXIMO_INSTANTE = 2100;
+
+export function esInstanteValido(texto: string): boolean {
+  const partes = INSTANTE_ISO.exec(texto);
+  if (!partes) return false;
+  const [anio, mes, dia] = [Number(partes[1]), Number(partes[2]), Number(partes[3])];
+  // Date.parse admite el 30 de febrero (lo pasa a marzo): el día se comprueba aparte.
+  const calendario = new Date(Date.UTC(anio, mes - 1, dia));
+  if (calendario.getUTCFullYear() !== anio || calendario.getUTCMonth() !== mes - 1 || calendario.getUTCDate() !== dia) {
+    return false;
+  }
+  const instante = Date.parse(texto);
+  if (Number.isNaN(instante)) return false;
+  const delInstante = new Date(instante).getUTCFullYear();
+  return delInstante >= AÑO_MINIMO_INSTANTE && delInstante <= AÑO_MAXIMO_INSTANTE;
+}
+
+export const MENSAJE_INSTANTE = `Indica una fecha y hora válidas (ISO 8601, año de ${AÑO_MINIMO_INSTANTE} a ${AÑO_MAXIMO_INSTANTE})`;
+
+export const instanteSchema = z.string().max(40).refine(esInstanteValido, MENSAJE_INSTANTE);
+
 export const ausenciaSchema = z.object({
   profesionalId: z.string().min(1),
   desdeUtc: z.string().datetime(),

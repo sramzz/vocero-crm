@@ -326,7 +326,11 @@ La pantalla lo usa para avisar antes de guardar.
 | `POST /api/agenda/ausencias?simular=1` | igual | `200 { "afectadas": […] }` |
 | `DELETE /api/agenda/ausencias/{bookingId}` | — | `200 { "ok": true }` — cancela ese bloqueo |
 
-`rango_invalido`: `hastaUtc <= desdeUtc`, más de 31 días, o ya pasó entero.
+`rango_invalido`: `hastaUtc <= desdeUtc`, más de 31 días, ya pasó entero, o una
+fecha que no es un instante válido (ISO 8601, un día que existe, año de 2000 a
+2100: `+010000-01-01…` y `9999-12-31…` también). Las demás rutas que reciben un
+instante de la 075 (`startUtc` de un bloqueo con `salaId` y de `reschedule` con
+`profesionalId`) responden `422 invalid_body`.
 Una ausencia es **una** fila de `booking` (`kind = 'block'`) que puede durar
 días: quien lee citas por rango debe buscar por solapamiento, no por fecha de
 inicio.

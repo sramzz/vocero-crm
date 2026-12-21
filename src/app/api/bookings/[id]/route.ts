@@ -20,6 +20,7 @@ import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
 import { modoProfesional } from "@/server/agenda/profesionales/modo";
 import { crearPendiente } from "@/server/agenda/profesionales/pendientes";
 import { reasignarCita } from "@/server/agenda/profesionales/reserva";
+import { esInstanteValido, MENSAJE_INSTANTE } from "@/server/agenda/profesionales/validacion";
 import { getSettings } from "@/server/agenda/settings";
 import { publish } from "@/server/events/bus";
 import { errorEscrituraHilo } from "@/server/inbox/escritura-hilo";
@@ -119,6 +120,11 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   const body = await parseBody(req, conProfesionales ? conProfesionalesSchema : deSiempreSchema);
   if (!body.ok) return body.response;
   const { action } = body.data;
+  // 075 — mover Y cambiar de profesional: un instante que Postgres no entiende
+  // (año 10000…) es 422, no un 500. Sin `profesionalId` la ruta es la de siempre.
+  if (body.data.action === "reschedule" && body.data.profesionalId && !esInstanteValido(body.data.startUtc)) {
+    return apiError(422, "invalid_body", `startUtc: ${MENSAJE_INSTANTE}`);
+  }
 
   // La cita se lee una sola vez, con el filtro del actor (solo si hace falta).
   let leida: Awaited<ReturnType<typeof getBookingById>> | undefined;
