@@ -135,9 +135,10 @@ export function PendientesPanel({
       }
       if (accion === "avisar" && json?.estado === "no_enviado") {
         // No salió: el pendiente sigue abierto y se dice por qué. La lista se vuelve a pedir
-        // porque un intento fallido gasta el único intento y el botón ya no se ofrece.
-        decir(p.id, `No se envió el aviso: ${textoSinAviso(json.motivo)}`);
+        // porque un intento fallido gasta el único intento y el botón ya no se ofrece. El motivo se
+        // muestra cuando la lista ya llegó: así nunca se lee «No se envió» junto a un «Enviando…».
         await cargar();
+        decir(p.id, `No se envió el aviso: ${textoSinAviso(json.motivo)}`);
         return;
       }
       if (accion === "avisar") setAviso("El aviso salió por WhatsApp.");
