@@ -2991,12 +2991,74 @@ cargados por los guiones con `prepararBase()` y compañía
 
 ## Fase 8 · La cuenta del doctor [P1–P3] — hito H6
 
-- [ ] **T49** [P1] · El rol `profesional` no ve nada que no sea suyo. *Necesita: T39*
+> **Primer bloque, construido el 20 de diciembre (T49, T79, T50). Lo que
+> deben saber T51, T52, T80, T81 y las fases 9–10:**
+>
+> - **Cada ruta está clasificada para el rol**, lecturas y escrituras:
+>   `RUTAS_ROL_PROFESIONAL` (68 `GET`: 31 «403», 12 libres, 24 sin datos,
+>   1 SSE) y `MUTACIONES_ROL_PROFESIONAL` (90: 86 «403» y 4 «propia») en
+>   `scripts/lib/profesionales-rutas.mjs`. Las escrituras son un añadido de
+>   la revisión: el plan solo recorría los `GET`.
+>   `tests/unit/profesionales-rutas-rol.test.ts` lee el disco: **una ruta
+>   nueva sin clasificar pone la prueba en rojo** (`/api/agenda/mi-perfil`
+>   de la T51c va como `"libre"`).
+> - **Guardas nuevas** (`noParaProfesional(session)` de `src/lib/api.ts`,
+>   antes de leer nada): `GET` de `analytics/equipo`, `quick-replies`,
+>   `presencia`, `presencia/finalizar`, `pipeline/stages`, `templates`,
+>   `settings/team`; y `PUT presencia`, `POST presencia/finalizar`,
+>   `POST/PATCH/DELETE pipeline/stages`, `POST seed/demo`. El resto ya lo
+>   cerraban las capacidades o la visibilidad, y se comprobó en vivo.
+> - **Las 4 «propia»** (`PATCH bookings/[id]`, `PUT …/franjas`, `POST` y
+>   `DELETE` de ausencias) solo se probaron sobre lo ajeno (403/404). Lo
+>   propio lo prueba el guion de la T80.
+> - **Ayudantes**: `noParaProfesional`, `destinoDeEntradaProfesional`,
+>   `pantallasDeLaBarra`, `src/server/equipo/errores-alta.ts`.
+> - **De qué depende cada cosa**: el menú, la entrada y las redirecciones
+>   del rol, de la **bandera** y del rol (no del interruptor); que Equipo
+>   ofrezca y acepte el rol, y «Cuenta de acceso» en el diálogo del
+>   profesional, de la bandera. Con la bandera apagada el rol no se acepta
+>   («Rol no disponible») y una cuenta que ya lo tuviera cae en
+>   `/settings/account`.
+> - **Decisiones (las confirma el dueño)**: el rol tampoco ve la página
+>   Equipo ni el aviso de IA; `pipeline/board` queda «sin datos» (solo
+>   nombres de etapas y moneda); un miembro que ya tiene el rol conserva la
+>   opción en el selector con la bandera apagada.
+> - **Desviaciones**: en `app-nav.tsx` no hay enlace `/settings/team` (el
+>   menú sale de `settingsSections`); «Mi cuenta» en pantalla es «Cambiar
+>   contraseña» / «Tu cuenta»; los `GET` son 68, no 59.
+> - **Arreglo aparte (`34e980c`)**: el límite de altas responde 429
+>   `rate_limit` «Se crearon muchas cuentas en poco tiempo…», ya no un 422.
+> - **Hasta la T51**, la cuenta del doctor ve en `/bookings` la pantalla
+>   Citas de hoy con sus citas, y «Mi disponibilidad» enlaza a una página
+>   que aún no existe.
+> - **Idea sin hacer** (para la revisión final): negar por defecto al rol
+>   en `withAuth` con una lista de rutas permitidas, en vez de una guarda
+>   por ruta.
+> - **Arreglo del motor encontrado aquí (`9e7953a`, M5)**: diez reservas
+>   simultáneas de la misma hora se resolvían todas contra el mismo doctor
+>   y la misma sala y las ordenaba la base por `deadlock_timeout` (una por
+>   segundo): las perdedoras tardaban hasta 27 s y, una ronda de cada ~150,
+>   entraba una cita donde cabían dos (era la fila intermitente «M5 diez
+>   simultáneas»). Crear, mover y reasignar toman ahora un **turno por
+>   organización dentro del proceso** (`src/server/agenda/profesionales/turno.ts`),
+>   solo con el modo encendido, con tope de 5 s; las restricciones y los
+>   reintentos siguen igual. 150 rondas después: siempre dos; p90 de 7,3 s
+>   a 0,35 s. **Supone un contenedor por negocio** (como Oral 10); con más
+>   de uno, entre contenedores vale el camino de antes. **La T60 lo
+>   documenta.**
+> - **Corrida del orquestador sobre bases nuevas**: 228 archivos y 3.618
+>   pruebas con la bandera apagada y encendida; `pnpm build` en 0;
+>   `scratch/cuenta-8a.mjs` dos ciclos (encendido 192/192, interruptor
+>   apagado 5/5, bandera apagada 13/13, límite 5/5); API 92/92, pantallas
+>   63/63, gestión 35/35 (2 `SKIP`) y cerebro 28/28, dos veces cada uno;
+>   ningún 500; regresión igual que la línea base.
+
+- [x] **T49** [P1] · El rol `profesional` no ve nada que no sea suyo. *Necesita: T39*
   - **Entrega**, en 4 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T49a** · pasos 1 y 2 · `src/app/page.tsx`, `src/app/(app)/inbox/page.tsx`, las páginas `pipeline`, `contacts` y `results` (una línea cada una) · prueba: sección `doctor`: `P1 las páginas de chats lo devuelven`, `P2 al entrar cae en Mis citas` · commit `feat(075): la cuenta profesional entra por Mis citas`
-    - [ ] **T49b** · paso 3 · `src/lib/nav.ts`, `tests/unit/profesionales-rol.test.ts` · prueba: `appNavGroups` con el rol: dos entradas; sin bandera: ninguna; `settingsSections`: `[]` · commit `feat(075): menú de la cuenta profesional`
-    - [ ] **T49c** · paso 4 · `src/components/app-nav.tsx`, `src/components/app-shell.tsx`, `src/components/atajos-globales.tsx` · prueba: sección `doctor`: `P1 el menú solo tiene Mis citas y Mi disponibilidad`, `P1 sin turno no hay control de presencia` · commit `feat(075): sin Ajustes, Equipo ni turno para la cuenta profesional`
-    - [ ] **T49d** · pasos 5 y 6 (rutas que responden 403) · las rutas que el paso 5 nombra (`quick-replies`, `presencia` —`GET` y `PUT`—, `pipeline/stages`, `templates`, `analytics/equipo`), `tests/unit/profesionales-rol.test.ts` · prueba: `it.each` de rutas → 403, con el `PUT` de `presencia` incluido. Excepción al tamaño: seis archivos, dos líneas en cada ruta · commit `feat(075): rutas cerradas a la cuenta profesional`
+    - [x] **T49a** · pasos 1 y 2 · `src/app/page.tsx`, `src/app/(app)/inbox/page.tsx`, las páginas `pipeline`, `contacts` y `results` (una línea cada una) · prueba: sección `doctor`: `P1 las páginas de chats lo devuelven`, `P2 al entrar cae en Mis citas` · commit `feat(075): la cuenta profesional entra por Mis citas`
+    - [x] **T49b** · paso 3 · `src/lib/nav.ts`, `tests/unit/profesionales-rol.test.ts` · prueba: `appNavGroups` con el rol: dos entradas; sin bandera: ninguna; `settingsSections`: `[]` · commit `feat(075): menú de la cuenta profesional`
+    - [x] **T49c** · paso 4 · `src/components/app-nav.tsx`, `src/components/app-shell.tsx`, `src/components/atajos-globales.tsx` · prueba: sección `doctor`: `P1 el menú solo tiene Mis citas y Mi disponibilidad`, `P1 sin turno no hay control de presencia` · commit `feat(075): sin Ajustes, Equipo ni turno para la cuenta profesional`
+    - [x] **T49d** · pasos 5 y 6 (rutas que responden 403) · las rutas que el paso 5 nombra (`quick-replies`, `presencia` —`GET` y `PUT`—, `pipeline/stages`, `templates`, `analytics/equipo`), `tests/unit/profesionales-rol.test.ts` · prueba: `it.each` de rutas → 403, con el `PUT` de `presencia` incluido. Excepción al tamaño: seis archivos, dos líneas en cada ruta · commit `feat(075): rutas cerradas a la cuenta profesional`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 P1 las rutas cerradas responden 403 al rol` (T49d, `tests/unit/profesionales-rol.test.ts`).
   - **Qué hacer**: la tabla
     [plan § 7 «Auditoría del rol»](plan.md#auditoría-del-rol-profesional),
@@ -3051,11 +3113,11 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: `RUTAS_ROL_PROFESIONAL` (T79) clasifica todas las rutas revisadas y
     qué responde cada una.
 
-- [ ] **T50** [P1, C1] · Rol «Profesional» en Equipo y cuenta vinculada. *Necesita: T49, T15*
+- [x] **T50** [P1, C1] · Rol «Profesional» en Equipo y cuenta vinculada. *Necesita: T49, T15*
   - **Entrega**, en 3 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T50a** · pasos 1 y 2 · `src/lib/equipo.ts`, `src/server/equipo/validacion.ts`, `tests/unit/equipo-capacidades.test.ts` · prueba: los dos casos del punto 2 · commit `feat(075): rol Profesional en Equipo`
-    - [ ] **T50b** · pasos 3 y 4 · `src/components/settings/selector-ambito.tsx`, `src/components/settings/team-client.tsx` · prueba: `e2e-profesionales-cuenta.mjs` crea la cuenta por API; en pantalla, sección `doctor` · commit `feat(075): Equipo ofrece el rol Profesional`
-    - [ ] **T50c** · paso 5 · `src/components/agenda/profesionales-client.tsx` · prueba: sección `ajustes`: «Sin cuenta» en la fila (C1) · commit `feat(075): vincular un profesional a su cuenta`
+    - [x] **T50a** · pasos 1 y 2 · `src/lib/equipo.ts`, `src/server/equipo/validacion.ts`, `tests/unit/equipo-capacidades.test.ts` · prueba: los dos casos del punto 2 · commit `feat(075): rol Profesional en Equipo`
+    - [x] **T50b** · pasos 3 y 4 · `src/components/settings/selector-ambito.tsx`, `src/components/settings/team-client.tsx` · prueba: `e2e-profesionales-cuenta.mjs` crea la cuenta por API; en pantalla, sección `doctor` · commit `feat(075): Equipo ofrece el rol Profesional`
+    - [x] **T50c** · paso 5 · `src/components/agenda/profesionales-client.tsx` · prueba: sección `ajustes`: «Sin cuenta» en la fila (C1) · commit `feat(075): vincular un profesional a su cuenta`
   - **Qué hacer**
     1. `src/lib/equipo.ts`: añade `"profesional"` a `rolesDeEquipo` y
        `profesional: "Profesional"` a `etiquetasDeRol`.
@@ -3127,7 +3189,7 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: el doctor guarda un cambio sin citas y aplica al
     instante.
 
-- [ ] **T79** [P] · Lista de rutas para la cuenta profesional. *Necesita: T49*
+- [x] **T79** [P] · Lista de rutas para la cuenta profesional. *Necesita: T49*
   - **Entrega** · archivos: `scripts/lib/profesionales-rutas.mjs`, `tests/unit/profesionales-rutas-rol.test.ts` · commit `test(075): cada ruta GET clasificada para la cuenta profesional`
   - **Qué hacer**
     1. `RUTAS_ROL_PROFESIONAL`: un objeto `ruta → "libre" | "403" | "sin-datos" | "sse"`
