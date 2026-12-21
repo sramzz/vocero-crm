@@ -3688,6 +3688,48 @@ cargados por los guiones con `prepararBase()` y compañía
 >   y sin un solo 500; trazabilidad 55 criterios, 0 faltas; regresión
 >   igual que la línea base; sin conflictos con `codex/coolify-deploy` y
 >   la 0047 es la última migración.
+>
+> **Revisión final independiente (21 de diciembre), después de H8.** Un
+> revisor que no construyó nada leyó el código, atacó la app en vivo y
+> rompió 58 líneas a propósito, una a la vez, contra toda la suite.
+>
+> - **Nada que bloquee el piloto.** En vivo: diez reservas a la vez nunca
+>   se cruzaron, un id de otra organización siempre dio 404 o 422, y la
+>   cuenta del doctor no llegó a nada que no fuera suyo.
+> - **Diez correcciones, un commit cada una** (`3fd4fd2` … `ac3e377`):
+>   R01 teléfonos con separadores o dentro del nombre ya no le llegan al
+>   doctor; R02 el doctor no reabre una cita cancelada (409
+>   `estado_incompatible`); R03 con el interruptor apagado, la ausencia de
+>   un doctor no le quita horas a la agenda de siempre; R04 una fecha
+>   fuera de 2000–2100 es 422; R05 un byte nulo es 422 `invalid_body` en
+>   toda ruta con sesión y en `/api/bot/*` (cierra también el caso viejo
+>   de `conversationId`); R06 una franja con `servicioIds: []` es 422;
+>   R07 los inicios se alinean por la hora de pared (el día del cambio de
+>   hora ya no pierde un hueco; Bogotá no cambiaba); R08 el doctor no ve
+>   la cuenta vinculada de los demás; R09 el segundo cambio de profesional
+>   a la misma hora dice por qué no sale el aviso, y reasignar no pisa una
+>   cancelación (`status = 'agendada'` y la organización en el `UPDATE`);
+>   R10 cada módulo tiene una prueba que se pone roja al quitarle el
+>   `scoped()`, y otra lee las restricciones de la 0047.
+> - **Límite conocido (R09)**: un envío por (cita, tipo, horario) no se
+>   toca. Si una cita cambia de profesional dos veces a la misma hora, el
+>   segundo aviso no sale solo: queda un pendiente para recepción con el
+>   motivo verdadero.
+> - **Decisión pendiente del dueño**: el supervisor puede mover una cita
+>   a un doctor que solo atiende en una sede que no es suya, y deja de
+>   verla. Se dejó así: un operador con el chat ya puede hacer lo mismo.
+> - **Dos filas del guion de pantallas dependían del entorno** y se
+>   corrigieron: «A3 Reprogramar ofrece primero al mismo doctor» fallaba
+>   los lunes por la tarde (miraba solo el primer día que abre el panel);
+>   «P1 las páginas de chats lo devuelven» caía si `next dev` se
+>   reiniciaba justo ahí.
+> - **Corrida del orquestador tras las correcciones**: gate en los tres
+>   estados, 244 archivos y 3.947 pruebas, `pnpm build` en 0; migración
+>   14/14; API 94/94, cerebro 28/28, cuenta 40/40, pantallas 103/103,
+>   gestión 75/75, bandera apagada 79/79 e interruptor apagado 72/72, dos
+>   veces cada uno, sin `FAIL` ni `SKIP` ni un 500; trazabilidad 55
+>   criterios, 0 faltas; regresión igual que la línea base; sin conflictos
+>   con `codex/coolify-deploy`.
 
 - [x] **T60** [P] · Documentación. *Necesita: Q10*
   - **Entrega**, en 3 commits (los «pasos» son los de **Qué hacer**):
