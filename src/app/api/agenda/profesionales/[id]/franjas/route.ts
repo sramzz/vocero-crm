@@ -36,7 +36,8 @@ const franjaSchema = z.object({
   inicio: z.string().max(10),
   fin: z.string().max(10),
   sedeId: z.string().min(1),
-  servicioIds: z.array(z.string().min(1)).max(200).nullable(),
+  // `null` = todos sus servicios; una lista vacía no es «ninguno», es un error (como en `validacion.ts`).
+  servicioIds: z.array(z.string().min(1)).min(1).max(200).nullable(),
 });
 const putSchema = z.object({ franjas: z.array(franjaSchema).max(500) });
 

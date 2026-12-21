@@ -769,6 +769,20 @@ describe("PUT /api/agenda/profesionales/{id}/franjas", () => {
     expect((await putFranjas({ franjas: [] })).status).toBe(404);
   });
 
+  it("075 R06 una franja con la lista de servicios vacía es 422 invalid_body (también simulando) y no escribe; null sigue siendo «todos»", async () => {
+    escenario();
+    referencias();
+    for (const simular of [false, true]) {
+      const r = await putFranjas({ franjas: [{ ...franja("mon", "08:00", "12:00"), servicioIds: [] }] }, simular);
+      expect(r.status).toBe(422);
+      expect((await codigoDe(r)).code).toBe("invalid_body");
+    }
+    expect(falsa.escrituras).toEqual([]);
+
+    const todos = await putFranjas({ franjas: [{ ...franja("mon", "08:00", "12:00"), servicioIds: null }] });
+    expect(todos.status).toBe(200);
+  });
+
   it("un horario sin citas afectadas se aplica: 200 aplicado", async () => {
     escenario();
     referencias();
