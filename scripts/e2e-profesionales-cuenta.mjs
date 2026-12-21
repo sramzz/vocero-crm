@@ -25,12 +25,13 @@
  * Requiere la app local en :3260 con AGENDA=on, PROFESIONALES=on y los mocks,
  * sobre la base `vocero_075_e2e` (ver scratch/app-075.sh).
  */
+import { randomUUID } from "node:crypto";
 import {
   BASE,
   C,
   CORRIDA,
   PN,
-  api,
+  api as apiDirecta,
   asumir,
   cuentaDeEquipo,
   encenderModo,
@@ -45,15 +46,17 @@ import {
   resumen,
   secciones,
   sesionDelPropietario,
+  sleep,
   sql,
   until,
 } from "./lib/profesionales-e2e.mjs";
 import { MUTACIONES_ROL_PROFESIONAL, RUTAS_ROL_PROFESIONAL } from "./lib/profesionales-rutas.mjs";
 import { sumarDias, semana, utcDe } from "./lib/profesionales-fechas.mjs";
 
+/** Toda llamada del guion repite UNA vez si `next dev` se reinició (ver `conReintento`). */
+const api = (ruta, opts, sesion) => conReintento(() => apiDirecta(ruta, opts, sesion), `${opts?.method ?? "GET"} ${ruta}`);
+
 const TODAS = ["api", "sse", "reparto", "marcar", "horario-propio"];
-/** Las que todavía no están construidas: pedirlas es un FAIL, y sin `SECCIONES` no corren. */
-const POR_HACER = new Set(["sse", "reparto"]);
 const FECHAS = semana(new Date());
 
 const EMAIL_RUIZ = "ruiz075@prueba.test";
@@ -226,7 +229,7 @@ async function seccionApi() {
   /** Todo lo que el doctor recibió: el texto de cada respuesta y la ruta que lo dio. */
   const respuestas = [];
   const pedir = async (ruta, opts = {}) => {
-    const r = await conReintento(() => api(ruta, opts, ruiz), `${opts.method ?? "GET"} ${ruta}`);
+    const r = await api(ruta, opts, ruiz);
     respuestas.push({ ruta: `${opts.method ?? "GET"} ${ruta}`, texto: JSON.stringify(r.json ?? null) });
     return r;
   };
@@ -395,6 +398,152 @@ async function seccionApi() {
 }
 
 // ---------------------------------------------------------------------------
+// sse
+// ---------------------------------------------------------------------------
+
+/** Todos los tipos que el canal puede dar (src/server/events): se escuchan todos, no solo los que se esperan. */
+const TIPOS_DE_EVENTO = [
+  "message.new", "message.status", "message.media", "conversation.updated", "conversation.deleted", "conversation.scope",
+  "note.new", "note.deleted", "access.changed", "booking.updated", "agenda.pendientes", "lab.run",
+];
+const TIPOS_DE_CHATS = ["message.new", "message.status", "message.media", "conversation.updated", "conversation.scope", "note.new", "note.deleted"];
+
+/**
+ * Una página de la sesión dada con `EventSource("/api/events")` abierto: guarda cada evento que llega, de cualquier tipo
+ * (también los sin nombre). Espera al `onopen`; la primera conexión puede tardar mientras `next dev` compila la ruta.
+ */
+async function escucharEventos(sesion) {
+  const pagina = await sesion.newPage();
+  await pagina.goto(`${BASE}/api/health`);
+  await pagina.evaluate(
+    (tipos) =>
+      new Promise((resolve, reject) => {
+        const temporizador = setTimeout(() => reject(new Error("/api/events no abrió en 90 s")), 90000);
+        const flujo = new EventSource("/api/events");
+        window.flujo075 = flujo;
+        window.eventos075 = [];
+        for (const tipo of tipos) flujo.addEventListener(tipo, (e) => window.eventos075.push({ tipo, datos: e.data }));
+        flujo.onmessage = (e) => window.eventos075.push({ tipo: "(sin nombre)", datos: e.data });
+        flujo.onopen = () => {
+          clearTimeout(temporizador);
+          resolve();
+        };
+      }),
+    TIPOS_DE_EVENTO
+  );
+  return pagina;
+}
+
+const eventosDe = (pagina) => pagina.evaluate(() => window.eventos075 ?? []);
+const traeLaCita = (eventos, id) => eventos.some((e) => e.tipo === "booking.updated" && String(e.datos).includes(id));
+
+async function seccionSse() {
+  console.log("== sse ==");
+  await empezar();
+  const citaPropia = await agendar(F.propio, utcDe(FECHAS.MIE, "09:00"), C.prof.ruiz);
+  const citaAjena = await agendar(F.ajeno, utcDe(FECHAS.MIE, "10:00"), C.prof.gomez);
+  let doctor = null;
+  let dueno = null;
+  try {
+    // La primera conexión de cada una calienta `/api/events` (la compilación de `next dev` no cuenta contra las ventanas).
+    dueno = await escucharEventos(sesionDelPropietario());
+    doctor = await escucharEventos(F.ruiz.sesion);
+
+    // Control positivo: sin esto, «no llegó nada» podría ser un canal muerto.
+    const mueve = await api(`/api/bookings/${citaPropia}`, { method: "PATCH", body: { action: "reschedule", startUtc: utcDe(FECHAS.MIE, "09:30") } });
+    const llegoAlDoctor = await until(async () => traeLaCita(await eventosDe(doctor), citaPropia), 10000);
+    const llegoAlDueno = await until(async () => traeLaCita(await eventosDe(dueno), citaPropia), 10000);
+    ok(
+      "P2 le llega el cambio de su propia cita",
+      mueve.status === 200 && llegoAlDoctor && llegoAlDueno,
+      `mover=${visto(mueve)} doctor=${llegoAlDoctor} propietario=${llegoAlDueno}`
+    );
+
+    // Una cita ajena: el propietario SÍ se entera (control), el doctor no en 5 s.
+    const mueveAjena = await api(`/api/bookings/${citaAjena}`, { method: "PATCH", body: { action: "reschedule", startUtc: utcDe(FECHAS.MIE, "10:30") } });
+    const duenoVioLaAjena = await until(async () => traeLaCita(await eventosDe(dueno), citaAjena), 10000);
+    await sleep(5000);
+    const eventosDelDoctor = await eventosDe(doctor);
+    ok(
+      "P1 en 5 s no le llega el cambio de una cita ajena",
+      mueveAjena.status === 200 && duenoVioLaAjena && !traeLaCita(eventosDelDoctor, citaAjena),
+      `mover=${visto(mueveAjena)} control(propietario)=${duenoVioLaAjena} doctor=${traeLaCita(eventosDelDoctor, citaAjena)}`
+    );
+
+    // Un mensaje entrante a un chat ajeno: el propietario lo ve (control); el doctor, nada de chats en 5 s.
+    const telefono = F.ajeno.telefono;
+    await api("/api/dev/wa-mock/inbound", {
+      method: "POST",
+      body: { phoneNumberId: PN, from: telefono, name: NOMBRE_DEL_AJENO(), text: `otro mensaje ${randomUUID().slice(0, 8)}`, waMessageId: `wamid.e2e.075.sse.${randomUUID()}` },
+    });
+    const duenoVioElMensaje = await until(async () => (await eventosDe(dueno)).some((e) => e.tipo === "message.new"), 10000);
+    await sleep(5000);
+    const tipos = (await eventosDe(doctor)).map((e) => e.tipo);
+    const deChats = tipos.filter((t) => TIPOS_DE_CHATS.includes(t));
+    ok(
+      "P1 en 5 s no llega ningún evento de mensajes",
+      duenoVioElMensaje && deChats.length === 0,
+      `control(propietario message.new)=${duenoVioElMensaje} eventos de chats del doctor=${JSON.stringify(deChats)} todos=${JSON.stringify([...new Set(tipos)])}`
+    );
+  } finally {
+    await doctor?.close().catch(() => {});
+    await dueno?.close().catch(() => {});
+    await limpiarEstado();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// reparto
+// ---------------------------------------------------------------------------
+
+async function seccionReparto() {
+  console.log("== reparto ==");
+  await empezar();
+  const sesionOperador = randomUUID();
+  const sesionDoctor = randomUUID();
+  let chat = null;
+  // El chat nuevo cae en Poblado y el reparto solo asigna dentro del horario de la sede: sin esta fila el control
+  // («lo recibió el operador») dependería de la hora a la que corre el guion. La base no trae fila; se quita al final.
+  await sql`INSERT INTO horario_sede (organization_id, sede_id, weekly_hours, timezone)
+    VALUES (${C.organizationId}, ${C.sedes.poblado}, ${sql.json(Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((d) => [d, [{ start: "00:00", end: "23:59" }]])))}, 'America/Bogota')
+    ON CONFLICT (organization_id, sede_id) DO UPDATE SET weekly_hours = EXCLUDED.weekly_hours`;
+  try {
+    const entra = await api("/api/presencia", { method: "PUT", body: { sessionId: sesionDoctor, accion: "conectar" } }, F.ruiz.sesion);
+    const [{ n: turnos }] = await sql`SELECT count(*)::int AS n FROM turno_equipo WHERE member_id = ${F.ruiz.memberId}`;
+    ok("P1 el doctor no puede conectarse al turno", entra.status === 403 && turnos === 0, `${visto(entra)} filas de turno=${turnos}`);
+
+    // El operador sí se conecta y es quien recibe el chat nuevo (control: el reparto funcionó y eligió a otro, no al doctor).
+    const operador = await api("/api/presencia", { method: "PUT", body: { sessionId: sesionOperador, accion: "conectar" } }, F.operador.sesion);
+    chat = await pacienteNuevo(3);
+    await sleep(4000); // el reparto corre en segundo plano
+    const [trabajo] = await sql`SELECT member_id, estado FROM trabajo_conversacion WHERE conversation_id = ${chat.conversationId}`;
+    const [{ n: delDoctor }] = await sql`SELECT count(*)::int AS n FROM trabajo_conversacion WHERE member_id = ${F.ruiz.memberId}`;
+    ok(
+      "P1 un chat nuevo nunca queda a nombre del doctor",
+      operador.status === 200 && trabajo?.member_id === F.operador.memberId && delDoctor === 0,
+      `operador=${visto(operador)} presencia=${operador.json?.estado} trabajo=${JSON.stringify(trabajo ?? null)} chats a nombre del doctor=${delDoctor}`
+    );
+  } finally {
+    // Primero se suelta el chat (con uno a su cargo el operador no puede salir del turno: 409), luego el turno.
+    if (chat) {
+      const hilo = ((await api("/api/conversations")).json?.conversations ?? []).find((c) => c.id === chat.conversationId);
+      if (hilo?.trabajo?.estado === "atencion") {
+        await api(`/api/conversations/${chat.conversationId}/trabajo`, { method: "POST", body: { accion: "finalizar", version: hilo.trabajo.version } }).catch(() => {});
+      }
+    }
+    const sale = await api("/api/presencia", { method: "PUT", body: { sessionId: sesionOperador, accion: "desconectar" } }, F.operador.sesion).catch(() => null);
+    if (sale?.status !== 200) {
+      // Último recurso para que la corrida siguiente parta sin turno abierto.
+      await sql`UPDATE turno_equipo SET disponible = false, turno_iniciado_at = NULL WHERE member_id = ${F.operador.memberId}`;
+      await sql`DELETE FROM turno_sesion WHERE member_id = ${F.operador.memberId}`;
+      console.log(`  (el operador no pudo salir del turno: status=${sale?.status}; se cerró por SQL)`);
+    }
+    await sql`DELETE FROM horario_sede WHERE organization_id = ${C.organizationId} AND sede_id = ${C.sedes.poblado}`;
+    await limpiarEstado();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // marcar
 // ---------------------------------------------------------------------------
 
@@ -468,6 +617,8 @@ async function seccionHorarioPropio() {
 
 const SECCION = {
   api: seccionApi,
+  sse: seccionSse,
+  reparto: seccionReparto,
   marcar: seccionMarcar,
   "horario-propio": seccionHorarioPropio,
 };
@@ -492,14 +643,10 @@ async function montar() {
 
 async function main() {
   await guardias({ profesionales: true });
-  const corren = process.env.SECCIONES ? secciones(TODAS) : TODAS.filter((n) => !POR_HACER.has(n));
+  const corren = secciones(TODAS);
   await montar();
   try {
     for (const nombre of corren) {
-      if (!SECCION[nombre]) {
-        ok(`la sección ${nombre} está construida`, false, "todavía no existe");
-        continue;
-      }
       await SECCION[nombre]();
     }
   } finally {

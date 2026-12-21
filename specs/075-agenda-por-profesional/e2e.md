@@ -535,16 +535,16 @@ las cubre la sección `sse`. Las `[id]` se rellenan con ids ajenos
 
 | Etiqueta | Esperado |
 |---|---|
-| `P1 en 5 s no llega ningún evento de mensajes` | un mensaje entrante a un chat ajeno: ningún `message.created` ni `conversation.updated` (ventana fija de 5 s) |
+| `P1 en 5 s no llega ningún evento de mensajes` | un mensaje entrante a un chat ajeno: el propietario recibe `message.new` (control) y el doctor ningún evento de chats (`message.*`, `conversation.*`, `note.*`) en una ventana fija de 5 s |
 | `P2 le llega el cambio de su propia cita` | reprogramar su cita: llega `booking.updated` antes de 10 s |
-| `P1 en 5 s no le llega el cambio de una cita ajena` | reprogramar la de Gómez: no llega |
+| `P1 en 5 s no le llega el cambio de una cita ajena` | reprogramar la de Gómez (el propietario sí recibe su `booking.updated`, control): al doctor no le llega en 5 s |
 
 **`reparto`**
 
 | Etiqueta | Esperado |
 |---|---|
-| `P1 el doctor no puede conectarse al turno` | `PUT /api/presencia { sessionId, accion: "conectar" }` como `ruiz` → `403` |
-| `P1 un chat nuevo nunca queda a nombre del doctor` | con el operador conectado, un mensaje entrante nuevo: `select member_id from trabajo_conversacion where conversation_id = …` ≠ el `member.id` de `ruiz` |
+| `P1 el doctor no puede conectarse al turno` | `PUT /api/presencia { sessionId, accion: "conectar" }` como `ruiz` → `403` y ninguna fila suya en `turno_equipo` |
+| `P1 un chat nuevo nunca queda a nombre del doctor` | con el operador conectado y la sede abierta las 24 h (fila temporal en `horario_sede`, que se borra), un mensaje entrante nuevo: `trabajo_conversacion.member_id` = el operador (control de que el reparto corrió) y ninguna fila queda a nombre de `ruiz` |
 
 **`marcar`**
 
