@@ -13,8 +13,11 @@
  *              recepción, el mismo cambio dos veces, cancelar y mover como
  *              siempre, una cita de prueba y la dirección de la sede en el
  *              recordatorio.
- *   solicitud, pendientes, baja — (T77 en adelante) todavía no existen: pedirlas
- *              con `SECCIONES=` falla; sin la variable no corren.
+ *   solicitud — una doctora suelta una mañana con citas: la solicitud, qué se
+ *              resuelve antes de aprobar, aprobar, rechazar, retirar y la
+ *              ausencia que también espera.
+ *   pendientes, baja — (T83) todavía no existen: pedirlas con `SECCIONES=`
+ *              falla; sin la variable no corren.
  *
  * Cada fila de la tabla del diseño es UNA llamada a `ok(`; las etiquetas no se
  * cambian sin cambiar la tabla. Se puede repetir: lo que crea lleva nombres
@@ -32,6 +35,7 @@ import {
   api,
   aprobar,
   asumir,
+  cerebro,
   crearPlantilla,
   cuentaDeEquipo,
   encenderModo,
@@ -44,6 +48,7 @@ import {
   pacienteNuevo,
   prepararBase,
   prepararCatalogo,
+  prepararHorarios,
   resumen,
   secciones,
   sesionDelPropietario,
@@ -51,16 +56,36 @@ import {
   sql,
   until,
 } from "./lib/profesionales-e2e.mjs";
-import { diaDe, semana, utcDe } from "./lib/profesionales-fechas.mjs";
+import { diaDe, horaDe, semana, utcDe } from "./lib/profesionales-fechas.mjs";
 
 const TODAS = ["permisos", "avisos", "solicitud", "pendientes", "baja"];
 /** Las que todavía no están construidas: pedirlas es un FAIL, y sin `SECCIONES` no corren. */
-const POR_HACER = new Set(["solicitud", "pendientes", "baja"]);
+const POR_HACER = new Set(["pendientes", "baja"]);
 const FECHAS = semana(new Date());
+
+const EMAIL_SUPERVISOR = "supervisor075@prueba.test";
+const EMAIL_OPERADOR = "operador075@prueba.test";
+const EMAIL_RUIZ = "ruiz075@prueba.test";
 
 /** El código de error de una respuesta: `json.error.code`. */
 const codigo = (r) => r.json?.error?.code ?? null;
 const visto = (r) => `status=${r.status} ${JSON.stringify(r.json?.error ?? null)}`;
+
+/**
+ * Una cuenta del equipo, una sola vez por corrida: cada inicio de sesión cuenta
+ * en el límite de 10 cada 10 minutos de la IP, y las secciones comparten cuentas.
+ */
+const cuentas = new Map();
+async function cuenta(email, rol, sedeIds) {
+  if (!cuentas.has(email)) cuentas.set(email, await cuentaDeEquipo(email, rol, sedeIds));
+  return cuentas.get(email);
+}
+
+/** Vincula (o suelta, con `null`) la cuenta de un doctor: `PATCH /api/agenda/profesionales/{id} { memberId }`. */
+async function vincular(clave, memberId) {
+  const r = await api(`/api/agenda/profesionales/${C.prof[clave]}`, { method: "PATCH", body: { memberId } });
+  if (r.status !== 200) throw new Error(`no se vinculó la cuenta de ${clave}: ${visto(r)}`);
+}
 
 // ---------------------------------------------------------------------------
 // Fixtures: contactos y citas
@@ -174,8 +199,8 @@ async function escuchar(sesion) {
   await until(async () => texto.includes(": conectado"), 10000);
   return {
     conectado: res.status === 200 && texto.includes(": conectado"),
-    llego: (tipo, bookingId) =>
-      until(async () => texto.split("\n\n").some((b) => b.includes(`event: ${tipo}`) && b.includes(bookingId)), 10000),
+    llego: (tipo, fragmento = "") =>
+      until(async () => texto.split("\n\n").some((b) => b.includes(`event: ${tipo}`) && b.includes(fragmento)), 10000),
     cerrar: async () => {
       control.abort();
       await bucle;
@@ -193,8 +218,8 @@ async function seccionPermisos() {
   await encenderModo();
   const { LUN, MAR, MIE } = FECHAS;
   const { srv, prof, salas, sedes } = C;
-  const supervisor = await cuentaDeEquipo("supervisor075@prueba.test", "supervisor", [sedes.poblado]);
-  const operador = await cuentaDeEquipo("operador075@prueba.test", "operador", [sedes.poblado]);
+  const supervisor = await cuenta(EMAIL_SUPERVISOR, "supervisor", [sedes.poblado]);
+  const operador = await cuenta(EMAIL_OPERADOR, "operador", [sedes.poblado]);
   const extra = []; // doctores creados por la sección (se dan de baja en el `finally`)
   const hilosTomados = [];
 
@@ -499,6 +524,82 @@ const parametrosDe = (envio) => (envio?.body?.template?.components?.[0]?.paramet
 const pendiente = async (id) =>
   id ? ((await sql`SELECT tipo, estado, booking_id, detalle FROM pendiente_agenda WHERE id = ${id}`)[0] ?? null) : null;
 
+let plantillasDeLaCorrida = null;
+/** Las tres plantillas de aviso, creadas y aprobadas UNA vez por corrida (el nombre lleva la corrida). */
+async function plantillasDeAviso() {
+  if (!plantillasDeLaCorrida) {
+    const cancelada = await crearPlantilla("cita_cancelada", CUERPOS.cancelacion);
+    const reprogramada = await crearPlantilla("cita_reprogramada", CUERPOS.reprogramacion);
+    const cambio = await crearPlantilla("cita_cambio_profesional", CUERPOS.cambio_profesional);
+    for (const t of [cancelada, reprogramada, cambio]) {
+      if (!(await aprobar(t.name))) throw new Error(`no se aprobó ${t.name}`);
+    }
+    plantillasDeLaCorrida = { cancelada, reprogramada, cambio };
+  }
+  return plantillasDeLaCorrida;
+}
+
+/** Deja asignadas las plantillas de aviso (sin recordatorios); `conCambio: false` deja sin la del cambio de doctor. */
+async function asignarPlantillasDeAviso({ conCambio }) {
+  const { cancelada, reprogramada, cambio } = await plantillasDeAviso();
+  const r = await guardarAjustes({
+    activos: false,
+    plantillaCancelacionId: cancelada.id,
+    variablesCancelacion: VARIABLES_DE_AVISO,
+    plantillaReprogramacionId: reprogramada.id,
+    variablesReprogramacion: VARIABLES_DE_AVISO,
+    plantillaCambioProfesionalId: conCambio ? cambio.id : null,
+    variablesCambioProfesional: conCambio ? [...VARIABLES_DE_AVISO, "profesional"] : [],
+  });
+  if (r.status !== 200) throw new Error(`no se dejaron las plantillas de aviso: ${visto(r)}`);
+}
+
+/** Los ajustes de recordatorios como estaban al empezar la sección. */
+async function restaurarAjustes(original) {
+  await guardarAjustes({ activos: false });
+  await guardarAjustes({
+    activos: original.activos ?? false,
+    minutos: original.minutos,
+    plantillaRecordatorioId: original.plantillaRecordatorioId ?? null,
+    variablesRecordatorio: original.variablesRecordatorio ?? [],
+    plantillaCancelacionId: original.plantillaCancelacionId ?? null,
+    variablesCancelacion: original.variablesCancelacion ?? [],
+    plantillaReprogramacionId: original.plantillaReprogramacionId ?? null,
+    variablesReprogramacion: original.variablesReprogramacion ?? [],
+    plantillaCambioProfesionalId: original.plantillaCambioProfesionalId ?? null,
+    variablesCambioProfesional: original.variablesCambioProfesional ?? [],
+  });
+}
+
+/** Un paciente nuevo con su chat y una cita con ese chat; el hilo se suelta al terminar de agendar. */
+async function pacienteConCita(n, dia, hora, doctor = C.prof.ruiz) {
+  const paciente = await pacienteNuevo(n);
+  const tomado = await asumir(paciente.conversationId);
+  if (tomado.status >= 400) throw new Error(`no se tomó el hilo del paciente ${n}: ${visto(tomado)}`);
+  const r = await api("/api/bookings", {
+    method: "POST",
+    body: {
+      kind: "session",
+      contactId: paciente.contactId,
+      conversationId: paciente.conversationId,
+      startUtc: utcDe(dia, hora),
+      servicioId: C.srv.valoracion,
+      profesionalId: doctor,
+    },
+  });
+  await soltar(paciente.conversationId);
+  if (r.status !== 201) throw new Error(`no se agendó el paciente ${n}: ${visto(r)}`);
+  return { ...paciente, citaId: r.json.booking.id, inicio: utcDe(dia, hora) };
+}
+
+/** `PATCH /api/agenda/pendientes/{id}` con una acción. */
+const accionDePendiente = (id, accion, sesion) =>
+  api(`/api/agenda/pendientes/${id}`, { method: "PATCH", body: { accion } }, sesion);
+/** Los pendientes abiertos que ve esa sesión (más los dos números). */
+const pendientesDe = async (sesion) => (await api("/api/agenda/pendientes", {}, sesion)).json ?? {};
+/** El número de la barra de esa sesión. */
+const totalDe = async (sesion) => (await api("/api/agenda/pendientes/cuenta", {}, sesion)).json?.total;
+
 async function seccionAvisos() {
   console.log("== avisos ==");
   await limpiarEstado();
@@ -507,45 +608,10 @@ async function seccionAvisos() {
   const { prof } = C;
   const original = await ajustesDeRecordatorios();
 
-  /** Un paciente nuevo con su chat y una cita de Ruiz con ese chat; el hilo se suelta al terminar de agendar. */
-  async function pacienteConCita(n, dia, hora, doctor = prof.ruiz) {
-    const paciente = await pacienteNuevo(n);
-    const tomado = await asumir(paciente.conversationId);
-    if (tomado.status >= 400) throw new Error(`no se tomó el hilo del paciente ${n}: ${visto(tomado)}`);
-    const r = await api("/api/bookings", {
-      method: "POST",
-      body: {
-        kind: "session",
-        contactId: paciente.contactId,
-        conversationId: paciente.conversationId,
-        startUtc: utcDe(dia, hora),
-        servicioId: C.srv.valoracion,
-        profesionalId: doctor,
-      },
-    });
-    await soltar(paciente.conversationId);
-    if (r.status !== 201) throw new Error(`no se agendó el paciente ${n}: ${visto(r)}`);
-    return { ...paciente, citaId: r.json.booking.id, inicio: utcDe(dia, hora) };
-  }
-
   try {
     // Las plantillas de los avisos, aprobadas en el wa-mock; el cambio de doctor todavía sin elegir.
-    const cancelada = await crearPlantilla("cita_cancelada", CUERPOS.cancelacion);
-    const reprogramada = await crearPlantilla("cita_reprogramada", CUERPOS.reprogramacion);
-    const cambio = await crearPlantilla("cita_cambio_profesional", CUERPOS.cambio_profesional);
-    for (const t of [cancelada, reprogramada, cambio]) {
-      if (!(await aprobar(t.name))) throw new Error(`no se aprobó ${t.name}`);
-    }
-    const base = await guardarAjustes({
-      activos: false,
-      plantillaCancelacionId: cancelada.id,
-      variablesCancelacion: VARIABLES_DE_AVISO,
-      plantillaReprogramacionId: reprogramada.id,
-      variablesReprogramacion: VARIABLES_DE_AVISO,
-      plantillaCambioProfesionalId: null,
-      variablesCambioProfesional: [],
-    });
-    if (base.status !== 200) throw new Error(`no se dejaron las plantillas de aviso: ${visto(base)}`);
+    const { cancelada, reprogramada, cambio } = await plantillasDeAviso();
+    await asignarPlantillasDeAviso({ conCambio: false });
 
     // Siete pacientes con su cita del lunes (todas con Ruiz): una por cada fila que cambia algo.
     const a = await pacienteConCita(0, LUN, "08:00");
@@ -714,19 +780,215 @@ async function seccionAvisos() {
     );
   } finally {
     // Los recordatorios, como estaban; las plantillas de aviso se quedan (cambian de nombre cada corrida).
-    await guardarAjustes({ activos: false });
-    await guardarAjustes({
-      activos: original.activos ?? false,
-      minutos: original.minutos,
-      plantillaRecordatorioId: original.plantillaRecordatorioId ?? null,
-      variablesRecordatorio: original.variablesRecordatorio ?? [],
-      plantillaCancelacionId: original.plantillaCancelacionId ?? null,
-      variablesCancelacion: original.variablesCancelacion ?? [],
-      plantillaReprogramacionId: original.plantillaReprogramacionId ?? null,
-      variablesReprogramacion: original.variablesReprogramacion ?? [],
-      plantillaCambioProfesionalId: original.plantillaCambioProfesionalId ?? null,
-      variablesCambioProfesional: original.variablesCambioProfesional ?? [],
+    await restaurarAjustes(original);
+    await limpiarEstado();
+  }
+}
+
+
+// ---------------------------------------------------------------------------
+// solicitud · pendientes · baja
+// ---------------------------------------------------------------------------
+
+const rutaDeFranjas = (clave) => `/api/agenda/profesionales/${C.prof[clave]}/franjas`;
+
+/** Las horas de un día (`GET /api/calendar/availability`) de un tipo de cita. */
+async function horasDelDia(dia, servicioId = C.srv.valoracion) {
+  const r = await api(`/api/calendar/availability?from=${dia}&to=${dia}&servicioId=${servicioId}`);
+  return { status: r.status, slots: r.json?.slots ?? [] };
+}
+
+/**
+ * La doctora suelta su lunes por la mañana: `PUT` de su horario sin esa franja,
+ * con la sesión de su cuenta. Con citas encima responde 202 y queda la solicitud.
+ */
+async function ruizSueltaElLunes(sesionRuiz) {
+  const vigentes = (await api(rutaDeFranjas("ruiz"), {}, sesionRuiz)).json?.franjas ?? [];
+  const sinLaManana = vigentes.filter((f) => !(f.dia === "mon" && f.inicio === "08:00"));
+  return api(rutaDeFranjas("ruiz"), { method: "PUT", body: { franjas: sinLaManana } }, sesionRuiz);
+}
+
+/** Las franjas de Ruiz del lunes: `[inicio]` de cada una, como las ve el propietario. */
+const lunesDeRuiz = async () =>
+  ((await api(rutaDeFranjas("ruiz"))).json?.franjas ?? []).filter((f) => f.dia === "mon").map((f) => f.inicio).sort();
+
+async function seccionSolicitud() {
+  console.log("== solicitud ==");
+  await limpiarEstado();
+  await encenderModo();
+  const { LUN } = FECHAS;
+  const { prof } = C;
+  const supervisor = await cuenta(EMAIL_SUPERVISOR, "supervisor", [C.sedes.poblado]);
+  const ruiz = await cuenta(EMAIL_RUIZ, "profesional", []);
+  const original = await ajustesDeRecordatorios();
+
+  try {
+    await vincular("ruiz", ruiz.memberId);
+    // Los avisos «crm» de la sección necesitan las tres plantillas asignadas (como `S6 con la plantilla aprobada…`).
+    await asignarPlantillasDeAviso({ conCambio: true });
+
+    // Dos Valoraciones de Ruiz el lunes (10:00 y 11:00) y una de Gómez a las 11:00.
+    const a = await pacienteConCita(0, LUN, "10:00");
+    const b = await pacienteConCita(1, LUN, "11:00");
+    await pacienteConCita(2, LUN, "11:00", prof.gomez);
+
+    // -- La doctora pide soltar la mañana ------------------------------------------
+    const primera = await ruizSueltaElLunes(ruiz.sesion);
+    const solicitudId = primera.json?.solicitudId;
+    ok(
+      "S2 la doctora que suelta una mañana con citas crea una solicitud",
+      primera.status === 202 && primera.json?.estado === "pendiente" && primera.json.afectadas === 2 && typeof solicitudId === "string",
+      `${visto(primera)} ${JSON.stringify(primera.json)}`
+    );
+
+    // Desde la solicitud, Ruiz no se ofrece de mañana: ni en recepción ni al agente. Los controles: esa hora sí se ofrece
+    // a otro doctor, y Ruiz sigue ofreciéndose por la tarde.
+    const recepcion = await horasDelDia(LUN);
+    const deRuiz = recepcion.slots.filter((h) => h.profesional?.id === prof.ruiz);
+    const alAgente = await cerebro(`/api/bot/availability?conversationId=${a.conversationId}&date=${LUN}&agendaId=${prof.ruiz}`);
+    const delAgente = alAgente.json?.slots ?? [];
+    ok(
+      "S3 desde la solicitud esas horas ya no se ofrecen",
+      recepcion.status === 200 && alAgente.status === 200 &&
+        recepcion.slots.some((h) => h.time < "12:00" && h.profesional?.id !== prof.ruiz) &&
+        deRuiz.some((h) => h.time >= "14:00") && deRuiz.every((h) => h.time >= "12:00") &&
+        delAgente.some((h) => horaDe(h.startUtc) >= "14:00") && delAgente.every((h) => horaDe(h.startUtc) >= "12:00"),
+      `recepción: ${recepcion.slots.length} horas, Ruiz de mañana=${deRuiz.filter((h) => h.time < "12:00").length}; ` +
+        `agente: ${delAgente.length} horas, de mañana=${delAgente.filter((h) => horaDe(h.startUtc) < "12:00").length}`
+    );
+
+    // -- El supervisor la resuelve --------------------------------------------------
+    const sinResolver = await api(`/api/agenda/solicitudes/${solicitudId}`, { method: "PATCH", body: { accion: "aprobar" } }, supervisor.sesion);
+    ok(
+      "S4 aprobar con citas sin resolver se niega",
+      sinResolver.status === 409 && codigo(sinResolver) === "citas_sin_resolver" && sinResolver.json?.afectadas === 2 &&
+        (await lunesDeRuiz()).includes("08:00") === true,
+      `${visto(sinResolver)} afectadas=${sinResolver.json?.afectadas}`
+    );
+
+    const vista = await api(`/api/agenda/solicitudes/${solicitudId}`, {}, supervisor.sesion);
+    const idsAfectadas = (vista.json?.solicitud?.afectadas ?? []).map((x) => x.bookingId ?? x.id);
+    ok(
+      "S4 la solicitud lista sus dos citas",
+      vista.status === 200 && vista.json?.solicitud?.afectadas?.length === 2 && vista.json.solicitud.puedoAprobar === true &&
+        vista.json.solicitud.estado === "pendiente" && [a.citaId, b.citaId].every((id) => idsAfectadas.includes(id)),
+      `${visto(vista)} afectadas=${JSON.stringify(idsAfectadas)} puedoAprobar=${vista.json?.solicitud?.puedoAprobar}`
+    );
+
+    const antesA = (await plantillasEnviadas()).length;
+    const aGomez = await reasignar(a.citaId, { profesionalId: prof.gomez, aviso: "crm" }, supervisor.sesion);
+    ok(
+      "S4 la cita de las 10:00 pasa a Gómez con aviso del CRM",
+      aGomez.status === 200 && aGomez.json?.aviso?.estado === "enviado" && (await fila(a.citaId))?.profesional_id === prof.gomez &&
+        (await plantillasEnviadas()).length === antesA + 1,
+      `${visto(aGomez)} aviso=${JSON.stringify(aGomez.json?.aviso)}`
+    );
+
+    const sinOpciones = await opciones(b.citaId, supervisor.sesion);
+    ok(
+      "S4 a las 11:00 nadie puede",
+      sinOpciones.status === 200 && Array.isArray(sinOpciones.json?.profesionales) && sinOpciones.json.profesionales.length === 0,
+      `${sinOpciones.status} ${JSON.stringify(nombres(sinOpciones))}`
+    );
+
+    const tarde = utcDe(LUN, "14:00");
+    const movida = await api(`/api/bookings/${b.citaId}`, { method: "PATCH", body: { action: "reschedule", startUtc: tarde, aviso: "recepcion" } }, supervisor.sesion);
+    ok(
+      "S4 la de las 11:00 se mueve y recepción avisa",
+      movida.status === 200 && typeof movida.json?.pendienteId === "string" && (await fila(b.citaId))?.inicio === tarde,
+      `${visto(movida)} pendienteId=${movida.json?.pendienteId}`
+    );
+
+    const aprobada = await api(`/api/agenda/solicitudes/${solicitudId}`, { method: "PATCH", body: { accion: "aprobar" } }, supervisor.sesion);
+    const lunesAprobado = await lunesDeRuiz();
+    ok(
+      "S4 resueltas las dos, aprobar aplica el horario",
+      aprobada.status === 200 && aprobada.json?.estado === "aprobada" && !lunesAprobado.includes("08:00") && lunesAprobado.includes("14:00"),
+      `${visto(aprobada)} ${JSON.stringify(aprobada.json)} lunes=${JSON.stringify(lunesAprobado)}`
+    );
+
+    const delSupervisor = (await pendientesDe(supervisor.sesion)).pendientes ?? [];
+    const [{ n: abiertosDeLaSolicitud }] = await sql`SELECT count(*)::int AS n FROM pendiente_agenda
+      WHERE organization_id = ${C.organizationId} AND solicitud_id = ${solicitudId} AND estado = 'abierto'`;
+    ok(
+      "S5 el pendiente de la solicitud desaparece para todos",
+      !delSupervisor.some((p) => p.solicitudId === solicitudId) && abiertosDeLaSolicitud === 0 &&
+        !((await pendientesDe()).pendientes ?? []).some((p) => p.solicitudId === solicitudId),
+      `supervisor=${delSupervisor.filter((p) => p.solicitudId === solicitudId).length} abiertos=${abiertosDeLaSolicitud}`
+    );
+
+    // -- Rechazar: el horario queda como estaba ---------------------------------------
+    await prepararHorarios();
+    const otra = await pacienteConCita(3, LUN, "09:00");
+    const antesRechazo = await lunesDeRuiz();
+    const segunda = await ruizSueltaElLunes(ruiz.sesion);
+    if (segunda.status !== 202) throw new Error(`no se creó la segunda solicitud: ${visto(segunda)} ${JSON.stringify(segunda.json)}`);
+    const rechazada = await api(`/api/agenda/solicitudes/${segunda.json.solicitudId}`, { method: "PATCH", body: { accion: "rechazar" } }, supervisor.sesion);
+    const trasRechazo = await lunesDeRuiz();
+    const vuelven = await horasDelDia(LUN);
+    ok(
+      "S4 rechazar deja el horario como estaba",
+      antesRechazo.includes("08:00") && rechazada.status === 200 && rechazada.json?.estado === "rechazada" &&
+        JSON.stringify(trasRechazo) === JSON.stringify(antesRechazo) &&
+        vuelven.slots.some((h) => h.profesional?.id === prof.ruiz && h.time < "12:00") && (await fila(otra.citaId))?.status === "agendada",
+      `${visto(rechazada)} ${JSON.stringify(rechazada.json)} antes=${JSON.stringify(antesRechazo)} después=${JSON.stringify(trasRechazo)}`
+    );
+
+    // -- Retirar -----------------------------------------------------------------------
+    const tercera = await ruizSueltaElLunes(ruiz.sesion);
+    if (tercera.status !== 202) throw new Error(`no se creó la tercera solicitud: ${visto(tercera)} ${JSON.stringify(tercera.json)}`);
+    const retirada = await api(`/api/agenda/solicitudes/${tercera.json.solicitudId}`, { method: "PATCH", body: { accion: "retirar" } }, ruiz.sesion);
+    ok(
+      "S2 la doctora retira su solicitud",
+      retirada.status === 200 && retirada.json?.estado === "retirada" &&
+        (await sql`SELECT estado FROM solicitud_cambio WHERE id = ${tercera.json.solicitudId}`)[0]?.estado === "retirada",
+      `${visto(retirada)} ${JSON.stringify(retirada.json)}`
+    );
+
+    const yaResuelta = await api(`/api/agenda/solicitudes/${tercera.json.solicitudId}`, { method: "PATCH", body: { accion: "aprobar" } }, supervisor.sesion);
+    ok(
+      "S4 una solicitud resuelta no se vuelve a resolver",
+      yaResuelta.status === 409 && codigo(yaResuelta) === "ya_resuelta" && (await lunesDeRuiz()).includes("08:00"),
+      visto(yaResuelta)
+    );
+
+    // -- Una ausencia con citas también espera -----------------------------------------
+    const ausencia = await api("/api/agenda/ausencias", {
+      method: "POST",
+      body: { profesionalId: prof.ruiz, desdeUtc: utcDe(LUN, "08:30"), hastaUtc: utcDe(LUN, "09:30"), motivo: `075 ${CORRIDA}` },
     });
+    ok(
+      "S2 una ausencia con citas también espera",
+      ausencia.status === 202 && ausencia.json?.estado === "pendiente" && ausencia.json.afectadas >= 1 && typeof ausencia.json.solicitudId === "string",
+      `${visto(ausencia)} ${JSON.stringify(ausencia.json)}`
+    );
+
+    // -- Ninguna cita queda fuera del horario sin que alguien lo sepa -------------------
+    const fuera = await sql`SELECT b.id, b.profesional_id FROM booking b
+      WHERE b.organization_id = ${C.organizationId} AND b.status = 'agendada' AND b.kind = 'session' AND b.is_test = false
+        AND b.profesional_id IS NOT NULL AND b.scheduled_at > now()
+        AND NOT EXISTS (SELECT 1 FROM franja_profesional f
+          WHERE f.organization_id = b.organization_id AND f.profesional_id = b.profesional_id
+            AND f.dia = (ARRAY['sun','mon','tue','wed','thu','fri','sat'])[extract(dow FROM (b.scheduled_at AT TIME ZONE 'UTC') AT TIME ZONE 'America/Bogota')::int + 1]
+            AND f.inicio <= to_char((b.scheduled_at AT TIME ZONE 'UTC') AT TIME ZONE 'America/Bogota', 'HH24:MI')
+            AND f.fin >= to_char(((b.scheduled_at + make_interval(mins => b.duration_minutes)) AT TIME ZONE 'UTC') AT TIME ZONE 'America/Bogota', 'HH24:MI'))`;
+    const sinAviso = [];
+    for (const f of fuera) {
+      const [{ n }] = await sql`SELECT (
+          (SELECT count(*) FROM solicitud_cambio WHERE organization_id = ${C.organizationId} AND profesional_id = ${f.profesional_id} AND estado = 'pendiente') +
+          (SELECT count(*) FROM pendiente_agenda WHERE organization_id = ${C.organizationId} AND booking_id = ${f.id} AND estado = 'abierto'))::int AS n`;
+      if (n === 0) sinAviso.push(f.id);
+    }
+    const [{ n: revisadas }] = await sql`SELECT count(*)::int AS n FROM booking
+      WHERE organization_id = ${C.organizationId} AND status = 'agendada' AND kind = 'session' AND is_test = false AND scheduled_at > now()`;
+    ok(
+      "AO4 ninguna cita queda fuera del horario sin pendiente",
+      revisadas > 0 && sinAviso.length === 0,
+      `citas=${revisadas} fuera=${fuera.length} sin pendiente=${JSON.stringify(sinAviso)}`
+    );
+  } finally {
+    await vincular("ruiz", null).catch(() => {});
+    await restaurarAjustes(original);
     await limpiarEstado();
   }
 }
@@ -736,6 +998,7 @@ async function seccionAvisos() {
 const SECCION = {
   permisos: seccionPermisos,
   avisos: seccionAvisos,
+  solicitud: seccionSolicitud,
 };
 
 async function main() {
