@@ -17,6 +17,7 @@ import {
   type FranjaDto,
   type SolicitudDto,
 } from "@/lib/agenda-profesionales";
+import { resultadoDeSolicitud, textoDeRetirar } from "@/lib/resolver-solicitud";
 import { zonedWallClockToUtc } from "@/lib/time/slots";
 import { enFrase } from "@/lib/vocabulario";
 import { cn } from "@/lib/utils";
@@ -103,6 +104,10 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
   const [errorAusencia, setErrorAusencia] = useState<string | null>(null);
   const [avisoAusencia, setAvisoAusencia] = useState<string | null>(null);
   const [quitando, setQuitando] = useState<string | null>(null);
+  /** T53c — «Retirar solicitud»: una sola petición a la vez. */
+  const [retirando, setRetirando] = useState(false);
+  const retirandoRef = useRef(false);
+  const [errorRetiro, setErrorRetiro] = useState<string | null>(null);
   const clave = useRef(0);
   const rutaFranjas = `/api/agenda/profesionales/${encodeURIComponent(profesionalId)}/franjas`;
 
@@ -289,6 +294,37 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
     await enviar({ tipo: "ausencia", cuerpo }, false);
   }
 
+  /**
+   * T53c — «Retirar solicitud»: anula la solicitud pendiente (el horario no cambia). Si otra persona
+   * ya la resolvió, o el servidor dice que no, se dice y se vuelve a leer el horario.
+   */
+  async function retirarSolicitud(id: string) {
+    if (retirandoRef.current) return;
+    retirandoRef.current = true;
+    setRetirando(true);
+    setErrorRetiro(null);
+    try {
+      const r = await pedir(
+        `/api/agenda/solicitudes/${encodeURIComponent(id)}`,
+        "PATCH",
+        { accion: "retirar" },
+        "No se pudo retirar la solicitud"
+      );
+      const resultado = resultadoDeSolicitud(r.status === 0 ? null : r.status, r.json, "retirar");
+      if (resultado.tipo === "hecho") {
+        setAviso("Solicitud retirada: el horario sigue como estaba.");
+        await cargar();
+        return;
+      }
+      setErrorRetiro(resultado.mensaje);
+      // Otra persona la resolvió: lo que se ve debe ser lo que hay.
+      if (resultado.tipo === "ya_resuelta") await cargar();
+    } finally {
+      retirandoRef.current = false;
+      setRetirando(false);
+    }
+  }
+
   async function quitarAusencia(id: string) {
     setErrorAusencia(null);
     setAvisoAusencia(null);
@@ -331,9 +367,25 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
         <div role="status" className="space-y-2 rounded-lg border border-brand-soft bg-brand-tint p-3 text-sm text-brand-text">
           <p className="font-medium">Cambio pendiente del supervisor</p>
           <p>{solicitud.resumen}</p>
-          <Button type="button" size="sm" variant="outline" disabled title="Disponible pronto">
-            Retirar solicitud
-          </Button>
+          {solicitud.puedoRetirar && (
+            <>
+              <p className="text-xs">{textoDeRetirar()}</p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={retirando}
+                onClick={() => void retirarSolicitud(solicitud.id)}
+              >
+                {retirando ? "Retirando…" : "Retirar solicitud"}
+              </Button>
+            </>
+          )}
+          {errorRetiro && (
+            <p role="alert" className="rounded-sm bg-danger-tint px-3 py-2 text-danger-text">
+              {errorRetiro}
+            </p>
+          )}
         </div>
       )}
 

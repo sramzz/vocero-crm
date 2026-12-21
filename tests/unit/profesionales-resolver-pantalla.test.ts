@@ -6,6 +6,7 @@ import {
   puedeAplicar,
   resultadoDeSolicitud,
   TEXTO_DE_RECHAZO,
+  textoDeRetirar,
   textoDeAprobar,
   textoDeLoQuePasara,
   tipoDeAvisoDe,
@@ -234,5 +235,24 @@ describe("075 S4 lo que contesta el servidor", () => {
     expect(resultadoDeSolicitud(null, null)).toEqual({ tipo: "error", mensaje: "No se pudo conectar con el servidor. Intenta de nuevo." });
     expect(resultadoDeSolicitud(500, "<html>")).toEqual({ tipo: "error", mensaje: "No se pudo completar la acción. Intenta de nuevo." });
     expect(resultadoDeSolicitud(422, { error: { message: "Cuerpo inválido" } })).toEqual({ tipo: "error", mensaje: "Cuerpo inválido" });
+  });
+});
+
+describe("075 S2 retirar una solicitud desde el editor", () => {
+  it("se dice antes qué pasa al retirar", () => {
+    expect(textoDeRetirar()).toBe("Retirar anula esta solicitud: el horario sigue como está.");
+  });
+
+  it("retirar: hecho, ya resuelta (se dice y se vuelve a leer) y sin permiso con su propia frase", () => {
+    expect(resultadoDeSolicitud(200, { estado: "retirada" }, "retirar")).toEqual({ tipo: "hecho" });
+    expect(resultadoDeSolicitud(409, { error: { code: "ya_resuelta", message: "x" } }, "retirar")).toEqual({
+      tipo: "ya_resuelta",
+      mensaje: "Otra persona ya resolvió esta solicitud.",
+    });
+    expect(resultadoDeSolicitud(403, { error: { code: "forbidden", message: "x" } }, "retirar")).toEqual({
+      tipo: "error",
+      mensaje: "No tienes permiso para retirar esta solicitud.",
+    });
+    expect(resultadoDeSolicitud(null, null, "retirar").tipo).toBe("error");
   });
 });

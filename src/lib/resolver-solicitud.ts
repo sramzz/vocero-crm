@@ -169,7 +169,11 @@ export type ResultadoDeSolicitud =
  * Qué hacer con lo que contestó `PATCH /api/agenda/solicitudes/{id}`. `status`
  * es `null` si la red falló; `json` es lo que se pudo leer del cuerpo (o `null`).
  */
-export function resultadoDeSolicitud(status: number | null, json: unknown): ResultadoDeSolicitud {
+export function resultadoDeSolicitud(
+  status: number | null,
+  json: unknown,
+  accion: "aprobar" | "rechazar" | "retirar" = "aprobar"
+): ResultadoDeSolicitud {
   if (status === null) return { tipo: "error", mensaje: "No se pudo conectar con el servidor. Intenta de nuevo." };
   if (status >= 200 && status < 300) return { tipo: "hecho" };
   const cuerpo = (json && typeof json === "object" ? json : {}) as {
@@ -190,6 +194,13 @@ export function resultadoDeSolicitud(status: number | null, json: unknown): Resu
       mensaje: status === 404 ? "Esa solicitud ya no existe." : "Otra persona ya resolvió esta solicitud.",
     };
   }
-  if (status === 403) return { tipo: "error", mensaje: "No tienes permiso para resolver esta solicitud." };
+  if (status === 403) {
+    return { tipo: "error", mensaje: `No tienes permiso para ${accion === "retirar" ? "retirar" : "resolver"} esta solicitud.` };
+  }
   return { tipo: "error", mensaje: mensajeDelServidor ?? "No se pudo completar la acción. Intenta de nuevo." };
+}
+
+/** Lo que se lee junto a «Retirar solicitud» (editor de horario), antes de apretarlo. */
+export function textoDeRetirar(): string {
+  return "Retirar anula esta solicitud: el horario sigue como está.";
 }
