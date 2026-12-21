@@ -22,6 +22,14 @@ const h = vi.hoisted(() => ({
   on: true,
   sesion: true,
   rol: "owner",
+  /** T54 — lo que dice `disponibilidadDeAvisos` por llave, y lo que contesta `avisarCambioDeCita`. */
+  disponibilidad: {} as Record<string, { disponible: boolean; motivo: string | null }>,
+  avisos: [] as Record<string, unknown>[],
+  resultadoDelAviso: { estado: "enviado", envioId: "env_1" } as { estado: string; envioId: string | null; motivo?: string },
+  /** Respuestas de `avisarCambioDeCita`, una por llamada y en orden; agotadas, vale `resultadoDelAviso`. */
+  resultadosEnOrden: [] as { estado: string; envioId: string | null; motivo?: string }[],
+  /** T54b — el modo por profesional. */
+  modo: true,
 }));
 
 vi.mock("@/server/agenda/flag", () => ({
@@ -58,6 +66,15 @@ vi.mock("@/server/inbox/acceso-tramos", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/inbox/acceso-tramos")>()),
   conversacionVisible: () => undefined,
 }));
+// T54: la plantilla lista y el envío son de la 070; aquí se simulan (su prueba es suya).
+vi.mock("@/server/recordatorios/avisos", () => ({
+  disponibilidadDeAvisos: async () => h.disponibilidad,
+  avisarCambioDeCita: async (entrada: Record<string, unknown>) => {
+    h.avisos.push(entrada);
+    return h.resultadosEnOrden.shift() ?? h.resultadoDelAviso;
+  },
+}));
+vi.mock("@/server/agenda/profesionales/modo", () => ({ modoProfesional: async () => h.modo }));
 vi.mock("@/server/events/bus", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/events/bus")>()),
   publish: (organizationId: string, event: unknown) => {
@@ -69,6 +86,7 @@ import { GET as listar } from "@/app/api/agenda/pendientes/route";
 import { GET as cuenta } from "@/app/api/agenda/pendientes/cuenta/route";
 import { PATCH as accionar } from "@/app/api/agenda/pendientes/[id]/route";
 import {
+  avisarDesdePendiente,
   contarPendientes,
   crearPendiente,
   listarPendientes,
@@ -92,6 +110,11 @@ beforeEach(() => {
   h.on = true;
   h.sesion = true;
   h.rol = "owner";
+  h.disponibilidad = {};
+  h.avisos = [];
+  h.resultadoDelAviso = { estado: "enviado", envioId: "env_1" };
+  h.resultadosEnOrden = [];
+  h.modo = true;
 });
 
 describe("eventoVisible · agenda.pendientes", () => {
@@ -360,6 +383,255 @@ describe("resolverPendiente", () => {
     const f = fila("avisar_cliente", POBLADO);
     falsa.con(schema.pendienteAgenda, [f]);
     expect(await resolverPendiente(actorDe("profesional"), f.id)).toBe("no_encontrado");
+  });
+});
+
+// ── T54a · avisar desde un pendiente ────────────────────────────────────────
+
+const HORARIO = new Date("2026-12-22T15:00:00Z");
+const ANTERIOR = "2026-12-21T15:00:00.000Z";
+const lista = { disponible: true, motivo: null };
+const todasListas = { cancelacion: lista, reprogramacion: lista, cambio_profesional: lista };
+
+/** La cita del pendiente, como la lee `pendientes.ts`. */
+const citaEn = (extra: Record<string, unknown> = {}) => ({
+  id: "bk_1", scheduledAt: HORARIO, isTest: false, status: "agendada", ...extra,
+});
+
+/** Un aviso pendiente de la cita bk_1 en Poblado, visible para el operador de Poblado. */
+function avisoPendiente(aviso: "cancelacion" | "reprogramacion" | "cambio_profesional" = "reprogramacion", extra: Partial<FilaPendiente> = {}) {
+  const f = fila("avisar_cliente", POBLADO, {
+    bookingId: "bk_1",
+    detalle: { tipo: "avisar_cliente", aviso, resumen: "Cita de Ana", anteriorUtc: ANTERIOR },
+    ...extra,
+  });
+  falsa.con(schema.pendienteAgenda, [f]);
+  falsa.con(schema.booking, [citaEn(aviso === "cancelacion" ? { status: "cancelada" } : {})]);
+  falsa.con(schema.envioCita, []);
+  h.sedes = [{ id: POBLADO.id }];
+  h.disponibilidad = todasListas;
+  return f;
+}
+
+const disponibleDe = async (rol = "member") => (await listarPendientes(actorDe(rol))).pendientes[0]?.avisoDisponible;
+
+describe("075 S7 avisoDisponible: el aviso por WhatsApp se ofrece una sola vez", () => {
+  it("con la plantilla lista y sin envío previo se ofrece", async () => {
+    avisoPendiente();
+    expect(await disponibleDe()).toBe(true);
+  });
+
+  it("075 S7 con un envío ya registrado para esa cita, ese tipo y ese horario NO se ofrece", async () => {
+    avisoPendiente();
+    // `envioDeLaClave` encontró la fila de la clave (cita, tipo, 0, horario).
+    falsa.con(schema.envioCita, [{ id: "env_0", estado: "fallido", motivo: "meta_error", estadoDelMensaje: null }]);
+    expect(await disponibleDe()).toBe(false);
+  });
+
+  it("sin plantilla aprobada de ese tipo no se ofrece", async () => {
+    avisoPendiente("reprogramacion");
+    h.disponibilidad = { ...todasListas, reprogramacion: { disponible: false, motivo: "La plantilla no está aprobada" } };
+    expect(await disponibleDe()).toBe(false);
+  });
+
+  it("cada tipo mira SU plantilla: la de cancelación no sirve para un cambio de doctor", async () => {
+    avisoPendiente("cambio_profesional");
+    h.disponibilidad = { cancelacion: lista, reprogramacion: lista, cambio_profesional: { disponible: false, motivo: "Sin plantilla" } };
+    expect(await disponibleDe()).toBe(false);
+    avisoPendiente("cancelacion");
+    h.disponibilidad = { cancelacion: lista, reprogramacion: { disponible: false, motivo: "x" }, cambio_profesional: { disponible: false, motivo: "x" } };
+    expect(await disponibleDe()).toBe(true);
+  });
+
+  it("un aviso de cambio de doctor sin la llave (modo por profesional apagado) no se ofrece", async () => {
+    avisoPendiente("cambio_profesional");
+    h.disponibilidad = { cancelacion: lista, reprogramacion: lista };
+    expect(await disponibleDe()).toBe(false);
+  });
+
+  it("075 R5 una cita de prueba no ofrece aviso", async () => {
+    avisoPendiente();
+    falsa.con(schema.booking, [citaEn({ isTest: true })]);
+    expect(await disponibleDe()).toBe(false);
+  });
+
+  it("una cita que ya no está como el aviso la dejó (reprogramación de una cita cancelada) no ofrece aviso", async () => {
+    avisoPendiente("reprogramacion");
+    falsa.con(schema.booking, [citaEn({ status: "cancelada" })]);
+    expect(await disponibleDe()).toBe(false);
+    avisoPendiente("cancelacion");
+    falsa.con(schema.booking, [citaEn({ status: "agendada" })]);
+    expect(await disponibleDe()).toBe(false);
+  });
+
+  it("un pendiente sin cita, o cuya cita ya no existe, no ofrece aviso", async () => {
+    avisoPendiente();
+    falsa.con(schema.booking, []);
+    expect(await disponibleDe()).toBe(false);
+    avisoPendiente("reprogramacion", { bookingId: null });
+    expect(await disponibleDe()).toBe(false);
+  });
+
+  it("un cambio aplicado o una solicitud nunca ofrecen aviso", async () => {
+    falsa.con(schema.pendienteAgenda, [fila("cambio_aplicado", POBLADO, { bookingId: "bk_1" })]);
+    falsa.con(schema.booking, [citaEn()]);
+    h.sedes = [{ id: POBLADO.id }];
+    h.disponibilidad = todasListas;
+    expect(await disponibleDe()).toBe(false);
+  });
+
+  it("ante un fallo al decidirlo, no se ofrece y la lista sale igual (nunca un 500)", async () => {
+    avisoPendiente();
+    h.disponibilidad = new Proxy({}, { get() { throw new Error("la base se cayó"); } }) as typeof h.disponibilidad;
+    const r = await listarPendientes(actorDe("member"));
+    expect(r.pendientes).toHaveLength(1);
+    expect(r.pendientes[0]?.avisoDisponible).toBe(false);
+  });
+});
+
+describe("avisarDesdePendiente", () => {
+  it("075 S7 con el resultado «enviado» resuelve el pendiente y lo cuenta: el aviso lleva el tipo y la hora de antes", async () => {
+    const f = avisoPendiente("reprogramacion");
+    falsa.retornosUpdate = [[{ id: f.id }]];
+    const r = await avisarDesdePendiente(actorDe("member"), f.id);
+    expect(r).toEqual({ estado: "enviado", motivo: null });
+    expect(h.avisos).toEqual([{
+      organizationId: "org_1", bookingId: "bk_1", tipo: "reprogramacion",
+      anteriorAt: new Date(ANTERIOR), actorUserId: "u_member",
+    }]);
+    const [escritura] = falsa.de(schema.pendienteAgenda, "update");
+    expect(escritura?.valores).toMatchObject({ estado: "resuelto", resueltoPorUserId: "u_member" });
+    const tipos = h.publicados.map((p) => (p.event as { type: string }).type);
+    expect(tipos).toContain("agenda.pendientes");
+    expect(tipos).toContain("booking.updated");
+  });
+
+  it("una cancelación no lleva hora anterior si el detalle no la trae", async () => {
+    const f = avisoPendiente("cancelacion", {
+      detalle: { tipo: "avisar_cliente", aviso: "cancelacion", resumen: "x", anteriorUtc: null },
+    });
+    falsa.retornosUpdate = [[{ id: f.id }]];
+    await avisarDesdePendiente(actorDe("member"), f.id);
+    expect(h.avisos[0]).toMatchObject({ tipo: "cancelacion", anteriorAt: null });
+  });
+
+  it("075 S7 con «omitido» el pendiente SIGUE abierto y responde no_enviado con el porqué", async () => {
+    const f = avisoPendiente();
+    h.resultadoDelAviso = { estado: "omitido", envioId: "env_1", motivo: "plantilla_no_lista" };
+    const r = await avisarDesdePendiente(actorDe("member"), f.id);
+    expect(r).toEqual({ estado: "no_enviado", motivo: "La plantilla del aviso ya no está lista" });
+    expect(falsa.de(schema.pendienteAgenda, "update")).toEqual([]);
+    expect(h.publicados.map((p) => (p.event as { type: string }).type)).not.toContain("agenda.pendientes");
+  });
+
+  it.each([
+    ["fallido", "meta_error", "WhatsApp rechazó el mensaje"],
+    ["incierto", "meta_unavailable", "WhatsApp no respondió a tiempo: no se sabe si el mensaje salió"],
+    ["fallido", "not_connected", "WhatsApp no está conectado"],
+    ["ya_reclamado", "ya_avisado", "Ya se le avisó a este paciente de este cambio"],
+    ["ya_reclamado", "aviso_ya_intentado", "Ya hubo un intento de aviso para este cambio, y no se repite"],
+    ["fallido", "error_desconocido", "No se pudo enviar el aviso"],
+  ])("075 S7 Meta responde «%s» (%s): el pendiente sigue abierto y la respuesta lo dice, sin lanzar", async (estado, motivo, texto) => {
+    const f = avisoPendiente();
+    h.resultadoDelAviso = { estado, envioId: "env_1", motivo };
+    const r = await avisarDesdePendiente(actorDe("member"), f.id);
+    expect(r).toEqual({ estado: "no_enviado", motivo: texto });
+    expect(falsa.de(schema.pendienteAgenda, "update")).toEqual([]);
+  });
+
+  it("un motivo que no conoce lo devuelve tal cual, y sin motivo dice el estado", async () => {
+    const f = avisoPendiente();
+    h.resultadoDelAviso = { estado: "fallido", envioId: "env_1", motivo: "codigo_nuevo" };
+    expect(await avisarDesdePendiente(actorDe("member"), f.id)).toEqual({ estado: "no_enviado", motivo: "codigo_nuevo" });
+    h.resultadoDelAviso = { estado: "incierto", envioId: "env_1" };
+    expect(await avisarDesdePendiente(actorDe("member"), f.id)).toEqual({ estado: "no_enviado", motivo: "incierto" });
+  });
+
+  it("075 S7 avisar un cambio_aplicado o una solicitud → no_avisable, sin enviar nada", async () => {
+    const aplicado = fila("cambio_aplicado", POBLADO);
+    const solicitud = fila("solicitud_cambio", POBLADO);
+    falsa.con(schema.pendienteAgenda, [aplicado]);
+    h.sedes = [{ id: POBLADO.id }];
+    expect(await avisarDesdePendiente(actorDe("supervisor"), aplicado.id)).toBe("no_avisable");
+    falsa.con(schema.pendienteAgenda, [solicitud]);
+    expect(await avisarDesdePendiente(actorDe("supervisor"), solicitud.id)).toBe("no_avisable");
+    expect(h.avisos).toEqual([]);
+  });
+
+  it("075 S7 un pendiente de otra sede no se ve ni se avisa: no_encontrado, sin enviar", async () => {
+    const f = avisoPendiente();
+    h.sedes = [{ id: LAURELES.id }];
+    expect(await avisarDesdePendiente(actorDe("member"), f.id)).toBe("no_encontrado");
+    expect(await avisarDesdePendiente(actorDe("supervisor"), f.id)).toBe("no_encontrado");
+    expect(h.avisos).toEqual([]);
+  });
+
+  it("el propietario ve todas las sedes y sí avisa", async () => {
+    const f = avisoPendiente();
+    h.sedes = [];
+    falsa.retornosUpdate = [[{ id: f.id }]];
+    expect(await avisarDesdePendiente(actorDe("owner"), f.id)).toEqual({ estado: "enviado", motivo: null });
+  });
+
+  it("el rol profesional no avisa nada", async () => {
+    const f = avisoPendiente();
+    h.sedes = [];
+    expect(await avisarDesdePendiente(actorDe("profesional"), f.id)).toBe("no_encontrado");
+    expect(h.avisos).toEqual([]);
+  });
+
+  it("uno que no existe, o que ya está resuelto, → no_encontrado (la segunda vez que se aprieta)", async () => {
+    falsa.con(schema.pendienteAgenda, []);
+    expect(await avisarDesdePendiente(actorDe("owner"), "pend_nadie")).toBe("no_encontrado");
+    expect(h.avisos).toEqual([]);
+  });
+
+  it("075 R5 un pendiente de una cita de prueba no manda nada y no gasta el intento", async () => {
+    const f = avisoPendiente();
+    falsa.con(schema.booking, [citaEn({ isTest: true })]);
+    const r = await avisarDesdePendiente(actorDe("member"), f.id);
+    expect(r).toEqual({ estado: "no_enviado", motivo: "Es una cita de prueba: no se avisa por WhatsApp" });
+    expect(h.avisos).toEqual([]);
+  });
+
+  it("075 S7 si ya hay un envío registrado para esa clave NO manda otro (aunque el botón se apretara)", async () => {
+    const f = avisoPendiente();
+    falsa.con(schema.envioCita, [{ id: "env_0", estado: "enviado", motivo: null, estadoDelMensaje: null }]);
+    const r = await avisarDesdePendiente(actorDe("member"), f.id);
+    expect(r).toMatchObject({ estado: "no_enviado" });
+    expect(h.avisos).toEqual([]);
+  });
+
+  it("sin plantilla lista no manda ni reclama la clave: dice por qué", async () => {
+    const f = avisoPendiente("reprogramacion");
+    h.disponibilidad = { ...todasListas, reprogramacion: { disponible: false, motivo: "La plantilla no está aprobada" } };
+    const r = await avisarDesdePendiente(actorDe("member"), f.id);
+    expect(r).toEqual({ estado: "no_enviado", motivo: "La plantilla no está aprobada" });
+    expect(h.avisos).toEqual([]);
+  });
+
+  it("075 S7 dos veces a la vez: sale UN mensaje; el otro responde no_enviado y el pendiente se resuelve una sola vez", async () => {
+    const f = avisoPendiente();
+    // Las dos pasan la comprobación; el reclamo de `envio_cita` lo gana una (lo que decide la 070).
+    h.resultadosEnOrden = [
+      { estado: "enviado", envioId: "env_1" },
+      { estado: "ya_reclamado", envioId: "env_1", motivo: "aviso_ya_intentado" },
+    ];
+    falsa.retornosUpdate = [[{ id: f.id }]];
+    const [a, b] = await Promise.all([
+      avisarDesdePendiente(actorDe("member"), f.id),
+      avisarDesdePendiente(actorDe("supervisor"), f.id),
+    ]);
+    expect([a, b].filter((r) => typeof r === "object" && r.estado === "enviado")).toHaveLength(1);
+    expect([a, b].filter((r) => typeof r === "object" && r.estado === "no_enviado")).toHaveLength(1);
+    expect(falsa.de(schema.pendienteAgenda, "update")).toHaveLength(1);
+  });
+
+  it("si el mensaje salió pero otro ya había cerrado el pendiente, el aviso cuenta como enviado", async () => {
+    const f = avisoPendiente();
+    falsa.retornosUpdate = [[]];
+    expect(await avisarDesdePendiente(actorDe("member"), f.id)).toEqual({ estado: "enviado", motivo: null });
+    expect(h.publicados.map((p) => (p.event as { type: string }).type)).not.toContain("agenda.pendientes");
   });
 });
 

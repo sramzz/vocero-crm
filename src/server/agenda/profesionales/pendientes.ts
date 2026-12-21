@@ -4,11 +4,15 @@
  *
  * Quién ve qué se decide aquí, no en la consulta: se leen los pendientes
  * abiertos de la organización y se filtran por las sedes del actor.
- * `avisoDisponible`, `citasSinProfesional` y `citasDeInactivos` valen `false`
- * y `0` hasta la T54.
+ * `citasSinProfesional` y `citasDeInactivos` valen `0` hasta la T54b.
+ *
+ * Avisar al paciente (T54a): un aviso sale COMO MÁXIMO UNA VEZ por cita, tipo y
+ * horario. Lo garantiza el registro de envíos de la 070 (`reclamarEnvio`, clave
+ * única, ADR-003): aquí solo se ofrece cuando la clave está libre, y se vuelve
+ * a mirar antes de mandar. Una cita de prueba no manda nada ni gasta la clave.
  */
 import { and, asc, eq, inArray } from "drizzle-orm";
-import type { DetallePendiente, PendienteDto } from "@/lib/agenda-profesionales";
+import type { DetallePendiente, PendienteDto, TipoAvisoCambio } from "@/lib/agenda-profesionales";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -17,6 +21,8 @@ import { sedesConCapacidad } from "@/server/agenda/profesionales/acceso";
 import { publish } from "@/server/events/bus";
 import { listarSedes } from "@/server/equipo/acceso";
 import { conversacionVisible } from "@/server/inbox/acceso-tramos";
+import { avisarCambioDeCita, disponibilidadDeAvisos } from "@/server/recordatorios/avisos";
+import { envioDeLaClave } from "@/server/recordatorios/envio";
 
 type Tipo = PendienteDto["tipo"];
 type Alcance = "todas" | string[];
@@ -109,6 +115,51 @@ export async function crearPendiente(input: {
   return id;
 }
 
+/** Tope de avisos cuya disponibilidad se evalúa en cada lectura: pasado, no se ofrece. */
+export const MAXIMO_AVISOS_A_EVALUAR = 100;
+
+type CitaDelAviso = { scheduledAt: Date; isTest: boolean; status: string };
+
+/** Lo que `pendientes.ts` necesita de cada cita: su horario actual, si es de prueba y cómo está. */
+async function citasDelAviso(organizationId: string, bookingIds: string[]): Promise<Map<string, CitaDelAviso>> {
+  const citas = new Map<string, CitaDelAviso>();
+  if (bookingIds.length === 0) return citas;
+  const { booking } = schema;
+  const filas = await getDb()
+    .select({ id: booking.id, scheduledAt: booking.scheduledAt, isTest: booking.isTest, status: booking.status })
+    .from(booking)
+    .where(scoped(booking.organizationId, organizationId, inArray(booking.id, bookingIds)));
+  for (const f of filas) if (f.id) citas.set(f.id, { scheduledAt: f.scheduledAt, isTest: f.isTest, status: f.status });
+  return citas;
+}
+
+/**
+ * `null` si a esa cita se le puede avisar de ese cambio ahora; si no, por qué
+ * (un texto para mostrar). NO reclama nada: mirar no gasta el único intento.
+ */
+async function impedimentoDeAviso(
+  organizationId: string,
+  bookingId: string,
+  aviso: TipoAvisoCambio,
+  cita: CitaDelAviso | undefined
+): Promise<string | null> {
+  if (!cita) return "La cita ya no existe";
+  // El sandbox del Laboratorio: ni se ofrece ni se manda.
+  if (cita.isTest) return "Es una cita de prueba: no se avisa por WhatsApp";
+  // El aviso se escribió para cómo quedó la cita; si cambió otra vez, ya no vale.
+  if (cita.status !== (aviso === "cancelacion" ? "cancelada" : "agendada")) {
+    return "La cita cambió desde que se creó este pendiente";
+  }
+  const plantilla = (await disponibilidadDeAvisos(organizationId, bookingId))[aviso];
+  // `cambio_profesional` solo existe con el modo por profesional encendido.
+  if (!plantilla) return "Este aviso no está disponible con la configuración actual";
+  if (!plantilla.disponible) return plantilla.motivo ?? "La plantilla del aviso no está lista";
+  // Un envío por (cita, tipo, horario): si ya hubo un intento, no se vuelve a ofrecer.
+  const previo = await envioDeLaClave(organizationId, { bookingId, tipo: aviso, minutosAntes: 0, horario: cita.scheduledAt });
+  if (previo) return "Ya hubo un intento de aviso para este cambio, y no se repite";
+  return null;
+}
+
 export async function listarPendientes(
   actor: SessionContext
 ): Promise<{ pendientes: PendienteDto[]; citasSinProfesional: number; citasDeInactivos: number }> {
@@ -130,6 +181,25 @@ export async function listarPendientes(
     for (const f of filas) conversacionDe.set(f.bookingId, f.conversationId);
   }
 
+  // T54a: el aviso por plantilla, solo en los primeros avisos (una consulta por pendiente).
+  const avisables = new Set(
+    visibles.filter((f) => f.tipo === "avisar_cliente" && f.bookingId).slice(0, MAXIMO_AVISOS_A_EVALUAR).map((f) => f.id)
+  );
+  const citas = await citasDelAviso(actor.organizationId, bookingIds);
+  const disponible = new Set<string>();
+  for (const f of visibles) {
+    if (!avisables.has(f.id) || !f.bookingId) continue;
+    const detalle = f.detalle as DetallePendiente;
+    if (detalle.tipo !== "avisar_cliente") continue;
+    try {
+      if ((await impedimentoDeAviso(actor.organizationId, f.bookingId, detalle.aviso, citas.get(f.bookingId))) === null) {
+        disponible.add(f.id);
+      }
+    } catch {
+      // Ante la duda, no se ofrece: un fallo al decidirlo no tumba la lista.
+    }
+  }
+
   const pendientes: PendienteDto[] = visibles.map((f) => ({
     id: f.id,
     tipo: f.tipo,
@@ -140,8 +210,7 @@ export async function listarPendientes(
     solicitudId: f.solicitudId,
     conversationId: f.bookingId ? conversacionDe.get(f.bookingId) ?? null : null,
     detalle: f.detalle as DetallePendiente,
-    // T54: el aviso por plantilla.
-    avisoDisponible: false,
+    avisoDisponible: disponible.has(f.id),
     createdAt: f.createdAt.toISOString(),
   }));
   // T54: las citas sin profesional y las de profesionales inactivos.
@@ -178,4 +247,83 @@ export async function resolverPendiente(
   if (!hecho) return "no_encontrado";
   avisarPendientes(actor.organizationId);
   return "ok";
+}
+
+/** Lo que se le dice a quien aprieta «Enviar aviso» cuando el aviso no salió. */
+const MOTIVOS_DE_AVISO: Record<string, string> = {
+  cita_de_prueba: "Es una cita de prueba: no se avisa por WhatsApp",
+  ya_avisado: "Ya se le avisó a este paciente de este cambio",
+  aviso_ya_intentado: "Ya hubo un intento de aviso para este cambio, y no se repite",
+  plantilla_no_lista: "La plantilla del aviso ya no está lista",
+  cita_cambio: "La cita cambió desde que se creó este pendiente",
+  sin_conversacion: "La cita no tiene conversación",
+  sin_whatsapp: "El paciente no está en WhatsApp",
+  sin_identidad: "No hay a quién mandarle el mensaje",
+  not_connected: "WhatsApp no está conectado",
+  reconnect_required: "Hay que volver a conectar WhatsApp",
+  meta_error: "WhatsApp rechazó el mensaje",
+  meta_unavailable: "WhatsApp no respondió a tiempo: no se sabe si el mensaje salió",
+  error_desconocido: "No se pudo enviar el aviso",
+};
+
+const motivoLegible = (resultado: { estado: string; motivo?: string }) =>
+  MOTIVOS_DE_AVISO[resultado.motivo ?? ""] ?? resultado.motivo ?? resultado.estado;
+
+/**
+ * «Enviar aviso por WhatsApp» desde un pendiente `avisar_cliente`: manda la
+ * plantilla con `avisarCambioDeCita` (la misma pieza de 070, como máximo una
+ * vez por cita, tipo y horario) y, si salió, resuelve el pendiente. Si no salió
+ * —por lo que sea, también si Meta no contesta— el pendiente SIGUE abierto y
+ * se dice por qué; nunca lanza por eso. `no_encontrado`: no existe, ya está
+ * resuelto o el actor no lo ve; `no_avisable`: no es un `avisar_cliente`.
+ */
+export async function avisarDesdePendiente(
+  actor: SessionContext,
+  id: string
+): Promise<{ estado: "enviado" | "no_enviado"; motivo: string | null } | "no_encontrado" | "no_avisable"> {
+  const { pendienteAgenda } = schema;
+  const { organizationId } = actor;
+  const [fila] = await getDb()
+    .select({
+      id: pendienteAgenda.id,
+      tipo: pendienteAgenda.tipo,
+      sedeId: pendienteAgenda.sedeId,
+      bookingId: pendienteAgenda.bookingId,
+      detalle: pendienteAgenda.detalle,
+    })
+    .from(pendienteAgenda)
+    .where(scoped(pendienteAgenda.organizationId, organizationId,
+      eq(pendienteAgenda.id, id), eq(pendienteAgenda.estado, "abierto")))
+    .limit(1);
+  if (!fila || !puedeVer(fila.tipo, fila.sedeId, await alcancesDe(actor))) return "no_encontrado";
+  if (fila.tipo !== "avisar_cliente") return "no_avisable";
+  const detalle = fila.detalle as DetallePendiente;
+  if (detalle.tipo !== "avisar_cliente" || !fila.bookingId) {
+    return { estado: "no_enviado", motivo: "La cita ya no existe" };
+  }
+
+  const citas = await citasDelAviso(organizationId, [fila.bookingId]);
+  const impedimento = await impedimentoDeAviso(organizationId, fila.bookingId, detalle.aviso, citas.get(fila.bookingId));
+  if (impedimento) return { estado: "no_enviado", motivo: impedimento };
+
+  const resultado = await avisarCambioDeCita({
+    organizationId,
+    bookingId: fila.bookingId,
+    tipo: detalle.aviso,
+    anteriorAt: detalle.anteriorUtc ? new Date(detalle.anteriorUtc) : null,
+    actorUserId: actor.userId,
+  });
+  // Quien tenga la cita abierta ve el envío (o su fallo) sin recargar.
+  if (resultado.envioId) publish(organizationId, { type: "booking.updated", data: { bookingId: fila.bookingId } });
+  if (resultado.estado !== "enviado") return { estado: "no_enviado", motivo: motivoLegible(resultado) };
+
+  // El mensaje ya salió: que otro cerrara el pendiente antes no cambia lo que se le dice a quien lo mandó.
+  const [hecho] = await getDb()
+    .update(pendienteAgenda)
+    .set({ estado: "resuelto", resueltoPorUserId: actor.userId, resueltoAt: new Date() })
+    .where(scoped(pendienteAgenda.organizationId, organizationId,
+      eq(pendienteAgenda.id, id), eq(pendienteAgenda.estado, "abierto")))
+    .returning({ id: pendienteAgenda.id });
+  if (hecho) avisarPendientes(organizationId);
+  return { estado: "enviado", motivo: null };
 }
