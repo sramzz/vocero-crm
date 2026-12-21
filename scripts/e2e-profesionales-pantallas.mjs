@@ -2077,6 +2077,10 @@ async function seccionPendientes() {
 
     // -- C6: Pendientes muestra las citas de doctores que ya no atienden ----------------------------------------------------
     const dePerez = await conCita(8, SAB, "08:00", prof.perez);
+    // Pérez tiene la cuenta del doctor (una cuenta, un solo {profesional}): al darlo de baja la cuenta sigue viva y se avisa.
+    const sueltaRuiz = await api(`/api/agenda/profesionales/${prof.ruiz}`, { method: "PATCH", body: { memberId: null } });
+    const vinculaPerez = await api(`/api/agenda/profesionales/${prof.perez}`, { method: "PATCH", body: { memberId: ruiz.memberId } });
+    if (sueltaRuiz.status !== 200 || vinculaPerez.status !== 200) throw new Error(`no se pasó la cuenta a Pérez: ${visto(sueltaRuiz)} ${visto(vinculaPerez)}`);
     const baja = await api(`/api/agenda/profesionales/${prof.perez}`, { method: "PATCH", body: { activo: false, confirmarConCitas: true } });
     if (baja.status !== 200) throw new Error(`no se dio de baja a Pérez: ${visto(baja)}`);
     await visitar(page, "/bookings");
@@ -2099,7 +2103,22 @@ async function seccionPendientes() {
     );
     void dePerez;
 
+    // -- C6: la fila del doctor dado de baja dice que su cuenta sigue viva -----------------------------------------------------
+    await visitar(page, "/settings/profesionales");
+    const filaPerez = page.getByRole("row", { name: DATOS.profesionales.perez.nombre });
+    await filaPerez.waitFor({ timeout: 90000 });
+    const textoPerez = (await filaPerez.innerText()).replace(/\s+/g, " ");
+    const irAEquipo = await filaPerez.getByRole("link", { name: "Ir a Equipo", exact: true }).getAttribute("href");
+    const filaGomez = (await page.getByRole("row", { name: DATOS.profesionales.gomez.nombre }).innerText()).replace(/\s+/g, " ");
+    ok(
+      "C6 un doctor dado de baja con cuenta dice que su cuenta sigue viva",
+      textoPerez.includes("Su cuenta (") && textoPerez.includes("ya no ve citas") && textoPerez.includes("Ajustes → Equipo") && irAEquipo === "/settings/team" &&
+        filaGomez.includes("Sin cuenta") && !filaGomez.includes("ya no ve citas"),
+      `pérez="${textoPerez}" enlace=${irAEquipo} gómez="${filaGomez}"`
+    );
+
     // -- S5: la lista no carga: se dice y se puede reintentar ----------------------------------------------------------------
+    await visitar(page, "/bookings");
     const esLaLista = (u) => /^\/api\/agenda\/pendientes(\?.*)?$/.test(u.pathname + u.search);
     const cortarLaLista = (ruta) => ruta.abort();
     await page.route(esLaLista, cortarLaLista);
@@ -2160,7 +2179,7 @@ async function seccionPendientes() {
     ok("S5 Pendientes cabe en 390 px", cabe && dentro, `ancho ok=${cabe} panel dentro=${dentro}`);
   } finally {
     await page.close().catch(() => {});
-    await api(`/api/agenda/profesionales/${prof.ruiz}`, { method: "PATCH", body: { memberId: null } }).catch(() => {});
+    for (const id of [prof.ruiz, prof.perez]) await api(`/api/agenda/profesionales/${id}`, { method: "PATCH", body: { memberId: null } }).catch(() => {});
     // Lo que la sección dejó: citas marcadas o movidas, el teléfono, los ajustes de recordatorios y los pendientes.
     for (const p of pacientes) {
       await sql`UPDATE contact SET phone = ${p.telefono} WHERE id = ${p.contactId}`.catch(() => {});
