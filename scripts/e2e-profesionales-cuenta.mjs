@@ -378,6 +378,26 @@ async function seccionApi() {
     Boolean(F.reales.solicitudAjena) && [retiraAjena, apruebaAjena, rechazaAjena, leeAjena].every(cerrada) && seguiaAjena?.estado === "pendiente",
     `retirar=${retiraAjena.status} aprobar=${apruebaAjena.status} rechazar=${rechazaAjena.status} leer=${leeAjena.status} estado=${seguiaAjena?.estado}`
   );
+  // R08: la lista de doctores trae la cuenta vinculada solo en la ficha del propio doctor; en las demás, `null`.
+  const vinculaGomez = await api(`/api/agenda/profesionales/${C.prof.gomez}`, { method: "PATCH", body: { memberId: F.sinVincular.memberId } });
+  try {
+    const listaDeDoctores = await pedir("/api/agenda/profesionales");
+    const fichas = listaDeDoctores.json?.profesionales ?? [];
+    const deRuiz = fichas.find((p) => p.id === C.prof.ruiz);
+    const otras = fichas.filter((p) => p.id !== C.prof.ruiz);
+    const textoPlano = JSON.stringify(fichas);
+    const deLosDemas = JSON.stringify((await api("/api/agenda/profesionales")).json?.profesionales?.find((p) => p.id === C.prof.gomez)?.cuenta ?? null);
+    ok(
+      "R08 la cuenta del doctor solo recibe la cuenta vinculada de su ficha; en las demás, null",
+      vinculaGomez.status === 200 && listaDeDoctores.status === 200 && deRuiz?.cuenta?.memberId === F.ruiz.memberId &&
+        otras.length > 0 && otras.every((p) => "cuenta" in p && p.cuenta === null) && !textoPlano.includes(F.sinVincular.memberId) &&
+        deLosDemas.includes(F.sinVincular.memberId),
+      `vincular=${vinculaGomez.status} lista=${listaDeDoctores.status} suya=${JSON.stringify(deRuiz?.cuenta)} ` +
+        `ajenas=${JSON.stringify(otras.map((p) => p.cuenta))} propietarioVeLaDeGómez=${deLosDemas.includes(F.sinVincular.memberId)}`
+    );
+  } finally {
+    await api(`/api/agenda/profesionales/${C.prof.gomez}`, { method: "PATCH", body: { memberId: null } });
+  }
   // Si una guarda hubiera fallado, la ausencia intrusa existiría: se quita.
   await sql`UPDATE booking SET status = 'cancelada' WHERE organization_id = ${C.organizationId} AND kind = 'block' AND notes = 'intrusa'`;
 

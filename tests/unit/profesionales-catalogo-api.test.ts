@@ -100,6 +100,38 @@ describe("GET /api/agenda/profesionales", () => {
     });
   });
 
+  it("075 R08 la cuenta del doctor solo recibe la cuenta vinculada de SU ficha; en las demás, null (la llave se queda)", async () => {
+    h.rol = "profesional";
+    falsa.con(schema.profesional, [
+      fila("prof_1", "Dra. Ruiz", { memberId: "mem_1" }),
+      fila("prof_2", "Dr. Gómez", { memberId: "mem_9" }),
+      fila("prof_3", "Dra. Pérez"),
+    ]);
+    falsa.con(schema.member, [{ memberId: "mem_1", nombre: "Ana Ruiz" }, { memberId: "mem_9", nombre: "Luis Gómez" }]);
+    const res = await GET(peticion("GET"));
+    expect(res.status).toBe(200);
+    const lista = (await res.json()).profesionales as { id: string; cuenta: unknown }[];
+    expect(lista.map((p) => [p.id, p.cuenta])).toEqual([
+      ["prof_1", { memberId: "mem_1", nombre: "Ana Ruiz" }],
+      ["prof_2", null],
+      ["prof_3", null],
+    ]);
+    // La llave sigue en todas las fichas: quien lee la lista no nota una de menos.
+    for (const p of lista) expect(Object.keys(p)).toContain("cuenta");
+    expect(JSON.stringify(lista)).not.toContain("mem_9");
+    expect(JSON.stringify(lista)).not.toContain("Luis Gómez");
+  });
+
+  it("075 R08 los demás roles siguen viendo la cuenta de cada ficha", async () => {
+    for (const rol of ["owner", "supervisor", "member"]) {
+      h.rol = rol;
+      falsa.con(schema.profesional, [fila("prof_1", "Dra. Ruiz", { memberId: "mem_1" }), fila("prof_2", "Dr. Gómez", { memberId: "mem_9" })]);
+      falsa.con(schema.member, [{ memberId: "mem_1", nombre: "Ana Ruiz" }, { memberId: "mem_9", nombre: "Luis Gómez" }]);
+      const lista = (await (await GET(peticion("GET"))).json()).profesionales as { cuenta: { memberId: string } | null }[];
+      expect(lista.map((p) => p.cuenta?.memberId), rol).toEqual(["mem_1", "mem_9"]);
+    }
+  });
+
   it("075 C1 ?todos=1 es solo para quien configura", async () => {
     const url = "http://localhost/api/agenda/profesionales?todos=1";
     falsa.con(schema.profesional, [fila("prof_1", "Dra. Ruiz"), fila("prof_2", "Dr. Gómez", { activo: false })]);

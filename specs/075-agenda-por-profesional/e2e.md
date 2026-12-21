@@ -538,6 +538,7 @@ las cubre la sección `sse`. Las `[id]` se rellenan con ids ajenos
 | `P1 ninguna mutación cerrada deja pasar al rol` | cada `"403"` de `MUTACIONES_ROL_PROFESIONAL`, con sesión del doctor y cuerpo mínimo VÁLIDO: `403` o `404`; un `400`/`422` es fallo (la ruta validó antes de la guarda) |
 | `P1 ninguna mutación cerrada dejó huella` | tras recorrerlas, no hay filas nuevas ni cambios en `booking`, `contact`, `profesional` |
 | `P1 las cuatro mutaciones propias funcionan sobre lo suyo y no sobre lo ajeno` | `POST` y `DELETE /api/agenda/ausencias` y `PUT …/franjas` de Ruiz: `200`; los mismos sobre Gómez: cerrados. El `PATCH` de estado propio/ajeno lo cubren las filas de `marcar`; el `PUT` propio, `S1`/`S2` |
+| `R08 la cuenta del doctor solo recibe la cuenta vinculada de su ficha; en las demás, null` | Gómez vinculado a la cuenta sin vincular; `GET /api/agenda/profesionales` como `ruiz`: su ficha trae `cuenta.memberId` propio; las demás traen `cuenta: null` (la llave está) y el `memberId` de la cuenta de Gómez no aparece; el propietario sí lo ve |
 | `P1 control: el detector ve lo que debe` | el propietario sí recibe el teléfono, el `cv_` y el nombre del paciente de Gómez |
 | `P1 ninguna respuesta lleva el nombre de un paciente ajeno` | ninguna respuesta contiene `Paciente ${CORRIDA}-1` |
 

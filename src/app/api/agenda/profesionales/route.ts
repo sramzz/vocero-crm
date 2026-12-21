@@ -1,4 +1,5 @@
 import { apiError, parseBody, withAuth } from "@/lib/api";
+import { esSoloProfesional } from "@/lib/auth/roles";
 import { puedeConfigurarCatalogo } from "@/server/agenda/profesionales/acceso";
 import { respuestaDeError } from "@/server/agenda/profesionales/errores";
 import {
@@ -24,7 +25,12 @@ export const GET = withAuth(async (session, req: Request) => {
   if (incluirInactivos && !puedeConfigurarCatalogo(session)) {
     return apiError(403, "forbidden", "No tienes permiso para ver los inactivos");
   }
-  const profesionales = await listarProfesionales(session.organizationId, { incluirInactivos });
+  const lista = await listarProfesionales(session.organizationId, { incluirInactivos });
+  // 075 — la cuenta del doctor recibe la cuenta vinculada de SU ficha y nada de las demás
+  // (el nombre de la persona de otro doctor no es suyo). La llave se queda, en `null`.
+  const profesionales = esSoloProfesional(session.role)
+    ? lista.map((p) => (p.cuenta && p.cuenta.memberId !== session.memberId ? { ...p, cuenta: null } : p))
+    : lista;
   return Response.json({ profesionales });
 });
 
