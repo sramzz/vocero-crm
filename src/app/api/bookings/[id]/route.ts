@@ -280,6 +280,12 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
         return Response.json({ ok: true, label: etiqueta, aviso, ...extra });
       }
       case "status": {
+        // 075 — la cuenta del doctor corrige la asistencia (realizada ↔ no_show),
+        // pero no reabre una cita que recepción canceló: eso se vuelve a agendar.
+        // Para los demás roles `markBookingStatus` es el de antes de la 075.
+        if (esSoloProfesional(session.role) && (await leerCita())?.status === "cancelada") {
+          return apiError(409, "estado_incompatible", "Esta cita está cancelada: pídele a recepción que la vuelva a agendar.");
+        }
         await markBookingStatus({
           organizationId: session.organizationId,
           bookingId: id,

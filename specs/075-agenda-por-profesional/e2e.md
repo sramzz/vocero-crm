@@ -562,6 +562,9 @@ las cubre la sección `sse`. Las `[id]` se rellenan con ids ajenos
 | `P2 el doctor marca Asistió en su cita` | `PATCH { action: "status", status: "realizada" }` como `ruiz` → `200` |
 | `A5 su paciente queda con ella como habitual` | `contact.profesional_habitual_id = Ruiz` |
 | `P2 no marca una cita ajena` | igual sobre la de Gómez → `403` o `404` |
+| `R02 el doctor corrige realizada a no_show y al revés` | `PATCH { action: "status", status: "no_show" }` sobre su cita ya «realizada» → `200` y la base dice `no_show` |
+| `R02 el doctor corrige no_show a realizada` | el mismo `PATCH` con `realizada` → `200` y la base dice `realizada` |
+| `R02 el doctor no reabre una cita cancelada` | una cita suya que recepción canceló; `PATCH { action: "status", status: "realizada" }` como `ruiz` → `409` `estado_incompatible`; la base sigue en `cancelada` |
 
 **`horario-propio`**
 

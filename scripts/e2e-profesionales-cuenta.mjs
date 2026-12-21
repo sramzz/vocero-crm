@@ -551,6 +551,10 @@ async function seccionReparto() {
 async function seccionMarcar() {
   console.log("== marcar ==");
   await empezar();
+  // Una cita de Ruiz que recepción cancela: una cancelada no ocupa el hueco, así que la propia se agenda a la misma hora.
+  const citaCancelada = await agendar(F.propio, utcDe(FECHAS.MIE, "09:00"), C.prof.ruiz);
+  const cancelada = await api(`/api/bookings/${citaCancelada}`, { method: "PATCH", body: { action: "cancel" } });
+  if (cancelada.status !== 200) throw new Error(`no se canceló la cita de la fila R02: ${visto(cancelada)}`);
   const citaPropia = await agendar(F.propio, utcDe(FECHAS.MIE, "09:00"), C.prof.ruiz);
   const citaAjena = await agendar(F.ajeno, utcDe(FECHAS.MIE, "10:00"), C.prof.gomez);
   const ruiz = F.ruiz.sesion;
@@ -562,6 +566,20 @@ async function seccionMarcar() {
     const ajena = await api(`/api/bookings/${citaAjena}`, { method: "PATCH", body: { action: "status", status: "realizada" } }, ruiz);
     const [intacta] = await sql`SELECT status FROM booking WHERE id = ${citaAjena}`;
     ok("P2 no marca una cita ajena", cerrada(ajena) && intacta?.status === "agendada", `${visto(ajena)} estado=${intacta?.status}`);
+    // R02: corregir la asistencia sí (realizada ↔ no_show); reabrir una cita cancelada no.
+    const aNoShow = await api(`/api/bookings/${citaPropia}`, { method: "PATCH", body: { action: "status", status: "no_show" } }, ruiz);
+    const [corregida] = await sql`SELECT status FROM booking WHERE id = ${citaPropia}`;
+    ok("R02 el doctor corrige realizada a no_show y al revés", aNoShow.status === 200 && corregida?.status === "no_show", `${visto(aNoShow)} estado=${corregida?.status}`);
+    const aRealizada = await api(`/api/bookings/${citaPropia}`, { method: "PATCH", body: { action: "status", status: "realizada" } }, ruiz);
+    const [devuelta] = await sql`SELECT status FROM booking WHERE id = ${citaPropia}`;
+    ok("R02 el doctor corrige no_show a realizada", aRealizada.status === 200 && devuelta?.status === "realizada", `${visto(aRealizada)} estado=${devuelta?.status}`);
+    const reabre = await api(`/api/bookings/${citaCancelada}`, { method: "PATCH", body: { action: "status", status: "realizada" } }, ruiz);
+    const [sigue] = await sql`SELECT status FROM booking WHERE id = ${citaCancelada}`;
+    ok(
+      "R02 el doctor no reabre una cita cancelada",
+      reabre.status === 409 && reabre.json?.error?.code === "estado_incompatible" && sigue?.status === "cancelada",
+      `${visto(reabre)} estado=${sigue?.status}`
+    );
   } finally {
     // `limpiarEstado` solo cancela las citas agendadas: la que se marcó «realizada» seguiría ocupando el hueco en la corrida siguiente.
     await sql`UPDATE booking SET status = 'cancelada' WHERE id = ${citaPropia}`;

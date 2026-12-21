@@ -326,6 +326,45 @@ describe("075 T42a — quién cambia una cita", () => {
     expect(h.llamadas).not.toContain("cancelar");
   });
 
+  describe("075 R02 — la cuenta del doctor no reabre una cita cancelada", () => {
+    const comoDoctor = (status: string) => {
+      h.sesion = { ...h.sesion, role: "profesional", politica: {} };
+      h.sedes = [];
+      h.perfil = { id: "pr_ruiz", nombre: "Dra. Ruiz" };
+      h.cita = citaDe({ status });
+    };
+
+    it("sobre una cita cancelada: 409 estado_incompatible, sin llamar al servicio", async () => {
+      comoDoctor("cancelada");
+
+      for (const status of ["realizada", "no_show"]) {
+        const respuesta = await patch({ action: "status", status });
+        expect(respuesta.status).toBe(409);
+        expect(respuesta.body.error).toEqual({
+          code: "estado_incompatible",
+          message: "Esta cita está cancelada: pídele a recepción que la vuelva a agendar.",
+        });
+      }
+      expect(h.llamadas).not.toContain("estado");
+    });
+
+    it("pasar de «realizada» a «no_show» y al revés sigue permitido", async () => {
+      comoDoctor("realizada");
+      expect((await patch({ action: "status", status: "no_show" })).status).toBe(200);
+      comoDoctor("no_show");
+      expect((await patch({ action: "status", status: "realizada" })).status).toBe(200);
+      expect(h.llamadas.filter((l) => l === "estado")).toHaveLength(2);
+    });
+
+    it("los demás roles no cambian: quien lleva el chat reabre una cancelada como antes de la 075", async () => {
+      h.opera = true;
+      h.cita = citaDe({ status: "cancelada" });
+
+      expect((await patch({ action: "status", status: "realizada" })).status).toBe(200);
+      expect(h.llamadas).toContain("estado");
+    });
+  });
+
   it("un profesional que no es el de la cita no marca nada", async () => {
     h.sesion = { ...h.sesion, role: "profesional", politica: {} };
     h.sedes = [];
