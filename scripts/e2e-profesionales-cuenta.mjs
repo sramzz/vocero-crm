@@ -139,6 +139,7 @@ function resolver(ruta) {
     if (/\/agenda\/servicios\/$/.test(antes)) return C.srv.valoracion;
     if (/\/agenda\/especialidades\/$/.test(antes)) return C.esp.general;
     if (/\/agenda\/pendientes\/$/.test(antes)) return r.pendiente ?? "pd_inexistente";
+    if (/\/agenda\/solicitudes\/$/.test(antes)) return r.solicitudAjena ?? "sol_inexistente";
     // Laureles y no Poblado: si alguna guarda faltara, se retira la sede que menos estorba.
     if (/\/settings\/sedes\/$/.test(antes)) return C.sedes.laureles;
     if (/\/pipeline\/stages\/$/.test(antes)) return r.etapa ?? "st_inexistente";
@@ -205,6 +206,13 @@ async function seccionApi() {
   });
   const ausenciasDeGomez = await api(`/api/agenda/profesionales/${C.prof.gomez}/franjas`);
   F.reales.ausenciaAjena = ausenciasDeGomez.json?.ausencias?.[0]?.id;
+  // La solicitud de Gómez (la de otro doctor): un bloqueo sobre su cita de las 10:00 la deja pendiente.
+  // Va DESPUÉS de la ausencia de arriba: una sola solicitud abierta por doctor.
+  const solicitudDeGomez = await api("/api/agenda/ausencias", {
+    method: "POST",
+    body: { profesionalId: C.prof.gomez, desdeUtc: utcDe(FECHAS.LUN, "09:30"), hastaUtc: utcDe(FECHAS.LUN, "11:00"), motivo: "ajena" },
+  });
+  F.reales.solicitudAjena = solicitudDeGomez.json?.solicitudId;
   console.log(`  (ids reales: ${JSON.stringify(Object.fromEntries(Object.entries(F.reales).map(([k, v]) => [k, Boolean(v)])))} ausenciaAjena=${ausenciaAjena.status})`);
 
   /** Todo lo que el doctor recibió: el texto de cada respuesta y la ruta que lo dio. */
@@ -357,6 +365,18 @@ async function seccionApi() {
       propia.status === 200 && Boolean(ausenciaPropia) && borrarPropia.status === 200 && quedaPropia?.status === "cancelada",
     `PUT ajeno=${putAjeno.status} POST ajeno=${ausenciaProhibida.status} DELETE ajeno=${borrarAjena.status}(${sigueLaAjena[0]?.status}) ` +
       `POST propio=${propia.status} DELETE propio=${borrarPropia.status}(${quedaPropia?.status})`
+  );
+  // La solicitud de otro doctor: ni retirarla, ni aprobarla, ni rechazarla; y leerla por la ruta del supervisor tampoco.
+  const sobreLaAjena = async (accion) => pedir(`/api/agenda/solicitudes/${F.reales.solicitudAjena}`, { method: "PATCH", body: { accion } });
+  const retiraAjena = await sobreLaAjena("retirar");
+  const apruebaAjena = await sobreLaAjena("aprobar");
+  const rechazaAjena = await sobreLaAjena("rechazar");
+  const leeAjena = await pedir(`/api/agenda/solicitudes/${F.reales.solicitudAjena}`);
+  const [seguiaAjena] = await sql`SELECT estado FROM solicitud_cambio WHERE id = ${F.reales.solicitudAjena ?? ""}`;
+  ok(
+    "S2 el doctor no resuelve ni lee la solicitud de otro doctor",
+    Boolean(F.reales.solicitudAjena) && [retiraAjena, apruebaAjena, rechazaAjena, leeAjena].every(cerrada) && seguiaAjena?.estado === "pendiente",
+    `retirar=${retiraAjena.status} aprobar=${apruebaAjena.status} rechazar=${rechazaAjena.status} leer=${leeAjena.status} estado=${seguiaAjena?.estado}`
   );
   // Si una guarda hubiera fallado, la ausencia intrusa existiría: se quita.
   await sql`UPDATE booking SET status = 'cancelada' WHERE organization_id = ${C.organizationId} AND kind = 'block' AND notes = 'intrusa'`;

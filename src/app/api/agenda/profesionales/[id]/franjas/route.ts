@@ -86,7 +86,7 @@ export const GET = withAuth(async (session, _req: Request, { params }: Params) =
   const [settings, ausencias, solicitud, sedes] = await Promise.all([
     getSettings(session.organizationId),
     ausenciasFuturas(session.organizationId, id, new Date()),
-    solicitudPendienteDe(session.organizationId, id),
+    solicitudPendienteDe(session.organizationId, id, new Date(), session),
     // 075 · P3 — La cuenta del doctor no lee Ajustes → Sedes (su política es
     // vacía) y su editor necesita de dónde elegir. Solo id y nombre, y solo
     // para quien edita lo SUYO: quien configura las lee con su alcance.

@@ -35,6 +35,8 @@ export const RUTAS_ROL_PROFESIONAL = {
   "/api/agenda/pendientes/cuenta": "sin-datos",
   // El horario de OTRO profesional: 403 (el propio se prueba aparte, `puedo: "propio"`).
   "/api/agenda/profesionales/[id]/franjas": "403",
+  // La solicitud para resolverla es del supervisor; la doctora ve la suya dentro de su horario.
+  "/api/agenda/solicitudes/[id]": "403",
   "/api/agent/brain-status": "403",
   "/api/agent/profile": "403",
   "/api/analytics/ads": "403",
@@ -115,8 +117,10 @@ export const RUTAS_ROL_PROFESIONAL = {
  *
  * - `"propia"`: el resultado de SUS citas (`PATCH /api/bookings/[id]` con
  *   `status`), SU disponibilidad (franjas y ausencias; lo que no tiene citas
- *   encima se aplica, lo demás queda como solicitud) y, fuera de esta lista,
- *   su cuenta (`/api/auth/*`, que no es de este directorio).
+ *   encima se aplica, lo demás queda como solicitud), retirar SU solicitud
+ *   (`PATCH /api/agenda/solicitudes/[id]`: aprobar y rechazar son 403, y la
+ *   de otro doctor también) y, fuera de esta lista, su cuenta (`/api/auth/*`,
+ *   que no es de este directorio).
  * - `"403"`: todo lo demás. Responde 403, o 404 donde la ruta ya oculta así lo
  *   ajeno (un contacto, una conversación, una cita de otro doctor). Nunca 2xx
  *   y nunca 500, con un cuerpo válido mínimo.
@@ -137,6 +141,7 @@ export const MUTACIONES_ROL_PROFESIONAL = {
   "PUT /api/agenda/profesionales/[id]/franjas": "propia",
   "POST /api/agenda/salas": "403",
   "PATCH /api/agenda/salas/[id]": "403",
+  "PATCH /api/agenda/solicitudes/[id]": "propia",
   "POST /api/agenda/servicios": "403",
   "PATCH /api/agenda/servicios/[id]": "403",
   "PUT /api/agent/profile": "403",

@@ -476,3 +476,220 @@ describe("retirarSolicitud", () => {
     expect(h.publicados).toEqual([]);
   });
 });
+
+// ── T53b · rutas (contrato § 2.7) ────────────────────────────────────────────
+
+import { GET as leerRuta, PATCH as resolverRuta } from "@/app/api/agenda/solicitudes/[id]/route";
+
+const ctxSol = (id = "sol_1") => ({ params: Promise.resolve({ id }) });
+const getSol = (id = "sol_1") => leerRuta(new Request(`http://localhost/api/agenda/solicitudes/${id}`), ctxSol(id));
+const patchSol = (cuerpo: unknown, id = "sol_1") =>
+  resolverRuta(
+    new Request(`http://localhost/api/agenda/solicitudes/${id}`, {
+      method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(cuerpo),
+    }),
+    ctxSol(id)
+  );
+const errorDe = async (r: Response) => ((await r.json()) as { error: { code: string; message: string } }).error;
+
+/** Quién llama a las rutas. */
+const como = (rol: string, userId = `u_${rol}`) => {
+  h.rol = rol;
+  h.userId = userId;
+};
+
+describe("GET /api/agenda/solicitudes/{id}", () => {
+  it("sin sesión 401; con la bandera apagada 404", async () => {
+    h.sesion = false;
+    expect((await getSol()).status).toBe(401);
+    h.sesion = true;
+    h.on = false;
+    expect((await getSol()).status).toBe(404);
+  });
+
+  it("200 { solicitud } con las citas afectadas y los permisos de quien llama", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    const r = await getSol();
+    expect(r.status).toBe(200);
+    const { solicitud } = (await r.json()) as { solicitud: { id: string; afectadas: { bookingId: string }[]; puedoAprobar: boolean } };
+    expect(solicitud.id).toBe("sol_1");
+    expect(solicitud.afectadas.map((a) => a.bookingId)).toEqual(["bk_1"]);
+    expect(solicitud.puedoAprobar).toBe(true);
+  });
+
+  it("una que no existe → 404 not_found", async () => {
+    falsa.con(schema.solicitudCambio, []);
+    const r = await getSol("sol_nada");
+    expect(r.status).toBe(404);
+    expect((await errorDe(r)).code).toBe("not_found");
+  });
+
+  it("un supervisor de otra sede → 404, y no recibe nada de la solicitud", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    como("supervisor");
+    h.sedes = [LAURELES];
+    const r = await getSol();
+    expect(r.status).toBe(404);
+    expect(JSON.stringify(await r.json())).not.toContain("Ruiz");
+  });
+
+  it("el operador → 404 (no opera la agenda)", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    como("member");
+    h.sedes = [POBLADO];
+    expect((await getSol()).status).toBe(404);
+  });
+
+  it("la cuenta del doctor no la lee por aquí (lee la suya en su horario): 403 antes de consultar nada", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    como("profesional", "u_profesional");
+    h.perfil = { id: "prof_1", nombre: "Dra. Ruiz" };
+    const r = await getSol();
+    expect(r.status).toBe(403);
+    expect((await errorDe(r)).code).toBe("forbidden");
+  });
+});
+
+describe("PATCH /api/agenda/solicitudes/{id}", () => {
+  it("sin sesión 401; con la bandera apagada 404", async () => {
+    h.sesion = false;
+    expect((await patchSol({ accion: "aprobar" })).status).toBe(401);
+    h.sesion = true;
+    h.on = false;
+    expect((await patchSol({ accion: "aprobar" })).status).toBe(404);
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("una acción que no es aprobar, rechazar ni retirar → 422 invalid_body", async () => {
+    escenario();
+    for (const cuerpo of [{ accion: "borrar" }, {}, { accion: 1 }]) {
+      const r = await patchSol(cuerpo);
+      expect(r.status).toBe(422);
+      expect((await errorDe(r)).code).toBe("invalid_body");
+    }
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("aprobar con citas sin resolver → 409 citas_sin_resolver con su número, sin escribir", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p"), cita("bk_2", "sede_p", "16:00")] });
+    const r = await patchSol({ accion: "aprobar" });
+    expect(r.status).toBe(409);
+    const cuerpo = (await r.json()) as { error: { code: string }; afectadas: number };
+    expect(cuerpo.error.code).toBe("citas_sin_resolver");
+    expect(cuerpo.afectadas).toBe(2);
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("aprobar → 200 { estado: aprobada }; rechazar → rechazada; retirar → retirada", async () => {
+    escenario({ citas: [] });
+    ganaElReclamo();
+    let r = await patchSol({ accion: "aprobar" });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ estado: "aprobada" });
+
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    ganaElReclamo();
+    r = await patchSol({ accion: "rechazar" });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ estado: "rechazada" });
+
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    ganaElReclamo();
+    r = await patchSol({ accion: "retirar" });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ estado: "retirada" });
+  });
+
+  it("una solicitud que ya no está pendiente → 409 ya_resuelta (en las tres acciones)", async () => {
+    escenario({ solicitud: { estado: "aprobada" } });
+    for (const accion of ["aprobar", "rechazar", "retirar"]) {
+      const r = await patchSol({ accion });
+      expect(r.status).toBe(409);
+      expect((await errorDe(r)).code).toBe("ya_resuelta");
+    }
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("la que otro resolvió justo antes (el reclamo llega tarde) → 409 ya_resuelta", async () => {
+    escenario({ citas: [] });
+    falsa.retornosUpdate = [[]];
+    const r = await patchSol({ accion: "aprobar" });
+    expect(r.status).toBe(409);
+    expect((await errorDe(r)).code).toBe("ya_resuelta");
+  });
+
+  it("una que no existe → 404 not_found", async () => {
+    falsa.con(schema.solicitudCambio, []);
+    const r = await patchSol({ accion: "aprobar" }, "sol_nada");
+    expect(r.status).toBe(404);
+    expect((await errorDe(r)).code).toBe("not_found");
+  });
+
+  it("un supervisor de otra sede → 404 en las tres acciones, y no cambia nada", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")], pendientesEn: ["sede_p"] });
+    como("supervisor");
+    h.sedes = [LAURELES];
+    for (const accion of ["aprobar", "rechazar", "retirar"]) {
+      const r = await patchSol({ accion });
+      expect(r.status).toBe(404);
+      expect((await errorDe(r)).code).toBe("not_found");
+    }
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("un supervisor que la ve pero no cubre todas las citas → 403 forbidden", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p"), cita("bk_2", "sede_l", "16:00")], pendientesEn: ["sede_p", "sede_l"] });
+    como("supervisor");
+    h.sedes = [POBLADO];
+    for (const accion of ["aprobar", "rechazar", "retirar"]) {
+      const r = await patchSol({ accion });
+      expect(r.status).toBe(403);
+      expect((await errorDe(r)).code).toBe("forbidden");
+    }
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("el operador no aprueba, rechaza ni retira → 403", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    como("member");
+    h.sedes = [POBLADO];
+    for (const accion of ["aprobar", "rechazar", "retirar"]) {
+      expect((await patchSol({ accion })).status).toBe(403);
+    }
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("la cuenta del doctor retira la suya (200) y no aprueba ni rechaza (403)", async () => {
+    como("profesional", "u_profesional");
+    h.perfil = { id: "prof_1", nombre: "Dra. Ruiz" };
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    for (const accion of ["aprobar", "rechazar"]) {
+      const r = await patchSol({ accion });
+      expect(r.status).toBe(403);
+      expect((await errorDe(r)).code).toBe("forbidden");
+    }
+    expect(falsa.escrituras).toEqual([]);
+    ganaElReclamo();
+    const r = await patchSol({ accion: "retirar" });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ estado: "retirada" });
+  });
+
+  it("la cuenta de OTRO doctor no retira la solicitud ajena → 403, sin escribir", async () => {
+    como("profesional", "u_otro");
+    h.perfil = { id: "prof_2", nombre: "Dr. Gómez" };
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    const r = await patchSol({ accion: "retirar" });
+    expect(r.status).toBe(403);
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("una propuesta que ya no se puede aplicar → 409 no_aplicable y sigue pendiente", async () => {
+    escenario({ solicitud: { tipo: "ausencia", propuesta: ausencia }, citas: [] });
+    ganaElReclamo();
+    h.bloqueoFalla = new BookingError("slot_taken", "Ese horario ya está ocupado");
+    const r = await patchSol({ accion: "aprobar" });
+    expect(r.status).toBe(409);
+    expect((await errorDe(r)).code).toBe("no_aplicable");
+  });
+});

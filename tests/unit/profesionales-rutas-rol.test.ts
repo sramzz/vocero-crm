@@ -127,7 +127,7 @@ describe("075 P1 las mutaciones y la cuenta profesional", () => {
     }
   });
 
-  it("solo son «propias» el resultado de sus citas y su disponibilidad", () => {
+  it("solo son «propias» el resultado de sus citas, su disponibilidad y retirar su solicitud", () => {
     expect(
       Object.entries(mutaciones)
         .filter(([, v]) => v === "propia")
@@ -135,6 +135,7 @@ describe("075 P1 las mutaciones y la cuenta profesional", () => {
         .sort()
     ).toEqual([
       "DELETE /api/agenda/ausencias/[id]",
+      "PATCH /api/agenda/solicitudes/[id]",
       "PATCH /api/bookings/[id]",
       "POST /api/agenda/ausencias",
       "PUT /api/agenda/profesionales/[id]/franjas",

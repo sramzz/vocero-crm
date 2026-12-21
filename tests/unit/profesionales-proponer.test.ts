@@ -754,7 +754,9 @@ describe("GET /api/agenda/profesionales/{id}/franjas", () => {
       createdAt: new Date("2026-12-20T15:00:00Z"), profesionalNombre: "Dra. Ruiz", autorNombre: "Sara",
     }]);
     const cuerpo = await (await getFranjas()).json();
-    expect(cuerpo.solicitud).toMatchObject({ id: "sol_1", estado: "pendiente", puedoAprobar: false });
+    // T53: la ruta pasa a quien llama, y los permisos se calculan de verdad (antes valían false).
+    // El supervisor de esta prueba opera las sedes que la base falsa le devuelve, entre ellas la de la cita.
+    expect(cuerpo.solicitud).toMatchObject({ id: "sol_1", estado: "pendiente", puedoAprobar: true });
   });
 });
 
