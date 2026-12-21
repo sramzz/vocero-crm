@@ -4,20 +4,22 @@
  *
  * Quién ve qué se decide aquí, no en la consulta: se leen los pendientes
  * abiertos de la organización y se filtran por las sedes del actor.
- * `citasSinProfesional` y `citasDeInactivos` valen `0` hasta la T54b.
+ * `citasSinProfesional` y `citasDeInactivos` (T54b) son dos números de citas por
+ * revisar: se cuentan aparte y se suman en `contarPendientes`.
  *
  * Avisar al paciente (T54a): un aviso sale COMO MÁXIMO UNA VEZ por cita, tipo y
  * horario. Lo garantiza el registro de envíos de la 070 (`reclamarEnvio`, clave
  * única, ADR-003): aquí solo se ofrece cuando la clave está libre, y se vuelve
  * a mirar antes de mandar. Una cita de prueba no manda nada ni gasta la clave.
  */
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNull } from "drizzle-orm";
 import type { DetallePendiente, PendienteDto, TipoAvisoCambio } from "@/lib/agenda-profesionales";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { sedesConCapacidad } from "@/server/agenda/profesionales/acceso";
+import { modoProfesional } from "@/server/agenda/profesionales/modo";
 import { publish } from "@/server/events/bus";
 import { listarSedes } from "@/server/equipo/acceso";
 import { conversacionVisible } from "@/server/inbox/acceso-tramos";
@@ -213,13 +215,49 @@ export async function listarPendientes(
     avisoDisponible: disponible.has(f.id),
     createdAt: f.createdAt.toISOString(),
   }));
-  // T54: las citas sin profesional y las de profesionales inactivos.
-  return { pendientes, citasSinProfesional: 0, citasDeInactivos: 0 };
+  const { citasSinProfesional, citasDeInactivos } = await citasPorRevisar(actor);
+  return { pendientes, citasSinProfesional, citasDeInactivos };
 }
 
-/** Lo que el contador de la barra suma: pendientes abiertos + los dos números de T54. */
+/**
+ * Citas futuras que alguien tiene que revisar (plan § 8): agendadas, reales
+ * (`session`, no de prueba), en las sedes donde el actor opera la agenda.
+ * - `citasSinProfesional`: sin `profesional_id`; solo con el modo por
+ *   profesional encendido (apagado, una cita sin doctor es lo normal).
+ * - `citasDeInactivos`: con `profesional_id` de un profesional dado de baja;
+ *   con el modo encendido o apagado (la cita sigue ahí aunque se apague).
+ * Quien no opera la agenda (operador, rol `profesional`) recibe 0 y 0.
+ */
+async function citasPorRevisar(actor: SessionContext): Promise<{ citasSinProfesional: number; citasDeInactivos: number }> {
+  const ninguna = { citasSinProfesional: 0, citasDeInactivos: 0 };
+  const sedes = await sedesConCapacidad(actor, "agenda.operar");
+  if (sedes !== "todas" && sedes.length === 0) return ninguna;
+  const { booking, profesional } = schema;
+  const db = getDb();
+  const deLaSede = sedes === "todas" ? undefined : inArray(booking.sedeId, sedes);
+  const futuras = [
+    eq(booking.kind, "session"), eq(booking.status, "agendada"), eq(booking.isTest, false),
+    gt(booking.scheduledAt, new Date()), deLaSede,
+  ];
+  const numero = (filas: { n: unknown }[]) => Number(filas[0]?.n ?? 0);
+
+  const sinProfesional = (await modoProfesional(actor.organizationId))
+    ? numero(await db.select({ n: count() }).from(booking)
+        .where(scoped(booking.organizationId, actor.organizationId, isNull(booking.profesionalId), ...futuras)))
+    : 0;
+  const deInactivos = numero(await db.select({ n: count() }).from(booking)
+    .innerJoin(profesional, and(
+      eq(profesional.organizationId, booking.organizationId),
+      eq(profesional.id, booking.profesionalId),
+      eq(profesional.activo, false)))
+    .where(scoped(booking.organizationId, actor.organizationId, ...futuras)));
+  return { citasSinProfesional: sinProfesional, citasDeInactivos: deInactivos };
+}
+
+/** Lo que el contador de la barra suma: pendientes abiertos + los dos números de citas por revisar. */
 export async function contarPendientes(actor: SessionContext): Promise<number> {
-  return (await abiertosVisibles(actor)).length;
+  const { citasSinProfesional, citasDeInactivos } = await citasPorRevisar(actor);
+  return (await abiertosVisibles(actor)).length + citasSinProfesional + citasDeInactivos;
 }
 
 /** "no_resoluble": un `solicitud_cambio` no se cierra a mano (la ruta responde 422). */

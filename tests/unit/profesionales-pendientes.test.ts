@@ -275,12 +275,85 @@ describe("listarPendientes · quién ve qué", () => {
     expect(r.pendientes.map((p) => p.conversationId)).toEqual(["cv_1", null]);
   });
 
-  it("los contadores de citas sin profesional y de inactivos valen 0 por ahora (T54)", async () => {
+  it("los contadores de citas por revisar son 0 cuando no hay ninguna", async () => {
     falsa.con(schema.pendienteAgenda, [fila("avisar_cliente", POBLADO)]);
     h.sedes = [{ id: POBLADO.id }];
     const r = await listarPendientes(actorDe("member"));
     expect(r.citasSinProfesional).toBe(0);
     expect(r.citasDeInactivos).toBe(0);
+  });
+});
+
+describe("075 S5 citas por revisar: sin profesional y de profesionales inactivos", () => {
+  /** El primer `select` de `booking` es el de «sin profesional»; el segundo, el de inactivos. */
+  const cuentas = (sin: number | null, inactivos: number) =>
+    falsa.conEnOrden(schema.booking, sin === null ? [[{ n: inactivos }]] : [[{ n: sin }], [{ n: inactivos }]]);
+
+  it("075 S5 el propietario ve las dos cuentas y las dos entran en la lista", async () => {
+    cuentas(2, 3);
+    const r = await listarPendientes(actorDe("owner"));
+    expect(r.citasSinProfesional).toBe(2);
+    expect(r.citasDeInactivos).toBe(3);
+  });
+
+  it("075 S5 el supervisor de una sede las cuenta (las de su sede las decide la consulta)", async () => {
+    h.sedes = [{ id: POBLADO.id }];
+    cuentas(1, 4);
+    const r = await listarPendientes(actorDe("supervisor"));
+    expect([r.citasSinProfesional, r.citasDeInactivos]).toEqual([1, 4]);
+  });
+
+  it("075 S5 con el modo por profesional apagado no hay «citas sin profesional», pero las de inactivos siguen", async () => {
+    h.modo = false;
+    cuentas(null, 2);
+    const r = await listarPendientes(actorDe("owner"));
+    expect(r.citasSinProfesional).toBe(0);
+    expect(r.citasDeInactivos).toBe(2);
+    // Solo se hizo UNA consulta de citas: la de inactivos.
+    expect(falsa.enOrden.get(schema.booking)).toEqual([]);
+  });
+
+  it("075 S5 el operador no opera la agenda: 0 y 0, sin ni siquiera consultar", async () => {
+    h.sedes = [{ id: POBLADO.id }];
+    cuentas(5, 5);
+    const r = await listarPendientes(actorDe("member"));
+    expect([r.citasSinProfesional, r.citasDeInactivos]).toEqual([0, 0]);
+    expect(falsa.enOrden.get(schema.booking)).toHaveLength(2);
+  });
+
+  it("075 S5 el rol profesional tampoco: 0 y 0 sin consultar", async () => {
+    cuentas(5, 5);
+    const r = await listarPendientes(actorDe("profesional"));
+    expect(r).toEqual({ pendientes: [], citasSinProfesional: 0, citasDeInactivos: 0 });
+    expect(falsa.enOrden.get(schema.booking)).toHaveLength(2);
+  });
+
+  it("075 S5 un supervisor sin ninguna sede vinculada: 0 y 0 sin consultar", async () => {
+    h.sedes = [];
+    cuentas(5, 5);
+    const r = await listarPendientes(actorDe("supervisor"));
+    expect([r.citasSinProfesional, r.citasDeInactivos]).toEqual([0, 0]);
+    expect(falsa.enOrden.get(schema.booking)).toHaveLength(2);
+  });
+
+  it("una consulta sin filas (o un total que no es número) cuenta 0, no rompe", async () => {
+    falsa.conEnOrden(schema.booking, [[], [{ n: undefined }]]);
+    const r = await listarPendientes(actorDe("owner"));
+    expect([r.citasSinProfesional, r.citasDeInactivos]).toEqual([0, 0]);
+  });
+
+  it("075 S5 el número de la barra suma los pendientes abiertos y las dos cuentas", async () => {
+    falsa.con(schema.pendienteAgenda, [fila("avisar_cliente", POBLADO), fila("cambio_aplicado", POBLADO)]);
+    h.sedes = [{ id: POBLADO.id }];
+    cuentas(3, 4);
+    expect(await contarPendientes(actorDe("supervisor"))).toBe(2 + 3 + 4);
+  });
+
+  it("el número de la barra del operador no suma citas (no las opera)", async () => {
+    falsa.con(schema.pendienteAgenda, [fila("avisar_cliente", POBLADO)]);
+    h.sedes = [{ id: POBLADO.id }];
+    cuentas(3, 4);
+    expect(await contarPendientes(actorDe("member"))).toBe(1);
   });
 });
 
@@ -710,12 +783,64 @@ describe("rutas de pendientes", () => {
     expect(await codigo(r)).toBe("not_found");
   });
 
-  it("PATCH avisar → 422 hasta la T54, sin escribir", async () => {
-    const aviso = fila("avisar_cliente", POBLADO);
-    falsa.con(schema.pendienteAgenda, [aviso]);
-    const r = await patch(aviso.id, { accion: "avisar" });
-    expect(r.status).toBe(422);
+  it("075 S7 PATCH avisar con el mensaje enviado → 200 { estado: enviado, motivo: null } y el pendiente queda resuelto", async () => {
+    const f = avisoPendiente();
+    falsa.retornosUpdate = [[{ id: f.id }]];
+    const r = await patch(f.id, { accion: "avisar" });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ estado: "enviado", motivo: null });
+    expect(h.avisos).toHaveLength(1);
+    expect(falsa.de(schema.pendienteAgenda, "update")).toHaveLength(1);
+  });
+
+  it("075 S7 PATCH avisar con Meta caído o sin respuesta → 200 no_enviado con el porqué, el pendiente sigue abierto (nunca 500)", async () => {
+    const f = avisoPendiente();
+    h.resultadoDelAviso = { estado: "incierto", envioId: "env_9", motivo: "meta_unavailable" };
+    const r = await patch(f.id, { accion: "avisar" });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({
+      estado: "no_enviado", motivo: "WhatsApp no respondió a tiempo: no se sabe si el mensaje salió",
+    });
     expect(falsa.de(schema.pendienteAgenda, "update")).toEqual([]);
+  });
+
+  it("075 S7 PATCH avisar sin plantilla lista → 200 no_enviado y no manda nada", async () => {
+    const f = avisoPendiente();
+    h.disponibilidad = { ...todasListas, reprogramacion: { disponible: false, motivo: "Falta la plantilla" } };
+    const r = await patch(f.id, { accion: "avisar" });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ estado: "no_enviado", motivo: "Falta la plantilla" });
+    expect(h.avisos).toEqual([]);
+  });
+
+  it("075 S7 PATCH avisar un cambio_aplicado → 422 invalid_body, sin enviar ni escribir", async () => {
+    const cambio = fila("cambio_aplicado", POBLADO);
+    falsa.con(schema.pendienteAgenda, [cambio]);
+    const r = await patch(cambio.id, { accion: "avisar" });
+    expect(r.status).toBe(422);
+    expect(await codigo(r)).toBe("invalid_body");
+    expect(h.avisos).toEqual([]);
+    expect(falsa.de(schema.pendienteAgenda, "update")).toEqual([]);
+  });
+
+  it("075 S7 PATCH avisar un pendiente que no existe, ya resuelto o de otra sede → 404, sin enviar", async () => {
+    falsa.con(schema.pendienteAgenda, []);
+    const r = await patch("pend_nadie", { accion: "avisar" });
+    expect(r.status).toBe(404);
+    expect(await codigo(r)).toBe("not_found");
+    avisoPendiente();
+    h.sedes = [{ id: LAURELES.id }];
+    h.rol = "member";
+    expect((await patch("pend_x", { accion: "avisar" })).status).toBe(404);
+    expect(h.avisos).toEqual([]);
+  });
+
+  it("075 S7 PATCH avisar del rol profesional → 404 (no ve pendientes), sin enviar", async () => {
+    const f = avisoPendiente();
+    h.rol = "profesional";
+    h.sedes = []; // sin `sedes.leer`, `listarSedes` no devuelve ninguna
+    expect((await patch(f.id, { accion: "avisar" })).status).toBe(404);
+    expect(h.avisos).toEqual([]);
   });
 
   it("PATCH con una acción desconocida o sin cuerpo válido → 422 invalid_body", async () => {

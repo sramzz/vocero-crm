@@ -5,7 +5,7 @@ import {
   profesionalesDisabledResponse,
   profesionalesEnabled,
 } from "@/server/agenda/profesionales/flag";
-import { resolverPendiente } from "@/server/agenda/profesionales/pendientes";
+import { avisarDesdePendiente, resolverPendiente } from "@/server/agenda/profesionales/pendientes";
 
 export const dynamic = "force-dynamic";
 
@@ -15,16 +15,24 @@ const accionSchema = z.object({ accion: z.enum(["resolver", "avisar"]) });
 
 /**
  * 075 § 2.8 — `resolver` cierra un aviso o un cambio aplicado; una solicitud de
- * cambio no se cierra a mano (422). `avisar` responde 422 hasta la T54.
+ * cambio no se cierra a mano (422). `avisar` manda la plantilla de WhatsApp:
+ * 200 `{ estado: "enviado", motivo: null }` si salió y el pendiente queda
+ * resuelto; 200 `{ estado: "no_enviado", motivo }` si no (el pendiente sigue
+ * abierto: nunca un 500 por un fallo de Meta); 422 si no es un aviso.
  */
 export const PATCH = withAuth(async (session, req: Request, { params }: Params) => {
   if (!profesionalesEnabled()) return profesionalesDisabledResponse();
   const body = await parseBody(req, accionSchema);
   if (!body.ok) return body.response;
-  if (body.data.accion === "avisar") {
-    return apiError(422, "invalid_body", "El aviso al cliente todavía no está disponible");
-  }
   const { id } = await params;
+  if (body.data.accion === "avisar") {
+    const aviso = await avisarDesdePendiente(session, id);
+    if (aviso === "no_encontrado") return respuestaDeError("not_found");
+    if (aviso === "no_avisable") {
+      return apiError(422, "invalid_body", "Solo un aviso al cliente se manda por WhatsApp");
+    }
+    return Response.json(aviso);
+  }
   const resultado = await resolverPendiente(session, id);
   if (resultado === "no_encontrado") return respuestaDeError("not_found");
   if (resultado === "no_resoluble") {
