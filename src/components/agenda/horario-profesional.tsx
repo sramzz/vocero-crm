@@ -45,6 +45,8 @@ type Horario = {
   fueraDelHorarioDelNegocio: FueraDelHorario[];
   timezone: string;
   puedo: "directo" | "propio";
+  /** Solo con `puedo: "propio"`: la cuenta del doctor no lee Ajustes → Sedes. */
+  sedes?: Sede[];
 };
 
 /** Lo que se va a enviar al servidor: el horario entero o una ausencia. */
@@ -109,14 +111,17 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
   }, []);
 
   const cargar = useCallback(async () => {
-    const [h, s, sv] = await Promise.all([
+    const [h, sv] = await Promise.all([
       pedir<Horario>(rutaFranjas, "GET", undefined, "No se pudo cargar el horario"),
-      pedir<{ sedes: Sede[] }>("/api/settings/sedes", "GET", undefined, "No se pudieron cargar las sedes"),
       pedir<{ servicios: Servicio[] }>("/api/agenda/servicios", "GET", undefined, `No se pudieron cargar los ${enFrase(servicio.varios)}`),
     ]);
     if (!h.ok) return setErrorCarga(h.message);
-    if (!s.ok) return setErrorCarga(s.message);
     if (!sv.ok) return setErrorCarga(sv.message);
+    // Quien edita lo suyo recibe las sedes con el horario; quien configura las lee de Ajustes → Sedes.
+    const s = h.json.sedes
+      ? { ok: true as const, json: { sedes: h.json.sedes } }
+      : await pedir<{ sedes: Sede[] }>("/api/settings/sedes", "GET", undefined, "No se pudieron cargar las sedes");
+    if (!s.ok) return setErrorCarga(s.message);
     setErrorCarga(null);
     setHorario(h.json);
     setSedes(s.json.sedes);

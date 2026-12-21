@@ -23,6 +23,7 @@ import {
   simularCambio,
   solicitudPendienteDe,
 } from "@/server/agenda/profesionales/solicitudes";
+import { sedesActivas } from "@/server/agenda/sede";
 import { getSettings } from "@/server/agenda/settings";
 
 export const dynamic = "force-dynamic";
@@ -82,10 +83,14 @@ export const GET = withAuth(async (session, _req: Request, { params }: Params) =
   const puedo = await puedeEditarHorario(session, id, sedesDe(franjas));
   if (puedo === "no") return apiError(403, "forbidden", SIN_PERMISO);
 
-  const [settings, ausencias, solicitud] = await Promise.all([
+  const [settings, ausencias, solicitud, sedes] = await Promise.all([
     getSettings(session.organizationId),
     ausenciasFuturas(session.organizationId, id, new Date()),
     solicitudPendienteDe(session.organizationId, id),
+    // 075 · P3 — La cuenta del doctor no lee Ajustes → Sedes (su política es
+    // vacía) y su editor necesita de dónde elegir. Solo id y nombre, y solo
+    // para quien edita lo SUYO: quien configura las lee con su alcance.
+    puedo === "propio" ? sedesActivas(session.organizationId) : Promise.resolve(null),
   ]);
   return Response.json({
     profesional,
@@ -95,6 +100,7 @@ export const GET = withAuth(async (session, _req: Request, { params }: Params) =
     fueraDelHorarioDelNegocio: fueraDelHorario(franjas, settings.weeklyHours),
     timezone: settings.timezone,
     puedo,
+    ...(sedes ? { sedes: sedes.map((sede) => ({ id: sede.id, nombre: sede.nombre })) } : {}),
   });
 });
 

@@ -704,6 +704,33 @@ describe("GET /api/agenda/profesionales/{id}/franjas", () => {
     expect((await (await getFranjas()).json()).puedo).toBe("propio");
   });
 
+  it("075 P3 el propio profesional recibe las sedes activas: su cuenta no lee Ajustes → Sedes", async () => {
+    escenario();
+    h.permiso = "propio";
+    falsa.con(schema.sede, [
+      { id: "sede_p", nombre: "Poblado", predeterminada: true },
+      { id: "sede_l", nombre: "Laureles", predeterminada: false },
+    ]);
+
+    const cuerpo = await (await getFranjas()).json();
+
+    // Solo id y nombre: ni la dirección ni el enlace de Maps salen de aquí.
+    expect(cuerpo.sedes).toEqual([
+      { id: "sede_p", nombre: "Poblado" },
+      { id: "sede_l", nombre: "Laureles" },
+    ]);
+  });
+
+  it("quien configura no recibe `sedes`: las lee de Ajustes → Sedes, con su alcance (control)", async () => {
+    escenario();
+    h.permiso = "directo";
+    falsa.con(schema.sede, [{ id: "sede_p", nombre: "Poblado", predeterminada: true }]);
+
+    const cuerpo = await (await getFranjas()).json();
+
+    expect("sedes" in cuerpo).toBe(false);
+  });
+
   it("sin permiso sobre ese horario → 403 forbidden", async () => {
     escenario();
     h.permiso = "no";
