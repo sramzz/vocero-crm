@@ -1437,9 +1437,16 @@ async function seccionDetalle() {
       primera?.get("excludeBookingId") === Cc && primera?.get("profesionalId") === prof.ruiz;
     // «Ver con cualquier doctor» abre las de los demás, siempre con la misma cita por delante.
     await panelC.locator('[data-detalle="mover-cualquiera"]').click();
+    // El panel abre en el primer día con horas, que puede ser HOY: un lunes por la tarde solo atiende Ruiz y las
+    // de Gómez están en otro día. Se recorren los días que ofrece hasta ver una hora de otro doctor.
     const conOtros = await until(async () => {
-      const t = await panelC.locator("[data-start]").allInnerTexts();
-      return t.some((x) => x.includes(`con ${DATOS.profesionales.gomez.nombre}`));
+      const dias = await panelC.locator("[data-day]").evaluateAll((els) => els.map((e) => e.getAttribute("data-day")));
+      for (const d of dias) {
+        await panelC.locator(`[data-day="${d}"]`).click({ timeout: 3000 }).catch(() => {});
+        const t = await panelC.locator("[data-start]").allInnerTexts();
+        if (t.some((x) => x.includes(`con ${DATOS.profesionales.gomez.nombre}`))) return true;
+      }
+      return false;
     }, 30000);
     page.off("request", alPedir);
     const ultima = pedidas.at(-1);
@@ -2443,7 +2450,14 @@ async function seccionDoctor() {
     const devueltas = [];
     for (const ruta of ["/inbox", "/contacts", "/pipeline", "/results"]) {
       await visitar(page, ruta);
-      const fuera = await until(async () => rutaDe(page) !== ruta, 45000);
+      let fuera = await until(async () => rutaDe(page) !== ruta, 45000);
+      if (!fuera) {
+        // La redirección es del servidor: si `next dev` se reinició justo aquí (le pasa al final del guion, cuando
+        // llega a su límite de memoria), la página se queda a medias. Se espera a la app y se visita una vez más.
+        await until(async () => (await fetch(`${BASE}/api/health`, { signal: AbortSignal.timeout(5000) }).catch(() => null))?.status === 200, 120000);
+        await visitar(page, ruta).catch(() => {});
+        fuera = await until(async () => rutaDe(page) !== ruta, 45000);
+      }
       devueltas.push(`${ruta}→${rutaDe(page)}${fuera ? "" : " (NO)"}`);
     }
     ok("P1 las páginas de chats lo devuelven", devueltas.every((d) => !d.includes("(NO)")), devueltas.join(" "));
