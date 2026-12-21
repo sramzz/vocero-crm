@@ -21,6 +21,10 @@
  *   baja     — dar de baja a un doctor con citas y una solicitud abierta, y
  *              retirar su cuenta del equipo.
  *
+ * Al terminar deja una cita agendada con doctor y consultorio (la que lee,
+ * mueve y cancela `e2e-profesionales-sin-bandera.mjs` con la bandera apagada):
+ * la deja viva y la siguiente corrida de este guion la cancela al empezar.
+ *
  * Cada fila de la tabla del diseño es UNA llamada a `ok(`; las etiquetas no se
  * cambian sin cambiar la tabla. Se puede repetir: lo que crea lleva nombres
  * fijos o el sufijo de la corrida, y lo que cambia lo deshace en un `finally`.
@@ -1357,6 +1361,30 @@ async function seccionBaja() {
 }
 
 // ---------------------------------------------------------------------------
+// La cita que espera el guion de la bandera apagada
+// ---------------------------------------------------------------------------
+
+/**
+ * El guion `e2e-profesionales-sin-bandera.mjs` prueba que una cita creada con
+ * el modo encendido (con doctor y consultorio) se sigue leyendo, moviendo y
+ * cancelando cuando la bandera se apaga. Con la bandera apagada no se puede
+ * crear una así, y todas las secciones terminan en `limpiarEstado()`, que
+ * cancela las citas por venir: esta se crea al final y se deja viva.
+ */
+async function dejarCitaParaLaBandera() {
+  await encenderModo();
+  const contactId = await contacto("poblado");
+  const startUtc = utcDe(FECHAS.LUN, "09:00");
+  const id = await agendar(contactId, startUtc, C.prof.ruiz);
+  const [fila] = await sql`SELECT profesional_id, sala_id, servicio_id, status FROM booking WHERE id = ${id}`;
+  ok(
+    "A4 queda una cita con doctor y consultorio para el guion de la bandera apagada",
+    fila?.profesional_id === C.prof.ruiz && Boolean(fila?.sala_id) && fila?.servicio_id === C.srv.valoracion && fila?.status === "agendada",
+    JSON.stringify(fila)
+  );
+}
+
+// ---------------------------------------------------------------------------
 
 const SECCION = {
   permisos: seccionPermisos,
@@ -1375,6 +1403,8 @@ async function main() {
     for (const nombre of corren) {
       await SECCION[nombre]();
     }
+    // Solo la corrida entera deja la cita: una parcial puede dejar cosas a medias.
+    if (corren.length === TODAS.length) await dejarCitaParaLaBandera();
   } finally {
     await (await navegador()).close();
     await sql.end();
