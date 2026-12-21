@@ -4,6 +4,7 @@ import { apiError, parseBody } from "@/lib/api";
 import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
 import { publish } from "@/server/events/bus";
 import { dejarEnAtencionHumana, toHandoffReason } from "@/server/bot/handoff";
+import { conErroresDelCerebro } from "@/server/bot/errores";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,7 @@ const bodySchema = z.object({
  * Es la misma pausa que el toggle de la bandeja, y publica el mismo evento,
  * así que la app lo ve en vivo sin refrescar.
  */
-export async function POST(req: Request) {
+export const POST = conErroresDelCerebro(async (req: Request) => {
   const denied = requireBotKey(req);
   if (denied) return denied;
 
@@ -47,4 +48,4 @@ export async function POST(req: Request) {
   }
   void barrerReparto();
   return Response.json({ ok: true });
-}
+});

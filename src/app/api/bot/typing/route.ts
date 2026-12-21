@@ -5,6 +5,7 @@ import { apiError, parseBody } from "@/lib/api";
 import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
 import { getCredentialsByOrg } from "@/server/whatsapp/credentials";
 import { TIEMPO_LIMITE_ESCRIBIENDO_MS, graphRequest } from "@/lib/meta/client";
+import { conErroresDelCerebro } from "@/server/bot/errores";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,7 @@ const bodySchema = z.object({ conversationId: z.string().min(1) });
  * falla se responde 200 {ok:false} y la conversación sigue. El indicador
  * dura hasta ~25 s o hasta que llegue la respuesta real.
  */
-export async function POST(req: Request) {
+export const POST = conErroresDelCerebro(async (req: Request) => {
   const denied = requireBotKey(req);
   if (denied) return denied;
 
@@ -89,4 +90,4 @@ export async function POST(req: Request) {
   } catch {
     return Response.json({ ok: false, reason: "meta_error" });
   }
-}
+});

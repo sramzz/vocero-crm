@@ -3,6 +3,7 @@ import { apiError, parseBody } from "@/lib/api";
 import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
 import { moverEtapaPorElCerebro } from "@/server/bot/stage";
 import { publish } from "@/server/events/bus";
+import { conErroresDelCerebro } from "@/server/bot/errores";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,7 @@ const bodySchema = z.object({
  * `changed: false`. Los 409 y 422 traen en el mensaje las etapas válidas,
  * para que el modelo se corrija en el mismo turno.
  */
-export async function POST(req: Request) {
+export const POST = conErroresDelCerebro(async (req: Request) => {
   const denied = requireBotKey(req);
   if (denied) return denied;
 
@@ -45,4 +46,4 @@ export async function POST(req: Request) {
     });
   }
   return Response.json({ ok: true, changed: res.changed, lead: res.lead });
-}
+});

@@ -229,6 +229,8 @@ Secciones, en este orden: `catalogo`, `horario`, `modo`, `motor`, `carrera`,
 | `C6 activar lo devuelve` | `{ activo: true }` | `200`, `activo: true` |
 | `R6 una especialidad de otra organización no se lista` | por SQL: `organization` `org_otra_${CORRIDA}` y una `especialidad` suya; `GET` | no aparece |
 | `R6 ni se puede editar` | `PATCH /api/agenda/especialidades/{la otra}` | `404` |
+| `R05 un byte nulo en un POST es 422 invalid_body, no 500, y no escribe nada` | `POST /api/agenda/especialidades { nombre: "Nulo…\u0000x" }` | `422`, `error.code === "invalid_body"`; ninguna fila nueva en `especialidad` |
+| `R05 un byte nulo en un GET (la sesión y el cerebro) es 422 invalid_body, no 500` | `GET /api/bookings/ct%00x` y `GET /api/bot/context?conversationId=cv%00x` (con la llave) | los dos `422`, `error.code === "invalid_body"` |
 
 En el `finally`: borra `org_otra_…` y sus filas.
 

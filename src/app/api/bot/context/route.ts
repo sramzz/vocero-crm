@@ -12,6 +12,7 @@ import { anuncioDelContacto } from "@/server/attribution/store";
 import { siguientesDelLead } from "@/server/bot/stage";
 import { contextoDeRuteo } from "@/server/bot/routing";
 import { tramoVigente } from "@/server/inbox/tramos";
+import { conErroresDelCerebro } from "@/server/bot/errores";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +45,7 @@ export const dynamic = "force-dynamic";
  * `POST /api/bot/stage` (las abiertas después de la actual, en orden). Va
  * aquí y no en el perfil porque depende de la etapa de este momento.
  */
-export async function GET(req: Request) {
+export const GET = conErroresDelCerebro(async (req: Request) => {
   const denied = requireBotKey(req);
   if (denied) return denied;
 
@@ -191,4 +192,4 @@ export async function GET(req: Request) {
     ...(booking ? { booking } : {}),
     ...(tramo ? { routing: await contextoDeRuteo(organizationId, tramo) } : {}),
   });
-}
+});

@@ -5,6 +5,7 @@ import { apiError, parseBody } from "@/lib/api";
 import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
 import { publish } from "@/server/events/bus";
 import { moveLeadToStage } from "@/server/leads/stage-history";
+import { conErroresDelCerebro } from "@/server/bot/errores";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,7 @@ const bodySchema = z.object({
  * historial del inbox NO se borra: es auditoría. Lo invoca el cerebro externo
  * cuando un número de su allowlist manda `/reset`.
  */
-export async function POST(req: Request) {
+export const POST = conErroresDelCerebro(async (req: Request) => {
   const denied = requireBotKey(req);
   if (denied) return denied;
 
@@ -94,4 +95,4 @@ export async function POST(req: Request) {
     data: { conversation: { id: conv.id } },
   });
   return Response.json({ ok: true });
-}
+});

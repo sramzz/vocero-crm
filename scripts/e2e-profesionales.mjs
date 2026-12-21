@@ -246,6 +246,22 @@ async function seccionCatalogo() {
     ok("R6 una especialidad de otra organización no se lista", !lista.some((e) => e.id === idEspOtra), lista.map((e) => e.nombre).join(" | "));
     const editar = await api(`/api/agenda/especialidades/${idEspOtra}`, { method: "PATCH", body: { nombre: `Cambiada ${CORRIDA}` } });
     ok("R6 ni se puede editar", es(editar, 404), visto(editar));
+
+    // -- Un byte nulo (R05): Zod lo acepta y Postgres no; es un 422, nunca un 500 --------
+    const conNulo = await api("/api/agenda/especialidades", { method: "POST", body: { nombre: `Nulo${CORRIDA}\u0000x` } });
+    const [creada] = await sql`SELECT count(*)::int AS n FROM especialidad WHERE nombre LIKE ${`Nulo${CORRIDA}%`}`;
+    ok(
+      "R05 un byte nulo en un POST es 422 invalid_body, no 500, y no escribe nada",
+      es(conNulo, 422, "invalid_body") && creada.n === 0,
+      `${visto(conNulo)} filas=${creada.n}`
+    );
+    const getNulo = await api("/api/bookings/ct%00x");
+    const cerebroNulo = await cerebro(`/api/bot/context?conversationId=cv%00x`);
+    ok(
+      "R05 un byte nulo en un GET (la sesión y el cerebro) es 422 invalid_body, no 500",
+      es(getNulo, 422, "invalid_body") && es(cerebroNulo, 422, "invalid_body"),
+      `sesión: ${visto(getNulo)} cerebro: ${visto(cerebroNulo)}`
+    );
   } finally {
     // La cita del doctor y la otra organización no deben quedar en la base.
     await sql`DELETE FROM contact WHERE id = ${contacto}`;

@@ -4,6 +4,7 @@ import { getDb, schema } from "@/lib/db";
 import { apiError, parseBody } from "@/lib/api";
 import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
 import { upsertFicha } from "@/server/bot/ficha";
+import { conErroresDelCerebro } from "@/server/bot/errores";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +21,7 @@ const bodySchema = z.object({
  * Devuelve la ficha COMPLETA resultante, no solo el parche, para que el bot no
  * tenga que llevar su propia copia sincronizada.
  */
-export async function PUT(req: Request) {
+export const PUT = conErroresDelCerebro(async (req: Request) => {
   const denied = requireBotKey(req);
   if (denied) return denied;
 
@@ -52,4 +53,4 @@ export async function PUT(req: Request) {
   });
   if (!result) return apiError(404, "not_found", "Contacto no encontrado");
   return Response.json(result);
-}
+});

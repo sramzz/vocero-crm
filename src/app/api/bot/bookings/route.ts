@@ -10,6 +10,7 @@ import {
 import { ofertaParaCerebro } from "@/server/agenda/profesionales/oferta-cerebro";
 import { camposCitaShape } from "@/server/agenda/modalidad";
 import { bookingErrorResponse, bookingPayload } from "@/server/agenda/http";
+import { conErroresDelCerebro } from "@/server/bot/errores";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +42,7 @@ const rescheduleSchema = z.object({
   startUtc: z.string().min(1),
 });
 
-export async function POST(req: Request) {
+export const POST = conErroresDelCerebro(async (req: Request) => {
   const gate = await guard(req);
   if ("response" in gate) return gate.response;
 
@@ -66,9 +67,9 @@ export async function POST(req: Request) {
   } catch (err) {
     return await errorParaCerebro(gate.organizationId, err);
   }
-}
+});
 
-export async function PATCH(req: Request) {
+export const PATCH = conErroresDelCerebro(async (req: Request) => {
   const gate = await guard(req);
   if ("response" in gate) return gate.response;
 
@@ -86,7 +87,7 @@ export async function PATCH(req: Request) {
   } catch (err) {
     return await errorParaCerebro(gate.organizationId, err);
   }
-}
+});
 
 /**
  * 075 — El sobre de error de siempre, con las horas presentadas como las ve el

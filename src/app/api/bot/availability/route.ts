@@ -15,6 +15,7 @@ import { replaceOffers } from "@/server/agenda/offers";
 import { huecosProfesional } from "@/server/agenda/profesionales/disponibilidad";
 import { modoProfesional } from "@/server/agenda/profesionales/modo";
 import { listarServicios } from "@/server/agenda/profesionales/servicios";
+import { conErroresDelCerebro } from "@/server/bot/errores";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +54,7 @@ function clamp(raw: string | null, l: { min: number; max: number; def: number })
   return Math.max(l.min, Math.min(l.max, Math.round(n)));
 }
 
-export async function GET(req: Request) {
+export const GET = conErroresDelCerebro(async (req: Request) => {
   // La bandera se evalúa ANTES que la llave: si esta instancia no tiene
   // agenda, el endpoint no existe — no hay nada que autenticar.
   if (!agendaEnabled()) return agendaDisabledResponse();
@@ -175,7 +176,7 @@ export async function GET(req: Request) {
     diasConAgenda: daysWithAgenda(slots),
     query,
   });
-}
+});
 
 /** YYYY-MM-DD que además existe en el calendario (nada de 2026-02-31). */
 function fechaValida(value: string): boolean {
