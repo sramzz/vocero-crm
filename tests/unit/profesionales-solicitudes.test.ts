@@ -1,0 +1,478 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { FranjaDto, PropuestaCambio } from "@/lib/agenda-profesionales";
+import { politicaDelRol } from "@/lib/auth/capacidades";
+import type { SessionContext } from "@/lib/auth/session";
+import { schema } from "@/lib/db";
+import { falsa } from "./helpers/db-falsa-075";
+
+/**
+ * 075 T53 — Resolver una solicitud de cambio: leerla con sus permisos,
+ * aprobarla, rechazarla y retirarla (plan § 8, contrato § 2.7). La base es de
+ * mentira (regla 4): las carreras y el SQL los prueba el guion en vivo; aquí,
+ * la decisión del servidor — el UPDATE que reclama la solicitud devuelve su fila
+ * al ganador y nada al que llega tarde.
+ */
+
+const h = vi.hoisted(() => ({
+  publicados: [] as { organizationId: string; event: unknown }[],
+  /** Sedes que el actor «lee» (`listarSedes`): el alcance de un supervisor. */
+  sedes: [] as { id: string }[],
+  /** El perfil de profesional de quien llama; `null` si no tiene cuenta vinculada. */
+  perfil: null as { id: string; nombre: string } | null,
+  /** Lo que se le pidió a `createBlock` y si debe fallar. */
+  bloqueos: [] as Record<string, unknown>[],
+  bloqueoFalla: null as unknown,
+  /** Para las rutas (T53b): bandera, sesión y rol. */
+  on: true,
+  sesion: true,
+  rol: "owner",
+  userId: "u_owner",
+}));
+
+vi.mock("@/server/agenda/flag", () => ({
+  agendaEnabled: () => true,
+  agendaDisabledResponse: () => new Response(null, { status: 404 }),
+}));
+vi.mock("@/server/agenda/profesionales/flag", () => ({
+  profesionalesEnabled: () => h.on,
+  profesionalesDisabledResponse: () => new Response(null, { status: 404 }),
+}));
+vi.mock("@/lib/auth/session", async () => {
+  class UnauthorizedError extends Error {}
+  const { politicaDelRol } = await import("@/lib/auth/capacidades");
+  return {
+    UnauthorizedError,
+    requireSession: async () => {
+      if (!h.sesion) throw new UnauthorizedError("No autenticado");
+      return {
+        userId: h.userId, memberId: `mem_${h.rol}`, organizationId: "org_1",
+        role: h.rol, politica: politicaDelRol(h.rol),
+      };
+    },
+  };
+});
+vi.mock("@/lib/db", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/db")>();
+  const { dbFalsa } = await import("./helpers/db-falsa-075");
+  return { ...original, getDb: () => dbFalsa() };
+});
+vi.mock("@/server/equipo/acceso", () => ({ listarSedes: async () => h.sedes }));
+vi.mock("@/server/events/bus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/events/bus")>()),
+  publish: (organizationId: string, event: unknown) => {
+    h.publicados.push({ organizationId, event });
+  },
+}));
+vi.mock("@/server/agenda/settings", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/agenda/settings")>()),
+  getSettings: async () => ({
+    timezone: "America/Bogota",
+    weeklyHours: { mon: [{ start: "08:00", end: "18:00" }] },
+  }),
+}));
+vi.mock("@/server/agenda/profesionales/acceso", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/agenda/profesionales/acceso")>()),
+  perfilDelActor: async () => h.perfil,
+}));
+vi.mock("@/server/agenda/service", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/agenda/service")>()),
+  createBlock: async (input: Record<string, unknown>) => {
+    h.bloqueos.push(input);
+    if (h.bloqueoFalla) throw h.bloqueoFalla;
+    return { id: "bk_bloqueo" };
+  },
+}));
+
+import {
+  aprobarSolicitud,
+  listarSolicitud,
+  rechazarSolicitud,
+  retirarSolicitud,
+  solicitudPendienteDe,
+} from "@/server/agenda/profesionales/solicitudes";
+import { BookingError } from "@/server/agenda/service";
+
+const AHORA = new Date("2026-12-20T15:00:00Z");
+const bogota = (dia: string, hhmm: string) => new Date(`${dia}T${hhmm}:00-05:00`);
+
+const actorDe = (rol: string, userId = `u_${rol}`): SessionContext => ({
+  userId, memberId: `mem_${rol}`, organizationId: "org_1", role: rol, politica: politicaDelRol(rol)!,
+});
+
+const franja = (dia: FranjaDto["dia"], inicio: string, fin: string, sedeId = "sede_p"): FranjaDto => ({
+  dia, inicio, fin, sedeId, servicioIds: null,
+});
+const quitarLaTarde: PropuestaCambio = { tipo: "horario", franjas: [franja("mon", "08:00", "12:00")] };
+const ausencia: PropuestaCambio = {
+  tipo: "ausencia",
+  desdeUtc: bogota("2026-12-21", "14:00").toISOString(),
+  hastaUtc: bogota("2026-12-21", "17:00").toISOString(),
+  motivo: "Congreso",
+};
+
+const vigentes = [
+  { id: "fr_1", dia: "mon", inicio: "08:00", fin: "12:00", sedeId: "sede_p", servicioIds: null },
+  { id: "fr_2", dia: "mon", inicio: "14:00", fin: "18:00", sedeId: "sede_p", servicioIds: null },
+];
+/** Una cita futura de la doctora el lunes 21 a las 15:00. */
+const cita = (id: string, sedeId: string | null, hora = "15:00") => ({
+  id, scheduledAt: bogota("2026-12-21", hora), durationMinutes: 30, sedeId,
+  servicioId: "svc_a", contactoNombre: "Ana", servicioNombre: "Valoración",
+});
+
+function fila(extra: Record<string, unknown> = {}) {
+  return {
+    id: "sol_1", profesionalId: "prof_1", tipo: "horario", estado: "pendiente", propuesta: quitarLaTarde,
+    createdAt: new Date("2026-12-20T14:00:00Z"), profesionalNombre: "Dra. Ruiz", autorNombre: "Dra. Ruiz",
+    autorUserId: "u_profesional", ...extra,
+  };
+}
+
+/** La solicitud en la base, con las citas que quedan (las afectadas) y los pendientes que dejó por sede. */
+function escenario(opciones: { solicitud?: Record<string, unknown>; citas?: unknown[]; pendientesEn?: (string | null)[] } = {}) {
+  falsa.con(schema.solicitudCambio, [fila(opciones.solicitud)]);
+  falsa.con(schema.franjaProfesional, vigentes);
+  falsa.con(schema.sede, [{ id: "sede_p", nombre: "Poblado" }, { id: "sede_l", nombre: "Laureles" }]);
+  falsa.con(schema.booking, opciones.citas ?? []);
+  falsa.con(schema.pendienteAgenda, (opciones.pendientesEn ?? ["sede_p"]).map((sedeId, i) => ({ id: `pend_${i}`, sedeId })));
+}
+
+/** El UPDATE que reclama la solicitud: devuelve su fila a quien llega primero. */
+const ganaElReclamo = () => {
+  falsa.retornosUpdate = [[{ id: "sol_1" }]];
+};
+
+beforeEach(() => {
+  falsa.reset();
+  h.publicados = [];
+  h.sedes = [];
+  h.perfil = null;
+  h.bloqueos = [];
+  h.bloqueoFalla = null;
+  h.on = true;
+  h.sesion = true;
+  h.rol = "owner";
+  h.userId = "u_owner";
+});
+
+const POBLADO = { id: "sede_p" };
+const LAURELES = { id: "sede_l" };
+
+describe("listarSolicitud · lo que ve y puede cada quien", () => {
+  it("el propietario ve la solicitud con sus citas afectadas y puede aprobarla y retirarla", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    const dto = await listarSolicitud(actorDe("owner"), "sol_1", AHORA);
+    expect(dto).toMatchObject({
+      id: "sol_1", estado: "pendiente", profesional: { id: "prof_1", nombre: "Dra. Ruiz" },
+      resumen: "Deja el lunes de 14:00 a 18:00 en Poblado.", autorNombre: "Dra. Ruiz",
+      puedoAprobar: true, puedoRetirar: true,
+    });
+    expect(dto?.afectadas.map((a) => a.bookingId)).toEqual(["bk_1"]);
+  });
+
+  it("el supervisor de Poblado la aprueba si TODAS las afectadas son de Poblado", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p"), cita("bk_2", "sede_p", "16:00")] });
+    h.sedes = [POBLADO];
+    const dto = await listarSolicitud(actorDe("supervisor"), "sol_1", AHORA);
+    expect(dto).toMatchObject({ puedoAprobar: true, puedoRetirar: true });
+  });
+
+  it("075 S4 con una afectada de otra sede la ve (hay pendiente en la suya) pero no la aprueba ni la retira", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p"), cita("bk_2", "sede_l", "16:00")], pendientesEn: ["sede_p", "sede_l"] });
+    h.sedes = [POBLADO];
+    const dto = await listarSolicitud(actorDe("supervisor"), "sol_1", AHORA);
+    expect(dto).toMatchObject({ estado: "pendiente", puedoAprobar: false, puedoRetirar: false });
+  });
+
+  it("un supervisor de otra sede no la ve: responde null como si no existiera", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")], pendientesEn: ["sede_p"] });
+    h.sedes = [LAURELES];
+    expect(await listarSolicitud(actorDe("supervisor"), "sol_1", AHORA)).toBeNull();
+  });
+
+  it("un supervisor sin sedes vinculadas no la ve", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    h.sedes = [];
+    expect(await listarSolicitud(actorDe("supervisor"), "sol_1", AHORA)).toBeNull();
+  });
+
+  it("el operador (member) no la ve: no opera la agenda", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    h.sedes = [POBLADO];
+    expect(await listarSolicitud(actorDe("member"), "sol_1", AHORA)).toBeNull();
+  });
+
+  it("la doctora autora la ve y la puede retirar, pero no aprobar", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    h.perfil = { id: "prof_1", nombre: "Dra. Ruiz" };
+    const dto = await listarSolicitud(actorDe("profesional", "u_profesional"), "sol_1", AHORA);
+    expect(dto).toMatchObject({ puedoAprobar: false, puedoRetirar: true });
+  });
+
+  it("otro doctor (ni autor ni el de la solicitud) no la ve", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    h.perfil = { id: "prof_2", nombre: "Dr. Gómez" };
+    expect(await listarSolicitud(actorDe("profesional", "u_otro"), "sol_1", AHORA)).toBeNull();
+  });
+
+  it("sin citas afectadas, el supervisor la aprueba si el cambio toca alguna sede suya", async () => {
+    escenario({ citas: [], solicitud: { propuesta: { tipo: "horario", franjas: [franja("mon", "08:00", "12:00"), franja("mon", "14:00", "16:00")] } } });
+    h.sedes = [POBLADO];
+    expect(await listarSolicitud(actorDe("supervisor"), "sol_1", AHORA)).toMatchObject({ puedoAprobar: true });
+    h.sedes = [LAURELES];
+    // De Laureles no la ve: ni el cambio ni los pendientes son suyos.
+    expect(await listarSolicitud(actorDe("supervisor"), "sol_1", AHORA)).toBeNull();
+  });
+
+  it("una solicitud ya resuelta no trae afectadas ni se puede aprobar o retirar", async () => {
+    escenario({ solicitud: { estado: "aprobada" }, citas: [cita("bk_1", "sede_p")] });
+    const dto = await listarSolicitud(actorDe("owner"), "sol_1", AHORA);
+    expect(dto).toMatchObject({ estado: "aprobada", afectadas: [], puedoAprobar: false, puedoRetirar: false });
+  });
+
+  it("una que no existe es null", async () => {
+    falsa.con(schema.solicitudCambio, []);
+    expect(await listarSolicitud(actorDe("owner"), "sol_nada", AHORA)).toBeNull();
+  });
+
+  it("solicitudPendienteDe, con el actor, calcula los permisos de verdad (sin actor siguen en false)", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    expect(await solicitudPendienteDe("org_1", "prof_1", AHORA)).toMatchObject({ puedoAprobar: false, puedoRetirar: false });
+    expect(await solicitudPendienteDe("org_1", "prof_1", AHORA, actorDe("owner"))).toMatchObject({
+      puedoAprobar: true, puedoRetirar: true,
+    });
+    h.perfil = { id: "prof_1", nombre: "Dra. Ruiz" };
+    expect(await solicitudPendienteDe("org_1", "prof_1", AHORA, actorDe("profesional", "u_profesional"))).toMatchObject({
+      puedoAprobar: false, puedoRetirar: true,
+    });
+  });
+});
+
+describe("aprobarSolicitud", () => {
+  it("075 S4 aprobar con citas sin resolver se niega: dice cuántas y no escribe nada", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p"), cita("bk_2", "sede_p", "16:00")] });
+    const r = await aprobarSolicitud(actorDe("owner"), "sol_1", AHORA);
+    expect(r).toEqual({ resultado: "citas_sin_resolver", afectadas: 2 });
+    expect(falsa.escrituras).toEqual([]);
+    expect(h.publicados).toEqual([]);
+    expect(h.bloqueos).toEqual([]);
+  });
+
+  it("sin afectadas aplica el horario, la marca aprobada y resuelve sus pendientes, y publica una vez", async () => {
+    escenario({ citas: [] });
+    ganaElReclamo();
+    const r = await aprobarSolicitud(actorDe("owner"), "sol_1", AHORA);
+    expect(r).toEqual({ resultado: "ok" });
+
+    const [reclamo] = falsa.de(schema.solicitudCambio, "update");
+    expect(reclamo?.valores).toMatchObject({ estado: "aprobada", resueltaPorUserId: "u_owner" });
+    expect((reclamo?.valores as { resueltaAt: Date }).resueltaAt).toBeInstanceOf(Date);
+    // Las franjas de la propuesta, no las de antes.
+    expect(falsa.de(schema.franjaProfesional).map((e) => e.op)).toEqual(["delete", "insert"]);
+    const nuevas = falsa.de(schema.franjaProfesional, "insert")[0]!.valores as Record<string, unknown>[];
+    expect(nuevas).toHaveLength(1);
+    expect(nuevas[0]).toMatchObject({ profesionalId: "prof_1", dia: "mon", inicio: "08:00", fin: "12:00", sedeId: "sede_p" });
+    const [pendientes] = falsa.de(schema.pendienteAgenda, "update");
+    expect(pendientes?.valores).toMatchObject({ estado: "resuelto", resueltoPorUserId: "u_owner" });
+    expect(h.publicados).toEqual([{ organizationId: "org_1", event: { type: "agenda.pendientes", data: {} } }]);
+  });
+
+  it("el reclamo va ANTES que las franjas: quien llega tarde no toca el horario", async () => {
+    escenario({ citas: [] });
+    ganaElReclamo();
+    await aprobarSolicitud(actorDe("owner"), "sol_1", AHORA);
+    const orden = falsa.escrituras.map((e) => (e.tabla === schema.solicitudCambio ? "reclamo" : e.tabla === schema.franjaProfesional ? "franjas" : "pendientes"));
+    expect(orden[0]).toBe("reclamo");
+    expect(orden.indexOf("franjas")).toBeGreaterThan(0);
+  });
+
+  it("075 S4 dos aprobaciones a la vez: una gana y la otra recibe ya_resuelta sin escribir el horario ni publicar", async () => {
+    escenario({ citas: [] });
+    // Las dos pasaron la lectura (pendiente, sin afectadas). El reclamo lo gana una:
+    // la otra espera su UPDATE y ya no encuentra la fila pendiente.
+    falsa.retornosUpdate = [[{ id: "sol_1" }], []];
+    const [a, b] = await Promise.all([
+      aprobarSolicitud(actorDe("owner"), "sol_1", AHORA),
+      aprobarSolicitud(actorDe("owner"), "sol_1", AHORA),
+    ]);
+    expect([a.resultado, b.resultado].sort()).toEqual(["ok", "ya_resuelta"]);
+    expect(falsa.de(schema.franjaProfesional, "insert")).toHaveLength(1);
+    expect(h.publicados).toHaveLength(1);
+  });
+
+  it("una solicitud que ya no está pendiente → ya_resuelta, sin escribir", async () => {
+    escenario({ solicitud: { estado: "retirada" } });
+    expect(await aprobarSolicitud(actorDe("owner"), "sol_1", AHORA)).toEqual({ resultado: "ya_resuelta" });
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("una ausencia aprobada crea el bloqueo del profesional con su motivo y su duración", async () => {
+    escenario({ solicitud: { tipo: "ausencia", propuesta: ausencia }, citas: [] });
+    ganaElReclamo();
+    expect(await aprobarSolicitud(actorDe("owner"), "sol_1", AHORA)).toEqual({ resultado: "ok" });
+    expect(h.bloqueos).toEqual([{
+      organizationId: "org_1", startUtc: ausencia.tipo === "ausencia" ? ausencia.desdeUtc : "", durationMinutes: 180,
+      notes: "Congreso", profesionalId: "prof_1",
+    }]);
+    // Una ausencia no toca las franjas.
+    expect(falsa.de(schema.franjaProfesional)).toEqual([]);
+  });
+
+  it("si el bloqueo no cabe (slot_taken) no se aprueba: no_aplicable, y no se publica", async () => {
+    escenario({ solicitud: { tipo: "ausencia", propuesta: ausencia }, citas: [] });
+    ganaElReclamo();
+    h.bloqueoFalla = new BookingError("slot_taken", "Ese horario ya está ocupado");
+    const r = await aprobarSolicitud(actorDe("owner"), "sol_1", AHORA);
+    expect(r).toMatchObject({ resultado: "no_aplicable" });
+    expect(h.publicados).toEqual([]);
+  });
+
+  it("si una sede del horario ya no existe (23503) no se aprueba: no_aplicable", async () => {
+    escenario({ citas: [] });
+    ganaElReclamo();
+    falsa.fallos.insert.push(Object.assign(new Error("fk"), { code: "23503" }));
+    expect(await aprobarSolicitud(actorDe("owner"), "sol_1", AHORA)).toMatchObject({ resultado: "no_aplicable" });
+    expect(h.publicados).toEqual([]);
+  });
+
+  it("un error inesperado al escribir se propaga (no se confunde con una regla)", async () => {
+    escenario({ citas: [] });
+    ganaElReclamo();
+    falsa.fallos.insert.push(new Error("la base se cayó"));
+    await expect(aprobarSolicitud(actorDe("owner"), "sol_1", AHORA)).rejects.toThrow("la base se cayó");
+  });
+
+  it("el supervisor de otra sede ni la ve: no_encontrada, sin escribir", async () => {
+    escenario({ citas: [] });
+    h.sedes = [LAURELES];
+    expect(await aprobarSolicitud(actorDe("supervisor"), "sol_1", AHORA)).toEqual({ resultado: "no_encontrada" });
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("un supervisor que la ve pero no cubre lo que toca → sin_permiso", async () => {
+    // El cambio toca Laureles; el pendiente era de Poblado (una afectada ya movida).
+    escenario({
+      citas: [],
+      solicitud: { propuesta: { tipo: "horario", franjas: [franja("mon", "08:00", "12:00"), franja("mon", "14:00", "18:00"), franja("tue", "08:00", "12:00", "sede_l")] } },
+      pendientesEn: ["sede_p"],
+    });
+    h.sedes = [POBLADO];
+    expect(await aprobarSolicitud(actorDe("supervisor"), "sol_1", AHORA)).toEqual({ resultado: "sin_permiso" });
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("la doctora autora no aprueba su propia solicitud → sin_permiso", async () => {
+    escenario({ citas: [] });
+    h.perfil = { id: "prof_1", nombre: "Dra. Ruiz" };
+    expect(await aprobarSolicitud(actorDe("profesional", "u_profesional"), "sol_1", AHORA)).toEqual({ resultado: "sin_permiso" });
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("una solicitud que no existe → no_encontrada", async () => {
+    falsa.con(schema.solicitudCambio, []);
+    expect(await aprobarSolicitud(actorDe("owner"), "sol_nada", AHORA)).toEqual({ resultado: "no_encontrada" });
+  });
+});
+
+describe("rechazarSolicitud", () => {
+  it("la deja rechazada, resuelve sus pendientes, NO toca las franjas ni las citas y publica", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    ganaElReclamo();
+    expect(await rechazarSolicitud(actorDe("owner"), "sol_1", AHORA)).toBe("ok");
+    expect(falsa.de(schema.solicitudCambio, "update")[0]?.valores).toMatchObject({ estado: "rechazada", resueltaPorUserId: "u_owner" });
+    expect(falsa.de(schema.pendienteAgenda, "update")).toHaveLength(1);
+    expect(falsa.de(schema.franjaProfesional)).toEqual([]);
+    expect(falsa.de(schema.booking)).toEqual([]);
+    expect(h.bloqueos).toEqual([]);
+    expect(h.publicados).toHaveLength(1);
+  });
+
+  it("dos a la vez: una gana y la otra recibe ya_resuelta", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    falsa.retornosUpdate = [[{ id: "sol_1" }], []];
+    const r = await Promise.all([
+      rechazarSolicitud(actorDe("owner"), "sol_1", AHORA),
+      rechazarSolicitud(actorDe("owner"), "sol_1", AHORA),
+    ]);
+    expect([...r].sort()).toEqual(["ok", "ya_resuelta"]);
+    expect(h.publicados).toHaveLength(1);
+  });
+
+  it("una ya resuelta → ya_resuelta; una inexistente → no_encontrada", async () => {
+    escenario({ solicitud: { estado: "aprobada" } });
+    expect(await rechazarSolicitud(actorDe("owner"), "sol_1", AHORA)).toBe("ya_resuelta");
+    falsa.con(schema.solicitudCambio, []);
+    expect(await rechazarSolicitud(actorDe("owner"), "sol_nada", AHORA)).toBe("no_encontrada");
+  });
+
+  it("el supervisor de otra sede no la ve; el de una sede que no cubre todas las afectadas no la rechaza", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")], pendientesEn: ["sede_p"] });
+    h.sedes = [LAURELES];
+    expect(await rechazarSolicitud(actorDe("supervisor"), "sol_1", AHORA)).toBe("no_encontrada");
+    escenario({ citas: [cita("bk_1", "sede_p"), cita("bk_2", "sede_l", "16:00")], pendientesEn: ["sede_p", "sede_l"] });
+    h.sedes = [POBLADO];
+    expect(await rechazarSolicitud(actorDe("supervisor"), "sol_1", AHORA)).toBe("sin_permiso");
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("la doctora autora no rechaza → sin_permiso", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    h.perfil = { id: "prof_1", nombre: "Dra. Ruiz" };
+    expect(await rechazarSolicitud(actorDe("profesional", "u_profesional"), "sol_1", AHORA)).toBe("sin_permiso");
+  });
+});
+
+describe("retirarSolicitud", () => {
+  it("la doctora autora la retira: queda retirada, resuelve sus pendientes y no toca franjas ni citas", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    h.perfil = { id: "prof_1", nombre: "Dra. Ruiz" };
+    ganaElReclamo();
+    expect(await retirarSolicitud(actorDe("profesional", "u_profesional"), "sol_1", AHORA)).toBe("ok");
+    expect(falsa.de(schema.solicitudCambio, "update")[0]?.valores).toMatchObject({ estado: "retirada", resueltaPorUserId: "u_profesional" });
+    expect(falsa.de(schema.pendienteAgenda, "update")).toHaveLength(1);
+    expect(falsa.de(schema.franjaProfesional)).toEqual([]);
+    expect(falsa.de(schema.booking)).toEqual([]);
+    expect(h.publicados).toHaveLength(1);
+  });
+
+  it("un supervisor que puede aprobarla también la retira", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    h.sedes = [POBLADO];
+    ganaElReclamo();
+    expect(await retirarSolicitud(actorDe("supervisor"), "sol_1", AHORA)).toBe("ok");
+  });
+
+  it("retirar por otro doctor → sin_permiso, sin escribir", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    h.perfil = { id: "prof_2", nombre: "Dr. Gómez" };
+    expect(await retirarSolicitud(actorDe("profesional", "u_otro"), "sol_1", AHORA)).toBe("sin_permiso");
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("el operador (member) no la retira → sin_permiso", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    h.sedes = [POBLADO];
+    expect(await retirarSolicitud(actorDe("member"), "sol_1", AHORA)).toBe("sin_permiso");
+  });
+
+  it("un supervisor de otra sede no la ve: no_encontrada", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")], pendientesEn: ["sede_p"] });
+    h.sedes = [LAURELES];
+    expect(await retirarSolicitud(actorDe("supervisor"), "sol_1", AHORA)).toBe("no_encontrada");
+  });
+
+  it("una ya retirada → ya_resuelta (retirar dos veces no escribe la segunda)", async () => {
+    escenario({ solicitud: { estado: "retirada" } });
+    h.perfil = { id: "prof_1", nombre: "Dra. Ruiz" };
+    expect(await retirarSolicitud(actorDe("profesional", "u_profesional"), "sol_1", AHORA)).toBe("ya_resuelta");
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("si otro la resolvió entre la lectura y el reclamo → ya_resuelta y no se publica", async () => {
+    escenario({ citas: [cita("bk_1", "sede_p")] });
+    h.perfil = { id: "prof_1", nombre: "Dra. Ruiz" };
+    falsa.retornosUpdate = [[]];
+    expect(await retirarSolicitud(actorDe("profesional", "u_profesional"), "sol_1", AHORA)).toBe("ya_resuelta");
+    expect(h.publicados).toEqual([]);
+  });
+});

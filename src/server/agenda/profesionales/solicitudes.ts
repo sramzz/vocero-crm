@@ -2,10 +2,10 @@
  * 075 — Solicitudes de cambio de horario (plan § 8).
  *
  * `citasAfectadas` y `resumenDePropuesta` son PURAS. `proponerCambio` y
- * `simularCambio` leen y escriben; aprobar, rechazar y retirar llegan con la
- * T53.
+ * `simularCambio` leen y escriben; `aprobarSolicitud`, `rechazarSolicitud` y
+ * `retirarSolicitud` (T53) resuelven una solicitud abierta.
  */
-import { and, asc, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, lt, sql, type SQL } from "drizzle-orm";
 import {
   DIAS,
   ETIQUETA_DIA,
@@ -19,7 +19,7 @@ import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { dayIsoInTz, labelInTz, timeInTz, weekdayKeyOf } from "@/lib/time/slots";
-import { puedeEditarHorario } from "@/server/agenda/profesionales/acceso";
+import { perfilDelActor, puedeEditarHorario, sedesConCapacidad } from "@/server/agenda/profesionales/acceso";
 import { esViolacionDeLlave, esViolacionUnica } from "@/server/agenda/profesionales/errores";
 import { leerFranjas, reemplazarFranjas, validarFranjas } from "@/server/agenda/profesionales/franjas";
 import { avisarPendientes, crearPendiente } from "@/server/agenda/profesionales/pendientes";
@@ -451,56 +451,315 @@ export async function proponerCambio(
   return { estado: "aplicado" };
 }
 
-// ── leer la solicitud abierta ───────────────────────────────────────────────
+// ── leer una solicitud, con lo que el actor puede hacer con ella ────────────
 
-/**
- * La solicitud pendiente de un profesional, o `null`. Provisional: los permisos
- * (`puedoAprobar`, `puedoRetirar`) valen `false` hasta la T53.
- */
-export async function solicitudPendienteDe(
-  organizationId: string,
-  profesionalId: string,
-  ahora: Date = new Date()
-): Promise<SolicitudDto | null> {
+type FilaSolicitud = {
+  id: string;
+  profesionalId: string;
+  tipo: SolicitudDto["tipo"];
+  estado: SolicitudDto["estado"];
+  propuesta: unknown;
+  createdAt: Date;
+  profesionalNombre: string;
+  autorNombre: string | null;
+  autorUserId: string | null;
+};
+
+/** La solicitud (de cualquier estado) que cumple la condición, con el nombre del profesional y del autor. */
+async function leerFila(organizationId: string, ...condiciones: (SQL | undefined)[]): Promise<FilaSolicitud | null> {
   const { solicitudCambio, profesional, user } = schema;
   const [fila] = await getDb()
     .select({
       id: solicitudCambio.id,
+      profesionalId: solicitudCambio.profesionalId,
       tipo: solicitudCambio.tipo,
       estado: solicitudCambio.estado,
       propuesta: solicitudCambio.propuesta,
       createdAt: solicitudCambio.createdAt,
       profesionalNombre: profesional.nombre,
       autorNombre: user.name,
+      autorUserId: solicitudCambio.autorUserId,
     })
     .from(solicitudCambio)
     .innerJoin(profesional, and(
       eq(profesional.organizationId, solicitudCambio.organizationId),
       eq(profesional.id, solicitudCambio.profesionalId)))
     .leftJoin(user, eq(user.id, solicitudCambio.autorUserId))
-    .where(scoped(solicitudCambio.organizationId, organizationId,
-      eq(solicitudCambio.profesionalId, profesionalId), eq(solicitudCambio.estado, "pendiente")))
+    .where(scoped(solicitudCambio.organizationId, organizationId, ...condiciones))
     .limit(1);
-  if (!fila) return null;
+  return fila ?? null;
+}
 
+/** Las sedes de los pendientes que dejó esa solicitud (abiertos o ya resueltos). */
+async function sedesDeLosPendientes(organizationId: string, solicitudId: string): Promise<(string | null)[]> {
+  const { pendienteAgenda } = schema;
+  const filas = await getDb()
+    .select({ sedeId: pendienteAgenda.sedeId })
+    .from(pendienteAgenda)
+    .where(scoped(pendienteAgenda.organizationId, organizationId, eq(pendienteAgenda.solicitudId, solicitudId)));
+  return filas.map((f) => f.sedeId);
+}
+
+type Leida = {
+  fila: FilaSolicitud;
+  dto: SolicitudDto;
+  /** ¿El actor puede siquiera saber que existe? (autor, el propio doctor, o quien opera una sede que toca). */
+  ve: boolean;
+  /** ¿Tiene `agenda.operar` sobre alguna sede? Sin eso, no ver la solicitud es «sin permiso», no «no existe». */
+  operaAlgo: boolean;
+};
+
+/**
+ * Lee la solicitud y calcula, para ese actor:
+ * - `puedoAprobar`: `agenda.operar` y TODAS las citas que siguen afectadas en
+ *   sus sedes (y, si no queda ninguna, alguna sede que el cambio toque);
+ * - `puedoRetirar`: es el autor, o `puedoAprobar`.
+ * Una solicitud que ya no está pendiente no se puede aprobar ni retirar y no
+ * tiene citas afectadas. Sin `actor` (lectura interna) los dos permisos valen `false`.
+ */
+async function armar(
+  organizationId: string,
+  fila: FilaSolicitud,
+  profesionalId: string,
+  ahora: Date,
+  actor: SessionContext | null
+): Promise<Leida> {
   const propuesta = fila.propuesta as PropuestaCambio;
+  const pendiente = fila.estado === "pendiente";
   const [{ timezone }, vigentes, citas, nombres] = await Promise.all([
     getSettings(organizationId),
     leerFranjas(organizationId, profesionalId),
-    citasFuturas(organizationId, profesionalId, ahora),
+    pendiente ? citasFuturas(organizationId, profesionalId, ahora) : Promise.resolve([] as CitaDetallada[]),
     nombresDeSedes(organizationId),
   ]);
+  const afectadas = pendiente ? citasAfectadas({ citas, propuesta, timezone }) : [];
+
+  let puedoAprobar = false;
+  let puedoRetirar = false;
+  let ve = false;
+  let operaAlgo = false;
+  if (actor) {
+    const opera = await sedesConCapacidad(actor, "agenda.operar");
+    operaAlgo = opera === "todas" || opera.length > 0;
+    const esAutor = fila.autorUserId !== null && fila.autorUserId === actor.userId;
+    const esElDoctor = (await perfilDelActor(actor))?.id === profesionalId;
+    // Las sedes a las que esta solicitud le importa a alguien.
+    const tocadas = pendiente ? sedesTocadas(vigentes, propuesta) : [];
+    const sedes = [
+      ...afectadas.map((c) => c.sedeId),
+      ...(await sedesDeLosPendientes(organizationId, fila.id)),
+      ...tocadas,
+    ];
+    const operaAlguna = opera === "todas" || sedes.some((sedeId) => sedeId !== null && opera.includes(sedeId));
+    ve = esAutor || esElDoctor || operaAlguna;
+    if (pendiente && operaAlgo) {
+      if (opera === "todas") puedoAprobar = true;
+      else if (afectadas.length > 0) puedoAprobar = afectadas.every((c) => c.sedeId !== null && opera.includes(c.sedeId));
+      else puedoAprobar = tocadas.some((sedeId) => sedeId !== null && opera.includes(sedeId));
+    }
+    puedoRetirar = pendiente && (esAutor || puedoAprobar);
+  }
+  const resumen = resumenDePropuesta(vigentes, propuesta, nombres, timezone);
+  return {
+    fila, ve, operaAlgo,
+    dto: dtoDe(fila, profesionalId, propuesta, resumen, afectadas.map((c) => aAfectadaDto(c, timezone)), puedoAprobar, puedoRetirar),
+  };
+}
+
+function dtoDe(
+  fila: FilaSolicitud,
+  profesionalId: string,
+  propuesta: PropuestaCambio,
+  resumen: string,
+  afectadas: AfectadaDto[],
+  puedoAprobar: boolean,
+  puedoRetirar: boolean
+): SolicitudDto {
   return {
     id: fila.id,
     profesional: { id: profesionalId, nombre: fila.profesionalNombre },
     tipo: fila.tipo,
     estado: fila.estado,
     propuesta,
-    resumen: resumenDePropuesta(vigentes, propuesta, nombres, timezone),
+    resumen,
     autorNombre: fila.autorNombre ?? null,
     createdAt: fila.createdAt.toISOString(),
-    afectadas: citasAfectadas({ citas, propuesta, timezone }).map((c) => aAfectadaDto(c, timezone)),
-    puedoAprobar: false,
-    puedoRetirar: false,
+    afectadas,
+    puedoAprobar,
+    puedoRetirar,
   };
 }
+
+/**
+ * La solicitud pendiente de un profesional, o `null`. Con `actor`, calcula
+ * `puedoAprobar` y `puedoRetirar` de verdad; sin él (lectura interna) valen
+ * `false`. No comprueba que el actor pueda verla: quien llama ya leyó el
+ * horario de ese profesional.
+ */
+export async function solicitudPendienteDe(
+  organizationId: string,
+  profesionalId: string,
+  ahora: Date = new Date(),
+  actor?: SessionContext
+): Promise<SolicitudDto | null> {
+  const { solicitudCambio } = schema;
+  const fila = await leerFila(organizationId,
+    eq(solicitudCambio.profesionalId, profesionalId), eq(solicitudCambio.estado, "pendiente"));
+  if (!fila) return null;
+  return (await armar(organizationId, fila, profesionalId, ahora, actor ?? null)).dto;
+}
+
+/**
+ * Una solicitud por su id (de cualquier estado), con lo que el actor puede
+ * hacer con ella. `null` si no existe o si el actor no puede verla.
+ */
+export async function listarSolicitud(
+  actor: SessionContext,
+  solicitudId: string,
+  ahora: Date = new Date()
+): Promise<SolicitudDto | null> {
+  const fila = await leerFila(actor.organizationId, eq(schema.solicitudCambio.id, solicitudId));
+  if (!fila) return null;
+  const leida = await armar(actor.organizationId, fila, fila.profesionalId, ahora, actor);
+  return leida.ve ? leida.dto : null;
+}
+
+// ── resolver una solicitud ──────────────────────────────────────────────────
+
+type Escribe = Pick<ReturnType<typeof getDb>, "update">;
+
+/**
+ * Reclama UNA solicitud pendiente y resuelve los pendientes que dejó. Va dentro
+ * de la transacción de quien llama. El `UPDATE … WHERE estado = 'pendiente'` es
+ * lo que decide al ganador cuando dos personas resuelven a la vez: la segunda
+ * espera el candado de la fila, vuelve a mirar y ya no la encuentra pendiente.
+ * Devuelve el id reclamado, o `null` si ya estaba resuelta.
+ */
+async function reclamarYCerrar(
+  tx: Escribe,
+  input: { organizationId: string; userId: string; estado: "aprobada" | "rechazada" | "retirada"; donde: SQL },
+): Promise<string | null> {
+  const { solicitudCambio, pendienteAgenda } = schema;
+  const ahora = new Date();
+  const [reclamada] = await tx
+    .update(solicitudCambio)
+    .set({ estado: input.estado, resueltaPorUserId: input.userId, resueltaAt: ahora })
+    .where(scoped(solicitudCambio.organizationId, input.organizationId, input.donde, eq(solicitudCambio.estado, "pendiente")))
+    .returning({ id: solicitudCambio.id });
+  if (!reclamada) return null;
+  await tx
+    .update(pendienteAgenda)
+    .set({ estado: "resuelto", resueltoPorUserId: input.userId, resueltoAt: ahora })
+    .where(scoped(pendienteAgenda.organizationId, input.organizationId,
+      eq(pendienteAgenda.solicitudId, reclamada.id), eq(pendienteAgenda.estado, "abierto")));
+  return reclamada.id;
+}
+
+type Cargada = { ok: true; leida: Leida } | { ok: false; resultado: "no_encontrada" | "sin_permiso" };
+
+/** Lee la solicitud para resolverla: «no existe o no la ves» y «la ves pero no puedes» se dicen distinto. */
+async function cargarParaResolver(actor: SessionContext, solicitudId: string, ahora: Date): Promise<Cargada> {
+  const fila = await leerFila(actor.organizationId, eq(schema.solicitudCambio.id, solicitudId));
+  if (!fila) return { ok: false, resultado: "no_encontrada" };
+  const leida = await armar(actor.organizationId, fila, fila.profesionalId, ahora, actor);
+  // Quien no la ve y tampoco opera la agenda en ninguna sede no tiene nada que hacer aquí (403);
+  // quien opera la agenda pero en otras sedes no ve que exista (404).
+  if (!leida.ve) return { ok: false, resultado: leida.operaAlgo ? "no_encontrada" : "sin_permiso" };
+  return { ok: true, leida };
+}
+
+export type ResultadoAprobar =
+  | { resultado: "ok" | "no_encontrada" | "sin_permiso" | "ya_resuelta" }
+  | { resultado: "citas_sin_resolver"; afectadas: number }
+  /** La propuesta ya no se puede aplicar (una sede desapareció, el bloqueo no cabe): sigue pendiente. */
+  | { resultado: "no_aplicable"; mensaje: string };
+
+/** Lanzada dentro de la transacción de `aprobarSolicitud` para deshacerla entera. */
+class NoAplicable extends Error {}
+
+/**
+ * Aprueba: recalcula las citas afectadas (si queda alguna → `citas_sin_resolver`)
+ * y, en una transacción, reclama la solicitud, aplica la propuesta y resuelve
+ * sus pendientes. El reclamo va PRIMERO: quien llega segundo no toca el horario.
+ * Una ausencia crea su bloqueo con `createBlock` (su propia conexión) mientras
+ * la transacción sigue abierta: si no cabe, nada queda aprobado.
+ */
+export async function aprobarSolicitud(
+  actor: SessionContext,
+  solicitudId: string,
+  ahora: Date = new Date()
+): Promise<ResultadoAprobar> {
+  const cargada = await cargarParaResolver(actor, solicitudId, ahora);
+  if (!cargada.ok) return { resultado: cargada.resultado };
+  const { fila, dto } = cargada.leida;
+  if (fila.estado !== "pendiente") return { resultado: "ya_resuelta" };
+  if (!dto.puedoAprobar) return { resultado: "sin_permiso" };
+  if (dto.afectadas.length > 0) return { resultado: "citas_sin_resolver", afectadas: dto.afectadas.length };
+
+  const { organizationId } = actor;
+  const propuesta = dto.propuesta;
+  let reclamada: string | null;
+  try {
+    reclamada = await getDb().transaction(async (tx) => {
+      const id = await reclamarYCerrar(tx, {
+        organizationId, userId: actor.userId, estado: "aprobada", donde: eq(schema.solicitudCambio.id, solicitudId),
+      });
+      if (!id) return null;
+      if (propuesta.tipo === "horario") {
+        await reemplazarFranjas(tx, organizationId, fila.profesionalId, propuesta.franjas);
+      } else {
+        try {
+          await createBlock({
+            organizationId,
+            startUtc: propuesta.desdeUtc,
+            durationMinutes: Math.ceil((Date.parse(propuesta.hastaUtc) - Date.parse(propuesta.desdeUtc)) / 60_000),
+            notes: propuesta.motivo,
+            profesionalId: fila.profesionalId,
+          });
+        } catch (err) {
+          if (err instanceof BookingError) throw new NoAplicable("Ya tiene una cita o una ausencia en esas horas");
+          throw err;
+        }
+      }
+      return id;
+    });
+  } catch (err) {
+    if (err instanceof NoAplicable) return { resultado: "no_aplicable", mensaje: err.message };
+    if (esViolacionDeLlave(err)) {
+      return { resultado: "no_aplicable", mensaje: "Una de las sedes del horario no existe o ya fue eliminada" };
+    }
+    throw err;
+  }
+  if (!reclamada) return { resultado: "ya_resuelta" };
+  avisarPendientes(organizationId);
+  return { resultado: "ok" };
+}
+
+type ResultadoSimple = "ok" | "no_encontrada" | "sin_permiso" | "ya_resuelta";
+
+async function cerrarComo(
+  actor: SessionContext,
+  solicitudId: string,
+  estado: "rechazada" | "retirada",
+  ahora: Date
+): Promise<ResultadoSimple> {
+  const cargada = await cargarParaResolver(actor, solicitudId, ahora);
+  if (!cargada.ok) return cargada.resultado;
+  const { fila, dto } = cargada.leida;
+  if (fila.estado !== "pendiente") return "ya_resuelta";
+  if (!(estado === "rechazada" ? dto.puedoAprobar : dto.puedoRetirar)) return "sin_permiso";
+  const reclamada = await getDb().transaction((tx) => reclamarYCerrar(tx, {
+    organizationId: actor.organizationId, userId: actor.userId, estado, donde: eq(schema.solicitudCambio.id, solicitudId),
+  }));
+  if (!reclamada) return "ya_resuelta";
+  avisarPendientes(actor.organizationId);
+  return "ok";
+}
+
+/** Rechaza: el horario queda como estaba y las citas ya movidas no se deshacen. Quien puede aprobarla. */
+export const rechazarSolicitud = (actor: SessionContext, solicitudId: string, ahora: Date = new Date()) =>
+  cerrarComo(actor, solicitudId, "rechazada", ahora);
+
+/** Retira: su autor, o quien puede aprobarla. Tampoco toca citas ni horario. */
+export const retirarSolicitud = (actor: SessionContext, solicitudId: string, ahora: Date = new Date()) =>
+  cerrarComo(actor, solicitudId, "retirada", ahora);
