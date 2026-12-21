@@ -518,6 +518,17 @@ las cubre la sección `sse`. Las `[id]` se rellenan con ids ajenos
 | `P2 no puede mover ni cancelar` | `PATCH` `cancel` y `reschedule` de su cita → `403` |
 | `P1 mi-perfil dice quién es` | `GET /api/agenda/mi-perfil` → `profesional.nombre === "Dra. Ruiz"` |
 | `P1 una cuenta sin vincular no rompe` | cuenta `sinvincular075@prueba.test` rol `profesional`; `mi-perfil` → `200 { profesional: null }`; `bookings` → lista vacía |
+| `P1 todas las rutas GET cerradas al rol responden 403` | cada `"403"` de `RUTAS_ROL_PROFESIONAL`, con ids reales de lo ajeno: `403` (o `404` si la ruta busca primero el recurso); nunca `200` ni `500` |
+| `P1 las rutas sin datos no fallan con 500` | cada `"sin-datos"`: sin `500` |
+| `P2 cada cita del rol tiene exactamente las llaves de la lista` | las llaves de cada cita de `GET /api/bookings` del rol son las del contrato de `citaParaElRol` (ni más ni menos); `conversationId`, `connector`, `ubicacion`, `linkDelivery` en neutro |
+| `P2 control: el propietario sí ve la cita de Gómez, con su conversación` | el detector no es ciego: el propietario sí recibe `conversationId` y el nombre del paciente de Gómez |
+| `P1 la lista con rango no trae el catálogo ni los horarios de otro doctor` | `GET /api/bookings?from=&to=` del rol: solo citas de Ruiz |
+| `P2 mover y cancelar no cambiaron la cita` | tras los `403`, la cita sigue `agendada` a la misma hora (comparada en SQL con `to_char`) |
+| `P1 ninguna mutación cerrada deja pasar al rol` | cada `"403"` de `MUTACIONES_ROL_PROFESIONAL`, con sesión del doctor y cuerpo mínimo VÁLIDO: `403` o `404`; un `400`/`422` es fallo (la ruta validó antes de la guarda) |
+| `P1 ninguna mutación cerrada dejó huella` | tras recorrerlas, no hay filas nuevas ni cambios en `booking`, `contact`, `profesional` |
+| `P1 las cuatro mutaciones propias funcionan sobre lo suyo y no sobre lo ajeno` | `POST` y `DELETE /api/agenda/ausencias` y `PUT …/franjas` de Ruiz: `200`; los mismos sobre Gómez: cerrados. El `PATCH` de estado propio/ajeno lo cubren las filas de `marcar`; el `PUT` propio, `S1`/`S2` |
+| `P1 control: el detector ve lo que debe` | el propietario sí recibe el teléfono, el `cv_` y el nombre del paciente de Gómez |
+| `P1 ninguna respuesta lleva el nombre de un paciente ajeno` | ninguna respuesta contiene `Paciente ${CORRIDA}-1` |
 
 **`sse`** — página con la sesión de `ruiz` y `EventSource("/api/events")`
 (patrón de `e2e-roles-sedes.mjs`). Calienta `/api/events` antes.
