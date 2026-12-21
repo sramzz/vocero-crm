@@ -582,6 +582,12 @@ export async function rescheduleBooking(input: {
     type: "booking.updated",
     data: { bookingId: next.id },
   });
+  // 075: mover Y cambiar de doctor (o de consultorio) deja el título del evento
+  // diciendo lo viejo, igual que antes de T61 al reasignar: se pone al día, sin
+  // esperarlo (nunca lanza, y una cita de prueba o sin evento no llega al conector).
+  if (recursos && (next.profesionalId !== booking.profesionalId || next.salaId !== booking.salaId)) {
+    void sincronizarTituloDeCita(input.organizationId, next.id);
+  }
   return {
     booking: next,
     meetingLink: next.meetingLink,
