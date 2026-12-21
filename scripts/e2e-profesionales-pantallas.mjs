@@ -40,6 +40,7 @@ import {
   aprobar,
   asumir,
   crearPlantilla,
+  conReintento,
   cuentaDeEquipo,
   encenderModo,
   guardias,
@@ -93,8 +94,20 @@ const ancho = (page) => page.evaluate(() => document.documentElement.scrollWidth
  * propio plazo largo, que cubre también la hidratación.
  */
 async function visitar(page, ruta) {
-  await page.goto(`${BASE}${ruta}`, { waitUntil: "domcontentloaded", timeout: 90000 });
-  await page.waitForLoadState("load", { timeout: 90000 });
+  const ir = async () => {
+    await page.goto(`${BASE}${ruta}`, { waitUntil: "domcontentloaded", timeout: 90000 });
+    await page.waitForLoadState("load", { timeout: 90000 });
+  };
+  // `next dev` se reinicia solo cuando se acerca a su límite de memoria: una navegación que lo atraviesa se corta
+  // (conexión rechazada o plazo agotado). Se espera a que la app vuelva y se repite UNA vez; otro error se propaga.
+  try {
+    await conReintento(ir, `GET ${ruta}`);
+  } catch (e) {
+    if (!/Timeout/.test(String(e?.message))) throw e;
+    console.log(`  (la navegación a ${ruta} agotó el plazo: se espera a la app y se repite una vez)`);
+    await until(async () => (await fetch(`${BASE}/api/health`, { signal: AbortSignal.timeout(5000) })).status === 200, 120000);
+    await ir();
+  }
 }
 
 /** Carpeta de las capturas de revisión; sin `CAPTURAS_DIR` no se guarda ninguna. */
@@ -2185,6 +2198,11 @@ async function seccionDoctor() {
   // Una cita de hoy que ya empezó (los botones «Asistió» se habilitan a la hora de inicio): se agenda por API y se adelanta por SQL.
   // Media hora antes de ahora, pero nunca antes de la medianoche de Bogotá: en la primera media hora del día caería en ayer
   // y Mis citas, que abre en hoy, no la mostraría.
+  // La corrida anterior pudo quedar a medias (o terminar con una cita «realizada»: `limpiarEstado` solo cancela las
+  // agendadas): se parte de un Ruiz sin otras citas de hoy ni de la tarde del lunes, o «1 cita» y «Mis citas» saldrían distintos.
+  await sql`UPDATE booking SET status = 'cancelada'
+    WHERE organization_id = ${C.organizationId} AND profesional_id = ${C.prof.ruiz} AND status IN ('agendada', 'realizada')
+      AND scheduled_at >= now() - interval '2 days'`;
   const citaDeHoy = await agendar(propio, FECHAS.LUN, "09:00", C.prof.ruiz);
   await sql`UPDATE booking SET scheduled_at = GREATEST(
       (now() AT TIME ZONE 'UTC') - interval '30 minutes',
@@ -2310,10 +2328,15 @@ async function seccionDoctor() {
     );
 
     // -- S2: un cambio con citas dice «Pendiente del supervisor» ----------------------
-    await page.getByRole("button", { name: "Quitar franja 2 del lunes", exact: true }).click();
-    await botonGuardar(page).click();
+    // Antes de hidratar, los clics no hacen nada (y «Guardar» sigue apagado): se repite hasta que aparece el aviso.
     const dialogo = page.getByRole("dialog", { name: "1 cita queda fuera del nuevo horario", exact: true });
-    const aviso = await until(() => dialogo.isVisible(), 30000);
+    const quitarFranja = page.getByRole("button", { name: "Quitar franja 2 del lunes", exact: true });
+    let aviso = false;
+    for (let intento = 0; intento < 8 && !aviso; intento++) {
+      if ((await quitarFranja.count()) > 0) await quitarFranja.click();
+      if (await botonGuardar(page).isEnabled().catch(() => false)) await botonGuardar(page).click();
+      aviso = await until(() => dialogo.isVisible(), 6000);
+    }
     const botonEnviar = dialogo.getByRole("button", { name: "Enviar al supervisor", exact: true });
     const conEnviar = aviso && (await botonEnviar.isVisible().catch(() => false));
     const sinContinuar = (await dialogo.getByRole("button", { name: "Continuar", exact: true }).count()) === 0;
@@ -2374,6 +2397,12 @@ async function main() {
   const corren = secciones(SECCIONES);
   await prepararBase();
   await prepararCatalogo();
+  // Una corrida cortada a medias (`pendientes` o `doctor` vinculan la cuenta de Ruiz) no deja a nadie con cuenta:
+  // las pantallas de `ajustes` y `ficha` parten de doctores «Sin cuenta».
+  for (const id of Object.values(C.prof)) {
+    const suelta = await api(`/api/agenda/profesionales/${id}`, { method: "PATCH", body: { memberId: null } });
+    if (suelta.status !== 200) throw new Error(`no se soltó la cuenta de ${id}: ${suelta.status}`);
+  }
   cuentas.supervisor = await cuentaDeEquipo("supervisor075@prueba.test", "supervisor", [C.sedes.poblado]);
   cuentas.operador = await cuentaDeEquipo("operador075@prueba.test", "operador", [C.sedes.poblado]);
   try {

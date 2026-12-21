@@ -91,7 +91,7 @@ let reinicios = 0;
 /** Cuántas veces esta corrida esperó a que `next dev` volviera. */
 export const reiniciosDeNextDev = () => reinicios;
 
-const CORTE_DE_CONEXION = /socket hang up|ECONNRESET|ECONNREFUSED|EPIPE|fetch failed|other side closed|Target (page, context or browser )?has been closed/i;
+const CORTE_DE_CONEXION = /socket hang up|ECONNRESET|ECONNREFUSED|EPIPE|fetch failed|other side closed|net::ERR_(CONNECTION_REFUSED|CONNECTION_RESET|EMPTY_RESPONSE)|Target (page, context or browser )?has been closed/i;
 
 const esCorteDeConexion = (e) =>
   CORTE_DE_CONEXION.test(String(e?.message ?? e)) || CORTE_DE_CONEXION.test(String(e?.cause?.message ?? e?.cause?.code ?? ""));
