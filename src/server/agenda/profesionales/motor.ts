@@ -15,7 +15,7 @@
  *   inicio del tramo.
  */
 import { claveEquipamiento, type MotivoOferta, type ReglaProfesional } from "@/lib/agenda-profesionales";
-import { eachDateInRange, weekdayKeyOf, zonedWallClockToUtc, type WeekdayKey } from "@/lib/time/slots";
+import { eachDateInRange, tzOffsetMinutes, weekdayKeyOf, zonedWallClockToUtc, type WeekdayKey } from "@/lib/time/slots";
 import type { WeeklyHours } from "@/server/agenda/settings";
 
 export type IntervaloUtc = { startUtc: string; endUtc: string };
@@ -129,20 +129,63 @@ export function ventanasDelDia(input: {
  * Inicios posibles dentro de un tramo: múltiplos de `pasoMinutos` contados
  * desde la medianoche local, con la cita entera dentro del tramo.
  *
- * El primero es el menor `medianocheMs + k · paso` que sea `>= desdeMs`; se
- * sigue sumando el paso mientras `inicio + duración <= hastaMs`. Un paso o una
- * duración que no son positivos no dan inicios (y no cuelgan el cálculo).
+ * Con `diaISO` y `timezone` (lo que usa el motor) se cuenta por la HORA DE
+ * PARED: minutos desde las 00:00 del reloj local de ese día. El día del cambio
+ * de horario pasan una hora más o menos que en un día normal; contar los
+ * milisegundos transcurridos corría todos los inicios (paso 40 en New York:
+ * `08:20 09:00` en lugar de `08:00 08:40 09:20`). Una hora que no existe
+ * (el salto de primavera) no se ofrece, y una repetida (el retroceso) vale
+ * una sola vez.
+ *
+ * Sin ellos (zona sin horario de verano, o una prueba) se cuenta desde
+ * `medianocheMs`: el primero es el menor `medianocheMs + k · paso` que sea
+ * `>= desdeMs`; se sigue sumando el paso mientras `inicio + duración <=
+ * hastaMs`. Un paso o una duración que no son positivos no dan inicios (y no
+ * cuelgan el cálculo).
  */
 export function iniciosAlineados(input: {
   desdeMs: number; hastaMs: number; medianocheMs: number;
   pasoMinutos: number; duracionMinutos: number;
+  diaISO?: string; timezone?: string;
 }): number[] {
-  const { desdeMs, hastaMs, medianocheMs, pasoMinutos, duracionMinutos } = input;
+  const { desdeMs, hastaMs, medianocheMs, pasoMinutos, duracionMinutos, diaISO, timezone } = input;
   if (!(pasoMinutos > 0) || !(duracionMinutos > 0)) return [];
   const pasoMs = pasoMinutos * MS_POR_MINUTO;
   const duracionMs = duracionMinutos * MS_POR_MINUTO;
-  const k = Math.ceil((desdeMs - medianocheMs) / pasoMs);
   const inicios: number[] = [];
+
+  const dia = diaISO !== undefined && timezone !== undefined ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(diaISO) : null;
+  if (dia && diaISO !== undefined && timezone !== undefined) {
+    // Minutos de pared desde las 00:00 local de `diaISO` hasta `desdeMs`.
+    const paredDesde = desdeMs + tzOffsetMinutes(new Date(desdeMs), timezone) * MS_POR_MINUTO;
+    const inicioDelDia = Date.UTC(Number(dia[1]), Number(dia[2]) - 1, Number(dia[3]));
+    const minutosDesde = (paredDesde - inicioDelDia) / MS_POR_MINUTO;
+    // Lo normal: el reloj no cambia de hora dentro del tramo, y los inicios son
+    // el primer múltiplo del paso más el paso, sin consultar la zona por cada uno.
+    if (tzOffsetMinutes(new Date(desdeMs), timezone) === tzOffsetMinutes(new Date(hastaMs), timezone)) {
+      const primero = Math.ceil(minutosDesde / pasoMinutos) * pasoMinutos;
+      for (let minuto = primero; ; minuto += pasoMinutos) {
+        const instante = desdeMs + (minuto - minutosDesde) * MS_POR_MINUTO;
+        if (instante + duracionMs > hastaMs) break;
+        inicios.push(instante);
+      }
+      return inicios;
+    }
+    for (let minuto = Math.ceil(minutosDesde / pasoMinutos) * pasoMinutos; minuto < 24 * 60; minuto += pasoMinutos) {
+      if (minuto < 0) continue;
+      const hhmm = `${String(Math.floor(minuto / 60)).padStart(2, "0")}:${String(minuto % 60).padStart(2, "0")}`;
+      const instante = zonedWallClockToUtc(diaISO, hhmm, timezone)?.getTime();
+      if (instante === undefined) continue;
+      // Una hora de pared que no existe (el salto de primavera) cae en otro minuto real: se salta.
+      if ((instante + tzOffsetMinutes(new Date(instante), timezone) * MS_POR_MINUTO - inicioDelDia) / MS_POR_MINUTO !== minuto) continue;
+      if (instante + duracionMs > hastaMs) break;
+      if (instante < desdeMs) continue;
+      inicios.push(instante);
+    }
+    return inicios;
+  }
+
+  const k = Math.ceil((desdeMs - medianocheMs) / pasoMs);
   for (let inicio = medianocheMs + k * pasoMs; inicio + duracionMs <= hastaMs; inicio += pasoMs) {
     inicios.push(inicio);
   }
@@ -278,6 +321,7 @@ export function calcularHuecos(e: EntradaMotor): HuecoMotor[] {
         const inicios = iniciosAlineados({
           desdeMs: tramo.desdeMs, hastaMs: tramo.hastaMs, medianocheMs,
           pasoMinutos: e.pasoMinutos, duracionMinutos: duracion,
+          diaISO, timezone: e.timezone,
         });
         for (const t of inicios) {
           if (t < e.minInicioMs) continue;
