@@ -31,7 +31,7 @@ import {
   C,
   CORRIDA,
   PN,
-  api as apiDirecta,
+  api,
   asumir,
   cuentaDeEquipo,
   encenderModo,
@@ -43,6 +43,7 @@ import {
   prepararBase,
   prepararCatalogo,
   prepararHorarios,
+  reiniciosDeNextDev,
   resumen,
   secciones,
   sesionDelPropietario,
@@ -52,9 +53,6 @@ import {
 } from "./lib/profesionales-e2e.mjs";
 import { MUTACIONES_ROL_PROFESIONAL, RUTAS_ROL_PROFESIONAL } from "./lib/profesionales-rutas.mjs";
 import { sumarDias, semana, utcDe } from "./lib/profesionales-fechas.mjs";
-
-/** Toda llamada del guion repite UNA vez si `next dev` se reinició (ver `conReintento`). */
-const api = (ruta, opts, sesion) => conReintento(() => apiDirecta(ruta, opts, sesion), `${opts?.method ?? "GET"} ${ruta}`);
 
 const TODAS = ["api", "sse", "reparto", "marcar", "horario-propio"];
 const FECHAS = semana(new Date());
@@ -122,23 +120,6 @@ async function empezar() {
   await limpiarEstado();
   await encenderModo();
   await vincularARuiz();
-}
-
-let reinicios = 0;
-/**
- * `next dev` se reinicia solo por memoria en corridas largas (`ECONNRESET`): se
- * espera a `/api/health` y se repite UNA vez. Se cuenta y se dice al final.
- */
-async function conReintento(llamada, que) {
-  try {
-    return await llamada();
-  } catch (e) {
-    if (!/socket hang up|ECONNRESET|ECONNREFUSED|fetch failed/i.test(String(e?.message))) throw e;
-    reinicios++;
-    console.log(`  (next dev se reinició por memoria en ${que}; se espera /api/health y se repite una vez)`);
-    await until(async () => (await fetch(`${BASE}/api/health`)).status === 200, 120000);
-    return llamada();
-  }
 }
 
 /** Los ids que las rutas con `[id]` reciben: ajenos y REALES (un 404 por un id que no existe no prueba nada). */
@@ -394,7 +375,7 @@ async function seccionApi() {
   ok("P1 ninguna respuesta lleva un teléfono", conTelefono.length === 0, `en ${JSON.stringify(conTelefono)} de ${respuestas.length}`);
   ok("P1 ninguna respuesta lleva una conversación", conConversacion.length === 0, `en ${JSON.stringify(conConversacion)}`);
   ok("P1 ninguna respuesta lleva el nombre de un paciente ajeno", conElAjeno.length === 0, `en ${JSON.stringify(conElAjeno)}`);
-  console.log(`  (respuestas revisadas: ${respuestas.length}; GET ${resultados.size}, mutaciones ${mutacionesCerradas + 5}; reinicios de next dev: ${reinicios})`);
+  console.log(`  (respuestas revisadas: ${respuestas.length}; GET ${resultados.size}, mutaciones ${mutacionesCerradas + 5}; reinicios de next dev: ${reiniciosDeNextDev()})`);
 }
 
 // ---------------------------------------------------------------------------

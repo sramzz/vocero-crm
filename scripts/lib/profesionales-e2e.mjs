@@ -67,8 +67,53 @@ export async function until(fn, ms = 20000) {
 
 /** Última línea del guion y salida: distinto de cero si algo falló. */
 export function resumen() {
-  console.log(`\n${checks - failures}/${checks} comprobaciones OK`);
+  console.log(`\n(reinicios de next dev durante la corrida: ${reinicios})`);
+  console.log(`${checks - failures}/${checks} comprobaciones OK`);
   process.exit(failures ? 1 : 0);
+}
+
+// ---------------------------------------------------------------------------
+// Reinicios de `next dev`
+// ---------------------------------------------------------------------------
+//
+// `next dev` se reinicia solo al llegar al 80 % de su memoria y corta las
+// peticiones en curso (`socket hang up`, `ECONNRESET`). Eso no es un fallo del
+// producto: toda petición de esta biblioteca que se corte por la CONEXIÓN (no
+// la que recibe una respuesta HTTP, sea cual sea su estado) espera a que
+// `/api/health` vuelva a dar 200 (hasta 2 minutos), lo anota y se repite UNA
+// sola vez. Riesgo aceptado: una mutación repetida pudo haberse aplicado antes
+// del corte; si la segunda vez responde distinto (p. ej. `409`), saldrá como
+// una fila en rojo, no como una caída del guion. Un tiempo de espera agotado
+// no es un corte de conexión y no se repite.
+
+let reinicios = 0;
+
+/** Cuántas veces esta corrida esperó a que `next dev` volviera. */
+export const reiniciosDeNextDev = () => reinicios;
+
+const CORTE_DE_CONEXION = /socket hang up|ECONNRESET|ECONNREFUSED|EPIPE|fetch failed|other side closed|Target (page, context or browser )?has been closed/i;
+
+const esCorteDeConexion = (e) =>
+  CORTE_DE_CONEXION.test(String(e?.message ?? e)) || CORTE_DE_CONEXION.test(String(e?.cause?.message ?? e?.cause?.code ?? ""));
+
+/**
+ * Ejecuta `llamada`; si se corta la conexión, espera a `/api/health` y la repite
+ * una vez. `que` es lo que se anota («PUT /api/…»). Otros errores se propagan.
+ */
+export async function conReintento(llamada, que) {
+  try {
+    return await llamada();
+  } catch (e) {
+    if (!esCorteDeConexion(e)) throw e;
+    reinicios++;
+    console.log(`  (reinicio de next dev: se repite ${que})`);
+    const volvio = await until(
+      async () => (await fetch(`${BASE}/api/health`, { signal: AbortSignal.timeout(5000) })).status === 200,
+      120000
+    );
+    if (!volvio) throw e;
+    return llamada();
+  }
 }
 
 /**
@@ -197,6 +242,10 @@ export async function nuevaSesion(red, credenciales) {
  */
 export async function api(path, opts = {}, sesion = propietario) {
   if (!sesion) throw new Error("api(): no hay sesión; llama primero a prepararBase() o pasa una");
+  return conReintento(() => apiUnaVez(path, opts, sesion), `${opts.method ?? "GET"} ${path}`);
+}
+
+async function apiUnaVez(path, opts, sesion) {
   let res;
   try {
     res = await sesion.request.fetch(`${BASE}${path}`, {
@@ -224,6 +273,10 @@ export async function api(path, opts = {}, sesion = propietario) {
  * `x-api-key: BOT_API_KEY` (la llave nunca se imprime).
  */
 export async function cerebro(path, opts = {}) {
+  return conReintento(() => cerebroUnaVez(path, opts), `${opts.method ?? "GET"} ${path}`);
+}
+
+async function cerebroUnaVez(path, opts) {
   const res = await fetch(`${BASE}${path}`, {
     method: opts.method ?? "GET",
     headers: { "content-type": "application/json", "x-api-key": process.env.BOT_API_KEY ?? "", ...opts.headers },
