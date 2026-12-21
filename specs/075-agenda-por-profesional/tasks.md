@@ -3294,10 +3294,63 @@ cargados por los guiones con `prepararBase()` y compañía
 
 ## Fase 9 · Solicitudes, pendientes y avisos [S4–S7] — hito H7
 
+> **Primer bloque (servidor), construido el 21 de diciembre (T53a–b,
+> T54, T62a–b, T82, T83). Lo que deben saber T53c, T62c, T55, T56, T84,
+> T85 y la Fase 10:**
+>
+> - **Rutas** (bandera apagada → 404; sin sesión → 401):
+>   - `GET /api/agenda/solicitudes/{id}` → `{ solicitud: { id, profesional:
+>     { id, nombre }, tipo, estado, propuesta, resumen, autorNombre,
+>     createdAt, afectadas: [{ bookingId, label, startUtc, contactoNombre,
+>     servicioNombre, sedeId }], puedoAprobar, puedoRetirar } }`. La lee el
+>     autor, el propio doctor o quien opera alguna sede de la solicitud.
+>     403 si no opera ninguna sede; 404 si no existe o es de otra sede.
+>   - `PATCH /api/agenda/solicitudes/{id}` `{ accion: "aprobar" | "rechazar"
+>     | "retirar" }` → `200 { estado }`; 409 `citas_sin_resolver` (con
+>     `afectadas: n`), `ya_resuelta` o `no_aplicable` (una ausencia que ya
+>     no cabe: añadido); 403; 404; 422. **Aprobar no mueve citas**: el
+>     supervisor las resuelve antes con el `PATCH /api/bookings/{id}` de
+>     siempre (`reassign` / `reschedule` / `cancel`).
+>   - `GET /api/agenda/pendientes` → `{ pendientes: [{ id, tipo, sede,
+>     profesional, bookingId, solicitudId, conversationId, detalle,
+>     avisoDisponible, createdAt }], citasSinProfesional, citasDeInactivos }`;
+>     `GET …/pendientes/cuenta` → `{ total }`;
+>     `PATCH …/pendientes/{id}` `{ accion: "resolver" }` → `{ ok: true }`,
+>     `{ accion: "avisar" }` → `{ estado: "enviado", motivo: null }` o
+>     `{ estado: "no_enviado", motivo }` (nunca 500; el pendiente sigue
+>     abierto).
+>   - El evento `agenda.pendientes` no trae datos: se vuelve a pedir.
+> - **Un aviso sale una sola vez**: `avisarDesdePendiente` pasa por
+>   `avisarCambioDeCita`, que reclama la llave de `envio_cita` (070,
+>   ADR-003). **Un intento fallido también gasta la llave**: ese pendiente
+>   queda abierto con `avisoDisponible: false` para siempre y el
+>   supervisor avisa por el chat. La T55 no puede decir ahí «Sin plantilla
+>   aprobada»: debe decir el motivo real (ver la entrega del bloque de
+>   pantallas). Una cita `is_test` no ofrece aviso ni manda nada.
+> - **Baja de un doctor**: desactivarlo retira su solicitud abierta y
+>   resuelve su pendiente; dar de baja su cuenta en Equipo lo deja «Sin
+>   cuenta» (`memberId` a `null`). La baja de los demás roles, y todo con
+>   la bandera apagada, es lo de hoy (`e2e-bajas` en verde).
+> - **Para el rol `profesional`**: solo retira su propia solicitud
+>   (`"propia"`); el `GET` de una solicitud es `"403"` (la suya la lee por
+>   `GET …/franjas`, con `puedoRetirar` real).
+> - **Dos aserciones provisionales cambiaron** (lo decía la T21):
+>   `puedoAprobar` deja de ser siempre `false`; `avisar` deja de ser 422.
+> - **La biblioteca de los guiones sobrevive a un reinicio de `next dev`**
+>   (`eb0cb6c`): ante un corte de conexión espera `/api/health` y repite
+>   una vez; el resumen dice cuántos reinicios hubo.
+> - **Guiones**: gestión completa 73 filas, **0 `SKIP`**; cuenta 36.
+> - **Corrida del orquestador sobre bases nuevas**: 234 archivos y 3.776
+>   pruebas con la bandera apagada y encendida; `pnpm build` en 0; gestión
+>   73/73, API 92/92, cuenta 36/36 (dos reinicios de `next dev`, llevados
+>   por la biblioteca), cerebro 28/28 y pantallas 75/75, dos veces cada
+>   uno; apagado 11/11 con la bandera y con el interruptor; ningún 500;
+>   regresión igual que la línea base.
+
 - [ ] **T53** [S2–S4] · Resolver una solicitud: servidor y rutas. *Necesita: T21, T22, T42*
   - **Entrega**, en 3 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T53a** · paso 1 · `src/server/agenda/profesionales/solicitudes.ts`, `tests/unit/profesionales-solicitudes.test.ts` · prueba: `aprobar` con afectadas → `citas_sin_resolver`; `rechazar` y `retirar`; `ya_resuelta` · commit `feat(075): resolver una solicitud de cambio`
-    - [ ] **T53b** · paso 2 · `src/app/api/agenda/solicitudes/[id]/route.ts`, `tests/unit/profesionales-solicitudes.test.ts` · prueba: códigos del contrato § 2.7 · commit `feat(075): rutas de una solicitud de cambio`
+    - [x] **T53a** · paso 1 · `src/server/agenda/profesionales/solicitudes.ts`, `tests/unit/profesionales-solicitudes.test.ts` · prueba: `aprobar` con afectadas → `citas_sin_resolver`; `rechazar` y `retirar`; `ya_resuelta` · commit `feat(075): resolver una solicitud de cambio`
+    - [x] **T53b** · paso 2 · `src/app/api/agenda/solicitudes/[id]/route.ts`, `tests/unit/profesionales-solicitudes.test.ts` · prueba: códigos del contrato § 2.7 · commit `feat(075): rutas de una solicitud de cambio`
     - [ ] **T53c** · paso 3 · `src/components/agenda/horario-profesional.tsx` · prueba: sección `doctor` y, por API, `S2 la doctora retira su solicitud` · commit `feat(075): retirar una solicitud desde el editor`
   - **Casos con nombre** (regla 6; los busca la Q11): `075 S4 aprobar con citas sin resolver se niega` (T53a, `tests/unit/profesionales-solicitudes.test.ts`).
   - **Qué hacer**
@@ -3334,8 +3387,8 @@ cargados por los guiones con `prepararBase()` y compañía
 
 - [ ] **T62** [C6] · Baja de un doctor: su solicitud y su cuenta. *Necesita: T53, T50*
   - **Entrega**, en 3 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T62a** · pasos 1 y 2 · `src/server/agenda/profesionales/solicitudes.ts`, `src/server/agenda/profesionales/profesionales.ts`, `tests/unit/profesionales-catalogo-api.test.ts` · prueba: desactivar retira su solicitud abierta y resuelve su pendiente · commit `feat(075): al desactivar un profesional se retira su solicitud`
-    - [ ] **T62b** · paso 3 · `src/server/equipo/baja-miembro.ts` · prueba: sin prueba unitaria (ver la Prueba: `bajas-sedes-equipo.test.ts` sustituye el módulo); la cubre `C6 la cuenta se da de baja en Equipo` de la sección `baja`; `bajas-sedes-equipo.test.ts` sigue verde · commit `feat(075): retirar la cuenta de un profesional lo deja sin cuenta`
+    - [x] **T62a** · pasos 1 y 2 · `src/server/agenda/profesionales/solicitudes.ts`, `src/server/agenda/profesionales/profesionales.ts`, `tests/unit/profesionales-catalogo-api.test.ts` · prueba: desactivar retira su solicitud abierta y resuelve su pendiente · commit `feat(075): al desactivar un profesional se retira su solicitud`
+    - [x] **T62b** · paso 3 · `src/server/equipo/baja-miembro.ts` · prueba: sin prueba unitaria (ver la Prueba: `bajas-sedes-equipo.test.ts` sustituye el módulo); la cubre `C6 la cuenta se da de baja en Equipo` de la sección `baja`; `bajas-sedes-equipo.test.ts` sigue verde · commit `feat(075): retirar la cuenta de un profesional lo deja sin cuenta`
     - [ ] **T62c** · paso 4 · `src/components/agenda/profesionales-client.tsx` · prueba: sección `baja` por API; «Sin cuenta» en la sección `ajustes` · commit `feat(075): la fila del profesional dice Sin cuenta`
   - **Qué hacer**
     1. En `solicitudes.ts`: saca de `retirarSolicitud` una función
@@ -3365,10 +3418,10 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: la cuenta de un doctor desactivado entra y «Mis citas»
     muestra el aviso de cuenta sin vincular (T51).
 
-- [ ] **T54** [S5–S7] · Pendientes: avisar y citas sin doctor. *Necesita: T20, T42*
+- [x] **T54** [S5–S7] · Pendientes: avisar y citas sin doctor. *Necesita: T20, T42*
   - **Entrega**, en 2 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T54a** · pasos 1 y 2 · `src/server/agenda/profesionales/pendientes.ts`, `tests/unit/profesionales-pendientes.test.ts` · prueba: `avisarDesdePendiente` solo con `avisar_cliente` abierto y visible; `avisoDisponible` falso si ya hay fila en `envio_cita` con esa clave · commit `feat(075): un aviso pendiente solo se ofrece una vez`
-    - [ ] **T54b** · pasos 3 y 4 · `src/server/agenda/profesionales/pendientes.ts`, `src/app/api/agenda/pendientes/[id]/route.ts`, `tests/unit/profesionales-pendientes.test.ts` · prueba: `avisar` → `enviado` resuelve; `no_enviado` deja abierto; `citasSinProfesional` y `citasDeInactivos` cuentan · commit `feat(075): avisar desde un pendiente y citas sin profesional`
+    - [x] **T54a** · pasos 1 y 2 · `src/server/agenda/profesionales/pendientes.ts`, `tests/unit/profesionales-pendientes.test.ts` · prueba: `avisarDesdePendiente` solo con `avisar_cliente` abierto y visible; `avisoDisponible` falso si ya hay fila en `envio_cita` con esa clave · commit `feat(075): un aviso pendiente solo se ofrece una vez`
+    - [x] **T54b** · pasos 3 y 4 · `src/server/agenda/profesionales/pendientes.ts`, `src/app/api/agenda/pendientes/[id]/route.ts`, `tests/unit/profesionales-pendientes.test.ts` · prueba: `avisar` → `enviado` resuelve; `no_enviado` deja abierto; `citasSinProfesional` y `citasDeInactivos` cuentan · commit `feat(075): avisar desde un pendiente y citas sin profesional`
   - **Qué hacer**, en `pendientes.ts`:
     1. `avisarDesdePendiente`: solo `avisar_cliente` abierto y visible para
        el actor. Llama a `avisarCambioDeCita` con el `aviso` y el
@@ -3470,13 +3523,13 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Prueba**: La cubren los guiones (ver la entrega).
   - **Hecho cuando**: aprobar cierra el diálogo y el pendiente desaparece.
 
-- [ ] **T82** · Guion de gestión: sección `solicitud`. *Necesita: T76, T53, T62*
+- [x] **T82** · Guion de gestión: sección `solicitud`. *Necesita: T76, T53, T62*
   - **Entrega** · archivos: `scripts/e2e-profesionales-gestion.mjs` · commit `test(075): guion E2E de una solicitud de principio a fin`
   - **Qué hacer**: la sección `solicitud` (14 filas). La cuenta `ruiz` se
     vincula con `PATCH /api/agenda/profesionales/{Ruiz} { memberId }`.
   - **Prueba**: `node --check` y `pnpm lint`; lo corre Q10.
 
-- [ ] **T83** · Guion de gestión: secciones `pendientes` y `baja`. *Necesita: T82, T54*
+- [x] **T83** · Guion de gestión: secciones `pendientes` y `baja`. *Necesita: T82, T54*
   - **Entrega** · archivos: `scripts/e2e-profesionales-gestion.mjs` · commit `test(075): guion E2E de pendientes y la baja de un doctor`
   - **Qué hacer**: `pendientes` (6 filas) y `baja` (10 filas). La cuenta
     de Pérez se retira en la sección, y una cuenta retirada no vuelve: su
