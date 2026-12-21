@@ -9,6 +9,43 @@ imagen `ghcr.io/kevinrivm/vocero-crm:X.Y.Z`.
 
 ### Nuevo
 
+- **Agenda por doctor** (spec 075, opcional y apagada por defecto). Con
+  `PROFESIONALES=on` (exige `AGENDA=on`) la agenda deja de ser una sola: cada
+  hora que se ofrece tiene un doctor que hace ese tipo de cita y trabaja a esa
+  hora y un consultorio libre de esa sede. Ajustes gana Doctores, Consultorios y
+  Tipos de cita (las palabras las elige cada negocio en Ajustes → Agenda →
+  «Palabras»), el horario de cada doctor con sus ausencias, la vista de Citas
+  por doctor y por consultorio, el botón «Pendientes» (avisos al paciente,
+  solicitudes de cambio de horario y citas sin doctor), una cuarta plantilla de
+  aviso («Misma hora, otro doctor»), el rol «Doctor» de Equipo con «Mis citas» y
+  «Mi disponibilidad», y el doctor habitual de cada paciente. Cada negocio lo
+  enciende con su propio interruptor «Agendar por doctor» en Ajustes → Agenda,
+  que pide tener cargado lo mínimo. El orden de carga, lo que ve cada rol y qué
+  hacer si la base no admite `btree_gist` están en
+  [`docs/agenda-profesionales.md`](docs/agenda-profesionales.md). El agente
+  recibe los doctores y los tipos de cita con campos opcionales y aditivos en
+  `docs/openapi.json`.
+
+  **Si no enciendes la bandera, la agenda y la API funcionan como antes**; solo
+  cambia esto:
+
+  - La migración `0047_agenda_por_profesional`, aditiva, se aplica sola al
+    arrancar el contenedor. Intenta crear la extensión `btree_gist` de
+    PostgreSQL para dos restricciones que impiden citas cruzadas de un mismo
+    doctor o consultorio; si la base no se lo permite, **no falla**: deja un aviso
+    y la agenda por doctor no podrá encenderse hasta crearla (la guía trae el SQL).
+  - Ajustes → Agenda: el mínimo de «Duración de la cita (min)» baja de 10 a 5
+    minutos.
+  - Ajustes → Sedes: «Editar» guarda la dirección y el enlace de Google Maps de
+    cada sede (solo el propietario). Los usan los recordatorios y el agente solo
+    con la agenda por doctor encendida.
+  - En la API, `GET /api/bookings` y `GET /api/bookings/{id}` traen en cada
+    cita cinco llaves nuevas con valor neutro (`profesional`, `sala`,
+    `servicio`, `limpiezaMinutos` y `puedoGestionar`), `GET /api/calendar/settings`
+    trae tres ajustes nuevos en `settings` y `GET /api/health` dice en
+    `features.profesionales` si la bandera está encendida. Quien ignore llaves
+    desconocidas no nota nada.
+
 - **Plantillas al día** (spec 073). «Actualizar desde Meta» (antes «Actualizar
   estado») en Ajustes → Plantillas trae de Meta también el **texto** de cada
   plantilla y su identificador, no solo el estado y la categoría: si alguien
