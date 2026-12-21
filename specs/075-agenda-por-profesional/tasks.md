@@ -3637,11 +3637,63 @@ cargados por los guiones con `prepararBase()` y compañía
 
 ## Fase 10 · Bandera apagada, guion en prosa y documentación — hito H8
 
-- [ ] **T60** [P] · Documentación. *Necesita: Q10*
+> **Construido el 21 de diciembre (T86, T87, T60). Hito H8 cerrado (Q11).**
+>
+> - **`scripts/e2e-profesionales-sin-bandera.mjs`** tiene dos modos:
+>   `MODO=bandera` (por defecto; app con `PROFESIONALES=off`; 79 filas) y
+>   `MODO=interruptor` (bandera encendida, interruptor apagado; 71 filas;
+>   lo apaga al empezar y lo deja como estaba). La lista de rutas nuevas
+>   **sale del disco**: una ruta nueva sin la guarda de la bandera pone la
+>   fila en rojo. Se corre justo después de `gestion`, sobre su base.
+> - **Con la bandera apagada nada cambia**, salvo lo aditivo que el
+>   contrato § 0 enumera: las cinco llaves neutras de las citas, tres
+>   llaves en `GET /api/calendar/settings`, `features.profesionales` en
+>   `/api/health`, dirección y enlace de la sede editables, y el mínimo
+>   de «Duración de la cita (min)», que baja de 10 a 5.
+> - **Con la bandera encendida y el interruptor apagado NO es exactamente
+>   lo de hoy** (lo encontró este guion; el contrato § 0 ya lo dice):
+>   (1) **el supervisor mueve y cancela las citas de sus sedes sin tomar
+>   el chat** y `puedoGestionar` es `true` para propietario y supervisor:
+>   el permiso A6 depende de la bandera, no del interruptor; (2)
+>   `availability.opciones` trae `modoProfesional: false, servicios: [],
+>   profesionales: []`; (3) los ajustes de recordatorios traen las dos
+>   llaves de la cuarta plantilla. **Decisión pendiente del dueño**: la
+>   spec decía que A6 valía «con la bandera apagada también»; en la fase 6
+>   se construyó atado a la bandera (`7c4dcd8`) para que una instancia
+>   sin la bandera no cambie en nada. Se dejó así y se documentó; atarlo
+>   al interruptor es un cambio pequeño en `src/server/agenda/acceso.ts`.
+> - **Lo que la lista decía y el código no** (manda el código; corregido
+>   en e2e.md, el contrato y la guía): la fila A6 con la bandera apagada
+>   es un 403 con el texto de hoy, no un 200; el CHANGELOG no dice que el
+>   supervisor opere sin la bandera; el orden de carga real es sedes →
+>   consultorios → doctores (con sus especialidades, que se crean en el
+>   formulario del doctor) → tipos de cita → horarios → plantillas →
+>   interruptor; el vocabulario por defecto es «General» (Profesional /
+>   Sala / Servicio) y el de clínica es un preajuste; la regla se llama
+>   «Seguir el orden de la lista»; cuatro etiquetas de la tabla de
+>   trazabilidad cambiaron de nombre.
+> - **Tres filas en vivo que faltaban** (sección `pendientes`, ahora 103
+>   filas el guion de pantallas): el supervisor que no puede aprobar ve la
+>   solicitud en solo lectura; el supervisor retira una solicitud desde el
+>   editor; «Ya le avisé» sobre un pendiente que otro resolvió.
+> - **Documentos**: `docs/agenda-profesionales.md` (guía para quien opera,
+>   con los textos de pantalla sacados del código y el supuesto de un
+>   contenedor por negocio), `tests/e2e/us-profesionales.md`, CHANGELOG,
+>   README, CLAUDE.md, AGENTS.md, y las enmiendas a las specs 068 y 070.
+> - **Corrida del orquestador (Q11)**: las 87 tareas tienen su commit;
+>   gate en los tres estados de las banderas, 237 archivos y 3.846
+>   pruebas, `pnpm build` en 0; migración 14/14; API 92/92, cerebro 28/28,
+>   cuenta 36/36, pantallas 103/103, gestión 74/74, bandera apagada 79/79
+>   e interruptor apagado 71/71, dos veces cada uno, sin `FAIL` ni `SKIP`
+>   y sin un solo 500; trazabilidad 55 criterios, 0 faltas; regresión
+>   igual que la línea base; sin conflictos con `codex/coolify-deploy` y
+>   la 0047 es la última migración.
+
+- [x] **T60** [P] · Documentación. *Necesita: Q10*
   - **Entrega**, en 3 commits (los «pasos» son los de **Qué hacer**):
-    - [ ] **T60a** · pasos 1 y 3 · `CLAUDE.md`, `AGENTS.md`, `README.md` · prueba: `grep -c "agenda/profesionales" CLAUDE.md AGENTS.md` → ≥ 1 cada uno; `grep -c PROFESIONALES README.md` → ≥ 1 · commit `docs(075): mapa del código y README`
-    - [ ] **T60b** · pasos 2 y 4 · `docs/agenda-profesionales.md`, `CHANGELOG.md` · prueba: `test -f docs/agenda-profesionales.md`; `grep -c btree_gist docs/agenda-profesionales.md` → ≥ 1; la entrada va bajo «## Sin publicar» → «### Nuevo» · commit `docs(075): guía de la agenda por profesional y changelog`
-    - [ ] **T60c** · pasos 5–7 · `specs/068-…/spec.md`, `specs/070-recordatorios-de-cita/spec.md`, `specs/README.md` · prueba: `grep -c 075 <los tres>` → ≥ 1 cada uno · commit `docs(075): enmiendas a 068 y 070 y estado en el índice`
+    - [x] **T60a** · pasos 1 y 3 · `CLAUDE.md`, `AGENTS.md`, `README.md` · prueba: `grep -c "agenda/profesionales" CLAUDE.md AGENTS.md` → ≥ 1 cada uno; `grep -c PROFESIONALES README.md` → ≥ 1 · commit `docs(075): mapa del código y README`
+    - [x] **T60b** · pasos 2 y 4 · `docs/agenda-profesionales.md`, `CHANGELOG.md` · prueba: `test -f docs/agenda-profesionales.md`; `grep -c btree_gist docs/agenda-profesionales.md` → ≥ 1; la entrada va bajo «## Sin publicar» → «### Nuevo» · commit `docs(075): guía de la agenda por profesional y changelog`
+    - [x] **T60c** · pasos 5–7 · `specs/068-…/spec.md`, `specs/070-recordatorios-de-cita/spec.md`, `specs/README.md` · prueba: `grep -c 075 <los tres>` → ≥ 1 cada uno · commit `docs(075): enmiendas a 068 y 070 y estado en el índice`
   - **Qué hacer**
     1. `CLAUDE.md`, tabla «Quieres cambiar… | Toca…»: una fila «Doctores,
        consultorios y tipos de cita (agenda por profesional)» →
@@ -3674,7 +3726,7 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: alguien que no estuvo en el proyecto puede configurar
     una clínica leyendo solo `docs/agenda-profesionales.md`.
 
-- [ ] **T86** · Guion `e2e-profesionales-sin-bandera.mjs`. *Necesita: T65, T85*
+- [x] **T86** · Guion `e2e-profesionales-sin-bandera.mjs`. *Necesita: T65, T85*
   - **Entrega** · archivos: `scripts/e2e-profesionales-sin-bandera.mjs`, `package.json` · commit `test(075): guion E2E con la bandera apagada`
   - **Qué hacer**: [e2e.md § 4.7](e2e.md#47-scriptse2e-profesionales-sin-banderamjs--la-bandera-apagada),
     11 filas. La guardia exige `features.profesionales === false` y
@@ -3685,7 +3737,7 @@ cargados por los guiones con `prepararBase()` y compañía
     `"test:e2e:profesionales-sin-bandera": "node --env-file=.env scripts/e2e-profesionales-sin-bandera.mjs"`.
   - **Prueba**: `node --check` y `pnpm lint`; lo corre Q11.
 
-- [ ] **T87** · Guion en prosa. *Necesita: T86*
+- [x] **T87** · Guion en prosa. *Necesita: T86*
   - **Entrega** · archivos: `tests/e2e/us-profesionales.md` · commit `docs(075): guion E2E en prosa de la agenda por profesional`
   - **Qué hacer**: como `tests/e2e/us-recordatorios.md`: una sección por
     guion con su comando, qué prepara, qué base pide y la lista de sus
@@ -3693,7 +3745,7 @@ cargados por los guiones con `prepararBase()` y compañía
     Sin repetir las tablas.
   - **Prueba**: `grep -c "e2e-profesionales" tests/e2e/us-profesionales.md` → ≥ 7.
 
-- [ ] **Q11** · Definición de Hecho — hito H8. *Necesita: T60, T86, T87, Q10*
+- [x] **Q11** · Definición de Hecho — hito H8. *Necesita: T60, T86, T87, Q10*
   1. `sh scratch/commits-075.sh T60 T86 T87` → nada. Y, entera,
      `sh scratch/commits-075.sh T01 T02 T03 T04 T05 T06 T07 T08 T09 T10 T11 T12 T13 T14 T15 T16 T17 T18 T19 T20 T21 T22 T23 T24 T25 T26 T27 T28 T29 T30 T31 T32 T33 T34 T35 T36 T37 T38 T39 T40 T41 T42 T43 T44 T45 T46 T47 T48 T49 T50 T51 T52 T53 T54 T55 T56 T60 T61 T62 T63 T64 T65 T66 T67 T68 T69 T70 T71 T72 T73 T74 T75 T76 T77 T78 T79 T80 T81 T82 T83 T84 T85 T86 T87`
      → nada.
@@ -3709,19 +3761,29 @@ cargados por los guiones con `prepararBase()` y compañía
      ```bash
      sh scratch/base-075.sh vocero_075_migracion vacia > /dev/null
      DATABASE_URL=$(sh scratch/url-075.sh vocero_075_migracion) node scripts/e2e-profesionales-migracion.mjs > scratch/q11-migracion-1.log 2>&1; echo "migracion exit=$?"
-     sh scratch/base-075.sh > /dev/null
-     # La app se reinicia antes de cada guion: `next dev` no aguanta todos seguidos.
-     for G in e2e-profesionales e2e-profesionales-cerebro e2e-profesionales-gestion e2e-profesionales-cuenta; do
-       sh scratch/app-075.sh scratch/app-q11-${G#e2e-}.log
+     # Cada guion, sobre su base nueva y con la app recién arrancada
+     # (`next dev` no aguanta todos seguidos).
+     for G in e2e-profesionales e2e-profesionales-cerebro e2e-profesionales-cuenta; do
+       sh scratch/base-075.sh > /dev/null && sh scratch/app-075.sh scratch/app-q11-${G#e2e-}.log
        sh scratch/correr-075.sh $G q11-${G#e2e-}
        sh scratch/parar-075.sh; sleep 2
      done
-     sh scratch/pantallas-075.sh q11-profesionales-pantallas
+     sh scratch/base-075.sh > /dev/null && sh scratch/pantallas-075.sh q11-profesionales-pantallas
+     # Gestión y, sobre SU base (usa la cita y las cuentas que deja), la
+     # bandera apagada y luego el interruptor apagado.
+     sh scratch/base-075.sh > /dev/null && sh scratch/app-075.sh scratch/app-q11-profesionales-gestion.log
+     sh scratch/correr-075.sh e2e-profesionales-gestion q11-profesionales-gestion
+     sh scratch/parar-075.sh; sleep 2
      sh scratch/app-075.sh scratch/app-q11-sin.log vocero_075_e2e PROFESIONALES=off
      sh scratch/correr-075.sh e2e-profesionales-sin-bandera q11-sin-bandera
+     sh scratch/parar-075.sh; sleep 2
+     sh scratch/app-075.sh scratch/app-q11-int.log
+     for n in 1 2; do MODO=interruptor node --env-file=.env.e2e-075 scripts/e2e-profesionales-sin-bandera.mjs > scratch/q11-interruptor-$n.log 2>&1; echo "q11-interruptor corrida $n exit=$? fallos=$(grep -c '  FAIL' scratch/q11-interruptor-$n.log)"; done
      sh scratch/parar-075.sh
      ```
-     → `migracion exit=0`, `health=200` cinco veces, y doce líneas
+     (para el modo `interruptor`, exporta antes
+     `PLAYWRIGHT_CHROMIUM_EXECUTABLE` como hace `correr-075.sh`.)
+     → `migracion exit=0` y catorce líneas
      `exit=0 fallos=0`.
   4. `grep -h "  FAIL\|  SKIP" scratch/q11-*.log` → nada.
   5. **Trazabilidad.** Crea `scratch/trazabilidad-075.mjs`:
@@ -3881,7 +3943,7 @@ Resumen: 55 criterios; 49 con prueba unitaria con nombre;
 | A3 | `profesionales-mover.test.ts` · `075 A3 mover conserva el profesional` | `profesionales` · `A3 mover ofrece primero al mismo doctor`<br>`profesionales` · `A3 mover conserva doctor, tipo y duración`<br>`cerebro` · `A3 el cerebro mueve con el mismo doctor`<br>`cerebro` · `A3 mover a una hora ocupada entre tanto da slot_taken con alternativas`<br>`pantallas` · `A3 Reprogramar ofrece primero al mismo doctor` | T31b, T72, T74, T78 |
 | A4 | `profesionales-reasignar.test.ts` · `075 A4 opciones lista solo a quien puede a esa hora` | `gestion` · `A4 opciones lista a quien puede a esa hora`<br>`gestion` · `A4 un doctor ocupado no aparece en opciones`<br>`gestion` · `A4 reasignar a otro doctor a la misma hora`<br>`gestion` · `A4 reasignar sala no pide aviso`<br>`gestion` · `A4 reasignar a quien no puede da slot_taken`<br>`pantallas` · `A4 Cambiar doctor lista solo a quien puede`<br>`pantallas` · `A4 elegir doctor pide cómo se avisa`<br>`pantallas` · `A4 la cita cambia de columna en otra pestaña sin recargar`<br>`pantallas` · `A4 Cambiar consultorio no pide aviso` | T41a, T75, T78 |
 | A5 | `profesionales-mover.test.ts` · `075 A5 marcar realizada fija el habitual` | `profesionales` · `A5 marcar Asistió deja al doctor como habitual`<br>`profesionales` · `A5 recepción cambia el habitual`<br>`profesionales` · `A5 recepción quita el habitual`<br>`profesionales` · `A5 un habitual inactivo se rechaza`<br>`cuenta` · `A5 su paciente queda con ella como habitual`<br>`pantallas` · `A5 la ficha muestra el doctor habitual`<br>`pantallas` · `A5 cambiar el habitual en la ficha se guarda`<br>`pantallas` · `A5 quitar el habitual` | T31a, T72, T80, T78 |
-| A6 | `profesionales-patch-cita.test.ts` · `075 A6 el supervisor cancela sin el chat en su sede` | `gestion` · `A6 el supervisor reprograma una cita de su sede sin tomar el chat`<br>`gestion` · `A6 el supervisor no opera una cita de otra sede`<br>`gestion` · `A6 el operador sin el chat no reprograma`<br>`gestion` · `A6 el operador que lleva el chat sí`<br>`gestion` · `A6 el propietario opera cualquier cita`<br>`sin-bandera` · `A6 el supervisor cancela una cita de su sede sin tomar el chat` | T42a, T75, T86 |
+| A6 | `profesionales-patch-cita.test.ts` · `075 A6 el supervisor cancela sin el chat en su sede` | `gestion` · `A6 el supervisor reprograma una cita de su sede sin tomar el chat`<br>`gestion` · `A6 el supervisor no opera una cita de otra sede`<br>`gestion` · `A6 el operador sin el chat no reprograma`<br>`gestion` · `A6 el operador que lleva el chat sí`<br>`gestion` · `A6 el propietario opera cualquier cita`<br>`sin-bandera` · `A6 el supervisor que no lleva el chat recibe lo de siempre: 403 con el texto de hoy y la cita sigue agendada` | T42a, T75, T86 |
 | V1 | `profesionales-rejilla.test.ts` · `075 V1 cada cita cae en la columna de su profesional` | `pantallas` · `V1 la vista Día viene por doctor`<br>`pantallas` · `V1 cada cita está en la columna de su doctor`<br>`pantallas` · `V1 la ausencia se ve como No atiende`<br>`pantallas` · `V1 por consultorio se ve la limpieza`<br>`pantallas` · `V1 con dos sedes hay selector de sede`<br>`pantallas` · `V1 doce columnas caben sin romper la página`<br>`pantallas` · `V1 Citas cabe en 390 px` | T44b, T77 |
 | V2 | — | `pantallas` · `V2 el filtro de doctor vale en Semana, Mes y Lista` | T77 |
 | V3 | `agenda-titulo.test.ts` · `075 V3 el título lleva servicio, profesional y sala`<br>`profesionales-titulo-evento.test.ts` · `075 V3 reasignar cambia el título del evento` | `pantallas` · `V3 el detalle muestra tipo, doctor, consultorio y sede`<br>`pantallas` · `V3 el título lleva doctor y consultorio`<br>`pantallas` · `V3 el evento de Google lleva doctor y consultorio`<br>`pantallas` · `V3 al reasignar el título del evento cambia` | T32a, T61b, T78 |
@@ -3901,7 +3963,7 @@ Resumen: 55 criterios; 49 con prueba unitaria con nombre;
 | N3 | `profesionales-bot-bookings.test.ts` · `075 N3 reservar responde con agenda, servicio y lugar` | `cerebro` · `N3 reservar devuelve agenda, servicio y lugar`<br>`cerebro` · `N3 la próxima cita del contexto trae doctor y lugar` | T38a, T74 |
 | R1 | `profesionales-bot-bookings.test.ts` · `075 R1 servicioId y agendaId del cuerpo se ignoran` | `cerebro` · `R1 una hora no ofrecida se rechaza`<br>`cerebro` · `R1 un agendaId en el cuerpo se ignora`<br>`cerebro` · `R1 si el doctor de la oferta ya no puede, slot_taken sin cambiar de doctor` | T38a, T74 |
 | R2 | — | `migracion` · `R2 btree_gist está instalada`<br>`migracion` · `R2 existen las dos restricciones de cruce`<br>`profesionales` · `R2 la base nunca tiene dos citas cruzadas del mismo doctor` | T64, T71 |
-| R3 | `profesionales-flag.test.ts` · `075 R3 PROFESIONALES sin AGENDA queda apagada`<br>`agenda-contract.test.ts` · `075 R3 sin recursos el cuerpo de la cita es el de hoy` | `migracion` · `R3 la migración aplica sobre una base con citas de antes`<br>`migracion` · `R3 las citas de antes siguen con su hora y su estado`<br>`migracion` · `R3 volver a migrar no hace nada`<br>`migracion` · `R3 dos citas agendadas sin profesional a la misma hora chocan (23505)`<br>`profesionales` · `R3 con el interruptor apagado se agenda como siempre`<br>`cerebro` · `R3 con el interruptor apagado el contexto no trae las llaves nuevas`<br>`cerebro` · `R3 con el interruptor apagado las horas son las de la 015`<br>`pantallas` · `R3 con el interruptor apagado el diálogo es el de siempre`<br>`pantallas` · `R3 con el interruptor apagado Citas es la de siempre`<br>`sin-bandera` · `R3 sin sesión las rutas nuevas piden sesión`<br>`sin-bandera` · `R3 con sesión las rutas nuevas no existen`<br>`sin-bandera` · `R3 la sede se sigue editando`<br>`sin-bandera` · `R3 las horas son las de hoy`<br>`sin-bandera` · `R3 el cerebro recibe lo de hoy`<br>`sin-bandera` · `R3 se agenda como siempre`<br>`sin-bandera` · `R3 reassign sin la bandera responde 422`<br>`sin-bandera` · `R3 Equipo no ofrece el rol Profesional`<br>`sin-bandera` · `R3 una cuenta Profesional que ya existía entra sin romperse`<br>`sin-bandera` · `R3 el menú de Ajustes no tiene las pantallas nuevas` | T01a, T33b, T64, T72, T74, T73, T77, T86 |
+| R3 | `profesionales-flag.test.ts` · `075 R3 PROFESIONALES sin AGENDA queda apagada`<br>`agenda-contract.test.ts` · `075 R3 sin recursos el cuerpo de la cita es el de hoy` | `migracion` · `R3 la migración aplica sobre una base con citas de antes`<br>`migracion` · `R3 las citas de antes siguen con su hora y su estado`<br>`migracion` · `R3 volver a migrar no hace nada`<br>`migracion` · `R3 dos citas agendadas sin profesional a la misma hora chocan (23505)`<br>`profesionales` · `R3 con el interruptor apagado se agenda como siempre`<br>`cerebro` · `R3 con el interruptor apagado el contexto no trae las llaves nuevas`<br>`cerebro` · `R3 con el interruptor apagado las horas son las de la 015`<br>`pantallas` · `R3 con el interruptor apagado el diálogo es el de siempre`<br>`pantallas` · `R3 con el interruptor apagado Citas es la de siempre`<br>`sin-bandera` · `R3 sin sesión las rutas nuevas piden sesión`<br>`sin-bandera` · `R3 con sesión las rutas nuevas no existen`<br>`sin-bandera` · `R3 la sede se sigue editando`<br>`sin-bandera` · `R3 las horas son las de hoy`<br>`sin-bandera` · `R3 el contexto del cerebro es el de hoy`<br>`sin-bandera` · `R3 se agenda como siempre`<br>`sin-bandera` · `R3 reassign sin la bandera responde 422`<br>`sin-bandera` · `R3 Equipo no acepta el rol Profesional`<br>`sin-bandera` · `R3 una cuenta Profesional que ya existía entra sin romperse`<br>`sin-bandera` · `R3 el menú de Ajustes no tiene Doctores, Consultorios ni Tipos de cita` | T01a, T33b, T64, T72, T74, T73, T77, T86 |
 | R4 | `profesionales-modo.test.ts` · `075 R4 requisitosDelModo lista lo que falta en orden` | `profesionales` · `R4 con todo cargado no falta nada para encender`<br>`profesionales` · `R4 sin doctores con horario dice qué falta`<br>`profesionales` · `R4 encender sin requisitos responde 422`<br>`profesionales` · `R4 el modo enciende`<br>`pantallas` · `R4 con todo cargado el interruptor Agendar por doctor se puede encender`<br>`pantallas` · `R4 sin doctores activos el interruptor dice qué falta` | T26b, T70, T67 |
 | R5 | `agenda-sandbox.test.ts` · `075 R5 una cita de prueba no actualiza el evento` | `gestion` · `R5 una cita de prueba no dispara avisos` | T61b, T76 |
 | R6 | — | `profesionales` · `R6 una especialidad de otra organización no se lista`<br>`profesionales` · `R6 ni se puede editar` | T66 |
