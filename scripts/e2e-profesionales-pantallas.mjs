@@ -2075,6 +2075,128 @@ async function seccionPendientes() {
     );
     await cerrarPendientes(page);
 
+    // -- S2: el supervisor retira una solicitud desde el editor del horario (no es su autor) ----------------------------------
+    // Antes solo se había probado desde la cuenta de la doctora. Aquí la autora es Ruiz y quien retira es el supervisor
+    // de Poblado, que puede porque aprobaría la solicitud (todas sus citas afectadas son de su sede).
+    await prepararHorarios();
+    await conCita(0, LUN, "09:00");
+    const delSupervisor = await ruizSueltaElLunes(ruiz.sesion);
+    if (delSupervisor.status !== 202) throw new Error(`no nació la solicitud para retirar: ${visto(delSupervisor)}`);
+    const solicitudDelSupervisor = delSupervisor.json.solicitudId;
+    const paginaSupervisor = await supervisor.sesion.newPage();
+    try {
+      await abrirEditor(paginaSupervisor, prof.ruiz);
+      const retirarSup = paginaSupervisor.getByRole("button", { name: "Retirar solicitud", exact: true });
+      const hayBoton = await retirarSup.waitFor({ timeout: 90000 }).then(() => true, () => false);
+      const diceElPendiente = (await paginaSupervisor.getByText("Cambio pendiente del supervisor").count()) === 1;
+      let respuestaSup = null;
+      if (hayBoton) {
+        [respuestaSup] = await Promise.all([
+          paginaSupervisor.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname === `/api/agenda/solicitudes/${solicitudDelSupervisor}`, { timeout: 60000 }),
+          retirarSup.click(),
+        ]);
+      }
+      const diceSup = await paginaSupervisor.getByText("Solicitud retirada: el horario sigue como estaba.").waitFor({ timeout: 30000 }).then(() => true, () => false);
+      const sinBotonSup = await until(async () => (await retirarSup.count()) === 0, 15000);
+      const [{ estado: estadoSup, autor }] = await sql`SELECT estado, autor_user_id AS autor FROM solicitud_cambio WHERE id = ${solicitudDelSupervisor}`;
+      const [{ user_id: usuarioDelSupervisor }] = await sql`SELECT user_id FROM member WHERE id = ${supervisor.memberId}`;
+      const [{ n: abiertasSup }] = await sql`SELECT count(*)::int AS n FROM pendiente_agenda WHERE solicitud_id = ${solicitudDelSupervisor} AND estado = 'abierto'`;
+      await capturar(paginaSupervisor, "pendientes-retirar-desde-el-supervisor");
+      ok(
+        "S2 el supervisor retira la solicitud de la doctora desde el editor de su horario",
+        hayBoton && diceElPendiente && respuestaSup?.status() === 200 && diceSup && sinBotonSup && estadoSup === "retirada" &&
+          autor !== usuarioDelSupervisor && abiertasSup === 0 && (await franjasDelDia(prof.ruiz, "mon")).join(",") === "08:00-12:00,14:00-18:00",
+        `botón=${hayBoton} aviso=${diceElPendiente} PATCH=${respuestaSup?.status()} dice=${diceSup} sinBoton=${sinBotonSup} estado=${estadoSup} autorEsElSupervisor=${autor === usuarioDelSupervisor} abiertos=${abiertasSup}`
+      );
+    } finally {
+      await paginaSupervisor.close().catch(() => {});
+    }
+
+    // -- S4: un supervisor que no puede aprobar la ve sin botones y con quién la resuelve ------------------------------------
+    // Gómez atiende en Poblado (lunes) y en Laureles (martes): su solicitud toca las dos sedes. El supervisor de Poblado la
+    // ve (hay citas de su sede), pero no puede aprobarla porque otras citas afectadas son de Laureles.
+    const sueltaRuizDelEditor = await api(`/api/agenda/profesionales/${prof.ruiz}`, { method: "PATCH", body: { memberId: null } });
+    const vinculaGomez = await api(`/api/agenda/profesionales/${prof.gomez}`, { method: "PATCH", body: { memberId: ruiz.memberId } });
+    if (sueltaRuizDelEditor.status !== 200 || vinculaGomez.status !== 200) throw new Error(`no se pasó la cuenta a Gómez: ${visto(sueltaRuizDelEditor)} ${visto(vinculaGomez)}`);
+    try {
+      await conCita(2, FECHAS.MAR, "10:00", prof.gomez);
+      const vigentesDeGomez = (await api(rutaDeFranjas("gomez"), {}, ruiz.sesion)).json?.franjas ?? [];
+      const sinLunesNiMartes = vigentesDeGomez.filter((f) => f.dia !== "mon" && f.dia !== "tue");
+      const mixta = await api(rutaDeFranjas("gomez"), { method: "PUT", body: { franjas: sinLunesNiMartes } }, ruiz.sesion);
+      if (mixta.status !== 202) throw new Error(`no nació la solicitud de dos sedes: ${visto(mixta)} ${JSON.stringify(mixta.json)}`);
+      const solicitudMixta = mixta.json.solicitudId;
+      const vistaDelSupervisor = await api(`/api/agenda/solicitudes/${solicitudMixta}`, {}, supervisor.sesion);
+      const vistaDelPropietario = await api(`/api/agenda/solicitudes/${solicitudMixta}`);
+      const sedesAfectadas = new Set((vistaDelPropietario.json?.solicitud?.afectadas ?? []).map((c) => c.sedeId ?? null));
+
+      const paginaDeLaSede = await supervisor.sesion.newPage();
+      try {
+        await visitar(paginaDeLaSede, "/bookings");
+        const panelDeLaSede = await abrirPendientes(paginaDeLaSede);
+        const pendienteMixto = (await api("/api/agenda/pendientes", {}, supervisor.sesion)).json?.pendientes?.find((p) => p.solicitudId === solicitudMixta);
+        const filaMixta = panelDeLaSede.locator(`li[data-pendiente="${pendienteMixto?.id}"]`);
+        const hayFila = await filaMixta.waitFor({ timeout: 30000 }).then(() => true, () => false);
+        const dialogoDeLaSede = paginaDeLaSede.getByRole("dialog", { name: "Resolver solicitud", exact: true });
+        for (let i = 0; i < 8 && hayFila && !(await dialogoDeLaSede.isVisible()); i++) {
+          await filaMixta.getByRole("button", { name: "Resolver", exact: true }).click();
+          await until(() => dialogoDeLaSede.isVisible(), 5000);
+        }
+        const tarjetasVistas = dialogoDeLaSede.locator("li[data-afectada]");
+        await until(async () => (await tarjetasVistas.count()) >= 2, 30000);
+        const diceQuien = await dialogoDeLaSede.getByText("Lo resuelve quien supervisa la sede.", { exact: true }).waitFor({ timeout: 15000 }).then(() => true, () => false);
+        const botones = {
+          aprobar: await dialogoDeLaSede.getByRole("button", { name: /^(Aprobar cambio|Faltan? \d+ citas?)$/ }).count(),
+          rechazar: await dialogoDeLaSede.getByRole("button", { name: "Rechazar", exact: true }).count(),
+          aplicar: await dialogoDeLaSede.getByRole("button", { name: "Aplicar", exact: true }).count(),
+          opciones: await dialogoDeLaSede.getByRole("radio").count(),
+        };
+        await capturar(paginaDeLaSede, "pendientes-solo-lectura");
+        ok(
+          "S4 el supervisor que no puede aprobar ve la solicitud sin botones y con quién la resuelve",
+          vistaDelSupervisor.status === 200 && vistaDelSupervisor.json?.solicitud?.puedoAprobar === false && vistaDelPropietario.json?.solicitud?.puedoAprobar === true &&
+            sedesAfectadas.size >= 2 && hayFila && diceQuien && (await tarjetasVistas.count()) >= 2 && Object.values(botones).every((n) => n === 0),
+          `API supervisor=${vistaDelSupervisor.json?.solicitud?.puedoAprobar} propietario=${vistaDelPropietario.json?.solicitud?.puedoAprobar} sedes=${sedesAfectadas.size} fila=${hayFila} dice=${diceQuien} tarjetas=${await tarjetasVistas.count()} botones=${JSON.stringify(botones)}`
+        );
+        await dialogoDeLaSede.getByRole("button", { name: "Cerrar", exact: true }).first().click().catch(() => {});
+      } finally {
+        await paginaDeLaSede.close().catch(() => {});
+        // La solicitud no se queda abierta para el resto de la sección: la retira quien sí puede.
+        await api(`/api/agenda/solicitudes/${solicitudMixta}`, { method: "PATCH", body: { accion: "retirar" } });
+      }
+    } finally {
+      await api(`/api/agenda/profesionales/${prof.gomez}`, { method: "PATCH", body: { memberId: null } });
+      await prepararHorarios();
+    }
+
+    // -- S5: «Ya le avisé» sobre un pendiente que otra persona ya resolvió --------------------------------------------------
+    const delTercero = await conCita(4, LUN, "15:00");
+    const avisoDelTercero = await cancelarConRecepcion(delTercero);
+    if (typeof avisoDelTercero.json?.pendienteId !== "string") throw new Error(`no nació el aviso: ${visto(avisoDelTercero)}`);
+    const paginaViva = await supervisor.sesion.newPage();
+    try {
+      await visitar(paginaViva, "/bookings");
+      const panelViejo = await abrirPendientes(paginaViva);
+      const filaVieja = panelViejo.locator(`li[data-pendiente="${avisoDelTercero.json.pendienteId}"]`);
+      const estabaAhi = await filaVieja.waitFor({ timeout: 30000 }).then(() => true, () => false);
+      // Mientras la pantalla sigue abierta con la lista de antes, otra persona (el propietario) lo resuelve.
+      const otraPersonaLoResuelve = await api(`/api/agenda/pendientes/${avisoDelTercero.json.pendienteId}`, { method: "PATCH", body: { accion: "resolver" } });
+      const [intentoTardio] = await Promise.all([
+        paginaViva.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname === `/api/agenda/pendientes/${avisoDelTercero.json.pendienteId}`, { timeout: 60000 }),
+        filaVieja.getByRole("button", { name: "Ya le avisé", exact: true }).click(),
+      ]);
+      const diceQueYaEstaba = await paginaViva.getByText("Ese pendiente ya estaba resuelto.").waitFor({ timeout: 15000 }).then(() => true, () => false);
+      const filaSeFue = await until(async () => (await filaVieja.count()) === 0, 15000);
+      const [{ estado: estadoDelAviso }] = await sql`SELECT estado FROM pendiente_agenda WHERE id = ${avisoDelTercero.json.pendienteId}`;
+      await capturar(paginaViva, "pendientes-ya-resuelto-por-otra-persona");
+      ok(
+        "S5 «Ya le avisé» sobre un pendiente que otra persona ya resolvió lo dice y recarga la lista",
+        estabaAhi && otraPersonaLoResuelve.status === 200 && intentoTardio.status() === 404 && diceQueYaEstaba && filaSeFue && estadoDelAviso === "resuelto",
+        `estaba=${estabaAhi} otra=${otraPersonaLoResuelve.status} PATCH=${intentoTardio.status()} dice=${diceQueYaEstaba} filaFuera=${filaSeFue} base=${estadoDelAviso}`
+      );
+    } finally {
+      await paginaViva.close().catch(() => {});
+    }
+
     // -- C6: Pendientes muestra las citas de doctores que ya no atienden ----------------------------------------------------
     const dePerez = await conCita(8, SAB, "08:00", prof.perez);
     // Pérez tiene la cuenta del doctor (una cuenta, un solo {profesional}): al darlo de baja la cuenta sigue viva y se avisa.
@@ -2179,7 +2301,7 @@ async function seccionPendientes() {
     ok("S5 Pendientes cabe en 390 px", cabe && dentro, `ancho ok=${cabe} panel dentro=${dentro}`);
   } finally {
     await page.close().catch(() => {});
-    for (const id of [prof.ruiz, prof.perez]) await api(`/api/agenda/profesionales/${id}`, { method: "PATCH", body: { memberId: null } }).catch(() => {});
+    for (const id of [prof.ruiz, prof.gomez, prof.perez]) await api(`/api/agenda/profesionales/${id}`, { method: "PATCH", body: { memberId: null } }).catch(() => {});
     // Lo que la sección dejó: citas marcadas o movidas, el teléfono, los ajustes de recordatorios y los pendientes.
     for (const p of pacientes) {
       await sql`UPDATE contact SET phone = ${p.telefono} WHERE id = ${p.contactId}`.catch(() => {});

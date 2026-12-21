@@ -695,6 +695,9 @@ una ausencia de Ruiz `LUN` 16:00–18:00.
 | `S4 sin nadie libre Pasar a otro doctor está apagado` | cita a una hora sin otro doctor | la opción deshabilitada con «nadie puede» |
 | `S5 Entendido resuelve un cambio aplicado` | `cambio_aplicado` (la doctora añade horario por API) | clic en «Entendido» y la fila desaparece |
 | `C6 Pendientes muestra las citas de doctores que ya no atienden` | Pérez inactiva con una cita | la fila «Ya no atienden» con «Ver» que abre la Lista filtrada |
+| `S2 el supervisor retira la solicitud de la doctora desde el editor de su horario` | la doctora (Ruiz) deja una solicitud abierta con citas encima; el supervisor de Poblado abre `/settings/profesionales/{ruiz}` y pulsa «Retirar solicitud» | `PATCH` `200`; «Solicitud retirada: el horario sigue como estaba.»; el botón desaparece; la solicitud queda `retirada` (su autora no es el supervisor), sin pendientes abiertos, y el lunes sigue como estaba |
+| `S4 el supervisor que no puede aprobar ve la solicitud sin botones y con quién la resuelve` | Gómez (Poblado el lunes, Laureles el martes) pide dejar los dos días con una cita en cada sede; el supervisor de Poblado abre «Pendientes» → «Resolver» | la API le da `puedoAprobar: false` (al propietario `true`); el diálogo muestra las tarjetas de las citas y «Lo resuelve quien supervisa la sede.»; ni «Aprobar cambio», ni «Rechazar», ni «Aplicar», ni opciones |
+| `S5 «Ya le avisé» sobre un pendiente que otra persona ya resolvió lo dice y recarga la lista` | el supervisor tiene «Pendientes» abierto con un `avisar_cliente`; el propietario lo resuelve por API; el supervisor pulsa «Ya le avisé» | `PATCH` `404`; «Ese pendiente ya estaba resuelto.»; la fila desaparece al recargar la lista; la base dice `resuelto` |
 | `S5 Pendientes cabe en 390 px` | — | `ancho(page)` |
 
 **`doctor`** — sesión de `ruiz`.
