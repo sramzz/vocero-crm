@@ -297,14 +297,24 @@ export function toListItem(
 export const PACIENTE_SIN_NOMBRE = "Paciente sin nombre";
 /** Lo que se pone en lugar de un teléfono escrito dentro de un texto libre. */
 const TELEFONO_OCULTO = "(teléfono oculto)";
-/** Un nombre que es solo un teléfono: la ingesta lo pone cuando WhatsApp no trae perfil. */
-const SOLO_TELEFONO = /^\+?[\d\s().-]+$/;
-/** 9 dígitos seguidos (con un espacio, punto, guion o paréntesis entre uno y otro): una fecha de 8 no cuenta. */
-const TELEFONO_EN_TEXTO = /\+?\d(?:[\s().-]?\d){8,}/g;
+/**
+ * 9 dígitos seguidos con hasta tres separadores (espacio, punto, guion,
+ * paréntesis, barra o coma) entre uno y otro: `(300) 123-4567`,
+ * `300 - 123 - 4567`, `300/123/4567`, `300,123,4567`. Una fecha de 8 dígitos
+ * no cuenta; enmascarar de más es aceptable, dejar pasar un teléfono no.
+ */
+const TELEFONO_EN_TEXTO = /\+?\d(?:[\s().,/-]{0,3}\d){8,}/g;
+/** Lo mismo para un nombre, que además se lleva el paréntesis que abre el teléfono. */
+const TELEFONO_EN_NOMBRE = /\(?\+?\d(?:[\s().,/-]{0,3}\d){8,}\)?/g;
 
+/**
+ * El nombre que se le enseña al doctor: sin ningún teléfono dentro («Ana
+ * 573001234567» → «Ana») y, si no queda ninguna letra (la ingesta pone el
+ * teléfono como nombre cuando WhatsApp no trae perfil), «Paciente sin nombre».
+ */
 function nombreParaElRol(nombre: string): string {
-  const limpio = nombre.trim();
-  return limpio === "" || SOLO_TELEFONO.test(limpio) ? PACIENTE_SIN_NOMBRE : nombre;
+  const limpio = nombre.replace(TELEFONO_EN_NOMBRE, " ").replace(/\(\s*\)/g, " ").replace(/\s+/g, " ").trim();
+  return /\p{L}/u.test(limpio) ? limpio : PACIENTE_SIN_NOMBRE;
 }
 
 function sinTelefonos(texto: string | null): string | null {
