@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   cuerpoDeAplicar,
+  estadoDeAprobar,
   opcionesDeCita,
   puedeAplicar,
+  resultadoDeSolicitud,
+  TEXTO_DE_RECHAZO,
+  textoDeAprobar,
   textoDeLoQuePasara,
   tipoDeAvisoDe,
   vistaDeSolicitud,
@@ -159,5 +163,76 @@ describe("075 S4 sin permiso para aprobar, solo lectura", () => {
     });
     expect(vistaDeSolicitud({ puedoAprobar: true, estado: "rechazada" }).nota).toBe("Esta solicitud ya fue rechazada.");
     expect(vistaDeSolicitud({ puedoAprobar: true, estado: "retirada" }).nota).toBe("Esta solicitud ya fue retirada.");
+  });
+});
+
+describe("075 S4 Aprobar cambio", () => {
+  it("075 S4 Aprobar cambio está apagado hasta resolver todas, y dice cuántas faltan", () => {
+    expect(estadoDeAprobar({ afectadas: 2, trabajando: false })).toEqual({ habilitado: false, texto: "Faltan 2 citas" });
+    expect(estadoDeAprobar({ afectadas: 1, trabajando: false })).toEqual({ habilitado: false, texto: "Falta 1 cita" });
+  });
+
+  it("075 S4 resueltas todas, se habilita", () => {
+    expect(estadoDeAprobar({ afectadas: 0, trabajando: false })).toEqual({ habilitado: true, texto: "Aprobar cambio" });
+  });
+
+  it("mientras trabaja no acepta otro clic aunque ya no falte nada", () => {
+    expect(estadoDeAprobar({ afectadas: 0, trabajando: true })).toEqual({ habilitado: false, texto: "Aprobando…" });
+  });
+
+  it("antes de apretar se dice qué hace aprobar y qué hace rechazar", () => {
+    expect(textoDeAprobar("Dra. Ruiz")).toBe("Aprobar cambia el horario de Dra. Ruiz como lo pidió y cierra la solicitud.");
+    expect(TEXTO_DE_RECHAZO).toBe("El horario queda como estaba. Las citas ya movidas no se deshacen.");
+  });
+});
+
+describe("075 S4 lo que contesta el servidor", () => {
+  it("200 es hecho", () => {
+    expect(resultadoDeSolicitud(200, { estado: "aprobada" })).toEqual({ tipo: "hecho" });
+  });
+
+  it("075 S4 409 citas_sin_resolver vuelve a pedir la solicitud y lo dice, con cuántas faltan", () => {
+    const r = resultadoDeSolicitud(409, { error: { code: "citas_sin_resolver", message: "Faltan 1 cita por resolver" }, afectadas: 1 });
+    expect(r).toEqual({
+      tipo: "faltan",
+      mensaje: "Mientras tanto se añadió una cita que también hay que resolver. Falta 1 cita.",
+    });
+    const varias = resultadoDeSolicitud(409, { error: { code: "citas_sin_resolver", message: "x" }, afectadas: 3 });
+    expect(varias).toEqual({
+      tipo: "faltan",
+      mensaje: "Mientras tanto se añadió una cita que también hay que resolver. Faltan 3 citas.",
+    });
+  });
+
+  it("citas_sin_resolver sin número tampoco inventa uno", () => {
+    const r = resultadoDeSolicitud(409, { error: { code: "citas_sin_resolver", message: "x" } });
+    expect(r).toEqual({ tipo: "faltan", mensaje: "Mientras tanto se añadió una cita que también hay que resolver." });
+  });
+
+  it("075 S4 409 ya_resuelta se dice y cierra", () => {
+    const r = resultadoDeSolicitud(409, { error: { code: "ya_resuelta", message: "Esa solicitud ya fue resuelta" } });
+    expect(r).toEqual({ tipo: "ya_resuelta", mensaje: "Otra persona ya resolvió esta solicitud." });
+  });
+
+  it("un 404 es una solicitud que ya no está: se dice y cierra", () => {
+    expect(resultadoDeSolicitud(404, { error: { code: "not_found", message: "x" } }).tipo).toBe("ya_resuelta");
+  });
+
+  it("no_aplicable (una ausencia que ya no cabe) deja el mensaje del servidor y la pantalla abierta", () => {
+    const r = resultadoDeSolicitud(409, { error: { code: "no_aplicable", message: "Esa ausencia ya no cabe" } });
+    expect(r).toEqual({ tipo: "error", mensaje: "Esa ausencia ya no cabe" });
+  });
+
+  it("403 dice que no tiene permiso", () => {
+    expect(resultadoDeSolicitud(403, { error: { code: "forbidden", message: "x" } })).toEqual({
+      tipo: "error",
+      mensaje: "No tienes permiso para resolver esta solicitud.",
+    });
+  });
+
+  it("sin respuesta (la red falló) o con un cuerpo ilegible, un error que se puede reintentar", () => {
+    expect(resultadoDeSolicitud(null, null)).toEqual({ tipo: "error", mensaje: "No se pudo conectar con el servidor. Intenta de nuevo." });
+    expect(resultadoDeSolicitud(500, "<html>")).toEqual({ tipo: "error", mensaje: "No se pudo completar la acción. Intenta de nuevo." });
+    expect(resultadoDeSolicitud(422, { error: { message: "Cuerpo inválido" } })).toEqual({ tipo: "error", mensaje: "Cuerpo inválido" });
   });
 });

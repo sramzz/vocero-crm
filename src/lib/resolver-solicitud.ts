@@ -134,3 +134,62 @@ export function vistaDeSolicitud(s: {
     ? { editable: true, nota: null }
     : { editable: false, nota: "Lo resuelve quien supervisa la sede." };
 }
+
+// ── T56b · aprobar o rechazar ───────────────────────────────────────────────
+
+/** «Falta 1 cita» / «Faltan 2 citas». */
+export function textoFaltan(n: number): string {
+  return n === 1 ? "Falta 1 cita" : `Faltan ${n} citas`;
+}
+
+/** El botón «Aprobar cambio»: apagado mientras quede una cita afectada o esté trabajando. */
+export function estadoDeAprobar(c: { afectadas: number; trabajando: boolean }): { habilitado: boolean; texto: string } {
+  if (c.afectadas > 0) return { habilitado: false, texto: textoFaltan(c.afectadas) };
+  if (c.trabajando) return { habilitado: false, texto: "Aprobando…" };
+  return { habilitado: true, texto: "Aprobar cambio" };
+}
+
+/** Lo que se lee junto a «Aprobar cambio», antes de apretarlo. */
+export function textoDeAprobar(profesionalNombre: string): string {
+  return `Aprobar cambia el horario de ${profesionalNombre} como lo pidió y cierra la solicitud.`;
+}
+
+/** La confirmación de «Rechazar». */
+export const TEXTO_DE_RECHAZO = "El horario queda como estaba. Las citas ya movidas no se deshacen.";
+
+export type ResultadoDeSolicitud =
+  | { tipo: "hecho" }
+  /** 409 `citas_sin_resolver`: mientras tanto se añadió otra cita; hay que volver a pedir la solicitud. */
+  | { tipo: "faltan"; mensaje: string }
+  /** 409 `ya_resuelta` o 404: otra persona la resolvió. Se dice y se cierra. */
+  | { tipo: "ya_resuelta"; mensaje: string }
+  | { tipo: "error"; mensaje: string };
+
+/**
+ * Qué hacer con lo que contestó `PATCH /api/agenda/solicitudes/{id}`. `status`
+ * es `null` si la red falló; `json` es lo que se pudo leer del cuerpo (o `null`).
+ */
+export function resultadoDeSolicitud(status: number | null, json: unknown): ResultadoDeSolicitud {
+  if (status === null) return { tipo: "error", mensaje: "No se pudo conectar con el servidor. Intenta de nuevo." };
+  if (status >= 200 && status < 300) return { tipo: "hecho" };
+  const cuerpo = (json && typeof json === "object" ? json : {}) as {
+    error?: { code?: unknown; message?: unknown };
+    afectadas?: unknown;
+  };
+  const codigo = typeof cuerpo.error?.code === "string" ? cuerpo.error.code : null;
+  const mensajeDelServidor = typeof cuerpo.error?.message === "string" && cuerpo.error.message ? cuerpo.error.message : null;
+
+  if (status === 409 && codigo === "citas_sin_resolver") {
+    const n = typeof cuerpo.afectadas === "number" && cuerpo.afectadas > 0 ? cuerpo.afectadas : null;
+    const base = "Mientras tanto se añadió una cita que también hay que resolver.";
+    return { tipo: "faltan", mensaje: n === null ? base : `${base} ${textoFaltan(n)}.` };
+  }
+  if ((status === 409 && codigo === "ya_resuelta") || status === 404) {
+    return {
+      tipo: "ya_resuelta",
+      mensaje: status === 404 ? "Esa solicitud ya no existe." : "Otra persona ya resolvió esta solicitud.",
+    };
+  }
+  if (status === 403) return { tipo: "error", mensaje: "No tienes permiso para resolver esta solicitud." };
+  return { tipo: "error", mensaje: mensajeDelServidor ?? "No se pudo completar la acción. Intenta de nuevo." };
+}

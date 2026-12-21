@@ -11,8 +11,12 @@ import {
 } from "@/lib/agenda-profesionales";
 import {
   cuerpoDeAplicar,
+  estadoDeAprobar,
   opcionesDeCita,
   puedeAplicar,
+  resultadoDeSolicitud,
+  TEXTO_DE_RECHAZO,
+  textoDeAprobar,
   textoDeLoQuePasara,
   tipoDeAvisoDe,
   vistaDeSolicitud,
@@ -78,6 +82,13 @@ export function ResolverSolicitud({
   /** Lo que se le dice a una cita que se movió pero sigue fuera del nuevo horario. */
   const [notas, setNotas] = useState<Record<string, string>>({});
   const secuencia = useRef(0);
+  // El pie: aprobar y rechazar.
+  const [trabajando, setTrabajando] = useState(false);
+  const trabajandoRef = useRef(false);
+  const [confirmandoRechazo, setConfirmandoRechazo] = useState(false);
+  const [errorDelPie, setErrorDelPie] = useState<string | null>(null);
+  /** Lo que se le dice a Pendientes cuando este diálogo se cierra por haber resuelto (o por estar ya resuelta). */
+  const cierre = useRef<CierreDeResolver | undefined>(undefined);
 
   const cargar = useCallback(async (): Promise<SolicitudDto | null> => {
     const id = ++secuencia.current;
@@ -107,6 +118,49 @@ export function ResolverSolicitud({
     if (d && !d.open) d.showModal();
   }, []);
 
+  /** Cierra el diálogo y le deja dicho a Pendientes qué pasó. */
+  function cerrarConAviso(aviso: string) {
+    cierre.current = { aviso };
+    dialogo.current?.close();
+  }
+
+  /** «Aprobar cambio» o «Rechazar»: un solo intento a la vez; lo que el servidor diga se muestra. */
+  async function resolver(accion: "aprobar" | "rechazar") {
+    if (trabajandoRef.current) return;
+    trabajandoRef.current = true;
+    setTrabajando(true);
+    setErrorDelPie(null);
+    try {
+      const res = await fetch(`/api/agenda/solicitudes/${encodeURIComponent(solicitudId)}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ accion }),
+      }).catch(() => null);
+      const json: unknown = await res?.json().catch(() => null);
+      const resultado = resultadoDeSolicitud(res ? res.status : null, json);
+      switch (resultado.tipo) {
+        case "hecho":
+          cerrarConAviso(accion === "aprobar" ? "Cambio aprobado." : "Solicitud rechazada: el horario queda como estaba.");
+          return;
+        case "ya_resuelta":
+          cerrarConAviso(resultado.mensaje);
+          return;
+        case "faltan":
+          // Otra pestaña añadió una cita: se vuelve a pedir la solicitud y se dice.
+          setErrorDelPie(resultado.mensaje);
+          setConfirmandoRechazo(false);
+          await cargar();
+          return;
+        case "error":
+          setErrorDelPie(resultado.mensaje);
+          return;
+      }
+    } finally {
+      trabajandoRef.current = false;
+      setTrabajando(false);
+    }
+  }
+
   /** Una cita quedó resuelta: se vuelve a pedir la solicitud (ya no está entre las afectadas). */
   async function alResolver(afectada: AfectadaDto, hecho: { texto: string; nota: string | null }) {
     setNotas(({ [afectada.bookingId]: _vieja, ...resto }) => resto);
@@ -132,7 +186,11 @@ export function ResolverSolicitud({
     <dialog
       ref={dialogo}
       aria-label="Resolver solicitud"
-      onClose={() => onCerrar()}
+      onClose={() => onCerrar(cierre.current)}
+      // Esc no cierra mientras se aprueba o rechaza: la respuesta del servidor aún no llegó.
+      onCancel={(evento) => {
+        if (trabajandoRef.current) evento.preventDefault();
+      }}
       className="w-[calc(100%-2rem)] max-w-2xl rounded-lg border bg-card p-0 text-foreground shadow-xl backdrop:bg-overlay"
     >
       <div className="flex max-h-[88dvh] flex-col">
@@ -149,7 +207,7 @@ export function ResolverSolicitud({
               <h3 className="text-[16px] font-bold tracking-tight">Resolver solicitud</h3>
             )}
           </div>
-          <Button type="button" variant="ghost" size="sm" onClick={() => dialogo.current?.close()}>
+          <Button type="button" variant="ghost" size="sm" disabled={trabajando} onClick={() => dialogo.current?.close()}>
             Cerrar
           </Button>
         </header>
@@ -204,8 +262,75 @@ export function ResolverSolicitud({
             </>
           )}
         </div>
+
+        {solicitud && vista?.editable && (
+          <PieDeSolicitud
+            profesionalNombre={solicitud.profesional.nombre}
+            afectadas={solicitud.afectadas.length}
+            trabajando={trabajando}
+            confirmandoRechazo={confirmandoRechazo}
+            error={errorDelPie}
+            onConfirmarRechazo={setConfirmandoRechazo}
+            onResolver={(accion) => void resolver(accion)}
+          />
+        )}
       </div>
     </dialog>
+  );
+}
+
+/** El pie: «Aprobar cambio» (apagado hasta resolver todas) y «Rechazar» (pide confirmación). */
+function PieDeSolicitud({
+  profesionalNombre,
+  afectadas,
+  trabajando,
+  confirmandoRechazo,
+  error,
+  onConfirmarRechazo,
+  onResolver,
+}: {
+  profesionalNombre: string;
+  afectadas: number;
+  trabajando: boolean;
+  confirmandoRechazo: boolean;
+  error: string | null;
+  onConfirmarRechazo: (confirmando: boolean) => void;
+  onResolver: (accion: "aprobar" | "rechazar") => void;
+}) {
+  const aprobar = estadoDeAprobar({ afectadas, trabajando });
+  return (
+    <footer className="space-y-3 border-t px-5 py-4">
+      {error && (
+        <p role="alert" className="rounded-sm bg-danger-tint px-3 py-2 text-sm text-danger-text">
+          {error}
+        </p>
+      )}
+      {confirmandoRechazo ? (
+        <>
+          <p className="text-sm text-text-2">{TEXTO_DE_RECHAZO}</p>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" disabled={trabajando} onClick={() => onConfirmarRechazo(false)}>
+              Volver
+            </Button>
+            <Button type="button" variant="destructive" disabled={trabajando} onClick={() => onResolver("rechazar")}>
+              {trabajando ? "Rechazando…" : "Rechazar solicitud"}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="text-xs text-text-3">{textoDeAprobar(profesionalNombre)}</p>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" disabled={trabajando} onClick={() => onConfirmarRechazo(true)}>
+              Rechazar
+            </Button>
+            <Button type="button" disabled={!aprobar.habilitado} onClick={() => onResolver("aprobar")}>
+              {aprobar.texto}
+            </Button>
+          </div>
+        </>
+      )}
+    </footer>
   );
 }
 
