@@ -337,6 +337,13 @@
       "when": 1797748396927,
       "tag": "0047_agenda_por_profesional",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797960961103,
+      "tag": "0048_banco_de_imagenes",
+      "breakpoints": true
     }
   ]
 }

@@ -38,6 +38,9 @@ export const RUTAS_ROL_PROFESIONAL = {
   // La solicitud para resolverla es del supervisor; la doctora ve la suya dentro de su horario.
   "/api/agenda/solicitudes/[id]": "403",
   "/api/agent/brain-status": "403",
+  // 076 — el banco de imágenes es de quien administra el agente (`agente.conocimiento.editar`).
+  "/api/agent/imagenes": "403",
+  "/api/agent/imagenes/[imagenId]/archivo": "403",
   "/api/agent/profile": "403",
   "/api/analytics/ads": "403",
   "/api/analytics/bot": "403",
@@ -144,6 +147,13 @@ export const MUTACIONES_ROL_PROFESIONAL = {
   "PATCH /api/agenda/solicitudes/[id]": "propia",
   "POST /api/agenda/servicios": "403",
   "PATCH /api/agenda/servicios/[id]": "403",
+  // 076 — el banco de imágenes: lo cierra la capacidad antes de leer el cuerpo.
+  "PATCH /api/agent/imagenes/[imagenId]": "403",
+  "DELETE /api/agent/imagenes/[imagenId]": "403",
+  "POST /api/agent/imagenes/albumes": "403",
+  "PATCH /api/agent/imagenes/albumes/[id]": "403",
+  "DELETE /api/agent/imagenes/albumes/[id]": "403",
+  "POST /api/agent/imagenes/albumes/[id]/imagenes": "403",
   "PUT /api/agent/profile": "403",
   "POST /api/agent/profile/preset": "403",
   "POST /api/bookings": "403",

@@ -3,6 +3,7 @@ import { renderKb } from "@/server/ai/prompts";
 import { herramientasEfectivas, rolDe } from "@/lib/agent-roles";
 import { textoAntelacion } from "@/lib/recordatorios";
 import { agendaEnabled } from "@/server/agenda/flag";
+import type { BotImagenes } from "@/server/imagenes/perfil";
 import { leerAjustesRecordatorios, plantillaLista } from "@/server/recordatorios/ajustes";
 
 type AgentProfile = typeof schema.agentProfile.$inferSelect;
@@ -28,6 +29,12 @@ type KbEntry = typeof schema.kbEntry.$inferSelect;
  * 070 — `agenda`: si al paciente le llegarán recordatorios de su cita y con
  * cuánta antelación, para que el cerebro se lo pueda decir. Aditiva: FALTA con
  * la agenda apagada.
+ *
+ * 076 — `imagenes`: los álbumes del banco que puede enviar (`id`, `nombre`,
+ * `cuando` enviarlos y cuántas imágenes tiene cada uno) y cuántas por envío
+ * (`maxPorEnvio`). Aditiva: FALTA con la herramienta `imagenes` apagada, sin
+ * álbumes activos con imágenes, o si no se pudieron leer. Nunca lleva el
+ * archivo ni un enlace: se envían con `POST /api/bot/images`.
  */
 export type BotLlm = { path: string; model: string } | null;
 
@@ -76,7 +83,8 @@ export function serializeBotProfile(
   profile: AgentProfile,
   kb: KbEntry[],
   llm: BotLlm = null,
-  agenda: BotAgenda | null = null
+  agenda: BotAgenda | null = null,
+  imagenes: BotImagenes | null = null
 ) {
   return {
     profile: {
@@ -92,5 +100,6 @@ export function serializeBotProfile(
     resources: [] as { label: string; url: string }[],
     llm,
     ...(agenda ? { agenda } : {}),
+    ...(imagenes ? { imagenes } : {}),
   };
 }

@@ -55,6 +55,10 @@ const prefixes = {
   franjaProfesional: "fr",
   solicitudCambio: "sol",
   pendienteAgenda: "pend",
+  // 076 — banco de imágenes
+  albumImagenes: "alb",
+  imagenBanco: "img",
+  imagenEnvio: "ienv",
 } as const;
 
 export type IdKind = keyof typeof prefixes;

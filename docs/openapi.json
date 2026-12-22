@@ -97,6 +97,22 @@
         "x-codigos-409": ["ai_paused", "herramienta_apagada", "etapa_no_permitida", "no_org"]
       }
     },
+    "/api/bot/images": {
+      "post": {
+        "summary": "Enviar imágenes de un álbum del banco a la conversación",
+        "description": "076 — Elige hasta `cantidad` (1 a 3, 1 por defecto) imágenes del álbum que esa conversación no ha recibido en los últimos 30 días y las envía, en orden y con su pie, como mensajes de la IA. El archivo nunca viaja: el CRM lo lee de su banco. Exige la herramienta `imagenes` encendida en el perfil y la IA activa. Tope: 10 imágenes por conversación en 24 horas. En una conversación de prueba no sale nada: cada imagen queda como una línea de texto y la respuesta es la misma. En cuanto sale una imagen la respuesta es 200 con lo que salió (`enviadas`) y lo que no (`fallidas`); tras el primer fallo el CRM deja de enviar y las que faltan siguen en `restantes`. `motivo: \"sin_nuevas\"` con `enviadas: []` no es un error: esa conversación ya recibió todo el álbum. Un 502 `meta_unavailable` con el mensaje de tiempo agotado quiere decir que la imagen pudo haber salido: no la vuelvas a pedir en este turno. Lo normal es menos de un segundo; el peor caso tarda unos 4 minutos: para recibir la respuesta completa hay que esperar unos 4 minutos; un cliente que corta antes no sabe qué salió y no debe volver a pedir imágenes en ese turno.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["conversationId", "albumId"], "properties": { "conversationId": { "type": "string" }, "albumId": { "type": "string", "description": "Un `id` de `imagenes.albumes` del perfil" }, "cantidad": { "type": "integer", "minimum": 1, "maximum": 3, "default": 1 } } } } } },
+        "responses": {
+          "200": { "description": "Lo que salió. Con `motivo: sin_nuevas` y `enviadas: []` no hay nada nuevo que mandar.", "content": { "application/json": { "schema": { "type": "object", "required": ["enviadas", "fallidas", "restantes", "motivo"], "properties": { "enviadas": { "type": "array", "description": "En el orden en que llegan al cliente.", "items": { "type": "object", "required": ["imagenId", "messageId", "pie"], "properties": { "imagenId": { "type": "string" }, "messageId": { "type": "string" }, "pie": { "type": ["string", "null"], "description": "El texto que el cliente lee bajo la imagen." } } } }, "fallidas": { "type": "integer", "description": "Cuántas de las elegidas no salieron: su archivo ya no está, o WhatsApp falló (o una persona tomó la conversación) después de que alguna sí saliera." }, "restantes": { "type": "integer", "description": "Cuántas imágenes del álbum quedan que esa conversación no ha recibido en los últimos 30 días." }, "motivo": { "type": ["string", "null"], "enum": ["sin_nuevas", null] } } } } } },
+          "401": { "description": "Sin `BOT_API_KEY` válida.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "`not_found`: no existe la conversación. `album_no_encontrado`: el álbum no existe o está en pausa (vuelve a leer el perfil).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "`ai_paused` (una persona tomó la conversación antes de que saliera ninguna imagen), `herramienta_apagada`, `album_vacio`, `canal_sin_imagenes`, `limite_imagenes` (10 en 24 horas), `window_closed`, `message_limit`, `sandbox_violation` o `no_org`.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "`invalid_body`: cuerpo mal formado (`cantidad` de 1 a 3).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "502": { "description": "WhatsApp no aceptó la primera imagen o no contestó a tiempo: el código es el del envío (`meta_error`, `upload_failed`, `not_connected`, `reconnect_required`, `meta_unavailable`). Con `meta_unavailable` y el mensaje de tiempo agotado, la imagen pudo haber salido: no la vuelvas a pedir en este turno.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        },
+        "x-codigos-409": ["ai_paused", "herramienta_apagada", "album_vacio", "canal_sin_imagenes", "limite_imagenes", "window_closed", "message_limit", "sandbox_violation", "no_org"]
+      }
+    },
     "/api/bot/routing": {
       "post": {
         "summary": "Resolver la sede o solicitar atención humana",
@@ -297,7 +313,7 @@
       "Perfil": {
         "type": "object",
         "properties": {
-          "profile": { "type": "object", "properties": { "name": { "type": "string" }, "tone": { "type": ["string", "null"] }, "instructions": { "type": ["string", "null"] }, "escalationRules": { "type": ["string", "null"] }, "greeting": { "type": ["string", "null"] }, "role": { "type": "string", "description": "034 — El rol del agente.", "examples": ["calificador"] }, "tools": { "type": "array", "description": "Herramientas encendidas. `escalar` siempre. `enrutar` y `repartir` requieren activación explícita.", "items": { "type": "string", "enum": ["ficha", "etapa", "agendar", "reprogramar", "salida", "enrutar", "repartir", "escalar"] } } } },
+          "profile": { "type": "object", "properties": { "name": { "type": "string" }, "tone": { "type": ["string", "null"] }, "instructions": { "type": ["string", "null"] }, "escalationRules": { "type": ["string", "null"] }, "greeting": { "type": ["string", "null"] }, "role": { "type": "string", "description": "034 — El rol del agente.", "examples": ["calificador"] }, "tools": { "type": "array", "description": "Herramientas encendidas. `escalar` siempre. `enrutar`, `repartir` e `imagenes` requieren activación explícita.", "items": { "type": "string", "enum": ["ficha", "etapa", "agendar", "reprogramar", "salida", "enrutar", "repartir", "imagenes", "escalar"] } } } },
           "kb": { "type": "string" },
           "resources": { "type": "array", "items": { "type": "object", "properties": { "label": { "type": "string" }, "url": { "type": "string" } } } },
           "llm": {
@@ -315,6 +331,29 @@
               "recordatorios": { "type": "object", "required": ["activos", "antes"], "properties": { "activos": { "type": "boolean", "description": "Si salen de verdad: el interruptor «Enviar recordatorios» del negocio encendido y la plantilla de recordatorio aprobada por Meta (la misma condición con la que el CRM decide si manda). Con `false` no prometas ninguno." }, "antes": { "type": "array", "description": "Las antelaciones configuradas, en palabras, de la más lejana a la más cercana a la cita. Viajan también con `activos: false`.", "items": { "type": "string" } } } }
             },
             "examples": [{ "recordatorios": { "activos": true, "antes": ["1 semana", "1 día", "1 hora"] } }]
+          },
+          "imagenes": {
+            "type": "object",
+            "description": "076 — Opcional: los álbumes del banco de imágenes que puedes enviar con `POST /api/bot/images`. FALTA con la herramienta `imagenes` apagada en `profile.tools`, cuando no hay ningún álbum activo con imágenes, o si el CRM no pudo leerlos: sin este bloque, no ofrezcas imágenes. Nunca trae el archivo ni un enlace: eliges un álbum por su `id` y el CRM envía el archivo.",
+            "required": ["maxPorEnvio", "albumes"],
+            "properties": {
+              "maxPorEnvio": { "type": "integer", "description": "Cuántas imágenes puedes pedir en una sola llamada (`cantidad`, de 1 a este número)." },
+              "albumes": {
+                "type": "array",
+                "description": "Solo los activos con al menos una imagen, en el orden en que se crearon.",
+                "items": {
+                  "type": "object",
+                  "required": ["id", "nombre", "cuando", "cantidad"],
+                  "properties": {
+                    "id": { "type": "string", "description": "El `albumId` que se pasa a `POST /api/bot/images`." },
+                    "nombre": { "type": "string" },
+                    "cuando": { "type": ["string", "null"], "description": "Cuándo enviarlas, según el negocio. `null` si no dejó indicación." },
+                    "cantidad": { "type": "integer", "description": "Cuántas imágenes tiene el álbum (no cuántas quedan por enviar a una conversación concreta)." }
+                  }
+                }
+              }
+            },
+            "examples": [{ "maxPorEnvio": 3, "albumes": [{ "id": "alb_a1", "nombre": "Diseño de sonrisa", "cuando": "Cuando pregunten por resultados o por el antes y después", "cantidad": 8 }, { "id": "alb_b2", "nombre": "La clínica", "cuando": null, "cantidad": 4 }] }]
           }
         }
       },

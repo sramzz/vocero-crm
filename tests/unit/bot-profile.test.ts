@@ -34,6 +34,13 @@ vi.mock("@/server/recordatorios/ajustes", async (importOriginal) => {
   return { ...actual, leerAjustesRecordatorios: leerAjustes, plantillaLista: lista };
 });
 
+// 076 — El bloque de imágenes se prueba en `banco-imagenes-perfil`: aquí, que viaje.
+// Con `null` por defecto todas las pruebas de antes siguen igual.
+const hImg = vi.hoisted(() => ({ leer: vi.fn() }));
+hImg.leer.mockResolvedValue(null);
+
+vi.mock("@/server/imagenes/perfil", () => ({ imagenesParaPerfil: hImg.leer }));
+
 /** Perfil del agente + knowledge base vía la API de servicio `/api/bot/*`. */
 
 type AgentProfile = typeof schema.agentProfile.$inferSelect;
@@ -259,5 +266,51 @@ describe("070 — GET /api/bot/profile → agenda.recordatorios", () => {
     expect(body).not.toHaveProperty("agenda");
     expect(consola).toHaveBeenCalled();
     consola.mockRestore();
+  });
+});
+
+describe("076 — el bloque de imágenes en el perfil", () => {
+  const KEY = "clave-de-servicio-larga-0123456789abcdef";
+  const bloque = {
+    maxPorEnvio: 3,
+    albumes: [{ id: "alb_1", nombre: "Diseño de sonrisa", cuando: null, cantidad: 8 }],
+  };
+
+  beforeEach(() => {
+    vi.stubEnv("BOT_API_KEY", KEY);
+    resetRateLimit();
+    dbState.queue = [];
+    hImg.leer.mockClear();
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  const req = () => new Request("http://localhost/api/bot/profile", { headers: { "x-api-key": KEY } });
+
+  it("076 serializeBotProfile sin imágenes no trae la clave", () => {
+    const out = serializeBotProfile(profileRow(), []);
+    expect("imagenes" in out).toBe(false);
+  });
+
+  it("076 serializeBotProfile con imágenes las trae tal cual", () => {
+    const out = serializeBotProfile(profileRow(), [], null, null, { maxPorEnvio: 3, albumes: [] });
+    expect(out.imagenes).toEqual({ maxPorEnvio: 3, albumes: [] });
+  });
+
+  it("076 GET /api/bot/profile añade el bloque de imágenes", async () => {
+    dbState.queue = [[profileRow({ tools: ["ficha", "imagenes"] })], [qa("¿Cuánto?", "$800.")]];
+    hImg.leer.mockResolvedValueOnce(bloque);
+    const res = await GET(req());
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { imagenes?: unknown };
+    expect(json.imagenes).toEqual(bloque);
+    expect(hImg.leer).toHaveBeenCalledWith("org_1", ["ficha", "imagenes"]);
+  });
+
+  it("076 GET /api/bot/profile sin bloque no trae la clave", async () => {
+    dbState.queue = [[profileRow()], [qa("¿Cuánto?", "$800.")]];
+    const res = await GET(req());
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as object;
+    expect("imagenes" in json).toBe(false);
   });
 });
