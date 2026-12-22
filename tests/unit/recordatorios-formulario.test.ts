@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { nombreUnidad, revisarVariables, type TipoEnvio, type VariableCita } from "@/lib/recordatorios";
+import {
+  ETIQUETA_VARIABLE,
+  etiquetaDeVariable,
+  nombreUnidad,
+  revisarVariables,
+  type TipoEnvio,
+  type VariableCita,
+} from "@/lib/recordatorios";
 import {
   asignacionPara,
   avisoDePendiente,
+  conCuartaPlantilla,
   cuerpoDeGuardado,
   errorDeFila,
   errorDeLista,
@@ -15,6 +23,9 @@ import {
   motivoDeBloque,
   PLANTILLAS_SUGERIDAS,
   sugeridaExistente,
+  textoDeAvisosAutomaticos,
+  textosDeBloque,
+  tiposDelFormulario,
   valoresDeEjemplo,
   variablesDe,
   vistaPrevia,
@@ -22,6 +33,7 @@ import {
   type Formulario,
 } from "@/lib/recordatorios-formulario";
 import { countVariables } from "@/lib/templates";
+import { VOCABULARIOS } from "@/lib/vocabulario";
 import type { TemplateDto } from "@/lib/types";
 
 /**
@@ -124,6 +136,9 @@ describe("las plantillas sugeridas (plan §7)", () => {
     ["reprogramacion", "cita_reprogramada",
       "Hola {{1}}, tu cita cambió: ahora es a las {{2}} del {{3}}. Si no te sirve, respóndenos por aquí.",
       ["nombre", "hora", "fecha"]],
+    ["cambio_profesional", "cita_cambio_profesional",
+      "Hola {{1}}, tu cita sigue a las {{2}} del {{3}}. Ahora te atiende {{4}}. Si no te sirve, respóndenos por aquí.",
+      ["nombre", "hora", "fecha", "profesional"]],
   ] as const)("la de %s es %s, con su texto y su mapeo", (tipo, name, body, variables) => {
     expect(PLANTILLAS_SUGERIDAS[tipo]).toEqual({ name, body, variables });
     expect(countVariables(body)).toBe(variables.length);
@@ -405,5 +420,183 @@ describe("avisoDePendiente", () => {
   it("el recordatorio con los recordatorios encendidos no invita a guardarla: el servidor la rechaza", () => {
     expect(avisoDePendiente("recordatorio", true)).not.toMatch(/Puedes guardarla ya/);
     expect(avisoDePendiente("recordatorio", true)).toMatch(/cuando Meta la apruebe/);
+  });
+});
+
+/* ───────────── 075 T40a · la cuarta plantilla: misma hora, otro profesional ───────────── */
+
+describe("075 S6 el formulario con y sin la cuarta plantilla", () => {
+  const CAMBIO = plantilla("tpl_cp", "cambio_profesional");
+  const CON_CAMBIO: AjustesGuardados = {
+    ...SIN_NADA,
+    plantillaCambioProfesionalId: "tpl_cp",
+    variablesCambioProfesional: [...PLANTILLAS_SUGERIDAS.cambio_profesional.variables],
+  };
+
+  it("sin el tercer parámetro, el formulario es el de hoy: tres bloques y nada más", () => {
+    const f = formularioDe(CON_CAMBIO, [CAMBIO]);
+    expect(Object.keys(f.bloques)).toEqual(["recordatorio", "cancelacion", "reprogramacion"]);
+    expect(f).toStrictEqual({
+      activos: false,
+      filas: [10080, 1440, 60].map(filaDeMinutos),
+      bloques: {
+        recordatorio: { plantillaId: null, variables: [] },
+        cancelacion: { plantillaId: null, variables: [] },
+        reprogramacion: { plantillaId: null, variables: [] },
+      },
+      nombreRespaldo: "paciente",
+      ubicacionPorDefecto: "",
+    });
+  });
+
+  it("con false, igual que sin él", () => {
+    expect(formularioDe(CON_CAMBIO, [CAMBIO], false)).toStrictEqual(formularioDe(CON_CAMBIO, [CAMBIO]));
+  });
+
+  it("con true trae el cuarto bloque, con lo guardado y su mapeo", () => {
+    const f = formularioDe(CON_CAMBIO, [CAMBIO], true);
+    expect(Object.keys(f.bloques)).toEqual(["recordatorio", "cancelacion", "reprogramacion", "cambio_profesional"]);
+    expect(f.bloques.cambio_profesional).toEqual({
+      plantillaId: "tpl_cp",
+      variables: ["nombre", "hora", "fecha", "profesional"],
+    });
+  });
+
+  it("con true y sin nada guardado (ajustes que no traen los campos), el bloque está vacío", () => {
+    expect(formularioDe(SIN_NADA, [], true).bloques.cambio_profesional).toEqual({ plantillaId: null, variables: [] });
+  });
+
+  it("los otros tres bloques no cambian por pedir el cuarto", () => {
+    const sin = formularioDe(ENCENDIDOS, [RECORDATORIO]);
+    const con = formularioDe(ENCENDIDOS, [RECORDATORIO], true);
+    expect({ ...con, bloques: { ...con.bloques, cambio_profesional: undefined } }).toEqual({
+      ...sin,
+      bloques: { ...sin.bloques, cambio_profesional: undefined },
+    });
+  });
+
+  it("la variable «Quién atiende» solo se ofrece con el tercer parámetro, y nunca en la reprogramación como «anterior»", () => {
+    expect(variablesDe("recordatorio")).not.toContain("profesional");
+    expect(variablesDe("cambio_profesional")).not.toContain("profesional");
+    expect(variablesDe("cambio_profesional", true)).toEqual([...variablesDe("recordatorio"), "profesional"]);
+    expect(variablesDe("cancelacion", true)).toContain("profesional");
+    // La fecha y la hora anteriores siguen siendo solo de la reprogramación.
+    expect(variablesDe("cambio_profesional", true)).not.toContain("fecha_anterior");
+    expect(revisarVariables(["fecha_anterior"], "cambio_profesional")?.code).toBe("variable_invalida");
+  });
+
+  it("la etiqueta «Quién atiende» existe aparte: la tabla de siempre no la lleva, así que la API sin la bandera no la admite", () => {
+    expect(etiquetaDeVariable("profesional")).toBe("Quién atiende");
+    expect(etiquetaDeVariable("nombre")).toBe("Nombre del paciente");
+    expect(Object.keys(ETIQUETA_VARIABLE)).not.toContain("profesional");
+  });
+
+  it("la vista previa de ejemplo llena «Quién atiende»", () => {
+    const valores = valoresDeEjemplo("Clínica Sol", "");
+    expect(valores.profesional).toBe("Dra. Ruiz");
+    expect(vistaPrevia(CAMBIO.body, ["nombre", "hora", "fecha", "profesional"], valores)).toBe(
+      "Hola Ana Pérez, tu cita sigue a las 3:00 p. m. del viernes 11 de diciembre. Ahora te atiende Dra. Ruiz. Si no te sirve, respóndenos por aquí."
+    );
+  });
+
+  it("la plantilla sugerida del texto del plan llega con el mapeo hecho; una guardada, con lo guardado", () => {
+    expect(asignacionPara(CAMBIO, "cambio_profesional", SIN_NADA)).toEqual(["nombre", "hora", "fecha", "profesional"]);
+    const otroMapeo: AjustesGuardados = { ...CON_CAMBIO, variablesCambioProfesional: ["nombre", "hora", "fecha", "sede"] };
+    expect(asignacionPara(CAMBIO, "cambio_profesional", otroMapeo)).toEqual(["nombre", "hora", "fecha", "sede"]);
+  });
+
+  it("se reconoce la sugerida existente por nombre e idioma", () => {
+    expect(sugeridaExistente([CAMBIO], "cambio_profesional")?.id).toBe("tpl_cp");
+    expect(sugeridaExistente([RECORDATORIO], "cambio_profesional")).toBeUndefined();
+  });
+
+  it("al guardar con el cuarto bloque tocado viajan sus dos campos; sin el bloque, nunca", () => {
+    const con = formularioDe(SIN_NADA, [CAMBIO], true);
+    const tocado: Formulario = {
+      ...con,
+      bloques: {
+        ...con.bloques,
+        cambio_profesional: { plantillaId: "tpl_cp", variables: ["nombre", "hora", "fecha", "profesional"] },
+      },
+    };
+    expect(cuerpoDeGuardado(tocado, SIN_NADA, [CAMBIO]).cuerpo).toMatchObject({
+      plantillaCambioProfesionalId: "tpl_cp",
+      variablesCambioProfesional: ["nombre", "hora", "fecha", "profesional"],
+    });
+    // Sin el bloque (bandera apagada) el cuerpo es el de hoy, llave por llave.
+    const sinBloque = cuerpoDeGuardado(formularioDe(SIN_NADA, [CAMBIO]), SIN_NADA, [CAMBIO]);
+    expect(Object.keys(sinBloque.cuerpo).sort()).toEqual(["activos", "minutos", "nombreRespaldo", "ubicacionPorDefecto"]);
+  });
+
+  it("un cuarto bloque sin tocar no viaja", () => {
+    const f = formularioDe(CON_CAMBIO, [CAMBIO], true);
+    const { cuerpo } = cuerpoDeGuardado(f, CON_CAMBIO, [CAMBIO]);
+    expect(cuerpo).not.toHaveProperty("plantillaCambioProfesionalId");
+  });
+
+  it("tras guardar, el cuarto bloque sigue en la pantalla (y sin él, tampoco aparece)", () => {
+    const con = formularioDe(SIN_NADA, [CAMBIO], true);
+    const envio = cuerpoDeGuardado(con, SIN_NADA, [CAMBIO]);
+    expect(formularioTrasGuardar(con, CON_CAMBIO, [CAMBIO], envio).bloques.cambio_profesional).toEqual({
+      plantillaId: "tpl_cp",
+      variables: ["nombre", "hora", "fecha", "profesional"],
+    });
+    const sin = formularioDe(SIN_NADA, [CAMBIO]);
+    const despues = formularioTrasGuardar(sin, CON_CAMBIO, [CAMBIO], cuerpoDeGuardado(sin, SIN_NADA, [CAMBIO]));
+    expect(Object.keys(despues.bloques)).toEqual(["recordatorio", "cancelacion", "reprogramacion"]);
+  });
+});
+
+describe("075 T43 la tarjeta de recordatorios con la cuarta plantilla", () => {
+  const CAMBIO = plantilla("tpl_cp", "cambio_profesional");
+
+  it("la cuarta plantilla se pinta solo si los ajustes traen sus campos (la bandera), tengan o no algo elegido", () => {
+    expect(conCuartaPlantilla(SIN_NADA)).toBe(false);
+    expect(conCuartaPlantilla({ ...SIN_NADA, plantillaCambioProfesionalId: null, variablesCambioProfesional: [] })).toBe(true);
+    expect(conCuartaPlantilla({ ...SIN_NADA, plantillaCambioProfesionalId: "tpl_cp" })).toBe(true);
+    expect(conCuartaPlantilla({ ...SIN_NADA, variablesCambioProfesional: ["nombre"] })).toBe(true);
+  });
+
+  it("los bloques que se pintan: los tres de siempre y, solo si el formulario trae el cuarto, el cuarto al final", () => {
+    expect(tiposDelFormulario(formularioDe(SIN_NADA, [CAMBIO]))).toEqual(["recordatorio", "cancelacion", "reprogramacion"]);
+    expect(tiposDelFormulario(formularioDe(SIN_NADA, [CAMBIO], true))).toEqual([
+      "recordatorio",
+      "cancelacion",
+      "reprogramacion",
+      "cambio_profesional",
+    ]);
+  });
+
+  it("el título del cuarto bloque usa la palabra del negocio, en minúscula y sin artículos", () => {
+    expect(textosDeBloque("cambio_profesional", VOCABULARIOS.clinica.profesional.uno).titulo).toBe("Misma hora, otro doctor");
+    expect(textosDeBloque("cambio_profesional", VOCABULARIOS.general.profesional.uno).titulo).toBe(
+      "Misma hora, otro profesional"
+    );
+    expect(textosDeBloque("cambio_profesional", "Doctor").ayuda).toBe(
+      "El aviso de que su cita sigue a la misma hora, pero con otro doctor."
+    );
+  });
+
+  it("los otros tres bloques tienen los textos de siempre, sin importar la palabra", () => {
+    expect(textosDeBloque("recordatorio", "Doctor")).toEqual({
+      titulo: "Recordatorio",
+      ayuda: "Lo que le llega al paciente antes de su cita.",
+    });
+    expect(textosDeBloque("cancelacion", "Doctor")).toEqual({
+      titulo: "Cancelación",
+      ayuda: "El aviso de que su cita se canceló, cuando se decide notificarle.",
+    });
+    expect(textosDeBloque("reprogramacion", "Profesional")).toEqual({
+      titulo: "Reprogramación",
+      ayuda: "El aviso de que su cita cambió, cuando se decide notificarle.",
+    });
+  });
+
+  it("el interruptor de avisos automáticos lleva el texto del encargo, con la palabra del negocio", () => {
+    expect(textoDeAvisosAutomaticos("Doctor")).toEqual({
+      titulo: "Enviar los avisos de cambio sin preguntar",
+      ayuda: 'Al mover, cancelar o cambiar de doctor, la opción "lo envía el CRM" viene marcada. Si el envío falla, queda en Pendientes.',
+    });
+    expect(textoDeAvisosAutomaticos("Profesional").ayuda).toContain("cambiar de profesional,");
   });
 });

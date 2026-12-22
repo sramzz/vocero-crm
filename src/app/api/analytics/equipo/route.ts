@@ -1,11 +1,13 @@
 import { z } from "zod";
-import { apiError, withAuth } from "@/lib/api";
+import { apiError, noParaProfesional, withAuth } from "@/lib/api";
 import { resultadosDeEquipo } from "@/server/analytics/equipo";
 import { PeriodError, periodFromRequest } from "@/server/analytics/period";
 
 export const dynamic = "force-dynamic";
 
 export const GET = withAuth(async (actor, req: Request) => {
+  const cerrada = noParaProfesional(actor);
+  if (cerrada) return cerrada;
   const url = new URL(req.url);
   const sede = z.string().min(1).max(200).nullable().safeParse(url.searchParams.get("sede"));
   if (!sede.success) return apiError(422, "sede_invalida", "Sede inválida");

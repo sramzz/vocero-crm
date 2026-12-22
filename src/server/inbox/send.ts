@@ -566,6 +566,8 @@ export async function sendMediaMessage(input: {
   replyToMessageId?: string;
   /** 044: grabado en el compositor; sale como nota de voz si es Ogg/Opus. */
   voz?: boolean;
+  /** 076: lo envía el cerebro (imagen del banco). */
+  aiGenerated?: boolean;
 }): Promise<SendResult> {
   // 044: un WebM grabado se pasa a Ogg antes de validar (WhatsApp no acepta WebM).
   const audio = input.file.mimeType.startsWith("audio/")
@@ -643,7 +645,8 @@ export async function sendMediaMessage(input: {
       type: kind,
       text: null,
       status: "pending",
-      origin: "operator",
+      aiGenerated: input.aiGenerated,
+      origin: input.aiGenerated ? "ai" : "operator",
       mediaAssetId: assetId,
       media: asset,
       cita,
@@ -675,7 +678,8 @@ export async function sendMediaMessage(input: {
       text: null,
       status: "failed",
       error: sendErr.message,
-      origin: "operator",
+      aiGenerated: input.aiGenerated,
+      origin: input.aiGenerated ? "ai" : "operator",
       mediaAssetId: assetId,
       media: asset,
       cita,

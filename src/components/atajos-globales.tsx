@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { MessageCircle, Search } from "lucide-react";
 import { ATAJOS, esAyuda, esBarraDeComandos, esCampoDeTexto } from "@/lib/atajos";
 import { urlDeConversacion } from "@/lib/avisos-sistema";
-import { appNavGroups, SETTINGS_ITEM, type NavItem } from "@/lib/nav";
+import { pantallasDeLaBarra, type NavItem } from "@/lib/nav";
+import { esSoloProfesional } from "@/lib/auth/roles";
 import { matchesQuery } from "@/lib/search";
 import { listaVigente } from "@/lib/lista-compartida";
 import { cn } from "@/lib/utils";
@@ -28,7 +29,16 @@ type Resultado =
 
 const MAX_CONVERSACIONES = 8;
 
-export function AtajosGlobales({ agenda, role }: { agenda: boolean; role: string }) {
+export function AtajosGlobales({
+  agenda,
+  profesionales = false,
+  role,
+}: {
+  agenda: boolean;
+  /** 075 — Decide el menú de la cuenta del doctor. */
+  profesionales?: boolean;
+  role: string;
+}) {
   const [abierto, setAbierto] = useState<"barra" | "ayuda" | null>(null);
 
   useEffect(() => {
@@ -48,9 +58,16 @@ export function AtajosGlobales({ agenda, role }: { agenda: boolean; role: string
   }, []);
 
   if (abierto === "barra") {
-    return <BarraDeComandos agenda={agenda} role={role} onClose={() => setAbierto(null)} />;
+    return (
+      <BarraDeComandos
+        agenda={agenda}
+        profesionales={profesionales}
+        role={role}
+        onClose={() => setAbierto(null)}
+      />
+    );
   }
-  if (abierto === "ayuda") return <AyudaAtajos onClose={() => setAbierto(null)} />;
+  if (abierto === "ayuda") return <AyudaAtajos soloProfesional={esSoloProfesional(role)} onClose={() => setAbierto(null)} />;
   return null;
 }
 
@@ -69,20 +86,25 @@ function Velo({ onClose, children }: { onClose: () => void; children: React.Reac
 
 function BarraDeComandos({
   agenda,
+  profesionales,
   role,
   onClose,
 }: {
   agenda: boolean;
+  profesionales: boolean;
   role: string;
   onClose: () => void;
 }) {
   const router = useRouter();
+  // 075 — La cuenta del doctor busca solo entre sus pantallas: no lee conversaciones.
+  const soloProfesional = esSoloProfesional(role);
   const [q, setQ] = useState("");
   const [activo, setActivo] = useState(0);
   const [conversaciones, setConversaciones] = useState<Conversacion[]>([]);
   const listaRef = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
+    if (soloProfesional) return;
     // 064 — Con la Bandeja abierta, su lista ya está al día: no se pide otra.
     const vigente = listaVigente();
     if (vigente) {
@@ -99,10 +121,10 @@ function BarraDeComandos({
     return () => {
       vivo = false;
     };
-  }, []);
+  }, [soloProfesional]);
 
   const resultados = useMemo<Resultado[]>(() => {
-    const pantallas = [...appNavGroups({ agenda, role }).flatMap((g) => g.items), SETTINGS_ITEM]
+    const pantallas = pantallasDeLaBarra({ agenda, profesionales, role })
       .filter((item) => matchesQuery(q, { text: [item.label] }))
       .map((item) => ({ clase: "pantalla" as const, item }));
     const convs = conversaciones
@@ -110,7 +132,7 @@ function BarraDeComandos({
       .slice(0, MAX_CONVERSACIONES)
       .map((conv) => ({ clase: "conversacion" as const, conv }));
     return [...pantallas, ...convs];
-  }, [q, conversaciones, agenda, role]);
+  }, [q, conversaciones, agenda, profesionales, role]);
 
   useEffect(() => setActivo(0), [q]);
   useEffect(() => {
@@ -146,8 +168,8 @@ function BarraDeComandos({
             aria-expanded="true"
             aria-controls="barra-resultados"
             aria-activedescendant={resultados.length ? `barra-opcion-${activo}` : undefined}
-            aria-label="Buscar pantalla o conversación"
-            placeholder="Busca una pantalla o una conversación…"
+            aria-label={soloProfesional ? "Buscar pantalla" : "Buscar pantalla o conversación"}
+            placeholder={soloProfesional ? "Busca una pantalla…" : "Busca una pantalla o una conversación…"}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") {
                 e.preventDefault();
@@ -212,7 +234,7 @@ function BarraDeComandos({
   );
 }
 
-function AyudaAtajos({ onClose }: { onClose: () => void }) {
+function AyudaAtajos({ onClose, soloProfesional }: { onClose: () => void; soloProfesional: boolean }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -221,7 +243,8 @@ function AyudaAtajos({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const grupos = ["Cualquier pantalla", "Bandeja"] as const;
+  // 075 — Los atajos de la Bandeja no le sirven a quien no la tiene.
+  const grupos = soloProfesional ? (["Cualquier pantalla"] as const) : (["Cualquier pantalla", "Bandeja"] as const);
   return (
     <Velo onClose={onClose}>
       <div

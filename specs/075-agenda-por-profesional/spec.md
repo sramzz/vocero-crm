@@ -253,6 +253,10 @@ negocios que no son clínicas. En pantalla, cada negocio elige sus palabras
   proyectos.
 - **El permiso del supervisor (A6) vale con la bandera apagada también**: es
   una regla de la agenda, no de los doctores. Enmienda la matriz de la 068.
+  **Como quedó construido (21 de diciembre de 2026)**: A6 vale con la bandera
+  `PROFESIONALES` encendida —esté o no encendido el interruptor— y **no** con
+  la bandera apagada, para que una instancia que no la enciende no cambie en
+  nada. Lo decide el dueño: ver la nota de la Fase 10 en [tasks.md](tasks.md).
 - **Una solicitud abierta por doctor.** Una segunda se rechaza con «ya tienes
   un cambio pendiente».
 - **Un solo intento de aviso** por cita, tipo y horario (regla de la 070). Si

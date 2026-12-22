@@ -6,6 +6,7 @@ const errores = {
   sede_inexistente: [404, "not_found", "Sede no encontrada"],
   cuenta_duplicada: [409, "duplicate", "Ya existe una cuenta con ese correo"],
   cuenta_invalida: [422, "invalid", "No se pudo crear la cuenta"],
+  demasiadas_cuentas: [429, "rate_limit", "Se crearon muchas cuentas en poco tiempo. Espera unos minutos e inténtalo de nuevo."],
   miembro_inexistente: [404, "not_found", "Miembro no encontrado"],
   miembro_retirado: [409, "miembro_retirado", "La persona ya fue eliminada del equipo"],
   miembro_activo: [409, "miembro_activo", "Desactiva a la persona antes de eliminarla del equipo"],

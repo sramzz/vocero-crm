@@ -10,6 +10,7 @@ import { apiError, parseBody } from "@/lib/api";
 import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
 import { SendError, sendText } from "@/server/inbox/send";
 import { guardarRespuestaDePrueba } from "@/server/lab/sandbox";
+import { conErroresDelCerebro } from "@/server/bot/errores";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +35,7 @@ const bodySchema = z.object({
  * sandbox_violation · message_limit (022: el canal no admite más mensajes
  * hasta que el cliente escriba; hoy, el tope de TikTok).
  */
-export async function POST(req: Request) {
+export const POST = conErroresDelCerebro(async (req: Request) => {
   const denied = requireBotKey(req);
   if (denied) return denied;
 
@@ -108,4 +109,4 @@ export async function POST(req: Request) {
     }
     throw err;
   }
-}
+});

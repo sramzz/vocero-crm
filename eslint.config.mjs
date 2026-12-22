@@ -10,6 +10,8 @@ const config = [
       "dist/**",
       "drizzle/**",
       "scripts/**",
+      // Carpeta de trabajo ignorada por git (guiones sueltos de verificación).
+      "scratch/**",
       "next-env.d.ts",
       ".tmp-seed-demo.mjs",
       ".tmp-*.mjs",

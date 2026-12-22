@@ -19,8 +19,10 @@ import {
 import type { Branding } from "@/lib/branding";
 import type { Apariencia } from "@/lib/temas";
 import { cn, initials } from "@/lib/utils";
-import { appNavGroups, isNavActive, SETTINGS_ITEM, type NavItem } from "@/lib/nav";
+import { appNavGroups, contadorDeEntrada, cuentaPendientesDelMenu, isNavActive, SETTINGS_ITEM, type NavItem } from "@/lib/nav";
+import { numeroDelContador } from "@/lib/pendientes-agenda";
 import { signOut } from "@/lib/auth/client";
+import { esSoloProfesional } from "@/lib/auth/roles";
 import { useEvents } from "@/components/use-events";
 import {
   debeSonar,
@@ -75,6 +77,8 @@ export function AppNav({
   apariencia,
   commit,
   agenda = false,
+  profesionales = false,
+  pendientes = false,
   kicker = "CRM · WhatsApp",
   open = false,
   onClose,
@@ -97,6 +101,10 @@ export function AppNav({
    * todavía debe ver la entrada igual.
    */
   agenda?: boolean;
+  /** 075 — ¿esta instancia agenda por profesional? Decide el menú de la cuenta del doctor. */
+  profesionales?: boolean;
+  /** 075 — el modo por profesional corre (bandera e interruptor): «Citas» lleva el contador de pendientes. */
+  pendientes?: boolean;
   /** Solo aplica por debajo de `lg`: en escritorio el lateral es fijo. */
   open?: boolean;
   onClose?: () => void;
@@ -107,6 +115,9 @@ export function AppNav({
   // 045 — Chats con algo sin leer: es lo que WhatsApp cuenta en la pestaña.
   const [chats, setChats] = useState(0);
   const [sonido, setSonido] = useState(true);
+  // 075 — La cuenta del doctor no atiende chats: ni lista, ni contador, ni
+  // sonido, ni avisos de mensajes, ni Ajustes. Solo su agenda y su cuenta.
+  const soloProfesional = esSoloProfesional(role);
 
   const contar = useCallback((lista: ConversacionDeLista[]) => {
     setUnread(lista.reduce((a, c) => a + c.unreadCount, 0));
@@ -114,12 +125,13 @@ export function AppNav({
   }, []);
 
   const pedirLista = useCallback(async () => {
+    if (soloProfesional) return null;
     const res = await fetch("/api/conversations").catch(() => null);
     if (!res?.ok) return null;
     const data = (await res.json()) as { conversations: ConversacionDeLista[] };
     contar(data.conversations);
     return data.conversations;
-  }, [contar]);
+  }, [contar, soloProfesional]);
 
   // 064 — Con la Bandeja abierta, el contador sale de la lista que ella ya
   // trajo: el menú no pide otra. Fuera de la Bandeja pide la suya, y las
@@ -139,6 +151,21 @@ export function AppNav({
 
   useEffect(() => setSonido(sonidoActivado()), []);
 
+  // 075 (T55b) — El contador de pendientes de la agenda: al montar y con cada
+  // evento. Solo con el modo encendido y nunca para la cuenta del doctor: sin
+  // eso no se pide nada (la ruta daría 404). Un fallo deja el último número.
+  const [pendientesCuenta, setPendientesCuenta] = useState<number | null>(null);
+  const contarPendientes = cuentaPendientesDelMenu({ modo: pendientes, role });
+  const pedirPendientes = useCallback(async () => {
+    if (!contarPendientes) return;
+    const res = await fetch("/api/agenda/pendientes/cuenta").catch(() => null);
+    const json = res?.ok ? ((await res.json().catch(() => null)) as { total?: unknown } | null) : null;
+    if (typeof json?.total === "number") setPendientesCuenta(json.total);
+  }, [contarPendientes]);
+  useEffect(() => {
+    void pedirPendientes();
+  }, [pedirPendientes]);
+
   useDesbloquearAudio();
   useTituloNoLeidos(chats);
 
@@ -157,7 +184,9 @@ export function AppNav({
 
   const revisionAvisos = useRef(0);
   useEvents({
+    onAgendaPendientes: () => void pedirPendientes(),
     onMessageNew: async ({ conversationId, message }) => {
+      if (soloProfesional) return;
       const revision = revisionAvisos.current;
       const m = message as Parameters<typeof cuerpoAviso>[0] & { direction?: string };
       if (debeSonar({ direction: m.direction, conversationId })) reproducirAviso();
@@ -205,13 +234,14 @@ export function AppNav({
       revisionAvisos.current++;
       void retirarAvisosSistema();
       void refetchUnread();
+      void pedirPendientes();
     },
   });
 
   const version = commit ?? { commit: BUILD_COMMIT, verified: BUILD_COMMIT !== "" };
   // #87 — Qué hay en el menú y en qué grupo lo decide `appNavGroups`; aquí
   // solo se pinta.
-  const groups = appNavGroups({ agenda, role });
+  const groups = appNavGroups({ agenda, profesionales, pendientes: contarPendientes, role });
 
   function renderItem(item: NavItem) {
     const active = isNavActive(pathname, item.href);
@@ -233,6 +263,15 @@ export function AppNav({
             {unread}
           </span>
         )}
+        {item.contador && contadorDeEntrada(item, { unread, pendientes: pendientesCuenta }) !== null && (
+          <span
+            data-contador={item.contador}
+            title={`${pendientesCuenta} pendientes`}
+            className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1.5 text-[10.5px] font-bold text-brand-fg"
+          >
+            {numeroDelContador(pendientesCuenta)}
+          </span>
+        )}
       </Link>
     );
   }
@@ -244,7 +283,7 @@ export function AppNav({
     router.push("/login");
     router.refresh();
   };
-  const campana = (
+  const campana = soloProfesional ? null : (
     <button
       type="button"
       onClick={() => {
@@ -284,12 +323,14 @@ export function AppNav({
       groups={groups}
       pathname={pathname}
       unread={unread}
+      pendientes={pendientesCuenta}
       userName={userName}
       role={role}
       apariencia={apariencia}
       campana={campana}
       version={versionTexto}
       versionTitulo={versionTitulo}
+      soloProfesional={soloProfesional}
       onSalir={() => void salir()}
     />
     <aside
@@ -346,11 +387,12 @@ export function AppNav({
 
       {/* 048 — Solo cuando el navegador ofrece instalar la app: una fila
           propia y no un icono más en el pie, que ya va lleno. */}
-      <BotonActivarAvisos className={navItemClass(false)} />
+      {!soloProfesional && <BotonActivarAvisos className={navItemClass(false)} />}
       <BotonInstalar className={navItemClass(false)} />
 
-      {/* Ajustes va abajo, solo: no es trabajo del día. */}
-      {renderItem(SETTINGS_ITEM)}
+      {/* Ajustes va abajo, solo: no es trabajo del día. La cuenta del doctor
+          no lo tiene: «Cambiar contraseña» (abajo) es su único ajuste. */}
+      {!soloProfesional && renderItem(SETTINGS_ITEM)}
 
       <div className="mt-1 flex items-center gap-2.5 rounded-sm px-2.5 py-2 hover:bg-accent">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-bold text-brand-text">
@@ -410,24 +452,30 @@ function Riel({
   groups,
   pathname,
   unread,
+  pendientes,
   userName,
   role,
   apariencia,
   campana,
   version,
   versionTitulo,
+  soloProfesional,
   onSalir,
 }: {
   branding: Branding;
   groups: ReturnType<typeof appNavGroups>;
   pathname: string;
   unread: number;
+  /** 075 — el número de pendientes de la agenda; `null` mientras no se sabe. */
+  pendientes: number | null;
   userName: string;
   role: string;
   apariencia: Apariencia;
   campana: React.ReactNode;
   version: React.ReactNode;
   versionTitulo: string;
+  /** 075 — La cuenta del doctor: sin campana, sin avisos de mensajes y sin Ajustes. */
+  soloProfesional: boolean;
   onSalir: () => void;
 }) {
   const [cuenta, setCuenta] = useState(false);
@@ -471,6 +519,15 @@ function Riel({
             {unread > 99 ? "99+" : unread}
           </span>
         )}
+        {item.contador && contadorDeEntrada(item, { unread, pendientes }) !== null && (
+          <span
+            data-contador={item.contador}
+            title={`${pendientes} pendientes`}
+            className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1 text-[10px] font-bold text-brand-fg"
+          >
+            {numeroDelContador(pendientes)}
+          </span>
+        )}
       </Link>
     );
   };
@@ -480,7 +537,7 @@ function Riel({
       aria-label="Secciones"
       className="tarjeta hidden w-[76px] shrink-0 flex-col items-center py-4 lg:flex"
     >
-      <Link href="/inbox" aria-label={branding.name} title={branding.name} className="rounded-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <Link href={soloProfesional ? "/bookings" : "/inbox"} aria-label={branding.name} title={branding.name} className="rounded-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <BrandTile branding={branding} className="h-11 w-11 rounded-[14px] text-[18px]" />
       </Link>
       <div className="mt-7 flex min-h-0 flex-1 flex-col items-center gap-2.5 overflow-y-auto">
@@ -492,8 +549,8 @@ function Riel({
         ))}
       </div>
       <div className="mt-3 flex flex-col items-center gap-2.5">
-        <span className="flex h-11 w-11 items-center justify-center">{campana}</span>
-        {boton(SETTINGS_ITEM)}
+        {!soloProfesional && <span className="flex h-11 w-11 items-center justify-center">{campana}</span>}
+        {!soloProfesional && boton(SETTINGS_ITEM)}
         <div ref={cuentaRef} className="relative">
           <button
             type="button"
@@ -525,7 +582,7 @@ function Riel({
                 Tema
                 <ThemeToggle initial={apariencia} />
               </div>
-              <BotonActivarAvisos className={navItemClass(false)} />
+              {!soloProfesional && <BotonActivarAvisos className={navItemClass(false)} />}
               <BotonInstalar className={navItemClass(false)} />
               <button
                 type="button"

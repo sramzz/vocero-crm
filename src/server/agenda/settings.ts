@@ -1,6 +1,9 @@
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
+import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
+import { requisitosDelModo } from "@/server/agenda/profesionales/modo";
+import type { ReglaProfesional } from "@/lib/agenda-profesionales";
 import {
   DEFAULT_CONNECTOR,
   isConnectorId,
@@ -48,6 +51,16 @@ export type CalendarSettings = {
    * agenda no lo decide. Solo el propietario lo cambia (se exige en la ruta).
    */
   googleMeetPorDefecto: boolean;
+  /**
+   * 075 — el motor agenda por profesional + sala + servicio. Solo corre con la
+   * bandera `PROFESIONALES` encendida (`modoProfesional`); se enciende con
+   * `requisitosDelModo` vacío.
+   */
+  agendarPorProfesional: boolean;
+  /** 075 — a quién se ofrece una hora cuando varios profesionales pueden. */
+  reglaProfesional: ReglaProfesional;
+  /** 075 — los avisos de cambio al paciente salen sin preguntar. */
+  avisosAutomaticos: boolean;
 };
 
 /** Lo que ve una instancia recién encendida: útil sin configurar nada. */
@@ -61,10 +74,14 @@ export const DEFAULT_CALENDAR_SETTINGS: CalendarSettings = {
   connector: DEFAULT_CONNECTOR,
   meetingLink: null,
   googleMeetPorDefecto: true,
+  agendarPorProfesional: false,
+  reglaProfesional: "orden",
+  avisosAutomaticos: false,
 };
 
 export const LIMITS = {
-  slotMinutes: { min: 10, max: 240 },
+  // 075: el paso baja de 10 a 5 minutos (regla M4: «5 a 240 min»).
+  slotMinutes: { min: 5, max: 240 },
   bufferMinutes: { min: 0, max: 120 },
   minNoticeHours: { min: 0, max: 72 },
   maxDaysAhead: { min: 1, max: 60 },
@@ -96,7 +113,16 @@ export async function getSettings(
     connector: isConnectorId(row.connector) ? row.connector : DEFAULT_CONNECTOR,
     meetingLink: row.meetingLink,
     googleMeetPorDefecto: row.googleMeetPorDefecto,
+    agendarPorProfesional: row.agendarPorProfesional,
+    // Una regla que ya no existe en el código no puede dejar el motor sin
+    // criterio: se degrada a la de siempre.
+    reglaProfesional: esReglaProfesional(row.reglaProfesional) ? row.reglaProfesional : "orden",
+    avisosAutomaticos: row.avisosAutomaticos,
   };
+}
+
+function esReglaProfesional(valor: unknown): valor is ReglaProfesional {
+  return valor === "orden" || valor === "menos_citas";
 }
 
 export class CalendarSettingsError extends Error {
@@ -136,6 +162,24 @@ export async function upsertSettings(
     throw new CalendarSettingsError(`Conector desconocido: ${connector}`);
   }
 
+  const reglaProfesional = input.reglaProfesional ?? current.reglaProfesional;
+  if (!esReglaProfesional(reglaProfesional)) {
+    throw new CalendarSettingsError(`Regla desconocida: ${String(reglaProfesional)}`);
+  }
+
+  // 075: el interruptor «Agendar por doctor».
+  // - Con la bandera apagada no se enciende (pedirlo no es un error: la
+  //   pantalla ni lo muestra), pero tampoco se borra uno que ya estaba
+  //   encendido al guardar otros ajustes.
+  // - Pasar de apagado a encendido exige los requisitos del modo. Apagarlo, o
+  //   seguir encendido, nunca los exige.
+  const pedido = input.agendarPorProfesional ?? current.agendarPorProfesional;
+  const agendarPorProfesional = profesionalesEnabled() ? pedido : pedido && current.agendarPorProfesional;
+  if (agendarPorProfesional && !current.agendarPorProfesional) {
+    const faltan = await requisitosDelModo(organizationId);
+    if (faltan.length > 0) throw new CalendarSettingsError(faltan.join(" "));
+  }
+
   const next: CalendarSettings = {
     weeklyHours: normalizeWeeklyHours(
       input.weeklyHours !== undefined ? input.weeklyHours : current.weeklyHours
@@ -167,6 +211,9 @@ export async function upsertSettings(
     ),
     googleMeetPorDefecto:
       input.googleMeetPorDefecto ?? current.googleMeetPorDefecto,
+    agendarPorProfesional,
+    reglaProfesional,
+    avisosAutomaticos: input.avisosAutomaticos ?? current.avisosAutomaticos,
   };
 
   const db = getDb();
@@ -180,6 +227,9 @@ export async function upsertSettings(
     connector: next.connector,
     meetingLink: next.meetingLink,
     googleMeetPorDefecto: next.googleMeetPorDefecto,
+    agendarPorProfesional: next.agendarPorProfesional,
+    reglaProfesional: next.reglaProfesional,
+    avisosAutomaticos: next.avisosAutomaticos,
   };
   await db
     .insert(schema.calendarSettings)

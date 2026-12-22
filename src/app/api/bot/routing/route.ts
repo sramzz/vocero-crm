@@ -1,10 +1,11 @@
 import { apiError, parseBody } from "@/lib/api";
 import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
 import { operacionRuteoSchema, operarRuteo } from "@/server/bot/routing";
+import { conErroresDelCerebro } from "@/server/bot/errores";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(req: Request) {
+export const POST = conErroresDelCerebro(async (req: Request) => {
   const denegada = requireBotKey(req);
   if (denegada) return denegada;
   const organizationId = await resolveInstanceOrg();
@@ -29,4 +30,4 @@ export async function POST(req: Request) {
     case "ai_paused":
       return apiError(409, resultado.estado, "La IA está pausada en esta conversación");
   }
-}
+});

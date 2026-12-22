@@ -26,6 +26,14 @@ export type BookingPayload = {
   /** 069 — modalidad efectiva guardada (Google); null si no aplica. */
   includeGoogleMeet: boolean | null;
   label: string;
+  /**
+   * 075 — solo cuando la cita tiene profesional: con quién, qué y dónde. Sin
+   * profesional (la agenda de hoy, o una cita de antes) las tres llaves FALTAN:
+   * ni `null` ni vacías.
+   */
+  agenda?: { id: string; name: string };
+  servicio?: { id: string; name: string };
+  lugar?: { name: string; address: string | null; mapsUrl: string | null };
 };
 
 export function bookingPayload(result: BookingResult): BookingPayload {
@@ -41,6 +49,7 @@ export function bookingPayload(result: BookingResult): BookingPayload {
     calendarSyncPending: result.booking.calendarSyncPending,
     includeGoogleMeet: result.booking.incluyeGoogleMeet,
     label: result.label,
+    ...(result.recursos ?? {}),
   };
 }
 
@@ -56,12 +65,16 @@ export function bookingErrorStatus(code: BookingError["code"]): number {
   }
 }
 
-/** Traduce un `BookingError` al sobre estándar. Cualquier otro error se relanza. */
-export function bookingErrorResponse(err: unknown): Response {
+/**
+ * Traduce un `BookingError` al sobre estándar. Cualquier otro error se relanza.
+ * `slots` sustituye a las horas del error cuando quien responde las presenta
+ * distinto (075: la superficie del cerebro).
+ */
+export function bookingErrorResponse(err: unknown, slots?: unknown[]): Response {
   if (!(err instanceof BookingError)) throw err;
   const code = err.code === "invalid" ? "invalid_body" : err.code;
   return Response.json(
-    { error: { code, message: err.message }, slots: err.slots },
+    { error: { code, message: err.message }, slots: slots ?? err.slots },
     { status: bookingErrorStatus(err.code) }
   );
 }

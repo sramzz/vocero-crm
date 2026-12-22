@@ -148,6 +148,7 @@ Mientras se publica la imagen 2.0.0 de Nea, el servicio va detrás del perfil
 | `POST /api/bot/llm/{ruta}` | Pensar con la llave de Ajustes → IA. Compatible con OpenAI: apunta el `base_url` de tu SDK aquí. Acepta `X-API-Key` o `Authorization: Bearer`. Sin IA configurada, 402 `sin_credencial` |
 | `PUT /api/bot/ficha` | Guardar lo que tu bot descubre del lead (claves libres: cada negocio califica distinto) |
 | `POST /api/bot/stage` | Avanzar al lead en el pipeline: solo hacia adelante y a etapas abiertas (las que el contexto trae en `lead.nextStages`). Ganar o perder un trato lo decide una persona. Se apaga desde la pantalla Agente («Mover de etapa») |
+| `POST /api/bot/images` | Enviar al cliente imágenes de un álbum del banco (Agente → Imágenes): hasta 3 por petición, sin repetir las que ya recibió. Se enciende desde la pantalla Agente («Enviar imágenes»); viene apagada |
 | `POST /api/bot/handoff` | Devolver la conversación a un humano |
 | `POST /api/bot/typing` | Marcar leído y mostrar "escribiendo…" |
 | `GET /api/bot/media/{id}` | Descargar un adjunto entrante sin tocar Meta |
@@ -239,6 +240,16 @@ tu conector en tu fork siguiendo
 [`docs/agenda-conectores.md`](docs/agenda-conectores.md). Y si tu proveedor se
 cae, la cita **se agenda igual** con el enlace pendiente de reintentar: un
 tercero caído no te cuesta la conversión.
+
+**Una clínica, no un solo calendario** (opcional, otra bandera). Si atiendes con
+varios doctores y consultorios, enciende además `PROFESIONALES=on` (exige
+`AGENDA=on`): cada doctor tiene su propio horario, cada cita ocupa a un doctor y
+un consultorio, el agente ofrece solo lo que de verdad está libre y cada negocio
+decide cuándo pasar a ese modo con el interruptor «Agendar por doctor» de
+Ajustes → Agenda. Con la bandera apagada, o con el interruptor apagado, la agenda
+sigue funcionando como hasta ahora. El orden para configurarla, lo que exige el
+interruptor y qué ve cada persona del equipo están en
+[`docs/agenda-profesionales.md`](docs/agenda-profesionales.md).
 
 ### 📈 Conversiones de anuncios (opcional, apagada por defecto)
 

@@ -3,6 +3,10 @@ import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { dayLabelInTz, timeInTz } from "@/lib/time/slots";
 import { agendaEnabled } from "@/server/agenda/flag";
+import {
+  catalogoParaCerebro,
+  type CatalogoParaCerebro,
+} from "@/server/agenda/profesionales/contexto";
 import { getSettings } from "@/server/agenda/settings";
 import { recordatoriosEnviadosParaBot } from "@/server/recordatorios/estado";
 
@@ -59,6 +63,14 @@ type CitaVigente = {
   linkPending: boolean;
   /** 070 — nombre de la sede de la cita; `null` si no tiene. */
   sede: string | null;
+  /**
+   * 075 — con el modo por profesional encendido (y solo entonces las llaves
+   * existen): con quién, qué y dónde. `null` si la cita no tiene profesional
+   * (una de antes de la feature).
+   */
+  agenda?: { id: string; name: string } | null;
+  servicio?: { id: string; name: string } | null;
+  lugar?: { name: string; address: string | null; mapsUrl: string | null } | null;
 };
 
 export type CitaEnContexto = CitaVigente & {
@@ -99,7 +111,12 @@ type Citas<Vigente> = {
   lastClosed: CitaCerrada | null;
 };
 
-export type CitasEnContexto = Citas<CitaEnContexto>;
+/**
+ * 075 — Con el modo por profesional encendido, `booking` gana las agendas
+ * (profesionales activos), los servicios activos y el habitual del contacto.
+ * Con el modo apagado FALTAN las tres llaves: ni `null` ni vacías.
+ */
+export type CitasEnContexto = Citas<CitaEnContexto> & Partial<CatalogoParaCerebro>;
 
 /** La cita tal cual sale de la base, antes de elegir y dar forma. */
 export type FilaCita = {
@@ -113,6 +130,13 @@ export type FilaCita = {
   linkPending: boolean;
   updatedAt: Date;
   sedeNombre: string | null;
+  /**
+   * 075 — con quién, qué y dónde, tal como salen de la base. Opcionales: las
+   * pruebas de siempre arman la fila a mano sin ellos (cuentan como `null`).
+   */
+  profesional?: { id: string; nombre: string } | null;
+  servicio?: { id: string; nombre: string } | null;
+  lugar?: { nombre: string; direccion: string | null; mapsUrl: string | null } | null;
 };
 
 function forma(fila: FilaCita, timezone: string, now: Date) {
@@ -127,13 +151,27 @@ function forma(fila: FilaCita, timezone: string, now: Date) {
   };
 }
 
-function vigente(fila: FilaCita, timezone: string, now: Date): CitaVigente {
+function vigente(fila: FilaCita, timezone: string, now: Date, conRecursos: boolean): CitaVigente {
   return {
     ...forma(fila, timezone, now),
     status: "agendada",
     meetingLink: fila.meetingLink,
     linkPending: fila.linkPending,
     sede: fila.sedeNombre,
+    // 075: solo con el modo por profesional. Sin profesional (una cita de antes
+    // de la feature) las tres van en `null`: el contrato las ata a él.
+    ...(conRecursos ? recursosDeLaFila(fila) : {}),
+  };
+}
+
+function recursosDeLaFila(fila: FilaCita): Pick<CitaVigente, "agenda" | "servicio" | "lugar"> {
+  if (!fila.profesional) return { agenda: null, servicio: null, lugar: null };
+  return {
+    agenda: { id: fila.profesional.id, name: fila.profesional.nombre },
+    servicio: fila.servicio ? { id: fila.servicio.id, name: fila.servicio.nombre } : null,
+    lugar: fila.lugar
+      ? { name: fila.lugar.nombre, address: fila.lugar.direccion, mapsUrl: fila.lugar.mapsUrl }
+      : null,
   };
 }
 
@@ -156,7 +194,9 @@ function cerrada(fila: FilaCita, timezone: string, now: Date): CitaCerrada {
 export function citasEnContexto(
   filas: FilaCita[],
   timezone: string,
-  now: Date
+  now: Date,
+  /** 075 — el modo por profesional corre: las vigentes llevan agenda, servicio y lugar. */
+  conRecursos = false
 ): Citas<CitaVigente> {
   const reales = filas.filter((f) => !f.isTest && f.kind === "session");
   const agendadas = reales.filter((f) => f.status === "agendada");
@@ -182,8 +222,8 @@ export function citasEnContexto(
 
   return {
     timezone,
-    next: next ? vigente(next, timezone, now) : null,
-    unresolved: unresolved ? vigente(unresolved, timezone, now) : null,
+    next: next ? vigente(next, timezone, now, conRecursos) : null,
+    unresolved: unresolved ? vigente(unresolved, timezone, now, conRecursos) : null,
     lastClosed: lastClosed ? cerrada(lastClosed, timezone, now) : null,
   };
 }
@@ -240,12 +280,36 @@ async function leerCitas(
         linkPending: schema.booking.linkPending,
         updatedAt: schema.booking.updatedAt,
         sedeNombre: schema.sede.nombre,
+        // 075: con quién, qué y dónde (la dirección y el enlace de Maps de la sede).
+        sedeDireccion: schema.sede.direccion,
+        sedeMapsUrl: schema.sede.mapsUrl,
+        profesionalId: schema.booking.profesionalId,
+        profesionalNombre: schema.profesional.nombre,
+        servicioId: schema.booking.servicioId,
+        servicioNombre: schema.servicio.nombre,
       })
       .from(schema.booking)
       // Retirada o no: la cita sigue siendo donde se agendó.
       .leftJoin(
         schema.sede,
         scoped(schema.sede.organizationId, organizationId, eq(schema.sede.id, schema.booking.sedeId))
+      )
+      // Inactivo o no: la cita sigue siendo con quien se agendó.
+      .leftJoin(
+        schema.profesional,
+        scoped(
+          schema.profesional.organizationId,
+          organizationId,
+          eq(schema.profesional.id, schema.booking.profesionalId)
+        )
+      )
+      .leftJoin(
+        schema.servicio,
+        scoped(
+          schema.servicio.organizationId,
+          organizationId,
+          eq(schema.servicio.id, schema.booking.servicioId)
+        )
       )
       .where(
         scoped(
@@ -264,12 +328,63 @@ async function leerCitas(
       ),
   ]);
 
-  const citas = citasEnContexto(filas, settings.timezone, now);
+  // 075: con el modo por profesional, el catálogo y los recursos de cada cita.
+  const catalogo = await catalogoSeguro(organizationId, contactId, settings);
+  const citas = citasEnContexto(filas.map(aFilaCita), settings.timezone, now, catalogo !== null);
   const [next, unresolved] = await Promise.all([
     conRecordatorios(organizationId, citas.next),
     conRecordatorios(organizationId, citas.unresolved),
   ]);
-  return { ...citas, next, unresolved };
+  return {
+    timezone: citas.timezone,
+    ...(catalogo ?? {}),
+    next,
+    unresolved,
+    lastClosed: citas.lastClosed,
+  };
+}
+
+/** Lo que la consulta devuelve, plano, con la forma de `FilaCita`. */
+type FilaDeBase = Omit<FilaCita, "profesional" | "servicio" | "lugar"> & {
+  sedeDireccion: string | null;
+  sedeMapsUrl: string | null;
+  profesionalId: string | null;
+  profesionalNombre: string | null;
+  servicioId: string | null;
+  servicioNombre: string | null;
+};
+
+function aFilaCita(f: FilaDeBase): FilaCita {
+  const { sedeDireccion, sedeMapsUrl, profesionalId, profesionalNombre, servicioId, servicioNombre, ...fila } = f;
+  return {
+    ...fila,
+    profesional: profesionalId ? { id: profesionalId, nombre: profesionalNombre ?? "" } : null,
+    servicio: servicioId ? { id: servicioId, nombre: servicioNombre ?? "" } : null,
+    lugar: fila.sedeNombre
+      ? { nombre: fila.sedeNombre, direccion: sedeDireccion ?? null, mapsUrl: sedeMapsUrl ?? null }
+      : null,
+  };
+}
+
+/**
+ * El catálogo del modo por profesional, o `null` si el modo está apagado **o
+ * no se pudo leer**. En el segundo caso el bloque sale como el de hoy: callar
+ * las citas por no poder leer las agendas sería peor, y un cerebro que no ve
+ * `agendas` agenda con el servicio por defecto, como siempre.
+ */
+async function catalogoSeguro(
+  organizationId: string,
+  contactId: string,
+  settings: Awaited<ReturnType<typeof getSettings>>
+): Promise<CatalogoParaCerebro | null> {
+  try {
+    return await catalogoParaCerebro(organizationId, contactId, settings);
+  } catch (err) {
+    console.error(
+      `[agenda] no pude leer el catálogo del contacto ${contactId} para el contexto: ${err instanceof Error ? err.name : typeof err}`
+    );
+    return null;
+  }
 }
 
 async function conRecordatorios(

@@ -13,9 +13,33 @@ en UTC con `Z`, crear responde `201` y mover `200`.
 | Estado | Rutas nuevas (`/api/agenda/*`, `/api/settings/vocabulario`) | Campos nuevos en rutas que ya existen |
 |---|---|---|
 | `AGENDA` apagada | 404 | las rutas no existen |
-| `AGENDA` encendida, `PROFESIONALES` apagada | **404** | no aparecen; los parámetros nuevos se ignoran |
-| las dos encendidas, interruptor apagado («modo de hoy») | existen (para cargar el catálogo) | no aparecen; los parámetros nuevos se ignoran |
+| `AGENDA` encendida, `PROFESIONALES` apagada | **404** | no aparecen (salvo las dos lecturas de abajo); los parámetros nuevos se ignoran |
+| las dos encendidas, interruptor apagado («modo de hoy») | existen (para cargar el catálogo) | no aparecen (salvo las dos lecturas de abajo); los parámetros nuevos se ignoran |
 | las dos encendidas, interruptor encendido («modo por profesional») | existen | aparecen |
+
+**Las dos lecturas que siempre traen llaves nuevas.** Sea cual sea el estado
+(también con la bandera o el interruptor apagados), dos lecturas añaden llaves
+con un valor neutro; son aditivas y quien las ignora no nota nada:
+
+- `GET /api/bookings` (y `GET /api/bookings/{id}`): cada cita trae siempre
+  `profesional: null`, `sala: null`, `servicio: null`, `limpiezaMinutos: 0` y
+  `puedoGestionar: false` mientras no haya nada que mostrar. Lo que **sí**
+  depende del estado es `recursos` (§ 3.5) y los valores reales.
+- `GET /api/calendar/settings`: `settings` trae siempre `agendarPorProfesional`
+  (`false`), `reglaProfesional` (`"orden"`) y `avisosAutomaticos` (`false`). Lo
+  que **sí** depende de la bandera es la llave `profesionales` (§ 3.6): sin la
+  bandera, no aparece.
+
+En las demás rutas existentes (disponibilidad, `/api/bot/*`, contactos…) las
+llaves nuevas **no aparecen** hasta que el modo por profesional esté
+encendido. Hay tres excepciones, todas con la **bandera** encendida y el
+interruptor apagado (con la bandera apagada no aparece nada de esto):
+`opciones` de `GET /api/calendar/availability` trae `modoProfesional: false`,
+`servicios: []` y `profesionales: []` (§ 3.1); `ajustes` de
+`GET /api/calendar/recordatorios` trae `plantillaCambioProfesionalId` y
+`variablesCambioProfesional` (§ 3.7); y los permisos de gestión por sede
+(`puedoGestionar`, el supervisor que mueve o cancela las citas de sus sedes
+sin llevar el chat) dependen de la bandera, no del interruptor.
 
 En cada ruta nueva de sesión la bandera es la primera línea del handler,
 dentro de `withAuth`, igual que en `/api/bookings`:
@@ -26,6 +50,15 @@ if (!profesionalesEnabled()) return profesionalesDisabledResponse();
 
 Sin sesión, 401; con sesión y la bandera apagada, 404. (En `/api/bot/*` la
 bandera `AGENDA` se sigue evaluando antes que la llave, como hoy.)
+
+**Lo que ocupa el modo de hoy.** Con la bandera encendida y el interruptor
+apagado se pueden cargar ausencias de un doctor y consultorios fuera de
+servicio (son bloques con `profesional_id` o `sala_id`). La disponibilidad
+«de siempre» (`GET /api/calendar/availability`, `/api/bot/availability`,
+reservar y mover) **no cuenta esos bloques**: son de un recurso, no del
+negocio, y quitarían huecos a una agenda que no conoce doctores ni salas.
+Las citas con doctor sí ocupan, y un bloqueo sin doctor ni sala sigue
+cerrando la hora a todos.
 
 `PATCH /api/settings/sedes/{id}` es la excepción: existe siempre (la dirección
 de la sede sirve a los recordatorios aunque no haya profesionales).
@@ -47,8 +80,8 @@ Con el modo por profesional, `booking` gana tres llaves. Con el modo de hoy,
   "booking": {
     "timezone": "America/Bogota",
     "agendas": [
-      { "id": "prof_a1", "name": "Dra. Ruiz", "description": "Odontología general, Diseño de sonrisa · Poblado" },
-      { "id": "prof_b2", "name": "Dr. Gómez", "description": "Endodoncia, Diseño de sonrisa · Poblado, Laureles" }
+      { "id": "prof_a1", "name": "Dra. Ruiz", "description": "Diseño de sonrisa, Odontología general · Poblado" },
+      { "id": "prof_b2", "name": "Dr. Gómez", "description": "Diseño de sonrisa, Endodoncia · Laureles, Poblado" }
     ],
     "servicios": [
       { "id": "srv_v1", "name": "Valoración", "description": "Primera visita o cuando no está claro qué necesita.", "durationMinutes": 30, "bookable": true, "default": true },
@@ -64,11 +97,15 @@ Con el modo por profesional, `booking` gana tres llaves. Con el modo de hoy,
 
 - `agendas`: los profesionales **activos**, en el orden del negocio.
   `description` = sus especialidades separadas por coma, ` · `, y las sedes
-  donde atiende. Sin especialidades ni sedes, `""`.
+  donde atiende; unas y otras **por orden alfabético**. Sin especialidades ni
+  sedes, `""`; sin especialidades pero con sedes, `"· Poblado"` (el separador
+  queda por delante, para que una sede no se lea como especialidad).
 - `servicios`: los **activos**, en su orden. `bookable: false` ⇒ el cerebro no
   lo agenda: pasa la conversación al equipo. Exactamente uno trae
-  `default: true`.
-- `agendaHabitual`: quien atendió al contacto la última vez, o `null`.
+  `default: true`. `description` es `null` si no tiene o está en blanco.
+- `agendaHabitual`: quien atendió al contacto la última vez, o `null` (también
+  `null` si esa persona ya no atiende: solo se nombra a quien está en
+  `agendas`).
 - En `next` y `unresolved`: `agenda`, `servicio` y `lugar` son `null` si la
   cita no tiene profesional (cita anterior a la feature). `sede` (el nombre,
   como texto) sigue igual. `lugar.address` y `lugar.mapsUrl` pueden ser
@@ -125,7 +162,12 @@ Reglas:
 | `"profesional_no_apto"` | `agendaId` no existe, está inactivo o no hace ese servicio | dilo y ofrece sin `agendaId` |
 
 - Con `motivoVacio` distinto de `null`, la respuesta es `200`, `slots: []`, y
-  **no se toca la oferta vigente**.
+  **no se toca la oferta vigente**. Un `servicioId` o `agendaId` que no existe
+  se trata igual aunque sea un texto cualquiera (vacío cuenta como ausente;
+  larguísimo, con símbolos o de otra organización no existen): jamás un `5xx`.
+  `date` mal formada o imposible sigue siendo `422 invalid_body`; un día fuera
+  de lo agendable (`past`, `beyond_horizon`) responde `200` con `slots: []` y
+  `motivoVacio: null`, y `query.status` lo explica.
 - La oferta que se guarda recuerda, por cada hora, profesional, servicio y
   sede. Es lo que usa la reserva.
 - `date`, `limit`, `perDay`, `days` y `query.status` funcionan igual que hoy.
@@ -133,7 +175,8 @@ Reglas:
   si abre pero ningún profesional atiende ese servicio, es `"full"`.
 - Otra sede (O1): se devuelven primero las horas de la sede de la
   conversación; solo si no hay ninguna en la ventana, las de otras sedes. Por
-  eso `lugar` va en cada hora.
+  eso `lugar` va en cada hora. **Toda hora que se ofrece se puede reservar**,
+  también la de otra sede y también si se pidió con `date` (un solo día).
 
 En el modo de hoy la respuesta es **exactamente** la de la 015: sin `agenda`,
 sin `lugar`, y `query` sin las tres llaves nuevas.
@@ -163,7 +206,13 @@ Errores: los de hoy. Lo que cambia es **cuándo** ocurre `slot_taken`:
 | Caso | Código | `slots` |
 |---|---|---|
 | A esa hora ese profesional ya no puede, o no queda sala | `409 slot_taken` | alternativas del **mismo servicio**, con `agenda` y `lugar`, ya guardadas como oferta. En `PATCH` esto es nuevo: hoy (y en el modo de hoy) mover responde `slots: []`. |
-| La hora no se ofreció | `409 slot_not_offered` | lo ofrecido |
+| La hora no se ofreció | `409 slot_not_offered` | lo ofrecido, con `agenda` y `lugar` |
+
+Cada elemento de `slots` en un `409` es `{ "startUtc", "label" }` y, con el
+modo por profesional, además `agenda: { id, name }` y
+`lugar: { name, address, mapsUrl }` (los mismos de `GET /api/bot/availability`).
+**Nunca** trae los ids internos de la oferta (`profesionalId`, `servicioId`,
+`sedeId`). Con el modo apagado son solo `startUtc` y `label`, como siempre.
 
 El CRM **nunca** cambia de profesional en silencio: si el de la oferta ya no
 puede, responde `slot_taken`.
@@ -277,7 +326,11 @@ La pantalla lo usa para avisar antes de guardar.
 | `POST /api/agenda/ausencias?simular=1` | igual | `200 { "afectadas": […] }` |
 | `DELETE /api/agenda/ausencias/{bookingId}` | — | `200 { "ok": true }` — cancela ese bloqueo |
 
-`rango_invalido`: `hastaUtc <= desdeUtc`, más de 31 días, o ya pasó entero.
+`rango_invalido`: `hastaUtc <= desdeUtc`, más de 31 días, ya pasó entero, o una
+fecha que no es un instante válido (ISO 8601, un día que existe, año de 2000 a
+2100: `+010000-01-01…` y `9999-12-31…` también). Las demás rutas que reciben un
+instante de la 075 (`startUtc` de un bloqueo con `salaId` y de `reschedule` con
+`profesionalId`) responden `422 invalid_body`.
 Una ausencia es **una** fila de `booking` (`kind = 'block'`) que puede durar
 días: quien lee citas por rango debe buscar por solapamiento, no por fecha de
 inicio.
@@ -365,6 +418,14 @@ type SolicitudDto = {
 - Un pendiente `solicitud_cambio` no se resuelve a mano: `422 invalid_body`.
 - `avisoDisponible` es `false` si ya hubo un intento de envío para esa cita,
   ese tipo y ese horario: solo se puede intentar una vez.
+- `avisoMotivo: string | null` (solo en `avisar_cliente`; los demás tipos no
+  llevan la llave): `null` cuando `avisoDisponible` es `true`; si no, el motivo
+  legible por el que no se ofrece el aviso: sin plantilla aprobada (el texto de
+  la plantilla), «Ya hubo un intento de aviso para este cambio, y no se
+  repite» (un intento fallido también gasta la llave: se avisa por el chat),
+  «Es una cita de prueba: no se avisa por WhatsApp», «La cita ya no existe»,
+  «La cita cambió desde que se creó este pendiente»… La pantalla lo enseña
+  tal cual en lugar de un texto fijo.
 - Un pendiente que el actor no ve: `404`.
 - `citasDeInactivos`: citas por venir, agendadas y reales, cuyo profesional
   está inactivo, en las sedes del actor. Solo para quien tiene
@@ -438,10 +499,14 @@ libre. Con él, la duración es la de esa cita.
 `kind: "session"` acepta `servicioId` y `profesionalId` (opcionales). En el
 modo por profesional: sin `servicioId` se usa el servicio por defecto; sin
 `profesionalId` decide la regla M2. La respuesta añade `agenda`, `servicio` y
-`lugar` (como en § 1.3).
+`lugar` (como en § 1.3). Un `profesionalId` que no existe, está inactivo o
+no hace ese servicio responde `422 invalid_body` («Ese profesional no hace
+ese servicio.») y no crea la cita; si el profesional sí lo hace pero ya no
+tiene esa hora libre, `409 slot_taken` como hoy.
 
-`kind: "block"` acepta `salaId` (opcional, solo con la bandera): sala fuera de
-servicio. Permiso: `puedeConfigurarSede` de la sede de esa sala. Con citas en esa sala a esa
+`kind: "block"` acepta `salaId` (opcional, solo con el modo por profesional
+encendido: bandera e interruptor; apagado, el campo se ignora y la pantalla
+no lo ofrece): sala fuera de servicio. Permiso: `puedeConfigurarSede` de la sede de esa sala. Con citas en esa sala a esa
 hora: `409 slot_taken`, mensaje «Hay citas en esa sala a esa hora. Muévelas
 primero.». Sin `salaId` es el bloqueo general de hoy (solo el propietario).
 
@@ -473,7 +538,8 @@ Respuesta de `reschedule`, `cancel` y `reassign`:
 
 Errores de `reassign`: `409 slot_taken` (ese profesional o esa sala no pueden
 a esa hora) · `422 invalid_body` (no vino ninguno de los dos, o la cita no
-tiene profesional) · `404`.
+tiene profesional) · `404`. Con la bandera apagada, `reassign` responde
+`422 invalid_body`, como hoy cualquier acción que no existe.
 
 Permiso de `cancel`, `reschedule` y `reassign`: `puedeGestionarCita` **o**
 `puedeOperarCita`. Sin ninguno, como hoy: `403` con el texto de hoy si el actor
@@ -500,8 +566,9 @@ Cada cita (`BookingListItem`) gana:
   puedoGestionar: boolean;
 ```
 
-Con rango (`?from=&to=`), la respuesta gana `recursos`, solo con la bandera
-encendida:
+Con rango (`?from=&to=`), la respuesta gana `recursos`, solo con el modo por
+profesional encendido (bandera e interruptor; § 0). Con el interruptor
+apagado la respuesta tiene las llaves de siempre:
 
 ```json
 {
@@ -518,6 +585,12 @@ encendida:
 `avisosAutomaticos` va aquí porque las pantallas lo necesitan para preelegir
 cómo se avisa y quien no es propietario no puede leer
 `GET /api/calendar/settings`.
+
+El detalle (`GET /api/bookings/{id}`) trae `avisos: { cancelacion,
+reprogramacion }` como siempre. La llave `avisos.cambio_profesional` (con la
+misma forma `{ disponible, motivo }`) aparece **solo con el modo por
+profesional encendido** (la bandera y el interruptor); con cualquiera de los
+dos apagado, `avisos` tiene exactamente las dos llaves de hoy.
 
 **Para el rol `profesional`**: solo recibe sus citas, con
 `conversationId: null`, `linkDelivery: null`, `canManageLink: false`,
@@ -549,8 +622,11 @@ plantillas. La variable nueva es `"profesional"`.
 ### 3.8 `PATCH /api/contacts/{id}`
 
 Acepta `profesionalHabitualId: string | null`. `422 invalid_body` si no existe
-o está inactivo. Solo con la bandera encendida; apagada, el campo se ignora.
-El `GET` del contacto añade `profesionalHabitual: { id, nombre } | null`.
+o está inactivo («Ese profesional no existe o ya no atiende.»; el resto del
+parche no se aplica). Solo con el modo por profesional encendido (bandera e
+interruptor; § 0); apagado, el campo se ignora.
+Con el modo encendido, el `GET` del contacto añade
+`profesionalHabitual: { id, nombre } | null`; apagado, la llave no aparece.
 
 ### 3.9 `GET /api/health`
 

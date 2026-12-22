@@ -86,6 +86,14 @@ vi.mock("@/server/trabajo/acceso", () => ({
   contactoOperable: () => "contacto_operable",
 }));
 
+// 075: el filtro de lectura pregunta por las sedes y el perfil del actor; esta
+// prueba mira el `where` de la consulta de citas, no esas lecturas.
+vi.mock("@/server/agenda/profesionales/acceso", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/agenda/profesionales/acceso")>()),
+  sedesConCapacidad: async () => [],
+  perfilDelActor: async () => null,
+}));
+
 // El tenant y los límites del rango, legibles en la prueba.
 vi.mock("@/lib/db/tenant", () => ({
   scoped: (_col: unknown, organizationId: string, ...conditions: unknown[]) => ({

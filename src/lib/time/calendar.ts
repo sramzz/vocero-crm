@@ -461,7 +461,15 @@ export function blockStartUtc(day: string, time: string, tz: string): string | n
   return instant ? instant.toISOString() : null;
 }
 
-export type DaySlot = { startUtc: string; dayIso: string; time: string };
+export type DaySlot = {
+  startUtc: string;
+  dayIso: string;
+  time: string;
+  /** 075 — con el modo por profesional, con quién y dónde es la hora. */
+  profesional?: { id: string; nombre: string };
+  sede?: { id: string; nombre: string };
+  motivo?: string;
+};
 
 /**
  * Los huecos libres agrupados por día, en orden y SIN recortar: reprogramar

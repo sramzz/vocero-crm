@@ -1,4 +1,3 @@
-import { APIError } from "better-auth/api";
 import { and, count, eq, exists, inArray, isNull } from "drizzle-orm";
 import type { z } from "zod";
 import { crearUsuarioEquipo } from "@/lib/auth";
@@ -9,13 +8,16 @@ import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { autorizarCambioEquipo, listarNumerosRecepcion, listarSedes } from "@/server/equipo/acceso";
 import { exigirSedesActivas, type TransaccionEquipo } from "@/server/equipo/bloqueo";
-import type { ambitoEquipoSchema, crearCuentaSchema, editarRecepcionSchema } from "@/server/equipo/validacion";
+import { resultadoDeErrorDeAlta } from "@/server/equipo/errores-alta";
+import type { ambitoEquipoSchema, crearCuentaSchema, editarRecepcionSchema, editarSedeSchema } from "@/server/equipo/validacion";
+import { esViolacionUnica } from "@/server/agenda/profesionales/errores";
 import { publish } from "@/server/events/bus";
 import { obtenerPresencia } from "@/server/equipo/presencia";
 
 type DatosAmbito = z.infer<typeof ambitoEquipoSchema>;
 type DatosCuenta = z.infer<typeof crearCuentaSchema>;
 type DatosRecepcion = z.infer<typeof editarRecepcionSchema>;
+type DatosSede = z.infer<typeof editarSedeSchema>;
 
 export async function listarEquipo(actor: SessionContext) {
   const db = getDb();
@@ -91,6 +93,27 @@ export async function crearSede(actor: SessionContext, nombre: string) {
   });
 }
 
+/**
+ * 075 — Nombre, dirección y enlace de Maps de una sede activa. Mismo permiso
+ * que crearla (`sedes.crear`); un nombre repetido responde `sede_duplicada`,
+ * el mismo código que crear.
+ */
+export async function editarSede(actor: SessionContext, sedeId: string, cambios: DatosSede) {
+  try {
+    return await getDb().transaction(async (tx) => {
+      if (!(await autorizarCambioEquipo(tx, actor, "sedes.crear"))) return "sin_permiso" as const;
+      const { sede } = schema;
+      const [fila] = await tx.update(sede).set(cambios)
+        .where(scoped(sede.organizationId, actor.organizationId, eq(sede.id, sedeId), isNull(sede.retiradaAt)))
+        .returning({ id: sede.id, nombre: sede.nombre, direccion: sede.direccion, mapsUrl: sede.mapsUrl });
+      return fila ? { sede: fila } : ("sede_inexistente" as const);
+    });
+  } catch (err) {
+    if (esViolacionUnica(err)) return "sede_duplicada" as const;
+    throw err;
+  }
+}
+
 /** 069 S05a: toda sede que se vincula existe en la organización y sigue ACTIVA (candado compartido de su fila). */
 function sedesDeOrganizacion(tx: TransaccionEquipo, organizationId: string, sedeIds: string[]) {
   return exigirSedesActivas(tx, organizationId, sedeIds);
@@ -143,9 +166,9 @@ export async function crearCuenta(actor: SessionContext, datos: DatosCuenta) {
       return "ok";
     });
   } catch (err) {
-    if (!(err instanceof APIError)) throw err;
-    if (err.body?.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL") return "cuenta_duplicada";
-    return "cuenta_invalida";
+    const fallo = resultadoDeErrorDeAlta(err);
+    if (!fallo) throw err;
+    return fallo;
   }
 }
 

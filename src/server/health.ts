@@ -3,6 +3,7 @@ import { CHANNEL_ORDER, type Channel } from "@/lib/channels";
 import { getDb } from "@/lib/db";
 import { APP_VERSION, resolveCommit } from "@/lib/version";
 import { parseAgendaFlag } from "@/server/agenda/flag";
+import { parseProfesionalesFlag } from "@/server/agenda/profesionales/flag";
 import { parseAtribucionFlag } from "@/server/attribution/flag";
 import { parseChannels } from "@/server/channels/enabled";
 import { mediaDirStatus } from "@/server/media-dir";
@@ -45,6 +46,8 @@ import { conteoGlobal } from "@/server/webhooks/eventos";
 export type HealthFeatures = {
   /** Motor de agenda (015): bandera `AGENDA`. */
   agenda: boolean;
+  /** 075 — Agenda por profesional: exige `AGENDA` y `PROFESIONALES`. */
+  profesionales: boolean;
   /** Canales encendidos (014/017): bandera `CHANNELS`; `whatsapp` siempre. */
   channels: Channel[];
   /** Atribución de anuncios y CAPI (016): bandera `ATRIBUCION`. */
@@ -79,6 +82,7 @@ export type HealthResult =
  */
 export type FlagEnv = {
   AGENDA?: string;
+  PROFESIONALES?: string;
   CHANNELS?: string;
   ATRIBUCION?: string;
   MEDIA_STORE?: string;
@@ -95,6 +99,7 @@ export function healthFeatures(env: FlagEnv = process.env): HealthFeatures {
   const channels = parseChannels(env.CHANNELS);
   return {
     agenda: parseAgendaFlag(env.AGENDA),
+    profesionales: parseAgendaFlag(env.AGENDA) && parseProfesionalesFlag(env.PROFESIONALES),
     channels: CHANNEL_ORDER.filter((c) => channels.has(c)),
     atribucion: parseAtribucionFlag(env.ATRIBUCION),
     media: env.MEDIA_STORE?.trim().toLowerCase() === "bucket" ? "bucket" : "disco",

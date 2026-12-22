@@ -160,4 +160,27 @@ describe("google: reintento idempotente", () => {
     const parche = calls.find((c) => c.method === "PATCH")!;
     expect(Object.keys(parche.body ?? {}).sort()).toEqual(["end", "start"]);
   });
+
+  it("075 con `topic`, el parche también cambia el título (summary) y nada más", async () => {
+    await googleConnector.updateMeeting(creds, "abcde12345", {
+      startUtc: REQ.startUtc,
+      durationMinutes: 30,
+      timezone: REQ.timezone,
+      topic: "Valoración — Marta · Dr. Gómez · Consultorio 1",
+    });
+    const parche = calls.find((c) => c.method === "PATCH")!;
+    expect(Object.keys(parche.body ?? {}).sort()).toEqual(["end", "start", "summary"]);
+    expect(parche.body).toMatchObject({ summary: "Valoración — Marta · Dr. Gómez · Consultorio 1" });
+  });
+
+  it("075 un `topic` en blanco no toca el título", async () => {
+    await googleConnector.updateMeeting(creds, "abcde12345", {
+      startUtc: REQ.startUtc,
+      durationMinutes: 30,
+      timezone: REQ.timezone,
+      topic: "   ",
+    });
+    const parche = calls.find((c) => c.method === "PATCH")!;
+    expect(Object.keys(parche.body ?? {}).sort()).toEqual(["end", "start"]);
+  });
 });

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { addDaysISO } from "@/lib/time/slots";
+import { consultaAQuery, etiquetaDeHora, hayVariasSedes } from "@/lib/agenda-profesionales";
 import { dayHeading, groupSlotsByDay, type DaySlot } from "@/lib/time/calendar";
 import { cn } from "@/lib/utils";
 
@@ -12,12 +13,35 @@ export const opcionesAgenda = z.object({
   googleMeetPorDefecto: z.boolean(),
   /** 070 — las sedes activas entre las que se puede agendar. */
   sedes: z.array(z.object({ id: z.string(), nombre: z.string() })),
+  /** 075 — con la bandera PROFESIONALES; ausentes en una instancia sin ella. */
+  modoProfesional: z.boolean().optional(),
+  servicios: z
+    .array(z.object({ id: z.string(), nombre: z.string(), duracionMinutos: z.number(), predeterminado: z.boolean() }))
+    .optional(),
+  profesionales: z.array(z.object({ id: z.string(), nombre: z.string() })).optional(),
 });
 export type OpcionesAgenda = z.infer<typeof opcionesAgenda>;
 
+/** 075 — a quién se ofrece primero y por qué no hay horas (solo con el modo encendido). */
+export type LecturaProfesional = {
+  preferido: { id: string; nombre: string; motivo: string } | null;
+  motivoVacio: string | null;
+};
+
 const disponibilidad = z.object({
   opciones: opcionesAgenda.optional(),
-  slots: z.array(z.object({ startUtc: z.string(), dayIso: z.string(), time: z.string() })),
+  slots: z.array(
+    z.object({
+      startUtc: z.string(),
+      dayIso: z.string(),
+      time: z.string(),
+      profesional: z.object({ id: z.string(), nombre: z.string() }).optional(),
+      sede: z.object({ id: z.string(), nombre: z.string() }).optional(),
+      motivo: z.string().optional(),
+    })
+  ),
+  preferido: z.object({ id: z.string(), nombre: z.string(), motivo: z.string() }).nullish(),
+  motivoVacio: z.string().nullish(),
 });
 
 /** Consulta los huecos del negocio al abrir el selector de fecha y hora. */
@@ -31,6 +55,7 @@ export function SelectorHorario({
   onDayChange,
   onPick,
   onOpciones,
+  consulta,
 }: {
   titulo: string;
   sinHuecos: string;
@@ -41,7 +66,12 @@ export function SelectorHorario({
   onDayChange?: () => void;
   onPick: (slot: DaySlot) => void;
   /** Con la misma lectura de huecos llegan el conector, el Meet por defecto y las sedes. */
-  onOpciones?: (opciones: OpcionesAgenda) => void;
+  onOpciones?: (opciones: OpcionesAgenda, lectura: LecturaProfesional) => void;
+  /**
+   * 075 — Parámetros que se añaden a la consulta (`servicioId`, `profesionalId`…).
+   * Cuando cambian, se vuelven a pedir las horas. Sin ella, la consulta es la de hoy.
+   */
+  consulta?: Record<string, string>;
 }) {
   const [slots, setSlots] = useState<DaySlot[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -49,16 +79,23 @@ export function SelectorHorario({
   const onOpcionesRef = useRef(onOpciones);
   onOpcionesRef.current = onOpciones;
 
+  // La consulta como texto: un objeto nuevo con lo mismo no vuelve a pedir las horas.
+  const query = consultaAQuery(consulta);
+
   useEffect(() => {
     // Cerrar el panel (o cambiar de cita) cancela la consulta en vuelo.
     const abort = new AbortController();
+    // Una consulta distinta (otro tipo de cita, otro profesional) parte de cero.
+    setSlots(null);
+    setFailed(false);
+    setDay(null);
     async function consultar() {
       try {
-        const respuesta = await fetch("/api/calendar/availability", { signal: abort.signal });
+        const respuesta = await fetch(`/api/calendar/availability${query}`, { signal: abort.signal });
         if (!respuesta.ok) throw new Error("Agenda no disponible");
-        const { slots, opciones } = disponibilidad.parse(await respuesta.json());
+        const { slots, opciones, preferido, motivoVacio } = disponibilidad.parse(await respuesta.json());
         if (abort.signal.aborted) return;
-        if (opciones) onOpcionesRef.current?.(opciones);
+        if (opciones) onOpcionesRef.current?.(opciones, { preferido: preferido ?? null, motivoVacio: motivoVacio ?? null });
         setSlots(slots);
       } catch {
         if (abort.signal.aborted) return;
@@ -68,9 +105,11 @@ export function SelectorHorario({
     }
     void consultar();
     return () => abort.abort();
-  }, []);
+  }, [query]);
 
   const days = useMemo(() => groupSlotsByDay(slots ?? []), [slots]);
+  const variasSedes = useMemo(() => hayVariasSedes(slots ?? []), [slots]);
+  const conProfesional = (slots ?? []).some((s) => s.profesional);
   const selected = day ?? days[0]?.[0] ?? null;
   const times = days.find(([d]) => d === selected)?.[1] ?? [];
 
@@ -128,23 +167,33 @@ export function SelectorHorario({
               );
             })}
           </div>
-          <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Horarios libres">
-            {times.map((s) => (
-              <button
-                key={s.startUtc}
-                type="button"
-                data-start={s.startUtc}
-                disabled={busy}
-                aria-pressed={elegido === undefined ? undefined : s.startUtc === elegido}
-                onClick={() => onPick(s)}
-                className={cn(
-                  "rounded-md border px-1 py-1.5 font-mono text-[12.5px] transition-colors hover:border-brand hover:bg-brand-tint hover:text-brand-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft disabled:opacity-50",
-                  s.startUtc === elegido && "border-brand bg-brand-tint text-brand-text"
-                )}
-              >
-                {s.time}
-              </button>
-            ))}
+          <div className={cn("grid gap-1.5", conProfesional ? "grid-cols-3" : "grid-cols-4")} role="group" aria-label="Horarios libres">
+            {times.map((s) => {
+              const quien = etiquetaDeHora(s, variasSedes);
+              return (
+                <button
+                  key={s.startUtc}
+                  type="button"
+                  data-start={s.startUtc}
+                  disabled={busy}
+                  aria-pressed={elegido === undefined ? undefined : s.startUtc === elegido}
+                  onClick={() => onPick(s)}
+                  className={cn(
+                    "rounded-md border px-1 py-1.5 font-mono text-[12.5px] transition-colors hover:border-brand hover:bg-brand-tint hover:text-brand-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft disabled:opacity-50",
+                    s.startUtc === elegido && "border-brand bg-brand-tint text-brand-text"
+                  )}
+                >
+                  {quien ? (
+                    <>
+                      <span className="block">{s.time}</span>
+                      <span className="mt-0.5 block font-sans text-[10.5px] leading-tight text-text-3">{quien}</span>
+                    </>
+                  ) : (
+                    s.time
+                  )}
+                </button>
+              );
+            })}
           </div>
         </>
       )}

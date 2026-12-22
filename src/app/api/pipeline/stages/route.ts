@@ -1,6 +1,6 @@
 import { asc, sql } from "drizzle-orm";
 import { z } from "zod";
-import { parseBody, withAuth } from "@/lib/api";
+import { parseBody, noParaProfesional, withAuth } from "@/lib/api";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
@@ -8,6 +8,8 @@ import { scoped } from "@/lib/db/tenant";
 export const dynamic = "force-dynamic";
 
 export const GET = withAuth(async (session) => {
+  const cerrada = noParaProfesional(session);
+  if (cerrada) return cerrada;
   const db = getDb();
   const stages = await db
     .select()
@@ -22,6 +24,8 @@ const createSchema = z.object({
 });
 
 export const POST = withAuth(async (session, req: Request) => {
+  const cerrada = noParaProfesional(session);
+  if (cerrada) return cerrada;
   const body = await parseBody(req, createSchema);
   if (!body.ok) return body.response;
 

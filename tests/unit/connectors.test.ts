@@ -167,6 +167,29 @@ describe("zoom", () => {
     expect(body.topic).toBeUndefined();
   });
 
+  it("075 mover con `topic` manda también el título de la reunión", async () => {
+    await zoomConnector.updateMeeting(creds, "91234", {
+      startUtc: "2026-08-06T16:00:00.000Z",
+      durationMinutes: 45,
+      timezone: "America/Mexico_City",
+      topic: "Valoración — Ana · Dr. Gómez",
+    });
+    const body = calls.find((c) => c.method === "PATCH")?.body as Record<string, unknown>;
+    expect(body.topic).toBe("Valoración — Ana · Dr. Gómez");
+    expect(body.duration).toBe(45);
+  });
+
+  it("075 mover con `topic` en blanco no toca el título", async () => {
+    await zoomConnector.updateMeeting(creds, "91234", {
+      startUtc: "2026-08-06T16:00:00.000Z",
+      durationMinutes: 45,
+      timezone: "America/Mexico_City",
+      topic: "  ",
+    });
+    const body = calls.find((c) => c.method === "PATCH")?.body as Record<string, unknown>;
+    expect(body.topic).toBeUndefined();
+  });
+
   it("borrar algo que ya no está es ÉXITO, no error (idempotencia)", async () => {
     fetchMock.mockImplementation(async (url: string) => {
       if (url.includes("/oauth/token")) {

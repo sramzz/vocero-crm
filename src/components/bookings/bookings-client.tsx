@@ -1,8 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PendientesPanel } from "@/components/agenda/pendientes-panel";
+import { ResolverSolicitud } from "@/components/agenda/resolver-solicitud";
 import { useEvents } from "@/components/use-events";
+import { useVocabulario } from "@/components/vocabulario";
 import { Switch } from "@/components/ui/switch";
+import { opcionesDeBloqueo, type RecursosCalendario } from "@/lib/agenda-profesionales";
+import {
+  filtrarPorProfesional,
+  filtroVigente,
+  opcionesDelFiltro,
+  FILTRO_TODOS,
+  type OpcionDeFiltro,
+} from "@/lib/filtro-citas-profesional";
+import { enFrase, type Vocabulario } from "@/lib/vocabulario";
 import {
   LIST_DEFAULT_DAYS,
   MAX_RANGE_DAYS,
@@ -34,6 +46,7 @@ import { BookingDrawer, type ActResult } from "./booking-drawer";
 import type { Booking } from "./booking-look";
 import { CalendarToolbar } from "./calendar-toolbar";
 import { MonthGrid } from "./month-grid";
+import { RecursosGrid } from "./recursos-grid";
 import { TimeGrid } from "./time-grid";
 
 /**
@@ -50,6 +63,8 @@ import { TimeGrid } from "./time-grid";
 const VIEW_KEY = "vocero:citas:vista";
 const CANCELLED_KEY = "vocero:citas:canceladas";
 const TESTS_KEY = "vocero:citas:pruebas";
+/** 075 — «Por doctor» o «Por consultorio» en la vista Día (solo con el modo por profesional). */
+const RECURSO_KEY = "vocero:citas:recurso";
 
 /** Una ráfaga de eventos SSE (una cita y su enlace) se paga con UNA consulta. */
 const SSE_COALESCE_MS = 250;
@@ -74,19 +89,31 @@ function writePref(key: string, value: string) {
 
 const keyOf = (r: DateRange) => `${r.from}|${r.to}`;
 
+const SIN_SEDES: string[] = [];
+
 export function BookingsClient({
   initialView,
   initialDate,
   initialListTo,
   timezone: initialTimezone,
   weeklyHours: initialWeeklyHours,
+  modoProfesional = false,
+  esPropietario = false,
+  sedesQueConfigura = SIN_SEDES,
 }: {
   initialView: CalendarView | null;
   initialDate: string;
   initialListTo: string | null;
   timezone: string;
   weeklyHours: WeeklyHours;
+  /** 075 — el modo por profesional corre (la bandera y el interruptor): Citas abre en Día. */
+  modoProfesional?: boolean;
+  /** 075 — quien bloquea «Toda la agenda» (T48b). */
+  esPropietario?: boolean;
+  /** 075 — las sedes donde puede bloquear una sala (T48b); solo se calcula con el modo encendido. */
+  sedesQueConfigura?: "todas" | string[];
 }) {
+  const vocabulario = useVocabulario();
   // La vista se resuelve al montar (URL › última usada › tamaño de pantalla):
   // el servidor no sabe si esto es un celular.
   const [view, setView] = useState<CalendarView | null>(null);
@@ -104,17 +131,32 @@ export function BookingsClient({
   const [blockDraft, setBlockDraft] = useState<{ day: string; time: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [now, setNow] = useState<number | null>(null);
+  // 075 — solo existen con el modo encendido: la respuesta trae `recursos`.
+  const [recursos, setRecursos] = useState<RecursosCalendario | null>(null);
+  const [agrupar, setAgrupar] = useState<"profesional" | "sala">("profesional");
+  const [sedeFiltro, setSedeFiltro] = useState<string | null>(null);
+  const [profesionalFiltro, setProfesionalFiltro] = useState(FILTRO_TODOS);
+  // 075 (T55) — «Pendientes»: solo con el modo por profesional encendido.
+  const [pendientesAbierto, setPendientesAbierto] = useState(false);
+  const [pendientesCuenta, setPendientesCuenta] = useState<number | null>(null);
+  /** La solicitud que se está resolviendo (T56) y lo que se le dice a Pendientes al cerrarla. */
+  const [resolviendo, setResolviendo] = useState<string | null>(null);
+  const [avisoPendientes, setAvisoPendientes] = useState<string | null>(null);
+  /** Sube con cada evento `agenda.pendientes`: el panel abierto vuelve a pedir su lista. */
+  const [revisionPendientes, setRevisionPendientes] = useState(0);
   const seq = useRef(0);
 
   useEffect(() => {
     setShowCancelled(readPref(CANCELLED_KEY) === "1");
     setShowTests(readPref(TESTS_KEY) === "1");
+    setAgrupar(readPref(RECURSO_KEY) === "sala" ? "sala" : "profesional");
     const stored = readPref(VIEW_KEY);
+    // URL › la última usada › con el modo por profesional, Día › el tamaño de la pantalla.
     setView(
       initialView ??
         (isCalendarView(stored)
           ? stored
-          : window.matchMedia("(max-width: 767px)").matches
+          : modoProfesional || window.matchMedia("(max-width: 767px)").matches
             ? "dia"
             : "semana")
     );
@@ -122,7 +164,7 @@ export function BookingsClient({
     setNow(Date.now());
     const t = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(t);
-  }, [initialView]);
+  }, [initialView, modoProfesional]);
 
   const range = useMemo(
     () => (view ? visibleRange(view, anchor, listTo) : null),
@@ -144,6 +186,7 @@ export function BookingsClient({
           timezone: string;
           weeklyHours: WeeklyHours;
           truncated?: boolean;
+          recursos?: RecursosCalendario;
         } | null)
       : null;
     // Varias navegaciones seguidas: solo se pinta la respuesta del último rango.
@@ -156,6 +199,7 @@ export function BookingsClient({
     setLoadError(false);
     setTimezone(data.timezone);
     setWeeklyHours(data.weeklyHours);
+    setRecursos(data.recursos?.modoProfesional === true ? data.recursos : null);
     setLoaded({ key, bookings: data.bookings, truncated: Boolean(data.truncated) });
   }, []);
 
@@ -167,6 +211,17 @@ export function BookingsClient({
     if (rangeKey) void load(rangeKey);
   }, [rangeKey, load]);
 
+  // El número del botón «Pendientes»: al montar y con cada evento. Un fallo deja el último número.
+  const pedirCuentaPendientes = useCallback(async () => {
+    if (!modoProfesional) return;
+    const res = await fetch("/api/agenda/pendientes/cuenta").catch(() => null);
+    const json = res?.ok ? ((await res.json().catch(() => null)) as { total?: unknown } | null) : null;
+    if (typeof json?.total === "number") setPendientesCuenta(json.total);
+  }, [modoProfesional]);
+  useEffect(() => {
+    void pedirCuentaPendientes();
+  }, [pedirCuentaPendientes]);
+
   // La agenda cambia también cuando agenda la IA. Antes cada evento pedía la
   // lista Y la disponibilidad de toda la ventana; ahora una ráfaga de eventos
   // se paga con UNA consulta del rango visible, y la disponibilidad solo se
@@ -175,7 +230,17 @@ export function BookingsClient({
   useEffect(() => () => sse.cancel(), [sse]);
   useEvents({
     onBookingUpdated: sse.trigger,
-    onReconnect: sse.trigger,
+    onAgendaPendientes: () => {
+      if (!modoProfesional) return;
+      void pedirCuentaPendientes();
+      setRevisionPendientes((n) => n + 1);
+    },
+    onReconnect: () => {
+      sse.trigger();
+      if (!modoProfesional) return;
+      void pedirCuentaPendientes();
+      setRevisionPendientes((n) => n + 1);
+    },
     onMessageStatus: ({ messageId }) => {
       if (loaded?.bookings.some((cita) => cita.linkDelivery?.messageId === messageId)) sse.trigger();
     },
@@ -203,12 +268,22 @@ export function BookingsClient({
   const nowMinutes = now === null ? 0 : wallClock(new Date(now), timezone).minutes;
 
   const all = useMemo(() => loaded?.bookings ?? [], [loaded]);
+  // 075 — el filtro por profesional vale en Semana, Mes y Lista; en Día mandan las columnas.
+  const opcionesProfesional = useMemo(
+    () => (recursos ? opcionesDelFiltro(all, recursos, vocabulario) : []),
+    [all, recursos, vocabulario]
+  );
+  const filtroProfesional = filtroVigente(profesionalFiltro, opcionesProfesional);
+  const filtradas = useMemo(
+    () => (recursos && view !== "dia" ? filtrarPorProfesional(all, filtroProfesional) : all),
+    [all, recursos, view, filtroProfesional]
+  );
   const visible = useMemo(
-    () => calendarVisible(all, { showCancelled, showTests }),
-    [all, showCancelled, showTests]
+    () => calendarVisible(filtradas, { showCancelled, showTests }),
+    [filtradas, showCancelled, showTests]
   );
   const counts = useMemo(() => {
-    const inRange = all.filter((b) => {
+    const inRange = filtradas.filter((b) => {
       const day = dayIsoInTz(new Date(b.scheduledAtUtc), timezone);
       return range !== null && day >= range.from && day <= range.to;
     });
@@ -220,7 +295,7 @@ export function BookingsClient({
       tests: inRange.filter((b) => b.isTest).length,
       google: inRange.some((b) => b.connector === "google"),
     };
-  }, [all, timezone, range, showTests]);
+  }, [filtradas, timezone, range, showTests]);
 
   const selected = selectedId
     ? (all.find((b) => b.id === selectedId) ?? (snapshot?.id === selectedId ? snapshot : null))
@@ -285,8 +360,25 @@ export function BookingsClient({
     setView("dia");
   }
 
+  /**
+   * 075 T48b — a qué puede aplicar un bloqueo (solo con el modo encendido y ya
+   * cargados los recursos). Sin ninguna, quien mira no puede bloquear nada.
+   */
+  const opcionesBloqueo = useMemo(
+    () =>
+      recursos
+        ? opcionesDeBloqueo(
+            { modoProfesional: true, esPropietario, sedesQueConfigura, salas: recursos.salas },
+            vocabulario
+          )
+        : [],
+    [recursos, esPropietario, sedesQueConfigura, vocabulario]
+  );
+  const puedeBloquear = recursos === null || opcionesBloqueo.length > 0;
+
   /** Bloquear: en el hueco tocado o, desde la barra, en la próxima media hora. */
   function openBlock(day?: string, time?: string) {
+    if (!puedeBloquear) return;
     setSelectedId(null);
     if (day && time) {
       setBlockDraft({ day, time });
@@ -301,6 +393,23 @@ export function BookingsClient({
     setBlockDraft({ day: base, time: hhmm(start) });
   }
 
+  /**
+   * 075 (T55) — «Ver» de una fila fija de Pendientes: cierra el panel y pone la
+   * Lista, de hoy al tope de días que cabe, con el filtro «Sin {profesional}» o
+   * «Ya no atienden». El filtro se queda aunque aún no haya citas cargadas que lo
+   * cumplan: `filtroVigente` lo aplica en cuanto llegan.
+   */
+  function verCitasPorRevisar(filtro: string) {
+    if (!today) return;
+    setPendientesAbierto(false);
+    setNotice(null);
+    setSelectedId(null);
+    setProfesionalFiltro(filtro);
+    setAnchor(today);
+    setListTo(addDaysISO(today, MAX_RANGE_DAYS - 1));
+    setView("lista");
+  }
+
   async function act(b: Booking, body: Record<string, unknown>): Promise<ActResult> {
     const res = await fetch(`/api/bookings/${b.id}`, {
       method: "PATCH",
@@ -309,13 +418,14 @@ export function BookingsClient({
     }).catch(() => null);
     const data = (await res?.json().catch(() => null)) as {
       aviso?: ResultadoEnvio;
+      pendienteId?: string | null;
       error?: { message?: string };
     } | null;
     if (!res?.ok) {
       return { ok: false, message: data?.error?.message ?? "No se pudo completar la acción" };
     }
     await reload();
-    return { ok: true, aviso: data?.aviso };
+    return { ok: true, aviso: data?.aviso, pendienteId: data?.pendienteId };
   }
 
   if (!view || !range || !today) {
@@ -344,7 +454,9 @@ export function BookingsClient({
         onJump={setAnchor}
         onView={changeView}
         onListRange={changeListRange}
-        onBlock={() => openBlock()}
+        onBlock={puedeBloquear ? () => openBlock() : undefined}
+        onPendientes={modoProfesional ? () => setPendientesAbierto(true) : undefined}
+        pendientes={pendientesCuenta}
       />
 
       {/* En escritorio ancho el panel de la cita EMPUJA el calendario en vez
@@ -390,8 +502,49 @@ export function BookingsClient({
             </div>
           )}
 
+          {recursos && (
+            <ControlesDeRecursos
+              vista={view}
+              recursos={recursos}
+              vocabulario={vocabulario}
+              agrupar={agrupar}
+              onAgrupar={(next) => {
+                setAgrupar(next);
+                writePref(RECURSO_KEY, next);
+              }}
+              sedeId={sedeFiltro}
+              onSede={setSedeFiltro}
+              opciones={opcionesProfesional}
+              filtro={filtroProfesional}
+              onFiltro={setProfesionalFiltro}
+            />
+          )}
+
           <div className="flex min-h-0 flex-1 flex-col px-2 pb-2 sm:px-4 sm:pb-4">
-            {view === "dia" || view === "semana" ? (
+            {view === "dia" && !recursos && modoProfesional && !loaded ? (
+              // Con el modo encendido la primera pintura es la de columnas: no se
+              // enseña una rejilla de «Día» de hoy que un instante después cambia.
+              <div className="min-h-0 flex-1 rounded-lg border bg-card" aria-busy />
+            ) : view === "dia" && recursos ? (
+              <RecursosGrid
+                dia={days[0] ?? anchor}
+                timezone={timezone}
+                weeklyHours={weeklyHours}
+                citas={visible}
+                recursos={recursos}
+                modo={agrupar}
+                sedeId={sedeVigente(sedeFiltro, recursos)}
+                onAbrir={(id) => {
+                  const cita = visible.find((b) => b.id === id);
+                  if (cita) select(cita);
+                }}
+                today={today}
+                nowMinutes={nowMinutes}
+                tzLabel={tzOffsetLabel(timezone, new Date(now ?? Date.now()))}
+                selectedId={selectedId}
+                ready={ready}
+              />
+            ) : view === "dia" || view === "semana" ? (
               <TimeGrid
                 days={days}
                 bookings={visible}
@@ -439,15 +592,49 @@ export function BookingsClient({
             onClose={closeDrawer}
             onAct={(body) => act(selected, body)}
             onRescheduled={(startUtc) => reveal(dayIsoInTz(new Date(startUtc), timezone))}
+            modoProfesional={recursos !== null}
+            avisosAutomaticos={recursos?.avisosAutomaticos ?? false}
           />
         )}
       </div>
+
+      {modoProfesional && pendientesAbierto && (
+        <PendientesPanel
+          revision={revisionPendientes}
+          onCerrar={() => {
+            setPendientesAbierto(false);
+            setAvisoPendientes(null);
+          }}
+          onVer={verCitasPorRevisar}
+          onResolver={setResolviendo}
+          aviso={avisoPendientes}
+        />
+      )}
+
+      {modoProfesional && resolviendo && (
+        <ResolverSolicitud
+          solicitudId={resolviendo}
+          avisosAutomaticos={recursos?.avisosAutomaticos ?? false}
+          timezone={timezone}
+          today={today}
+          onCerrar={(cierre) => {
+            setResolviendo(null);
+            setAvisoPendientes(cierre?.aviso ?? null);
+            // Lo que se movió o canceló cambió el calendario, y la solicitud ya no está en la lista.
+            setRevisionPendientes((n) => n + 1);
+            void pedirCuentaPendientes();
+            void reload();
+          }}
+        />
+      )}
 
       {blockDraft && (
         <BlockDialog
           initialDay={blockDraft.day}
           initialTime={blockDraft.time}
           timezone={timezone}
+          opciones={opcionesBloqueo}
+          etiquetaAplica="Aplica a"
           onCancel={() => setBlockDraft(null)}
           onCreated={(day) => {
             setBlockDraft(null);
@@ -542,5 +729,114 @@ function Legend() {
         </span>
       ))}
     </span>
+  );
+}
+
+/** Las sedes que aparecen en las salas que el actor puede ver (en el orden en que llegan). */
+function sedesDe(recursos: RecursosCalendario): { id: string; nombre: string }[] {
+  const vistas = new Map<string, string>();
+  for (const sala of recursos.salas) if (!vistas.has(sala.sedeId)) vistas.set(sala.sedeId, sala.sedeNombre);
+  return [...vistas].map(([id, nombre]) => ({ id, nombre }));
+}
+
+/** La sede elegida solo vale si sigue entre las que se ven (y si hay más de una). */
+function sedeVigente(sedeId: string | null, recursos: RecursosCalendario): string | null {
+  const sedes = sedesDe(recursos);
+  return sedes.length > 1 && sedeId !== null && sedes.some((s) => s.id === sedeId) ? sedeId : null;
+}
+
+const SELECT_CLASS =
+  "h-8 rounded-md border border-input bg-background px-2 text-sm focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft";
+
+/**
+ * 075 — Con el modo por profesional: en Día, «Por doctor / Por consultorio» y,
+ * con más de una sede, el selector «Sede»; en Semana, Mes y Lista, el filtro
+ * por profesional. Todo se resuelve en el cliente, sobre lo ya cargado.
+ */
+function ControlesDeRecursos({
+  vista,
+  recursos,
+  vocabulario,
+  agrupar,
+  onAgrupar,
+  sedeId,
+  onSede,
+  opciones,
+  filtro,
+  onFiltro,
+}: {
+  vista: CalendarView;
+  recursos: RecursosCalendario;
+  vocabulario: Vocabulario;
+  agrupar: "profesional" | "sala";
+  onAgrupar: (next: "profesional" | "sala") => void;
+  sedeId: string | null;
+  onSede: (next: string | null) => void;
+  opciones: OpcionDeFiltro[];
+  filtro: string;
+  onFiltro: (next: string) => void;
+}) {
+  const sedes = sedesDe(recursos);
+  const grupos = [
+    { value: "profesional" as const, label: `Por ${enFrase(vocabulario.profesional.uno)}` },
+    { value: "sala" as const, label: `Por ${enFrase(vocabulario.sala.uno)}` },
+  ];
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-2 sm:px-6">
+      {vista === "dia" ? (
+        <>
+          <div role="group" aria-label="Agrupar columnas" className="inline-flex rounded-full border bg-secondary p-0.5">
+            {grupos.map((g) => (
+              <button
+                key={g.value}
+                type="button"
+                aria-pressed={agrupar === g.value}
+                onClick={() => onAgrupar(g.value)}
+                className={cn(
+                  "h-7 rounded-full px-3 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
+                  agrupar === g.value ? "bg-background text-foreground shadow-sm" : "text-text-3 hover:text-foreground"
+                )}
+              >
+                {g.label}
+              </button>
+            ))}
+          </div>
+          {sedes.length > 1 && (
+            <label className="flex items-center gap-2 text-sm text-text-2">
+              Sede
+              <select
+                aria-label="Sede"
+                value={sedeVigente(sedeId, recursos) ?? ""}
+                onChange={(e) => onSede(e.target.value || null)}
+                className={SELECT_CLASS}
+              >
+                <option value="">Todas</option>
+                {sedes.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.nombre}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </>
+      ) : (
+        <label className="flex items-center gap-2 text-sm text-text-2">
+          {vocabulario.profesional.uno}
+          <select
+            aria-label={vocabulario.profesional.uno}
+            value={filtro}
+            onChange={(e) => onFiltro(e.target.value)}
+            className={SELECT_CLASS}
+          >
+            {opciones.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </div>
   );
 }

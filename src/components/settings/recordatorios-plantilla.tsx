@@ -6,7 +6,7 @@ import { SELECT } from "@/components/settings/recordatorios-lista";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { ETIQUETA_VARIABLE, type TipoEnvio } from "@/lib/recordatorios";
+import { etiquetaDeVariable, type TipoEnvio } from "@/lib/recordatorios";
 import {
   asignacionPara,
   avisoDePendiente,
@@ -23,12 +23,6 @@ import { templateLanguageName } from "@/lib/template-languages";
 import type { TemplateDto } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export const BLOQUES: Record<TipoEnvio, { titulo: string; ayuda: string }> = {
-  recordatorio: { titulo: "Recordatorio", ayuda: "Lo que le llega al paciente antes de su cita." },
-  cancelacion: { titulo: "Cancelación", ayuda: "El aviso de que su cita se canceló, cuando se decide notificarle." },
-  reprogramacion: { titulo: "Reprogramación", ayuda: "El aviso de que su cita cambió, cuando se decide notificarle." },
-};
-
 /** `entre` es el estado dentro de una frase: «Meta» conserva su mayúscula. */
 const ESTADO = {
   draft: { etiqueta: "Borrador", entre: "borrador", variante: "secondary" },
@@ -40,6 +34,9 @@ const ESTADO = {
 /** 070 — La plantilla de un tipo de envío: cuál es, qué llena cada variable y cómo queda. */
 export function BloquePlantilla({
   tipo,
+  titulo,
+  ayuda,
+  conProfesionales,
   activos,
   bloque,
   guardado,
@@ -52,6 +49,11 @@ export function BloquePlantilla({
   onActualizar,
 }: {
   tipo: TipoEnvio;
+  /** Lo que el bloque dice de sí (`textosDeBloque`: el cuarto lleva la palabra del negocio). */
+  titulo: string;
+  ayuda: string;
+  /** 075 — la bandera: ofrece «Quién atiende» entre las variables. */
+  conProfesionales: boolean;
   /** Si el formulario deja los recordatorios encendidos. */
   activos: boolean;
   bloque: Bloque;
@@ -64,7 +66,6 @@ export function BloquePlantilla({
   onCrear: (ejemplos: string[]) => void;
   onActualizar: () => void;
 }) {
-  const { titulo, ayuda } = BLOQUES[tipo];
   const sugerida = PLANTILLAS_SUGERIDAS[tipo];
   const existente = sugeridaExistente(plantillas, tipo);
   const elegida = plantillas.find((p) => p.id === bloque.plantillaId);
@@ -119,8 +120,8 @@ export function BloquePlantilla({
                 className={cn(SELECT, "min-w-0 flex-1")}
               >
                 <option value="">Elige…</option>
-                {variablesDe(tipo).map((v) => (
-                  <option key={v} value={v}>{ETIQUETA_VARIABLE[v]}</option>
+                {variablesDe(tipo, conProfesionales).map((v) => (
+                  <option key={v} value={v}>{etiquetaDeVariable(v)}</option>
                 ))}
               </select>
             </div>

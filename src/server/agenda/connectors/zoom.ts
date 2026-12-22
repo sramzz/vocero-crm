@@ -158,14 +158,15 @@ export const zoomConnector: AgendaConnector<ZoomCreds> = {
   },
 
   async updateMeeting(creds, externalId, req): Promise<void> {
-    // Solo la hora: el mismo id conserva el mismo join_url, que es lo que el
-    // cliente ya tiene guardado.
+    // Solo la hora (y, 075, el título si llegó): el mismo id conserva el mismo
+    // join_url, que es lo que el cliente ya tiene guardado.
     await zoomFetch(creds, `/meetings/${encodeURIComponent(externalId)}`, {
       method: "PATCH",
       body: JSON.stringify({
         start_time: req.startUtc.replace(/\.\d{3}Z$/, "Z"),
         duration: req.durationMinutes,
         timezone: req.timezone,
+        ...(req.topic?.trim() ? { topic: req.topic.trim() } : {}),
       }),
     });
   },

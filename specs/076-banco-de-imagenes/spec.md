@@ -1,7 +1,11 @@
 # 076 — Banco de imágenes
 
-**Estado**: diseño, sin implementar · **Ciclo**: completo (spec → plan → tareas)
-· **Rama**: `076-banco-de-imagenes`, desde `codex/coolify-deploy`
+**Estado**: implementada y verificada sin manos (20 de diciembre); faltan
+las tareas del dueño O01–O04 (unir, encargo de Nea, desplegar, fotos reales)
+· **Ciclo**: completo (spec → plan → tareas)
+· **Rama**: `076-banco-de-imagenes`, que ya existe, lleva estos documentos e
+incluye la 072 (Q01 lo comprueba; `codex/coolify-deploy` aún no tiene la
+072: ver O01)
 · **Sale con el piloto de Oral 10**, junto con la [075](../075-agenda-por-profesional/spec.md).
 No depende de ella: se puede construir en paralelo.
 
@@ -121,6 +125,12 @@ envía por WhatsApp; el agente nunca toca el archivo ni el token.
   «Cuándo enviarlas» y pie de 300.
 - **Quién lo administra**: quien ya puede editar el conocimiento del agente
   (`agente.conocimiento.editar`).
+- **Cuando un envío falla a medias** (decidido el 20 de diciembre en la
+  revisión; lo confirma el dueño): tras cualquier fallo no se intenta la
+  siguiente imagen; una imagen que Meta no confirmó a tiempo cuenta como
+  enviada (pudo haber llegado: no se repite); y en cuanto sale una imagen,
+  el cerebro recibe 200 con lo que salió. Detalle en
+  [plan § 6](plan.md#cuando-meta-no-contesta-072).
 
 ## Enmiendas a otras specs
 
@@ -132,7 +142,9 @@ envía por WhatsApp; el agente nunca toca el archivo ni el token.
 
 ## Para el constructor
 
-[plan.md](plan.md) (arquitectura, modelo de datos y firmas),
+[plan.md](plan.md) (arquitectura, modelo de datos, firmas y guiones E2E),
 [contracts/banco-imagenes.md](contracts/banco-imagenes.md) (API),
-[quickstart.md](quickstart.md) (entorno de prueba), [tasks.md](tasks.md)
-(tareas pareadas T/Q/O) y [nea.md](nea.md) (el encargo para el proyecto Nea).
+[quickstart.md](quickstart.md) (entorno y datos de prueba), [tasks.md](tasks.md)
+(tareas T/Q/O: las `T` y las `Q` las hacen agentes, con pruebas que se
+comprueban solas; las `O` son del dueño) y [nea.md](nea.md) (el encargo para
+el proyecto Nea).

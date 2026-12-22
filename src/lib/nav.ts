@@ -10,8 +10,9 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { canConfigure } from "@/lib/auth/roles";
-import { tieneCapacidad } from "@/lib/auth/capacidades";
+import { canConfigure, esSoloProfesional } from "@/lib/auth/roles";
+import { politicaDelRol, tieneCapacidad } from "@/lib/auth/capacidades";
+import { VOCABULARIO_POR_DEFECTO, type Vocabulario } from "@/lib/vocabulario";
 
 /**
  * #87 — El modelo del menú, separado del componente que lo pinta.
@@ -29,7 +30,22 @@ export type NavItem = {
   icon: LucideIcon;
   /** Muestra el contador de no leídos (solo la Bandeja). */
   badge?: boolean;
+  /** 075 — Muestra el contador de pendientes de la agenda (solo Citas, con el modo por profesional). */
+  contador?: "pendientes";
 };
+
+/**
+ * 075 — El número que pinta una entrada del menú: los no leídos en la Bandeja,
+ * los pendientes en Citas. `null` si no lleva contador o si no hay nada que
+ * contar (cero, o aún no se sabe).
+ */
+export function contadorDeEntrada(
+  item: Pick<NavItem, "badge" | "contador">,
+  cuentas: { unread: number; pendientes: number | null }
+): number | null {
+  const n = item.badge ? cuentas.unread : item.contador === "pendientes" ? cuentas.pendientes : null;
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null;
+}
 
 export type NavGroup = {
   /** Encabezado pequeño; sin él, el grupo es una entrada suelta. */
@@ -48,15 +64,50 @@ export const SETTINGS_ITEM: NavItem = {
  * Grupos de la barra lateral, en el orden en que se leen: lo que se atiende
  * cada día, lo que configura al agente y, al final, cómo va el negocio.
  */
+/**
+ * 075 (T55b) — ¿Se cuentan los pendientes de la agenda en el menú? Solo con el
+ * modo encendido (bandera e interruptor) y nunca para la cuenta del doctor,
+ * que no los ve ni puede pedirlos. Una sola regla: la usan el layout (qué
+ * prop baja) y el menú (qué pide).
+ */
+export function cuentaPendientesDelMenu({ modo, role }: { modo: boolean; role?: string | null }): boolean {
+  return modo && !esSoloProfesional(role);
+}
+
 export function appNavGroups({
   agenda = false,
+  profesionales = false,
+  pendientes = false,
   role,
 }: {
   /** 015 — "Citas" solo existe si esta instancia encendió la agenda. */
   agenda?: boolean;
+  /** 075 — Solo cambia el menú de la cuenta profesional: ningún otro rol lo nota. */
+  profesionales?: boolean;
+  /**
+   * 075 — El modo por profesional corre (la bandera Y el interruptor): «Citas»
+   * lleva el contador de pendientes. Con el interruptor apagado el menú es el
+   * de siempre. La cuenta del doctor no lo ve nunca.
+   */
+  pendientes?: boolean;
   /** #86 — La guía de inicio solo para quien puede configurar. */
   role?: string | null;
 }): NavGroup[] {
+  // 075 — La cuenta del doctor ve su agenda y nada más. Sin la bandera no hay
+  // agenda propia a la que mandarla: el menú queda vacío (entra por «Mi
+  // cuenta», ver `src/app/page.tsx`). `profesionales` ya implica `AGENDA`.
+  if (esSoloProfesional(role)) {
+    if (!profesionales) return [];
+    return [
+      {
+        title: "Agenda",
+        items: [
+          { href: "/bookings", label: "Mis citas", icon: CalendarDays },
+          { href: "/bookings/disponibilidad", label: "Mi disponibilidad", icon: ListChecks },
+        ],
+      },
+    ];
+  }
   const trabajo: NavItem[] = [
     { href: "/inbox", label: "Bandeja", icon: Inbox, badge: true },
     { href: "/pipeline", label: "Pipeline", icon: Kanban },
@@ -64,7 +115,14 @@ export function appNavGroups({
   ];
   // Citas va después de Contactos: es el paso siguiente de un trato, no una
   // sección aparte.
-  if (agenda) trabajo.push({ href: "/bookings", label: "Citas", icon: CalendarDays });
+  if (agenda) {
+    trabajo.push({
+      href: "/bookings",
+      label: "Citas",
+      icon: CalendarDays,
+      ...(pendientes ? { contador: "pendientes" as const } : {}),
+    });
+  }
 
   const agente: NavItem[] = [];
   if (canConfigure(role)) {
@@ -81,6 +139,20 @@ export function appNavGroups({
     // 019 — Se mide al final: primero se atiende y se organiza.
     { items: [{ href: "/results", label: "Resultados", icon: ChartColumn }] },
   ];
+}
+
+/**
+ * 075 — Las pantallas a las que lleva la barra de comandos (Ctrl+K): las del
+ * menú y Ajustes al final. La cuenta del doctor no va a Ajustes: solo a las
+ * suyas (ver `appNavGroups`).
+ */
+export function pantallasDeLaBarra(opciones: {
+  agenda?: boolean;
+  profesionales?: boolean;
+  role?: string | null;
+}): NavItem[] {
+  const items = appNavGroups(opciones).flatMap((g) => g.items);
+  return esSoloProfesional(opciones.role) ? items : [...items, SETTINGS_ITEM];
 }
 
 export type SettingsLink = { href: string; label: string };
@@ -106,6 +178,8 @@ export function settingsSections({
   messenger = false,
   tiktok = false,
   sedes = false,
+  profesionales = false,
+  vocabulario = VOCABULARIO_POR_DEFECTO,
   role,
 }: {
   agenda?: boolean;
@@ -118,8 +192,15 @@ export function settingsSections({
   /** 022 — "TikTok", igual: solo con el canal en CHANNELS. */
   tiktok?: boolean;
   sedes?: boolean;
+  /** 075 — "Doctores", "Consultorios" y "Tipos de cita" existen solo con la bandera PROFESIONALES. */
+  profesionales?: boolean;
+  /** 075 — Las palabras del negocio para esos tres enlaces. */
+  vocabulario?: Vocabulario;
   role?: string | null;
 }): SettingsSection[] {
+  // 075 — La cuenta del doctor no ve Ajustes: solo «Mi cuenta», que no es una
+  // sección de este menú.
+  if (esSoloProfesional(role)) return [];
   const puedeConfigurar = role === undefined || canConfigure(role);
   const puedeConfigurarCanales =
     role === undefined || tieneCapacidad(role, "canales.editar");
@@ -156,9 +237,24 @@ export function settingsSections({
   if (sedes) negocio.push({ href: "/settings/sedes", label: "Sedes" });
   if (atribucion && puedeConfigurar) negocio.push({ href: "/settings/ads", label: "Anuncios" });
 
+  // 075 — El catálogo de la agenda por profesional va en una sección aparte:
+  // el enlace de "Agenda" está en "Agente", que un supervisor no ve, y el
+  // supervisor sí gestiona los consultorios de su sede.
+  const catalogo: SettingsLink[] = [];
+  const puedeConfigurarAgenda =
+    role === undefined || politicaDelRol(role)?.["agenda.configurar"] !== undefined;
+  if (profesionales && puedeConfigurarAgenda) {
+    catalogo.push(
+      { href: "/settings/profesionales", label: vocabulario.profesional.varios },
+      { href: "/settings/salas", label: vocabulario.sala.varios },
+      { href: "/settings/servicios", label: vocabulario.servicio.varios }
+    );
+  }
+
   return [
     ...(canales.length ? [{ title: "Canales", links: canales }] : []),
     ...(agente.length ? [{ title: "Agente", links: agente }] : []),
+    ...(catalogo.length ? [{ title: "Agenda", links: catalogo }] : []),
     { title: "Negocio", links: negocio },
   ];
 }

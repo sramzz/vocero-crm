@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { apiError, parseBody, withAuth } from "@/lib/api";
+import { apiError, parseBody, noParaProfesional, withAuth } from "@/lib/api";
 import { finalizarTurno, prepararFinTurno } from "@/server/trabajo/fin-turno";
 
 export const dynamic = "force-dynamic";
@@ -9,9 +9,15 @@ const cuerpo = z.object({
   nuevoResponsable: z.string().trim().min(1).max(200).nullable(),
 }).strict();
 
-export const GET = withAuth(async (actor) => Response.json(await prepararFinTurno(actor)));
+export const GET = withAuth(async (actor) => {
+  const cerrada = noParaProfesional(actor);
+  if (cerrada) return cerrada;
+  return Response.json(await prepararFinTurno(actor));
+});
 
 export const POST = withAuth(async (actor, req: Request) => {
+  const cerrada = noParaProfesional(actor);
+  if (cerrada) return cerrada;
   const body = await parseBody(req, cuerpo);
   if (!body.ok) return body.response;
   const res = await finalizarTurno(actor, body.data.version, body.data.nuevoResponsable);

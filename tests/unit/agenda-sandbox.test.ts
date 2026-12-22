@@ -185,6 +185,17 @@ describe("una cita del Laboratorio jamás llega al proveedor", () => {
     expect(bindConnector).not.toHaveBeenCalled();
   });
 
+  it("075 R5 una cita de prueba no actualiza el evento", async () => {
+    const { sincronizarTituloDeCita } = await import("@/server/agenda/service");
+    // Aunque la cita de prueba trae un evento (`externalRef`), reasignarla no lo toca.
+    selectRows.push([CITA_DE_PRUEBA]);
+
+    await sincronizarTituloDeCita("org_1", "bk_test");
+
+    expect(updateMeeting).not.toHaveBeenCalled();
+    expect(bindConnector).not.toHaveBeenCalled();
+  });
+
   it("una cita REAL sí llega al proveedor (el guardarraíl no apaga todo)", async () => {
     const { createSessionBooking } = await import("@/server/agenda/service");
     selectRows.push([{ contactId: "ct_1", isTest: false }]);

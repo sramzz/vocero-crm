@@ -1,14 +1,107 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { contactoVisible } from "@/server/inbox/acceso-tramos";
+import { perfilDelActor, sedesConCapacidad } from "@/server/agenda/profesionales/acceso";
+import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
+import { contactoVisible, conversacionVisible } from "@/server/inbox/acceso-tramos";
 import { contactoOperable } from "@/server/trabajo/acceso";
 
 /** El propietario puede leer la agenda global; los demás ven contactos legibles. */
 export function filtroLecturaCitas(actor: SessionContext) {
   if (actor.politica["tramo.leer"] === "organizacion") return undefined;
   return contactoVisible(actor, schema.booking.contactId);
+}
+
+/**
+ * 075 — El filtro de hoy, más: las citas de mis sedes (`agenda.operar` de
+ * sedes) y las mías (si mi cuenta está vinculada a un profesional activo).
+ *
+ * Es una SUMA: quien ya leía algo no deja de leerlo. Sin cláusula nueva
+ * devuelve el mismo filtro de hoy, tal cual. El propietario (que lee todo)
+ * recibe `undefined` sin consultar nada. Se llama dentro de `scoped()`: la
+ * organización nunca depende de este filtro.
+ *
+ * Solo el alcance «sedes» suma por sede: una política que algún día tenga
+ * `agenda.operar` de toda la organización sin leer todos los tramos no gana
+ * lectura por eso (ante la duda, no enseñar).
+ *
+ * `ausenciasDeMisDoctores` (solo con el modo por profesional encendido, lo
+ * decide quien llama): la ausencia de un doctor se guarda con su
+ * `profesional_id` y SIN sede, así que «las citas de mis sedes» no la
+ * alcanza. Quien ve la columna de un doctor —el supervisor de una sede donde
+ * ese doctor tiene franjas— ve sus ausencias. Al propietario no hace falta
+ * (lee todo) y al doctor lo cubre su propio perfil.
+ */
+export async function filtroCitasDelActor(
+  actor: SessionContext,
+  opciones: { ausenciasDeMisDoctores?: boolean } = {}
+): Promise<SQL | undefined> {
+  const base = filtroLecturaCitas(actor);
+  if (base === undefined) return undefined;
+  // Con la bandera apagada la lectura es exactamente la de hoy: nadie gana
+  // citas por sede ni por perfil, y no se consulta nada de más.
+  if (!profesionalesEnabled()) return base;
+
+  const sedes = actor.politica["agenda.operar"] === "sedes"
+    ? await sedesConCapacidad(actor, "agenda.operar")
+    : [];
+  const enMisSedes = Array.isArray(sedes) && sedes.length > 0
+    ? inArray(schema.booking.sedeId, sedes)
+    : undefined;
+  const { franjaProfesional } = schema;
+  const ausenciasDeMisDoctores = opciones.ausenciasDeMisDoctores && Array.isArray(sedes) && sedes.length > 0
+    ? and(
+        eq(schema.booking.kind, "block"),
+        sql`${schema.booking.profesionalId} in (select ${franjaProfesional.profesionalId} from ${franjaProfesional}
+          where ${franjaProfesional.organizationId} = ${schema.booking.organizationId}
+            and ${inArray(franjaProfesional.sedeId, sedes)})`
+      )
+    : undefined;
+
+  const perfil = await perfilDelActor(actor);
+  const soyElProfesional = perfil ? eq(schema.booking.profesionalId, perfil.id) : undefined;
+
+  if (!enMisSedes && !soyElProfesional) return base;
+  return or(base, enMisSedes, ausenciasDeMisDoctores, soyElProfesional);
+}
+
+/**
+ * 075 — Las sedes donde el actor mueve, reasigna y cancela citas sin llevar
+ * el chat (`puedoGestionar`). Con la bandera apagada, ninguna: gestionar por
+ * sede no existe y la lectura de citas responde `puedoGestionar: false`.
+ */
+export async function sedesGestionables(actor: SessionContext): Promise<"todas" | string[]> {
+  if (!profesionalesEnabled()) return [];
+  return sedesConCapacidad(actor, "agenda.operar");
+}
+
+/**
+ * 075 — ¿Puede el actor LEER a este contacto? (el mismo filtro de lectura de
+ * las citas). Para los parámetros de la API que el motor usa para decidir el
+ * doctor habitual: uno que el actor no ve se ignora, no se contesta.
+ */
+export async function contactoLegible(actor: SessionContext, contactId: string): Promise<boolean> {
+  if (actor.politica["tramo.leer"] === "organizacion") return true;
+  const filas = await getDb()
+    .select({ id: schema.contact.id })
+    .from(schema.contact)
+    .where(scoped(schema.contact.organizationId, actor.organizationId,
+      eq(schema.contact.id, contactId), contactoVisible(actor, schema.contact.id)))
+    .limit(1);
+  return filas.length > 0;
+}
+
+/** 075 — ¿Puede el actor LEER esta conversación? Igual que `contactoLegible`, para el hilo. */
+export async function conversacionLegible(actor: SessionContext, conversationId: string): Promise<boolean> {
+  if (actor.politica["tramo.leer"] === "organizacion") return true;
+  const filas = await getDb()
+    .select({ id: schema.conversation.id })
+    .from(schema.conversation)
+    .where(scoped(schema.conversation.organizationId, actor.organizationId,
+      eq(schema.conversation.id, conversationId), conversacionVisible(actor, schema.conversation.id)))
+    .limit(1);
+  return filas.length > 0;
 }
 
 export async function puedeOperarContactoCita(

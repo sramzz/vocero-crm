@@ -10,12 +10,14 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { CAMPOS_DE_TIPO } from "@/lib/recordatorios";
+import { modoProfesional } from "@/server/agenda/profesionales/modo";
 import { leerAjustesRecordatorios, plantillaLista, type AjustesRecordatorios } from "./ajustes";
 import { enviarEnvio, envioDeLaClave, omitir, reclamarEnvio } from "./envio";
 import type { ClaveEnvio, MotivoDeAviso, ResultadoEnvio, TipoEnvio } from "./tipos";
 
 export type DisponibilidadAviso = { disponible: boolean; motivo: string | null };
 
+/** Cancelar, mover y (075) cambiar de profesional a la misma hora. */
 type TipoAviso = Exclude<TipoEnvio, "recordatorio">;
 
 /** Por qué no se le puede avisar de esa cita, lo primero que aplique. Pura. */
@@ -53,14 +55,25 @@ async function citaDelAviso(organizationId: string, bookingId: string) {
 
 function plantillaDelAviso(organizationId: string, ajustes: AjustesRecordatorios, tipo: TipoAviso) {
   const { plantilla, variables } = CAMPOS_DE_TIPO[tipo];
-  return plantillaLista(organizationId, ajustes[plantilla], ajustes[variables], tipo);
+  // Los campos de la cuarta plantilla solo existen con la bandera (075): sin ellos, «sin elegir».
+  return plantillaLista(organizationId, ajustes[plantilla] ?? null, ajustes[variables] ?? [], tipo);
 }
 
-/** Lo que la pantalla ofrece antes de cancelar o mover. */
+/**
+ * Lo que la pantalla ofrece antes de cancelar o mover. La llave
+ * `cambio_profesional` (075) solo existe con el modo por profesional encendido
+ * (la bandera `PROFESIONALES` y el interruptor de la organización): con
+ * cualquiera de los dos apagado, la respuesta es la de siempre, con sus dos
+ * llaves.
+ */
 export async function disponibilidadDeAvisos(
   organizationId: string,
   bookingId: string
-): Promise<{ cancelacion: DisponibilidadAviso; reprogramacion: DisponibilidadAviso }> {
+): Promise<{
+  cancelacion: DisponibilidadAviso;
+  reprogramacion: DisponibilidadAviso;
+  cambio_profesional?: DisponibilidadAviso;
+}> {
   const [cita, ajustes] = await Promise.all([
     citaDelAviso(organizationId, bookingId),
     leerAjustesRecordatorios(organizationId),
@@ -73,7 +86,8 @@ export async function disponibilidadDeAvisos(
       isTest: cita?.isTest ?? false,
     });
   const [cancelacion, reprogramacion] = await Promise.all([de("cancelacion"), de("reprogramacion")]);
-  return { cancelacion, reprogramacion };
+  if (!(await modoProfesional(organizationId))) return { cancelacion, reprogramacion };
+  return { cancelacion, reprogramacion, cambio_profesional: await de("cambio_profesional") };
 }
 
 const sinSalir = (motivo: MotivoDeAviso | "cita_cambio"): ResultadoEnvio => ({
@@ -126,7 +140,7 @@ export async function avisarCambioDeCita(input: {
       envioId,
       clave,
       plantillaId: plantilla.template.id,
-      variables: ajustes[CAMPOS_DE_TIPO[tipo].variables],
+      variables: ajustes[CAMPOS_DE_TIPO[tipo].variables] ?? [],
       anteriorAt,
       ajustes,
     });

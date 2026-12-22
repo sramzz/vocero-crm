@@ -1,6 +1,6 @@
 import { desc } from "drizzle-orm";
 import { z } from "zod";
-import { apiError, parseBody, withAuth } from "@/lib/api";
+import { apiError, parseBody, noParaProfesional, withAuth } from "@/lib/api";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { isTemplateLanguage } from "@/lib/template-languages";
@@ -14,6 +14,8 @@ import {
 export const dynamic = "force-dynamic";
 
 export const GET = withAuth(async (session) => {
+  const cerrada = noParaProfesional(session);
+  if (cerrada) return cerrada;
   const db = getDb();
   const templates = await db
     .select()

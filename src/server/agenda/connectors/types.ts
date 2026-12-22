@@ -46,6 +46,16 @@ export type MeetingRequest = {
   includeConference?: boolean;
 };
 
+/**
+ * Lo que se cambia de una reunión ya creada. 075 — `topic` es opcional: solo
+ * llega al reasignar la cita (cambia el profesional o la sala, que van en el
+ * título). Si no llega, el conector no toca el título.
+ */
+export type MeetingUpdate = Pick<
+  MeetingRequest,
+  "startUtc" | "durationMinutes" | "timezone"
+> & { topic?: string };
+
 export type MeetingResult = {
   /** Id de la reunión/evento en el proveedor; null si no genera uno. */
   externalId: string | null;
@@ -67,7 +77,7 @@ export type AgendaConnector<Creds> = {
   updateMeeting(
     creds: Creds,
     externalId: string,
-    req: Pick<MeetingRequest, "startUtc" | "durationMinutes" | "timezone">
+    req: MeetingUpdate
   ): Promise<void>;
 
   /** Idempotente: un 404 del proveedor es éxito (ya no estaba). */

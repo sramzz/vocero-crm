@@ -514,6 +514,23 @@ describe("070 R07 enviosDeCita", () => {
     }
   );
 
+  it("075 el aviso de cambio de profesional se lista como los demás avisos, en el orden en que pasó", async () => {
+    base.filas = {
+      booking: [citaGuardada()],
+      envio_cita: [
+        { ...registro({ tipo: "cambio_profesional", minutosAntes: 0, actorNombre: "Rita Operadora" }), estadoDelMensaje: null },
+        { ...registro({ tipo: "cancelacion", minutosAntes: 0, updatedAt: en("2026-12-19T15:09:00.000Z") }), estadoDelMensaje: null },
+      ],
+    };
+
+    const { envios } = await enviosDeCita("org_a", "bk_1", AHORA);
+
+    expect(enBreve(envios)).toEqual([
+      "1 semana:pendiente", "1 día:pendiente", "1 hora:pendiente", "cambio_profesional:enviado", "cancelacion:enviado",
+    ]);
+    expect(envios[3]).toMatchObject({ tipo: "cambio_profesional", antes: "", estado: "enviado", actorNombre: "Rita Operadora" });
+  });
+
   it("una cita que no es de la organización no tiene filas", async () => {
     base.filas = { booking: [], envio_cita: [registro()] };
 

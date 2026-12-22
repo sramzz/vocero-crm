@@ -1,12 +1,28 @@
 import { z } from "zod";
-import { apiError, withAuth } from "@/lib/api";
+import { apiError, parseBody, withAuth } from "@/lib/api";
 import { retirarSede } from "@/server/equipo/baja-sede";
+import { editarSede } from "@/server/equipo/gestion";
+import { respuestaEquipo } from "@/server/equipo/http";
+import { editarSedeSchema } from "@/server/equipo/validacion";
 
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ id: string }> };
 
 const esquema = z.object({ sustitutaId: z.string().trim().min(1).max(200).optional() }).strict();
+
+/**
+ * 075 § 2.11 — Nombre, dirección y enlace de Google Maps de la sede. Solo el
+ * propietario (`sedes.crear`). Existe siempre: no depende de ninguna bandera.
+ */
+export const PATCH = withAuth(async (session, req: Request, { params }: Params) => {
+  if (session.politica["sedes.crear"] !== "organizacion") return respuestaEquipo("sin_permiso");
+  const body = await parseBody(req, editarSedeSchema);
+  if (!body.ok) return body.response;
+  const { id } = await params;
+  const resultado = await editarSede(session, id, body.data);
+  return typeof resultado === "string" ? respuestaEquipo(resultado) : Response.json(resultado);
+});
 
 /**
  * 069 S04 — Baja de una sede. Solo el propietario activo (también releído en la

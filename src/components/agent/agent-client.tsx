@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
 import { BrainStatusCard } from "@/components/agent/brain-status-card";
+import { ImagenesSection } from "@/components/agent/imagenes-section";
 import { externalDown, type BrainStatusDto } from "@/lib/brain-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -222,6 +223,9 @@ export function AgentClient() {
         />
         <ProfileSection profile={profile} onSave={saveProfile} />
         <KbSection entries={entries} kbSize={kbSize} puedeEditar={puedeEditarKb} onChanged={() => void refetch()} />
+        <div className="lg:col-span-2">
+          <ImagenesSection puedeEditar={puedeEditarKb} herramientaEncendida={profile.tools.includes("imagenes")} />
+        </div>
       </div>
     </div>
   );

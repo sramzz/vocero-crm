@@ -42,6 +42,10 @@ export async function retirarMiembro(actor: SessionContext, memberId: string): P
       .limit(1);
     if (titular) return "titularidad_vigente";
 
+    // 075 — un profesional vinculado a esta cuenta se queda sin cuenta (`memberId` nulo): sin
+    // perfiles vinculados no cambia ninguna fila, así que no mira la bandera.
+    await tx.update(schema.profesional).set({ memberId: null })
+      .where(scoped(schema.profesional.organizationId, organizationId, eq(schema.profesional.memberId, memberId)));
     await tx.update(member).set({ retiradoAt: new Date(), activo: false })
       .where(objetivo);
     // La desactivación ya cerró sesiones y presencia; se repite por si quedó algo.

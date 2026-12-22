@@ -1,8 +1,9 @@
 "use client";
 
 import { useId } from "react";
-import { etiquetasDeRol, rolesDeEquipo, type RolDeEquipo, type Sede } from "@/lib/equipo";
+import { etiquetaDeRolEnEquipo, rolesDeEquipo, rolesOfrecidos, sedesAlCambiarDeRol, type RolDeEquipo, type Sede } from "@/lib/equipo";
 import { Label } from "@/components/ui/label";
+import { useVocabulario } from "@/components/vocabulario";
 
 export type AmbitoEquipo = { role: RolDeEquipo; sedeIds: string[] };
 
@@ -12,16 +13,20 @@ export function ambitoInicial(sedes: Sede[]): AmbitoEquipo {
 }
 
 export function ambitoCompleto({ role, sedeIds }: AmbitoEquipo) {
-  return role === "owner" || sedeIds.length > 0;
+  // 075 — El profesional no lleva sedes: sin sedes es lo correcto, no una falta.
+  return role === "owner" || role === "profesional" || sedeIds.length > 0;
 }
 
-export function SelectorAmbito({ ambito, sedes, onChange }: {
+export function SelectorAmbito({ ambito, sedes, profesionales = false, onChange }: {
   ambito: AmbitoEquipo;
   sedes: Sede[];
+  /** 075 — El rol Profesional solo se ofrece con la bandera (la decide el servidor). */
+  profesionales?: boolean;
   onChange: (ambito: AmbitoEquipo) => void;
 }) {
   const id = useId();
   const { role, sedeIds } = ambito;
+  const palabraProfesional = useVocabulario().profesional.uno;
 
   return (
     <div className="space-y-3">
@@ -34,16 +39,18 @@ export function SelectorAmbito({ ambito, sedes, onChange }: {
           onChange={(e) => {
             const nuevoRol = rolesDeEquipo.find((rol) => rol === e.target.value);
             if (!nuevoRol) return;
-            const actuales = sedeIds.length ? sedeIds : ambitoInicial(sedes).sedeIds;
-            const nuevasSedes = nuevoRol === "owner" ? [] : nuevoRol === "member" ? actuales.slice(0, 1) : actuales;
-            onChange({ role: nuevoRol, sedeIds: nuevasSedes });
+            onChange({ role: nuevoRol, sedeIds: sedesAlCambiarDeRol(nuevoRol, sedeIds, ambitoInicial(sedes).sedeIds) });
           }}
         >
-          {rolesDeEquipo.map((rol) => <option key={rol} value={rol}>{etiquetasDeRol[rol]}</option>)}
+          {rolesOfrecidos(profesionales, role).map((rol) => (
+            <option key={rol} value={rol}>{etiquetaDeRolEnEquipo(rol, palabraProfesional)}</option>
+          ))}
         </select>
       </div>
       {role === "owner" ? (
         <p className="text-sm text-muted-foreground">Acceso a todas las sedes.</p>
+      ) : role === "profesional" ? (
+        <p className="text-sm text-muted-foreground">No atiende chats. Sus sedes salen de su horario.</p>
       ) : (
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">{role === "member" ? "Sede" : "Sedes"}</legend>

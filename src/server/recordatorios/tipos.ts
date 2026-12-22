@@ -3,6 +3,14 @@ import type { TipoEnvio } from "@/lib/recordatorios";
 
 export type { TipoEnvio };
 
+/**
+ * 075 — Cómo se le avisa al paciente de un cambio hecho desde la pantalla Citas:
+ * el CRM manda la plantilla, recepción le avisa a mano (queda un pendiente), o
+ * nadie. `notificar: true` (070) equivale a `"crm"`.
+ */
+export const MODOS_DE_AVISO = ["crm", "recepcion", "ninguno"] as const;
+export type ModoDeAviso = (typeof MODOS_DE_AVISO)[number];
+
 export type EstadoEnvio =
   | "enviando"
   | "enviado"

@@ -1,67 +1,49 @@
 # 075 — Guía rápida: probar la agenda por profesional en local
 
 [Spec](spec.md) · [Plan](plan.md) ·
-[Contrato](contracts/agenda-profesionales.md) · [Tareas](tasks.md)
+[Contrato](contracts/agenda-profesionales.md) · [Tareas](tasks.md) ·
+[Guiones E2E](e2e.md)
 
 Para quien programa y para quien verifica. Todo corre con mocks: ningún paso
 toca WhatsApp real ni gasta IA.
 
 ## 1. Entorno local
 
-Parte de la configuración estándar de los guiones, escrita arriba de
-`scripts/lib/cerebro-falso.mjs`. Cópiala en un archivo **`.env.e2e-075`** y haz
-estos cambios:
+La receta está en [tasks.md, Q01](tasks.md#fase-0--entorno-y-preparación) y
+es la misma que se probó en la 072, con nombres propios:
 
-1. En `DATABASE_URL`, la base se llama **`vocero_075_e2e`**. Créala vacía:
-   `createdb -h localhost -p 5433 -U postgres vocero_075_e2e`
-2. Añade al final:
+- Postgres 16 local en `127.0.0.1:5432` (`pg_isready -h 127.0.0.1 -p 5432`).
+  **No** `localhost:5433` con `postgres:postgres`: ese puerto no responde en
+  esta máquina, aunque lo diga la cabecera de `scripts/lib/cerebro-falso.mjs`.
+- `scratch/preparar-e2e-075.mjs` lee el `DATABASE_URL` del `.env` de la copia
+  principal **solo en memoria**, crea el rol `vocero_e2e_075` (con `CREATEDB`
+  y clave nueva) y la base `vocero_075_e2e`, y escribe `.env.e2e-075`
+  (modo 600) con secretos nuevos, `AGENDA=on`, `PROFESIONALES=on` y los
+  mocks. Nunca copia valores de `.env`.
+- Los ayudantes de Q01 (`scratch/base-075.sh`, `app-075.sh`, `parar-075.sh`,
+  `correr-075.sh`, `regresion-075.sh`) crean bases nuevas, arrancan la app en
+  `http://localhost:3260` y corren los guiones dos veces.
 
-```bash
-AGENDA=on
-PROFESIONALES=on
-GOOGLE_CAL_BASE_URL=http://localhost:3260/api/dev/google-mock
-GOOGLE_OAUTH_BASE_URL=http://localhost:3260/api/dev/google-mock
-```
-
-3. **Secretos nuevos, nunca copiados de `.env`.** Genera cada uno:
-
-```bash
-echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)"
-echo "ENCRYPTION_KEY=$(openssl rand -base64 32)"
-echo "META_WEBHOOK_VERIFY_TOKEN=$(openssl rand -hex 16)"
-echo "BOT_API_KEY=$(openssl rand -hex 16)"
-```
-
-Migra y arranca. `pnpm db:migrate` lee `.env`, así que pásale la base a mano:
+Comprobación rápida, con la app arrancada:
 
 ```bash
-DATABASE_URL=postgresql://postgres:postgres@localhost:5433/vocero_075_e2e pnpm db:migrate
-node --env-file=.env.e2e-075 node_modules/next/dist/bin/next dev -p 3260
+node -e 'fetch("http://localhost:3260/api/health").then(r=>r.json()).then(j=>console.log(j.features.agenda, j.features.profesionales))'
+# → true true
 ```
 
-Comprueba:
+Las dos restricciones de la base las comprueba el guion de la migración
+(`scripts/e2e-profesionales-migracion.mjs`, etiqueta
+`R2 existen las dos restricciones de cruce`).
 
-```bash
-curl -s http://localhost:3260/api/health | jq .features
-# → "agenda": true, "profesionales": true
-```
-
-Y que la base tiene las dos restricciones (si no, el interruptor no enciende):
-
-```bash
-psql -h localhost -p 5433 -U postgres vocero_075_e2e -Atc \
-  "select conname from pg_constraint where conname like 'booking_%_sin_cruce_ex' order by 1"
-# → booking_profesional_sin_cruce_ex
-# → booking_sala_sin_cruce_ex
-```
-
-Los guiones con navegador necesitan `PLAYWRIGHT_CHROMIUM_EXECUTABLE` apuntando
-al Chromium en caché (pregunta al equipo la ruta en tu máquina).
+Los guiones con navegador necesitan
+`PLAYWRIGHT_CHROMIUM_EXECUTABLE=$HOME/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell`.
 
 ## 2. Datos de prueba (los mismos para todos)
 
-Regístrate en `http://localhost:3260`: es la única organización, **«Clínica
-Prueba»**. Conecta WhatsApp en Ajustes → WhatsApp con la cuenta (WABA)
+Los guiones los cargan solos, por API y sin depender de lo que haya
+(`prepararBase()` y compañía, [e2e.md § 3](e2e.md#3-datos-la-clínica-de-prueba));
+esta tabla es su fuente. A mano, solo para mirar: regístrate en
+`http://localhost:3260`: es la única organización, **«Clínica Prueba»**. Conecta WhatsApp en Ajustes → WhatsApp con la cuenta (WABA)
 `WABA-075`, el número `PN-075-1` y el token `tok-075`.
 El wa-mock guarda su estado en memoria: **tras reiniciar la app, vuelve a
 guardar la conexión**.
@@ -87,89 +69,50 @@ Vocabulario: «Clínica» (Doctor, Consultorio, Tipo de cita).
 
 Al final, enciende **Ajustes → Agenda → «Agendar por doctor»**.
 
-## 3. Como el cerebro, a mano
+## 3. Como el cerebro
 
-```bash
-K=<tu BOT_API_KEY>
-B=http://localhost:3260
-CV=$(psql -h localhost -p 5433 -U postgres vocero_075_e2e -Atc "select id from conversation order by created_at desc limit 1")
-
-# Qué hay para agendar
-curl -s -H "X-API-Key: $K" "$B/api/bot/context?conversationId=$CV" | jq '.booking | {agendas, servicios, agendaHabitual}'
-
-# Horas de la valoración (sin servicioId)
-curl -s -H "X-API-Key: $K" "$B/api/bot/availability?conversationId=$CV" | jq '.slots[0], .query'
-
-# Horas de un servicio, con un profesional pedido
-curl -s -H "X-API-Key: $K" "$B/api/bot/availability?conversationId=$CV&servicioId=<srv_…>&agendaId=<prof_…>" | jq '.slots | length, .[0]'
-
-# Reservar la primera hora ofrecida (201)
-S=$(curl -s -H "X-API-Key: $K" "$B/api/bot/availability?conversationId=$CV" | jq -r '.slots[0].startUtc')
-curl -s -o /dev/stdout -w " → HTTP %{http_code}\n" -H "X-API-Key: $K" -H "content-type: application/json" \
-  -d "{\"conversationId\":\"$CV\",\"startUtc\":\"$S\"}" "$B/api/bot/bookings"
-```
+Lo hace `scripts/e2e-profesionales-cerebro.mjs` ([e2e.md § 4.3](e2e.md#43-scriptse2e-profesionales-cerebromjs--la-superficie-del-cerebro)):
+contexto, horas con y sin `servicioId` y `agendaId`, reservar, mover y los
+`motivoVacio`. Todas las llamadas llevan la cabecera `X-API-Key` con el
+`BOT_API_KEY` de `.env.e2e-075`, que nunca se imprime.
 
 ## 4. La carrera (regla M5)
 
-Necesita la ruta de horas del cerebro ya adaptada (tarea T37). Dos
-conversaciones distintas (`CV1`, `CV2`), cada una con sus horas pedidas (para
-que la hora esté ofrecida en las dos), el mismo servicio, y **una sola sala
-libre** a esa hora (desactiva el Consultorio 2 o llénalo antes):
-
-```bash
-S=<una hora que las dos tengan ofrecida>
-for CV in $CV1 $CV2; do
-  curl -s -o /dev/null -w "%{http_code}\n" -H "X-API-Key: $K" -H "content-type: application/json" \
-    -d "{\"conversationId\":\"$CV\",\"startUtc\":\"$S\"}" "$B/api/bot/bookings" &
-done; wait
-# → una línea 201 y una línea 409, en cualquier orden
-```
-
-Y en la base, una sola cita a esa hora en esa sala:
-
-```bash
-psql -h localhost -p 5433 -U postgres vocero_075_e2e -Atc \
-  "select count(*) from booking where sala_id is not null and scheduled_at = '$S' and status = 'agendada'"
-# → 1
-```
+La hacen dos secciones: `carrera` de `scripts/e2e-profesionales.mjs` (diez
+rondas por `POST /api/bookings`) y `carrera-cerebro` de
+`scripts/e2e-profesionales-cerebro.mjs` (cinco rondas por
+`POST /api/bot/bookings`). En cada ronda: una sola sala libre, dos reservas a
+la vez con `Promise.all`, y se exige un `201`, un `409 slot_taken` con
+alternativas y una sola cita en la base.
 
 ## 5. Con la bandera apagada
 
-Para la app, quita `PROFESIONALES=on` de `.env.e2e-075`, arranca y comprueba:
+`scripts/e2e-profesionales-sin-bandera.mjs`, con la app arrancada **sobre la
+misma base** y la bandera apagada por el entorno del proceso:
 
 ```bash
-curl -s http://localhost:3260/api/health | jq .features.profesionales                      # false
-curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3260/api/agenda/profesionales   # 401 (sin sesión)
-curl -s -o /dev/null -w "%{http_code}\n" -b cookies.txt http://localhost:3260/api/agenda/profesionales   # 404 (con sesión)
+sh scratch/app-075.sh scratch/app-sin.log vocero_075_e2e PROFESIONALES=off
+sh scratch/correr-075.sh e2e-profesionales-sin-bandera sin-bandera
 ```
 
-`cookies.txt` es la cookie de una sesión iniciada (expórtala del navegador o
-inicia sesión con `curl -c cookies.txt`).
-
-La agenda de siempre debe seguir igual. Los guiones que ya existen crean su
-propia cuenta y abren la base directamente, así que cada uno necesita una
-base **nueva** y la app arrancada contra **esa** base:
-
-```bash
-cp .env.e2e-075 .env.e2e-075-legacy      # y cambia DATABASE_URL a …/vocero_075_legacy_e2e
-createdb -h localhost -p 5433 -U postgres vocero_075_legacy_e2e
-DATABASE_URL=postgresql://postgres:postgres@localhost:5433/vocero_075_legacy_e2e pnpm db:migrate
-# para la app y arráncala con el archivo nuevo
-node --env-file=.env.e2e-075-legacy node_modules/next/dist/bin/next dev -p 3260
-node --env-file=.env.e2e-075-legacy scripts/e2e-calendario.mjs
-```
-
-Para el siguiente guion (`e2e-recordatorios.mjs`), otra base nueva y otro
-reinicio.
+La agenda de siempre la prueban los guiones de antes (`e2e-calendario`,
+`e2e-citas-meet`, `e2e-recordatorios`, `e2e-bajas`, `e2e-selftest`): cada uno
+crea su propia cuenta, así que cada uno corre sobre **su** base nueva
+(`sh scratch/regresion-075.sh <prefijo>`), y su lista de `FAIL` se compara
+con la línea base que tomó Q01.
 
 ## 6. Los guiones de esta feature
 
-```bash
-node --env-file=.env.e2e-075 scripts/e2e-profesionales.mjs               # con PROFESIONALES=on
-node --env-file=.env.e2e-075 scripts/e2e-profesionales-sin-bandera.mjs   # con la app arrancada SIN la bandera
-```
+| Guion | Qué prueba | Base |
+|---|---|---|
+| `e2e-profesionales-migracion.mjs` | migración sobre datos de antes y las restricciones | `vocero_075_migracion`, vacía, sin app |
+| `e2e-profesionales.mjs` | catálogo, horario, modo, motor, carrera, Laboratorio, agendar | `vocero_075_e2e` |
+| `e2e-profesionales-cerebro.mjs` | la superficie del cerebro | `vocero_075_e2e` |
+| `e2e-profesionales-gestion.mjs` | permisos, avisos, solicitudes, pendientes, baja | `vocero_075_e2e` |
+| `e2e-profesionales-cuenta.mjs` | la cuenta del doctor (API, eventos, reparto) | `vocero_075_e2e` |
+| `e2e-profesionales-pantallas.mjs` | todas las pantallas, con Playwright | `vocero_075_e2e` |
+| `e2e-profesionales-sin-bandera.mjs` | la bandera apagada | `vocero_075_e2e`, app sin la bandera |
 
-Los dos piden una base **nueva y vacía** (crean su cuenta y sus datos) y la
-app arrancada contra ella, como en el § 5: copia el archivo de entorno, cambia
-`DATABASE_URL`, migra y reinicia. No los corras sobre la base donde cargaste a
-mano los datos del § 2.
+Todos corren dos veces seguidas sobre la misma base y salen verdes las dos
+(no asumen el estado inicial). Uno detrás de otro, nunca a la vez: comparten
+puerto y base. Diseño completo, con cada etiqueta: [e2e.md](e2e.md).

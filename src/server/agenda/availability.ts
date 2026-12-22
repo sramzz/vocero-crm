@@ -153,6 +153,9 @@ async function getBusyIntervals(
       id: schema.booking.id,
       scheduledAt: schema.booking.scheduledAt,
       durationMinutes: schema.booking.durationMinutes,
+      kind: schema.booking.kind,
+      profesionalId: schema.booking.profesionalId,
+      salaId: schema.booking.salaId,
     })
     .from(schema.booking)
     .where(
@@ -172,6 +175,11 @@ async function getBusyIntervals(
 
   return rows
     .filter((r) => r.id !== input.excludeBookingId)
+    // 075: la ausencia de un doctor o una sala fuera de servicio son un bloque
+    // de ESE recurso, no del negocio: la agenda de siempre (que no conoce
+    // doctores ni salas) no los cuenta. Una cita con doctor sí ocupa, y un
+    // bloque sin recursos sigue cerrando la hora a todos.
+    .filter((r) => !(r.kind === "block" && (r.profesionalId !== null || r.salaId !== null)))
     .map((r) => ({
       startUtc: r.scheduledAt.toISOString(),
       endUtc: new Date(

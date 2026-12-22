@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { settingsSections } from "@/lib/nav";
+import { useVocabulario } from "@/components/vocabulario";
 
 /**
  * #87 — Ajustes en tres secciones (Canales, Agente, Negocio). Qué enlaces
@@ -22,6 +23,7 @@ export function SettingsNav({
   messenger = false,
   tiktok = false,
   sedes = false,
+  profesionales = false,
   role,
 }: {
   agenda?: boolean;
@@ -30,10 +32,23 @@ export function SettingsNav({
   messenger?: boolean;
   tiktok?: boolean;
   sedes?: boolean;
+  /** 075 — Los enlaces Doctores, Consultorios y Tipos de cita (sus palabras salen del vocabulario). */
+  profesionales?: boolean;
   role?: string | null;
 }) {
   const pathname = usePathname();
-  const sections = settingsSections({ agenda, atribucion, instagram, messenger, tiktok, sedes, role });
+  const vocabulario = useVocabulario();
+  const sections = settingsSections({
+    agenda,
+    atribucion,
+    instagram,
+    messenger,
+    tiktok,
+    sedes,
+    profesionales,
+    vocabulario,
+    role,
+  });
   return (
     <nav
       aria-label="Ajustes"

@@ -54,3 +54,27 @@ Carril ligero. Una conversación abierta puede carecer de responsable humano mie
 Los roles son fijos en v1. El diseño admite nuevos roles que reutilicen permisos y ámbitos. Quedan para otro trabajo el editor de roles personalizados, múltiples equipos por sede, carteras privadas entre compañeros de la misma sede y la integración de productos, importes y liquidación de comisiones. «Comisión individual» solo cambia el reparto de oportunidades.
 
 Un número conectado por instalación cubre ambos lanzamientos. Se soportan sus modos dedicado y compartido. La conexión simultánea de varios números en una instalación tiene dependencias de credenciales, plantillas y transporte que detalla el plan. La pregunta territorial, sus respuestas, los horarios, la zona horaria y el cupo son configuración real de cada negocio. Los valores del [guion de QA](tasks.md#datos-de-prueba) sirven para reproducir pruebas.
+
+## Enmienda — agenda por profesional (075)
+
+La [075](../075-agenda-por-profesional/spec.md) toca tres cosas de esta
+especificación, siempre detrás de la bandera `PROFESIONALES` (apagada, nada de
+esto existe y lo de arriba sigue igual):
+
+- **Un cuarto rol, «Profesional» (el doctor).** Se ofrece en Equipo solo con la
+  bandera, **no lleva sedes** (las suyas salen de su horario) y su política no
+  tiene capacidades de la 068: lo que ve y toca lo decide el módulo de agenda,
+  y se limita a sus propias citas y a su horario. No entra al reparto de chats
+  ni a la bandeja. Retirarlo o desactivarlo sigue las mismas reglas que a
+  cualquier otra persona del equipo (069).
+- **Quien supervisa opera las citas de sus sedes.** Con la bandera encendida, un
+  supervisor mueve, cancela y reasigna las citas de **sus** sedes aunque no lleve
+  la conversación del paciente. Para eso la política gana dos capacidades,
+  `agenda.configurar` y `agenda.operar` (el propietario, en toda la organización; el
+  supervisor, en sus sedes). Con la bandera apagada, como antes: solo si lleva el
+  chat.
+- **Una sede tiene dirección y enlace de Google Maps.** El propietario los edita
+  en Ajustes → Sedes (`PATCH /api/settings/sedes/{id}`, que existe siempre); la
+  dirección completa la «Ubicación» de los recordatorios (ver la enmienda de la
+  [070](../070-recordatorios-de-cita/spec.md)) y el agente la recibe con cada hora
+  cuando el negocio agenda por doctor.

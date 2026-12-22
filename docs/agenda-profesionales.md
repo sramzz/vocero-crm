@@ -1,0 +1,395 @@
+# Agenda por doctor (consultorios, tipos de cita y horarios)
+
+Esta guía es para quien deja lista la agenda de una clínica —o de cualquier
+negocio que atiende con varias personas y varios lugares— y para quien la
+opera después. No hace falta haber estado en el proyecto: aquí está todo, en el
+orden en que se hace.
+
+**Qué cambia.** Sin esto, la agenda de Vocero es **una sola agenda**: se ofrecen
+horas libres del negocio y se agenda una cita por hora. Con la agenda por
+doctor, cada hora que se ofrece ya tiene **quién atiende** (un doctor que hace
+ese tipo de cita y trabaja a esa hora), **dónde** (un consultorio libre de esa
+sede, con lo que el tratamiento exige) y **qué** (el tipo de cita, que fija la
+duración). Una hora que no cumple las tres cosas no se ofrece, ni al agente ni
+a recepción ni al propietario.
+
+**Cómo se enciende.** Son dos pasos distintos:
+
+1. **La bandera de despliegue** `PROFESIONALES=on` (además de `AGENDA=on`).
+   La pone quien instala Vocero, en las variables del servidor. Sin ella, las
+   pantallas de esta guía no existen y la agenda funciona exactamente como
+   antes. Sirve para que una instancia que no la necesita no vea nada nuevo.
+2. **El interruptor «Agendar por doctor»** de Ajustes → Agenda, que cada negocio
+   enciende cuando ya cargó lo necesario (ver [Qué exige el
+   interruptor](#qué-exige-el-interruptor)). Mientras esté apagado, las citas se
+   agendan como siempre; puedes cargar y revisar todo con calma antes de
+   encenderlo.
+
+> **Las palabras.** Por defecto la agenda dice «Profesional», «Sala» y
+> «Servicio». Esta guía usa las de una clínica —«Doctor», «Consultorio» y «Tipo
+> de cita»—. Para verlas igual: Ajustes → Agenda, tarjeta «Palabras» (al final de
+> la pantalla), botón «Clínica» y «Guardar». También puedes escribir las tuyas
+> («Estilista», «Cabina», «Servicio»…): el menú y las pantallas las usan al
+> momento.
+
+## Qué es cada cosa
+
+- **Sede**: cada local del negocio. Tiene nombre, **dirección** y **enlace de
+  Google Maps**; la dirección es la que llega al paciente en el recordatorio
+  cuando la cita no trae otra ubicación.
+- **Doctor**: quien atiende. Tiene nombre, una o varias **especialidades**, un
+  lugar en el **orden** (el menor se ofrece primero) y, si quiere entrar al CRM,
+  una **cuenta**. Puede existir sin cuenta: su horario lo lleva un supervisor.
+- **Especialidad**: lo que un doctor sabe hacer (Endodoncia, Diseño de sonrisa…).
+  Se crean desde el formulario del doctor.
+- **Consultorio**: dónde se atiende. Pertenece a una sede, puede tener
+  **equipamiento** (etiquetas como «Rayos X panorámico») y una **limpieza**
+  propia entre cita y cita.
+- **Tipo de cita**: lo que se agenda. Tiene nombre, **duración**, la
+  **especialidad** que exige («Cualquiera» si no exige ninguna), el
+  **equipamiento** que exige del consultorio, si **el agente puede agendarlo** y
+  si es **el que se agenda cuando no está claro** (la valoración). Exactamente
+  uno es el de por defecto.
+- **Horario** de un doctor: sus franjas por día de la semana y sede (un día
+  admite varias, p. ej. 08:00–12:00 y 14:00–18:00), y sus **ausencias** («No
+  atiende»: un día u horas concretas).
+- **Solicitud de cambio**: cuando un cambio de horario deja citas sin horario,
+  no se aplica solo: queda pendiente de que un supervisor decida qué hacer con
+  cada cita.
+- **Pendientes**: lo que el personal tiene por resolver (avisos al paciente que
+  faltan, solicitudes, citas sin doctor). Se ven en el botón «Pendientes» de
+  Citas.
+
+## En qué orden se carga
+
+Hazlo en este orden: cada paso usa lo del anterior. Todo está en **Ajustes**, a
+la izquierda.
+
+1. **Sedes** (Ajustes → Sedes). Por cada sede, «Editar» y llena **Dirección** y
+   **Enlace de Google Maps** («Pega el enlace de Compartir de Google Maps»). Solo
+   el propietario edita las sedes.
+2. **Consultorios** (Ajustes → Consultorios). «Agregar consultorio»: la **Sede**,
+   el **Nombre**, el **Orden**, el **Equipamiento** si el consultorio tiene algo
+   que un tipo de cita pueda exigir (escribe la etiqueta y «Agregar») y la
+   **Limpieza**: «Usar el valor de la agenda» o «Propio» con sus minutos.
+3. **Doctores** (Ajustes → Doctores). «Agregar doctor»: **Nombre**, las
+   **Especialidades** (si falta una, escríbela en «Otra especialidad» y
+   «Agregar»; es el único lugar donde se crean), el **Orden** y la **Cuenta de
+   acceso** si ya tiene cuenta en Equipo (ver [La cuenta del
+   doctor](#la-cuenta-del-doctor)).
+4. **Tipos de cita** (Ajustes → Tipos de cita). «Agregar tipo de cita»: **Nombre**,
+   **Duración en minutos**, **Especialidad**, **Equipamiento**, «El agente puede
+   agendarlo» y, en uno solo, «Es el que se agenda cuando no está claro» (es el
+   que se usa cuando alguien pide «una cita» sin decir cuál; para cambiarlo, se
+   marca otro). Si ningún doctor activo tiene la especialidad que
+   exige un tipo, la pantalla avisa «Nadie activo tiene esta especialidad: no se
+   ofrecerá.»
+5. **Horario de cada doctor** (Ajustes → Doctores → «Horario»). En «Horario de la
+   semana» carga sus franjas por día, con su sede, y en «No atiende» sus
+   ausencias. Si una franja queda fuera del horario de atención del negocio,
+   la pantalla avisa «Hay horas fuera del horario de atención: no se ofrecerán.»
+   Un cambio que no afecta ninguna cita se aplica al instante («Horario
+   guardado.»).
+6. **Plantillas de aviso** (Ajustes → Agenda → «Recordatorios y avisos»). Para
+   avisar al paciente de un cambio hace falta una plantilla aprobada por Meta en
+   cada caso: **Cancelación**, **Reprogramación** y, nueva, **Misma hora, otro
+   doctor** (el aviso de que su cita sigue a la misma hora pero con otro doctor).
+   La variable `profesional` de ese bloque llena el nombre del doctor. Sin
+   plantilla elegida, ese aviso no se ofrece por WhatsApp y recepción avisa por el
+   chat.
+7. **El interruptor** (Ajustes → Agenda → «Agendar por doctor»).
+
+## Qué exige el interruptor
+
+El interruptor solo se enciende si hay lo mínimo para ofrecer una hora. Si falta
+algo, queda apagado y la pantalla dice «Para encenderlo falta:» con esta lista
+(las frases salen de `requisitosDelModo`, en `src/server/agenda/profesionales/modo.ts`):
+
+| Si ves… | Qué hacer |
+|---|---|
+| «Falta un profesional activo con horario.» | Crea un doctor y cárgale al menos una franja (paso 3 y 5). Un doctor desactivado no cuenta. |
+| «Falta una sala activa.» | Crea un consultorio (paso 2). Uno desactivado no cuenta. |
+| «Falta marcar el servicio que se agenda por defecto.» | Crea un tipo de cita y marca «Es el que se agenda cuando no está claro» (paso 4). Uno desactivado no cuenta. |
+| «La base de datos no tiene las restricciones de la agenda por profesional. Revisa el arranque de la app.» | La base no pudo instalar la protección que impide dos citas a la vez del mismo doctor o consultorio. No es algo que se arregle en pantalla: ve a [Si la base no tiene `btree_gist`](#si-la-base-no-tiene-btree_gist). |
+
+Las frases son las literales del servidor: no cambian con las palabras del
+negocio.
+
+Una vez encendido, hay una decisión más, **«Cuando varios pueden atender»**:
+
+- **Seguir el orden de la lista**: se ofrece al doctor que va primero según el
+  «Orden» que le diste.
+- **Quien tenga menos citas ese día**: se ofrece a quien lleva menos citas ese
+  día.
+
+A cada hora se ofrece **un solo doctor**.
+
+Encendido, en Ajustes → Agenda dos campos cambian de nombre: la duración de la
+cita pasa a llamarse **«Cada cuánto empieza una cita»** (la duración sale de cada
+tipo de cita; puede ser de 5 minutos en adelante) y el respiro entre citas, **«Limpieza
+tras cada cita»**, que cada consultorio puede tener propia.
+
+## Cómo se agenda con el modo encendido
+
+**El agente.** Recibe del CRM la lista de doctores y de tipos de cita, y para
+agendar pide las horas **del tipo de cita** que el paciente quiere (y, si el
+paciente lo pidió, de un doctor en concreto). Solo puede reservar una hora que
+el CRM le ofreció; la hora lleva ya su doctor y su consultorio. Si el paciente
+pide algo vago, usa el tipo de cita de por defecto. Si dos pacientes eligen la
+misma hora a la vez, uno la obtiene y el otro recibe horas nuevas: nunca se
+confirma una cita que no se creó.
+
+**Una persona del equipo.** En el chat, «Agendar cita»: elige el **Tipo de
+cita**, el **Doctor** (por defecto «El que toque»: lo decide la regla), la
+**Sede** («Automática (la del chat)» o una concreta) y una hora. Cada hora dice
+«con Dra. Ruiz» y, si hay varias sedes, también la sede. «Ver con cualquiera»
+deja de ofrecer primero al doctor habitual del paciente.
+
+**Citas que ya estaban.** Las citas agendadas antes de encender el modo **no se
+tocan**: siguen siendo válidas, se leen, se mueven y se cancelan como siempre, y
+no retienen a ningún doctor ni consultorio. Aparecen en Pendientes como «N citas
+sin doctor», con el botón «Ver», por si quieres pasarlas a un doctor. Al
+mover una de ellas ya con el modo encendido, la cita toma doctor y consultorio.
+
+**Mover y cambiar.** En el panel de una cita agendada, «Reprogramar» abre
+«Mover a» con las horas **del mismo doctor** y, con «Ver con cualquier doctor»,
+las de los demás.
+«Cambiar» junto al doctor o al consultorio los pasa a otro que esté libre a esa
+misma hora; si nadie más puede, dice «Nadie más puede atender a esa hora. Mueve
+la cita.»
+
+**Doctor habitual.** El CRM recuerda quién atendió a cada paciente la última
+vez (al marcar «Asistió») y le ofrece primero las horas de ese doctor. Se ve y se
+corrige en el panel del contacto, en el campo «Doctor habitual».
+
+**Limpieza del consultorio.** Después de cada cita el consultorio queda ocupado
+unos minutos más (la limpieza). Esos minutos **no** los espera el doctor: el
+doctor puede empezar otra cita justo al terminar, pero **el mismo consultorio**
+no. La limpieza de un consultorio es la suya, o la general de Ajustes → Agenda si
+dejó «Usar el valor de la agenda».
+
+**Bloquear un consultorio.** «Bloquear horario» ahora pregunta «Aplica a»: «Toda
+la agenda» (solo el propietario) o un consultorio concreto, para un
+mantenimiento.
+
+## Cuando un doctor pide cambiar su horario
+
+Un doctor con cuenta ve su horario en **«Mi disponibilidad»** y lo edita (franjas
+y ausencias). Qué pasa al guardar:
+
+- Si el cambio **no deja ninguna cita sin horario**, se aplica al instante:
+  «Horario guardado.» (o «Ausencia guardada.»).
+- Si **deja citas fuera**, la pantalla las lista —«2 citas quedan fuera del nuevo
+  horario»— y el botón dice «Enviar al supervisor». Al enviarlo, el horario **no
+  cambia todavía**: «Se envió al supervisor: el cambio se aplica cuando resuelva
+  las citas.» La pantalla del doctor muestra «Cambio pendiente del supervisor» y
+  puede «Retirar solicitud» mientras no se resuelva («Retirar anula esta
+  solicitud: el horario sigue como está.»).
+
+Un supervisor (o el propietario) que edita el horario de un doctor y deja citas
+fuera pasa por lo mismo: el botón dice «Continuar» y el cambio queda en
+Pendientes hasta que resuelva cada cita.
+
+**Cómo se resuelve una solicitud.** Citas → «Pendientes», la fila de la solicitud
+(«Dra. Ruiz pide: …», con «2 citas afectadas») → «Resolver». Se abre una tarjeta
+por cada cita afectada, y para cada una se elige **qué hacer**:
+
+- «Mover» (a otra hora libre, con el mismo doctor u otro que la ofrezca);
+- «Pasar a otro doctor a la misma hora» (se apaga si nadie más puede atenderla a
+  esa hora: «nadie puede»);
+- «Cancelar».
+
+Y **cómo se avisa** al paciente: «WhatsApp, lo envía el CRM» o «Recepción habla
+con el cliente». Cada tarjeta tiene su botón «Aplicar»; al terminar, queda
+«Resuelta». Mientras falte alguna, el botón general dice «Faltan 2 citas» y está
+apagado; cuando están todas, **«Aprobar cambio»** aplica el horario nuevo y cierra
+la solicitud («Cambio aprobado.»). Si en cambio no se quiere el cambio:
+**«Rechazar solicitud»** deja el horario como estaba («Solicitud rechazada: el
+horario queda como estaba.»); las citas que ya se movieron no se deshacen.
+
+Si mientras tanto se añadió otra cita que también quedaría fuera, «Aprobar
+cambio» lo dice («Mientras tanto se añadió una cita que también hay que
+resolver. Falta 1 cita.») y no aplica nada. Y si otra persona ya resolvió la
+solicitud, la pantalla lo dice («Otra persona ya resolvió esta solicitud.») y se
+cierra.
+
+**Quién resuelve.** El propietario resuelve cualquiera. Un supervisor resuelve la
+solicitud cuando **todas** sus citas afectadas son de sus sedes; si alguna es de
+otra sede, la ve pero sin botones y con la nota «Lo resuelve quien supervisa la
+sede.»
+
+## Pendientes y avisos al paciente
+
+El botón «Pendientes» de Citas (y el número junto a «Citas» en el menú) cuenta lo
+que el personal tiene por resolver. Tres clases de fila:
+
+- **Avisar al paciente.** Nace cuando se cambia de doctor, se mueve o se cancela
+  una cita **sin avisar por WhatsApp** (porque se eligió «Recepción habla con el
+  cliente», o porque el envío falló). Botones: «Enviar aviso por WhatsApp» (solo si
+  se puede), «Abrir chat» y «Ya le avisé».
+- **Solicitud de cambio**: se resuelve con «Resolver» (arriba).
+- **Cambio aplicado**: un cambio de horario que se aplicó solo; se cierra con
+  «Entendido».
+
+Además, arriba, filas fijas si hace falta: «N citas sin doctor» y «N citas de
+doctores que ya no atienden» (con «Ver», que lleva a la Lista filtrada).
+
+**El aviso sale una sola vez.** Cada cambio tiene **un único intento** de aviso
+por WhatsApp, aunque alguien pulse dos veces o dos personas a la vez. Si Meta lo
+rechaza, la fila lo dice («No se envió el aviso: …»), el botón «Enviar aviso por
+WhatsApp» **no vuelve a ofrecerse** («Ya hubo un intento de aviso para este
+cambio, y no se repite») y hay que **avisarle al paciente por el chat**: «Abrir
+chat» y, al terminar, «Ya le avisé». Un pendiente que otra persona ya resolvió
+se quita de la lista: «Ese pendiente ya estaba resuelto.»
+
+**Avisos automáticos.** En Ajustes → Agenda → «Recordatorios y avisos», el
+interruptor «Enviar los avisos de cambio sin preguntar» deja marcada de entrada
+la opción «WhatsApp, lo envía el CRM» al mover, cancelar o cambiar de doctor. Si
+el envío falla, queda en Pendientes.
+
+## La cuenta del doctor
+
+El doctor entra al CRM con una **cuenta del equipo con el rol «Doctor»** (el rol
+«Profesional» de Ajustes → Equipo, con la palabra del negocio):
+
+1. Ajustes → Equipo: crea la persona con el rol «Doctor» (no lleva sedes: las
+   suyas salen de su horario).
+2. Ajustes → Doctores → «Editar» el doctor → **Cuenta de acceso**: elige esa
+   cuenta. Solo el propietario vincula cuentas. Una cuenta se vincula a un solo
+   doctor.
+
+**Qué ve y qué hace.** Su menú tiene solo **Mis citas** y **Mi disponibilidad**,
+y su inicial arriba, «Tu cuenta», con «Cambiar contraseña». En **Mis citas** ve
+las citas **suyas** de hoy y de los siete días siguientes, con el paciente y el
+tipo de cita, y puede marcar «Asistió» o «No asistió». En **Mi disponibilidad**
+edita su horario y sus ausencias (ver arriba cómo se aprueba).
+
+**Qué no ve ni hace.** No ve Ajustes, ni la bandeja, ni los chats, ni los
+contactos, ni Pendientes, ni las citas de otros doctores. No ve teléfonos ni
+conversaciones de los pacientes. No mueve ni cancela citas. No entra al turno de
+atención ni recibe chats. Si su cuenta aún no está vinculada a un doctor, **Mis
+citas** dice «Tu cuenta aún no está vinculada. Pídeselo a quien administra la
+agenda.»
+
+## Quién puede qué (con la bandera encendida)
+
+- **Propietario**: todo, en todas las sedes.
+- **Supervisor**: configura consultorios y horarios, y opera las citas de **sus
+  sedes** (mover, cancelar, cambiar doctor o consultorio) **sin necesidad de
+  llevar el chat** del paciente. Con la bandera apagada, en cambio, un supervisor
+  opera una cita solo si lleva la conversación de ese paciente, como siempre.
+- **Operador**: opera citas de los chats que lleva. No ve solicitudes de cambio
+  de horario.
+- **Doctor**: lo de arriba.
+
+## Dar de baja a un doctor
+
+Ajustes → Doctores → «Desactivar». Si tiene citas por venir, la pantalla dice
+cuántas («Dra. Ruiz tiene 2 citas por venir. Deja de ofrecerse desde ya. Sus
+citas siguen en pie hasta que las pases a otro doctor o las canceles: las verás
+en Citas → Pendientes.») y pide confirmar con «Desactivar de todos modos». Desde
+ese momento no se le ofrece nada nuevo. Sus citas **siguen agendadas** y salen en
+Pendientes como «citas de doctores que ya no atienden», para pasarlas a otro
+doctor (con aviso al paciente) o cancelarlas. Nada se borra: las citas pasadas
+conservan su nombre y «Activar» lo devuelve con su horario.
+
+Su **cuenta** deja de ver citas en el acto, pero sigue pudiendo entrar:
+la fila del doctor lo dice («Su cuenta (…) ya no ve citas. Para que no pueda
+entrar, el propietario la desactiva en Ajustes → Equipo.»), con el enlace «Ir a
+Equipo».
+
+## Apagar el interruptor o la bandera
+
+- **Apagar el interruptor** («Agendar por doctor» en Ajustes → Agenda): la agenda
+  vuelve a ser la de siempre. **Se conserva todo**: doctores, consultorios, tipos
+  de cita, horarios, ausencias, la cuenta de cada doctor y las citas ya hechas con
+  su doctor y su consultorio (se siguen leyendo, moviendo y cancelando; al moverlas
+  conservan doctor y consultorio). Dejan de mostrarse Pendientes, la vista por
+  doctor y los selectores de doctor y tipo de cita. Se puede apagar siempre;
+  encenderlo otra vez exige los requisitos de arriba.
+- **Apagar la bandera** `PROFESIONALES` (en el servidor): las pantallas y rutas
+  nuevas dejan de existir (responden 404) y Ajustes no ofrece el rol Doctor. **Se
+  conservan los datos** y vuelven si se vuelve a encender. Una cuenta con el rol
+  «Doctor» que ya existía sigue entrando y cae en su cuenta (la tarjeta «Cambiar contraseña»), sin
+  agenda. Los permisos nuevos del supervisor dejan de valer.
+- Con cualquiera de las dos, la base **sigue protegiendo** que dos citas con el
+  mismo doctor o consultorio no se crucen, para las citas que ya lo tienen.
+
+## Un solo contenedor por negocio
+
+La agenda por doctor **supone un solo contenedor de la app por negocio**.
+
+Cuando varias personas (o el agente) piden la misma hora a la vez, la app las
+atiende **una por una dentro del proceso**, para que la primera se agende y las
+demás reciban de inmediato horas nuevas. Esa fila vive en la memoria del proceso
+(`src/server/agenda/profesionales/turno.ts`) y espera como máximo 5 segundos.
+
+Lo que garantiza que **nunca** haya dos citas cruzadas no es esa fila sino la
+base de datos (dos restricciones que rechazan el cruce). Por eso, si por error
+corres **más de un contenedor** de la misma instancia, **no se rompe nada ni se
+duplica una cita**: lo que cambia es que, con reservas simultáneas de la misma
+hora que caigan en contenedores distintos, las perdedoras tardan más (decenas de
+segundos) en recibir alternativas y alguna puede agotar sus reintentos y avisar
+que la hora ya no está. Si necesitas más de un contenedor, el costo es ese: más
+espera en la competencia por una misma hora, nunca una cita doble.
+
+## Si la base no tiene `btree_gist`
+
+La protección contra citas cruzadas necesita la extensión `btree_gist` de
+PostgreSQL. La migración de esta función intenta crearla sola, y **si no puede
+(por permisos de la base, p. ej. en algunos servicios gestionados), no falla**:
+la app arranca igual y la migración deja un aviso así (búscalo en el registro del
+arranque, en el servidor de la base o en la salida de la migración):
+
+```text
+WARNING: 075: no se pudieron crear las restricciones de exclusión (...). La agenda por profesional no podrá encenderse en esta base.
+```
+
+Mientras no existan, el interruptor «Agendar por doctor» no enciende y dice «La
+base de datos no tiene las restricciones de la agenda por profesional. Revisa el
+arranque de la app.» (la agenda de siempre sigue funcionando).
+
+Para arreglarlo, entra a la base **con un usuario administrador** (uno que pueda
+crear extensiones) y ejecuta este bloque. Se puede repetir sin riesgo: no hace
+nada si ya existen.
+
+```sql
+DO $$
+BEGIN
+  CREATE EXTENSION IF NOT EXISTS btree_gist;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'booking_profesional_sin_cruce_ex') THEN
+    ALTER TABLE "booking" ADD CONSTRAINT "booking_profesional_sin_cruce_ex"
+      EXCLUDE USING gist (
+        "organization_id" WITH =,
+        "profesional_id" WITH =,
+        tsrange("scheduled_at", "scheduled_at" + make_interval(mins => "duration_minutes")) WITH &&
+      )
+      WHERE ("profesional_id" IS NOT NULL AND "status" IN ('agendada','realizada') AND "is_test" = false);
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'booking_sala_sin_cruce_ex') THEN
+    ALTER TABLE "booking" ADD CONSTRAINT "booking_sala_sin_cruce_ex"
+      EXCLUDE USING gist (
+        "organization_id" WITH =,
+        "sala_id" WITH =,
+        tsrange("scheduled_at", "scheduled_at" + make_interval(mins => "duration_minutes" + "limpieza_minutos")) WITH &&
+      )
+      WHERE ("sala_id" IS NOT NULL AND "status" IN ('agendada','realizada') AND "is_test" = false);
+  END IF;
+END $$;
+```
+
+Después, vuelve a Ajustes → Agenda y enciende el interruptor: no hace falta
+reiniciar la app. Si el administrador tampoco puede crear la extensión, pídele a
+quien administra la base que habilite `btree_gist` (viene con PostgreSQL; solo
+hay que activarla en esa base).
+
+## Dónde está el código
+
+Si vas a adaptar esta función para un cliente, el mapa está en
+[`CLAUDE.md`](../CLAUDE.md) y [`AGENTS.md`](../AGENTS.md) (carpeta
+`src/server/agenda/profesionales/`). El diseño, las reglas y el contrato están en
+[`specs/075-agenda-por-profesional`](../specs/075-agenda-por-profesional/spec.md)
+y el guion de pruebas, en
+[`tests/e2e/us-profesionales.md`](../tests/e2e/us-profesionales.md).

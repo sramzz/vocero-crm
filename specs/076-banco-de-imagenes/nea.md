@@ -46,6 +46,33 @@ Nea no ve las imágenes ni recibe enlaces: solo nombres, textos y pies.
    «tratamientos» en el código o en los prompts de Nea: los nombres vienen del
    CRM.
 
+## Tiempos y respuestas dudosas
+
+Comprobado en el CRM el 20 de diciembre ([contrato](contracts/banco-imagenes.md#12-post-apibotimages),
+«Cuando Meta no contesta»). Los puntos 2 a 4 los decidió ese día la revisión
+del diseño y el dueño los confirma; Nea trabaja contra ellos:
+
+1. **La llamada puede tardar.** Lo normal es menos de un segundo. Si Meta va
+   lenta, cada imagen puede esperar hasta 75 s (60 s la subida y 15 s el
+   envío), y con tres imágenes la respuesta puede tardar unos 3 min 45 s.
+   La espera de Nea tiene que caber en su turno (el despacho corta cada
+   turno a los 240 s) y dejar margen para el texto final, así que Nea puede
+   cortar antes de que el CRM termine. Si corta, no sabe qué salió: que no
+   vuelva a pedir imágenes en ese turno y cierre con un texto que no afirme
+   que llegaron ni que no. *(Corregido el 22 de diciembre: antes pedía «al
+   menos cuatro minutos», que no cabe en el turno de Nea.)*
+2. **Tras un fallo, el CRM no sigue.** Si WhatsApp no contesta o falla con
+   una imagen, el CRM no intenta las que faltaban de esa petición: siguen
+   en `restantes`, no en `fallidas`.
+3. **Un 502 `meta_unavailable` puede querer decir que la imagen sí llegó.**
+   El CRM la anota como enviada (cuenta para el tope y no se repite). Que
+   Nea no la vuelva a pedir en el mismo turno y siga con texto, sin afirmar
+   que llegó ni que no.
+4. **Si una imagen ya salió, la respuesta es 200**, aunque después una
+   persona tome la conversación o WhatsApp falle: `enviadas` dice lo que
+   salió y `fallidas` lo que no. `409 ai_paused` llega solo si no salió
+   ninguna: la conversación ya es de una persona, que Nea no insista.
+
 ## Lo que no cambia
 
 - Nea no descarga, no sube y no genera imágenes.
@@ -59,6 +86,8 @@ Nea no ve las imágenes ni recibe enlaces: solo nombres, textos y pies.
   `POST /api/bot/images` con un `albumId` de la lista.
 - `sin_nuevas`, `limite_imagenes` y un 502: el turno termina con un mensaje de
   texto razonable.
+- Un 200 con una en `enviadas` y `fallidas: 1`: Nea acompaña la que salió y
+  sigue con texto.
 
 ## Al terminar, informa
 

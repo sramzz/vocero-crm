@@ -127,6 +127,13 @@ export function weekdayKeyOf(dayISODate: string, tz: string): WeekdayKey | null 
   return key ?? null;
 }
 
+/**
+ * Tope de días de una ventana de horas: lo que `eachDateInRange` recorre como
+ * máximo (la ventana configurable de la agenda es de 60). Una ventana más
+ * larga se recorta a esto en vez de cargar años de citas.
+ */
+export const MAX_DIAS_VENTANA = 400;
+
 /** Fechas ISO (YYYY-MM-DD) de cada día del rango [from, to] inclusive. */
 export function eachDateInRange(fromISO: string, toISO: string): string[] {
   const out: string[] = [];
@@ -134,10 +141,21 @@ export function eachDateInRange(fromISO: string, toISO: string): string[] {
   const to = Date.parse(`${toISO}T00:00:00Z`);
   if (Number.isNaN(from) || Number.isNaN(to) || to < from) return out;
   // Tope defensivo: la ventana máxima configurable es de 60 días.
-  for (let t = from, i = 0; t <= to && i < 400; t += 86_400_000, i++) {
+  for (let t = from, i = 0; t <= to && i < MAX_DIAS_VENTANA; t += 86_400_000, i++) {
     out.push(new Date(t).toISOString().slice(0, 10));
   }
   return out;
+}
+
+/**
+ * ¿Es `valor` un día real del calendario, escrito AAAA-MM-DD? «2027-13-45»,
+ * «2027-02-29» y «2027-1-5» no lo son. Es la única validación de días que
+ * comparten la ruta de horas y el motor por profesional (075 R5).
+ */
+export function esDiaDelCalendario(valor: unknown): valor is string {
+  if (typeof valor !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return false;
+  const ms = Date.parse(`${valor}T00:00:00Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === valor;
 }
 
 /** Fecha ISO (YYYY-MM-DD) de un instante en la zona del negocio. */
@@ -158,11 +176,38 @@ export function todayInTz(now: Date, tz: string): string {
   return dayIsoInTz(now, tz);
 }
 
-/** Suma días a una fecha ISO (sin zona: es aritmética de calendario). */
+/**
+ * Suma días a una fecha ISO (sin zona: es aritmética de calendario). Si el
+ * resultado se sale del calendario de cuatro cifras (año 10000, año -1…) o la
+ * fecha de partida no se entiende, devuelve la de partida: nunca un texto que
+ * no sea AAAA-MM-DD.
+ */
 export function addDaysISO(dayISODate: string, days: number): string {
   const ts = Date.parse(`${dayISODate}T00:00:00Z`);
   if (Number.isNaN(ts)) return dayISODate;
-  return new Date(ts + days * 86_400_000).toISOString().slice(0, 10);
+  const sumado = ts + days * 86_400_000;
+  if (!Number.isFinite(sumado) || Math.abs(sumado) > 8.64e15) return dayISODate;
+  const dia = new Date(sumado).toISOString().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(dia) ? dia : dayISODate;
+}
+
+/**
+ * La ventana de días (los dos extremos incluidos) de una consulta de horas.
+ * Un extremo que no es un día real del calendario cuenta como ausente: `from`
+ * ausente es `hoyISO`; `to` ausente es `from + maxDaysAhead`. Un `to` más allá
+ * de `MAX_DIAS_VENTANA` días se recorta. Un `to` anterior a `from` se respeta
+ * (el rango queda vacío). Siempre devuelve días que `Date` y Postgres entienden.
+ */
+export function normalizarVentana(input: {
+  fromISO?: string | null;
+  toISO?: string | null;
+  hoyISO: string;
+  maxDaysAhead: number;
+}): { fromISO: string; toISO: string } {
+  const fromISO = esDiaDelCalendario(input.fromISO) ? input.fromISO : input.hoyISO;
+  const pedido = esDiaDelCalendario(input.toISO) ? input.toISO : addDaysISO(fromISO, input.maxDaysAhead);
+  const tope = addDaysISO(fromISO, MAX_DIAS_VENTANA - 1);
+  return { fromISO, toISO: pedido > tope ? tope : pedido };
 }
 
 /**

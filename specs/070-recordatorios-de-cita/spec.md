@@ -200,3 +200,27 @@ adoptarla, está en el ADR-003.
 - Cómo el arnés E2E controla el reloj del barrido (endpoint de desarrollo tras
   `dev-guard`), extendiendo `scripts/e2e-selftest.mjs`.
 - Lista de tareas y pruebas de aceptación en `plan.md` y `tasks.md`.
+
+## Enmienda — agenda por profesional (075)
+
+La [075](../075-agenda-por-profesional/spec.md) amplía esta especificación,
+solo con la bandera `PROFESIONALES` encendida y, en lo de abajo, el interruptor
+«Agendar por doctor» del negocio también encendido (si no, todo lo anterior
+sigue como está):
+
+- **Una cuarta plantilla: «Misma hora, otro doctor».** Es el aviso de que la cita
+  sigue a la misma hora pero con otro doctor (tras «Pasar a otro doctor a la
+  misma hora» o «Cambiar»). Se elige y se llena como las otras tres, con la
+  variable nueva `profesional` (el nombre del doctor, o el del negocio si falta);
+  `GET`/`PUT /api/calendar/recordatorios` ganan `plantillaCambioProfesionalId` y
+  `variablesCambioProfesional`. Sale **como máximo una vez por cambio**
+  (`envio_cita`), como los demás; si falla o recepción lo prefiere, queda como
+  pendiente para avisar por el chat.
+- **El orden de «Ubicación» cambia.** La variable `ubicacion` toma, en este
+  orden: la ubicación de la cita; **la dirección de su sede** (nueva, de Ajustes →
+  Sedes); la ubicación por defecto de Ajustes → Agenda; el nombre del negocio.
+  Sin el modo por doctor la dirección de la sede no entra y el orden es el de
+  antes.
+- **«Avisos automáticos».** Un interruptor de Ajustes → Agenda deja marcada de
+  entrada la opción «WhatsApp, lo envía el CRM» al mover, cancelar o cambiar de
+  doctor.

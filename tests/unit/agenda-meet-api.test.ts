@@ -28,6 +28,12 @@ vi.mock("@/server/agenda/flag", () => ({
   agendaEnabled: () => true,
   agendaDisabledResponse: () => Response.json({ error: { code: "not_found" } }, { status: 404 }),
 }));
+// 075: este archivo prueba la agenda de hoy; la bandera de los profesionales se
+// simula apagada para que valga igual con `PROFESIONALES=on pnpm test`.
+vi.mock("@/server/agenda/profesionales/flag", () => ({
+  profesionalesEnabled: () => false,
+  profesionalesDisabledResponse: () => new Response(null, { status: 404 }),
+}));
 vi.mock("@/server/agenda/acceso", () => ({
   filtroLecturaCitas: () => undefined,
   puedeOperarContactoCita: async () => true,

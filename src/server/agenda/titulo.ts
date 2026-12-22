@@ -24,14 +24,43 @@ export function sedeDelTitulo(input: {
   return sede;
 }
 
+/** Un nombre opcional: en blanco o ausente es «no hay». */
+function nombreLimpio(valor: string | null | undefined): string | null {
+  const limpio = valor?.trim();
+  return limpio ? limpio : null;
+}
+
+/**
+ * El título que se muestra. 075 — con el modo por profesional lleva, en este
+ * orden y cada uno solo si existe: el servicio (como base, si nadie escribió
+ * un título), y los sufijos ` · {profesional}`, ` · {sala}` y ` · {sede}`.
+ * Quien no pasa los tres nombres nuevos obtiene el título de hoy.
+ *
+ * Ejemplo: `Valoración — Marta G. · Dra. Ruiz · Consultorio 1`.
+ */
 export function tituloDeCita(input: {
   titulo: string | null;
   contactName: string | null;
   sedeNombre: string | null;
   /** Solo con más de una sede activa: con una sola no distingue nada. */
   mostrarSede: boolean;
+  servicioNombre?: string | null;
+  profesionalNombre?: string | null;
+  salaNombre?: string | null;
 }): string {
-  const base = input.titulo?.trim() || (input.contactName ? `Cita — ${input.contactName}` : "Cita");
-  const sede = sedeDelTitulo(input);
-  return sede ? `${base} · ${sede}` : base;
+  const servicio = nombreLimpio(input.servicioNombre);
+  const deLaCita = input.contactName
+    ? servicio
+      ? `${servicio} — ${input.contactName}`
+      : `Cita — ${input.contactName}`
+    : (servicio ?? "Cita");
+  const base = input.titulo?.trim() || deLaCita;
+  return [
+    base,
+    nombreLimpio(input.profesionalNombre),
+    nombreLimpio(input.salaNombre),
+    sedeDelTitulo(input),
+  ]
+    .filter((parte): parte is string => parte !== null)
+    .join(" · ");
 }

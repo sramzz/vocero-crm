@@ -30,6 +30,15 @@ pruebas, no aquí (ver su `CHANGELOG.md`):
   CRM valen sobre lo que Nea confirmó antes. Si una respuesta da la cita
   vigente con otro día u otra hora, también al traspasar, el modelo la corrige
   una vez; si insiste, esa frase se quita y el resto sale.
+- **Servicio, quién atiende y lugar** (2.1.0-fork.4, spec 075): con
+  «Agendar por doctor» encendido, Nea elige el tipo de cita de la lista del
+  CRM, dice con quién es cada hora y confirma con la sede, su dirección y el
+  enlace del mapa; un tipo de cita que solo agenda el equipo pasa a una
+  persona. Con el interruptor apagado no cambia nada.
+- **Enviar imágenes** (2.1.0-fork.4, spec 076): con la herramienta «Enviar
+  imágenes» encendida en Agente, Nea le pide al CRM que mande fotos de un
+  álbum. Si no sabe si llegaron, dice que lo intentó, no que las mandó.
+- **El enlace de la reunión sale una sola vez** (2.1.0-fork.4).
 
 El trato (tú o usted) y las palabras que el negocio no usa los pone el tono y
 las instrucciones del perfil del agente en el CRM, no la imagen.
