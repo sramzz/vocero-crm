@@ -3953,10 +3953,15 @@ Cada paso que toca producción lo **confirma el dueño** antes de hacerse.
     M, J 14–18) y «Dra. Prueba Pérez» (orden 3; M 09–12, S 09–13);
     Consultorio 1 y 2; Valoración 30 min (por defecto), Diseño de sonrisa 60,
     Ortodoncia 60 y Endodoncia 90 (solo recepción). `requisitos` → `[]`.
-    **Falta**: la dirección y el enlace de Maps de la sede (sigue «Sede
-    principal», sin dirección), los datos reales, las cuentas de los doctores
-    y la plantilla `cita_cambio_profesional` (no existe en Meta). **Antes de
-    salir en vivo: desactivar o borrar a los tres «Prueba».**
+    **Después, el mismo día**: el dueño cargó la dirección y el enlace de
+    Maps de la sede (leídos de vuelta por la API). Con su aprobación se creó
+    `cita_cambio_profesional` (es, UTILITY, el texto sugerido) y se envió a
+    Meta: **aprobada**; quedó puesta en el aviso «cambio de doctor» con
+    nombre, hora, fecha y profesional. «Avisos automáticos» sigue apagado: el
+    aviso sale con el botón de reasignar. Se desplegó `dd7f6a2` (solo
+    documentos) tras otro respaldo (21:34 y 21:35 UTC); `/api/health` 200.
+    **Falta**: los datos reales de la clínica y las cuentas de los doctores.
+    **Antes de salir en vivo: desactivar o borrar a los tres «Prueba».**
 
 - [ ] **O05** · Nea al día, encender y probar en vivo. *Necesita: O02, O04*
   1. Cuando el proyecto Nea publique la imagen, cambia la etiqueta en
