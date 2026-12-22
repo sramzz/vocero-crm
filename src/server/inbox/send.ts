@@ -83,6 +83,10 @@ export class SendError extends Error {
   }
 }
 
+/** 072 — Meta no contestó a tiempo: el mensaje pudo haber salido. */
+export const MENSAJE_TIEMPO_AGOTADO =
+  "Meta no respondió a tiempo. Pudo haber salido: revisa la conversación antes de reenviar.";
+
 type SendResult = { messageId: string };
 
 type SendTarget = {
@@ -781,6 +785,7 @@ export async function callGraphSend(
     return id;
   } catch (err) {
     if (err instanceof MetaApiError) {
+      if (err.tiempoAgotado) throw new SendError("meta_unavailable", MENSAJE_TIEMPO_AGOTADO);
       if (err.isAuthError) {
         await markReconnectRequired(credentials.organizationId);
         throw new SendError(

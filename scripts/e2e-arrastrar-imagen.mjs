@@ -37,7 +37,9 @@ const until = async (fn, ms = 20000) => {
   return false;
 };
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({
+  executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
+});
 const ctx = await browser.newContext({ viewport: { width: 1500, height: 950 } });
 const req = ctx.request;
 
@@ -70,16 +72,37 @@ await req.post(`${BASE}/api/dev/wa-mock/inbound`, {
   },
 });
 let conv = null;
+let cerrada = null;
 await until(async () => {
   const d = await (await req.get(`${BASE}/api/conversations`)).json();
   conv = (d.conversations ?? []).find((c) => c.contact.name === NAME) ?? null;
-  const otra = (d.conversations ?? []).find((c) => c.contact.name === NAME_CERRADA);
-  return Boolean(conv && otra);
+  cerrada = (d.conversations ?? []).find((c) => c.contact.name === NAME_CERRADA) ?? null;
+  return Boolean(conv && cerrada);
 });
-ok("las dos conversaciones existen", Boolean(conv));
-if (!conv) {
+ok("las dos conversaciones existen", Boolean(conv && cerrada));
+if (!conv || !cerrada) {
   await browser.close();
   process.exit(1);
+}
+/** Tomar el hilo choca con el reparto en segundo plano (`version_obsoleta`): se relee y se repite. */
+async function asumir(conversationId) {
+  let r;
+  for (let intento = 0; intento < 8; intento++) {
+    const hilo = ((await (await req.get(`${BASE}/api/conversations`)).json()).conversations ?? []).find(
+      (c) => c.id === conversationId,
+    );
+    r = await req.post(`${BASE}/api/conversations/${conversationId}/trabajo`, {
+      data: { accion: "asumir", version: hilo?.trabajo?.version ?? 0 },
+    });
+    if (r.status() !== 409) break;
+    await sleep(300);
+  }
+  return r;
+}
+// Escribir en un hilo exige ser la persona responsable (escritura-hilo.ts): sin tomarlo, el envío sería 403.
+for (const [nombre, hilo] of [["la conversación", conv], ["la de ventana cerrada", cerrada]]) {
+  const toma = await asumir(hilo.id);
+  ok(`el operador toma ${nombre} antes de operarla`, toma.status() === 200, `status=${toma.status()}`);
 }
 const outbox = async () =>
   (await (await req.get(`${BASE}/api/dev/wa-mock/outbox`)).json()).outbox ?? [];

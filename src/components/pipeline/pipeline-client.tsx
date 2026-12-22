@@ -216,6 +216,7 @@ export function PipelineClient() {
           después queda encima, y el motivo de pérdida debe tapar al cajón. */}
       {abierto && (
         <LeadDrawer
+          key={abierto.contact.id}
           lead={abierto}
           stages={stages}
           currency={currency}

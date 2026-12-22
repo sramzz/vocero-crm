@@ -85,6 +85,7 @@ vi.mock("@/server/recordatorios/envio", () => ({
 }));
 
 import { schema } from "@/lib/db";
+import { META_TIEMPO_LIMITE_MS } from "@/lib/meta/client";
 import type { AjustesRecordatorios } from "@/server/recordatorios/ajustes";
 import {
   barrerRecordatorios,
@@ -189,6 +190,10 @@ describe("070 R04 el lease de `enviando`", () => {
     expect(donde.sql).toContain('"envio_cita"."updated_at" < $3');
     expect(LEASE_ENVIO_MS).toBe(600_000);
     expect(donde.params).toEqual(["org_1", "enviando", hace(10).toISOString()]);
+  });
+
+  it("072 el lease es al menos 10 veces el límite de Meta", () => {
+    expect(LEASE_ENVIO_MS).toBeGreaterThanOrEqual(10 * META_TIEMPO_LIMITE_MS);
   });
 
   it("si falla en una organización, sigue con las demás y con el resto del barrido", async () => {
@@ -481,6 +486,50 @@ describe("070 R04 qué hace con cada decisión", () => {
       omitidos: 1,
     });
     expect(enviadas()).toEqual(["bk_1", "bk_3"]);
+  });
+
+  it("072 tras un `incierto` por meta_unavailable deja de mandar en esa organización, pero anota y sigue con las demás", async () => {
+    base.organizaciones = ["org_1", "org_2"];
+    citasDe({
+      org_1: [cita("bk_1"), cita("bk_2"), cita("bk_insta", { canal: "instagram" })],
+      org_2: [cita("bk_3")],
+    });
+    envio.enviar.mockImplementation(async ({ bookingId }: { bookingId: string }) =>
+      bookingId === "bk_1"
+        ? { estado: "incierto", envioId: "env_1", motivo: "meta_unavailable" }
+        : { estado: "enviado", envioId: "env_2" }
+    );
+
+    await expect(barrerRecordatorios(AHORA)).resolves.toEqual({
+      ...NADA,
+      organizaciones: 2,
+      enviados: 1,
+      inciertos: 1,
+      omitidos: 1,
+    });
+    expect(enviadas()).toEqual(["bk_1", "bk_3"]);
+  });
+
+  it("072 un `incierto` por otro motivo no corta", async () => {
+    base.organizaciones = ["org_1", "org_2"];
+    citasDe({
+      org_1: [cita("bk_1"), cita("bk_2"), cita("bk_insta", { canal: "instagram" })],
+      org_2: [cita("bk_3")],
+    });
+    envio.enviar.mockImplementation(async ({ bookingId }: { bookingId: string }) =>
+      bookingId === "bk_1"
+        ? { estado: "incierto", envioId: "env_1", motivo: "error_desconocido" }
+        : { estado: "enviado", envioId: "env_2" }
+    );
+
+    await expect(barrerRecordatorios(AHORA)).resolves.toEqual({
+      ...NADA,
+      organizaciones: 2,
+      enviados: 2,
+      inciertos: 1,
+      omitidos: 1,
+    });
+    expect(enviadas()).toEqual(["bk_1", "bk_2", "bk_3"]);
   });
 
   it("si un envío o una anotación revienta, sigue con los demás y no filtra el mensaje del error", async () => {

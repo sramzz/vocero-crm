@@ -2,7 +2,12 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import { borrarMedia, guardarMedia, leerMedia, rutaEnDisco } from "@/lib/storage/medios";
-import { graphRequest, MetaApiError } from "@/lib/meta/client";
+import {
+  META_TIEMPO_LIMITE_ARCHIVOS_MS,
+  errorSinRespuesta,
+  graphRequest,
+  MetaApiError,
+} from "@/lib/meta/client";
 import {
   getCredentialsByOrg,
   type Credentials,
@@ -173,6 +178,7 @@ export async function downloadGraphMedia(
   try {
     res = await fetch(meta.url, {
       headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(META_TIEMPO_LIMITE_ARCHIVOS_MS),
     });
   } catch {
     throw new MediaFetchError("No se pudo descargar el adjunto");
@@ -183,7 +189,12 @@ export async function downloadGraphMedia(
       res.status === 404 || res.status === 410
     );
   }
-  const buf = Buffer.from(await res.arrayBuffer());
+  let buf: Buffer;
+  try {
+    buf = Buffer.from(await res.arrayBuffer());
+  } catch {
+    throw new MediaFetchError("No se pudo descargar el adjunto");
+  }
   if (buf.byteLength > maxBytes) {
     throw new MediaFetchError("El adjunto excede el límite de tamaño", true);
   }
@@ -311,14 +322,17 @@ export async function uploadGraphMedia(
       method: "POST",
       headers: { Authorization: `Bearer ${credentials.token}` },
       body: form,
+      signal: AbortSignal.timeout(META_TIEMPO_LIMITE_ARCHIVOS_MS),
     });
   } catch (cause) {
-    throw new MetaApiError("No se pudo contactar la API de Meta", {
-      status: 0,
-      details: cause,
-    });
+    throw errorSinRespuesta(cause);
   }
-  const text = await res.text();
+  let text: string;
+  try {
+    text = await res.text();
+  } catch (cause) {
+    throw errorSinRespuesta(cause);
+  }
   let json: unknown = null;
   try {
     json = text ? JSON.parse(text) : null;

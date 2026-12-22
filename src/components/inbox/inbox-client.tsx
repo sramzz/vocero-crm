@@ -721,6 +721,7 @@ export function InboxClient({
         {selected && !selected.soloHistorial && (
           <div className="h-full w-[320px] max-xl:w-[min(320px,88vw)]">
             <ContactPanel
+              key={selected.contact.id}
               conversation={selected}
               agendaActiva={agendaActiva}
               refreshKey={detailRev}

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
+import { META_TIEMPO_LIMITE_MS } from "@/lib/meta/client";
 import {
   getInstagramCredentialsByOrg,
   saveInstagramCredentials,
@@ -132,18 +133,20 @@ async function verify(data: { token: string; igUserId: string }): Promise<Check>
     process.env.META_GRAPH_API_VERSION ?? "v25.0"
   }/me?fields=id,username`;
 
+  const sinPlataforma: Check = {
+    ok: false,
+    status: 503,
+    code: "platform_unavailable",
+    message: "No se pudo contactar la plataforma; intenta de nuevo",
+  };
   let res: Response;
   try {
     res = await fetch(url, {
       headers: { Authorization: `Bearer ${data.token}` },
+      signal: AbortSignal.timeout(META_TIEMPO_LIMITE_MS),
     });
   } catch {
-    return {
-      ok: false,
-      status: 503,
-      code: "platform_unavailable",
-      message: "No se pudo contactar la plataforma; intenta de nuevo",
-    };
+    return sinPlataforma;
   }
 
   if (!res.ok) {
@@ -155,10 +158,18 @@ async function verify(data: { token: string; igUserId: string }): Promise<Check>
     };
   }
 
-  const json = (await res.json().catch(() => null)) as {
-    id?: string;
-    username?: string;
-  } | null;
+  let texto: string;
+  try {
+    texto = await res.text();
+  } catch {
+    return sinPlataforma; // 072: un cuerpo colgado ya no da el token por bueno
+  }
+  let json: { id?: string; username?: string } | null = null;
+  try {
+    json = texto ? JSON.parse(texto) : null;
+  } catch {
+    // respuesta no-JSON: como hoy, sin id que comparar
+  }
   if (json?.id && json.id !== data.igUserId) {
     return {
       ok: false,

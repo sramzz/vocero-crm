@@ -1,6 +1,7 @@
 import { mockGuard } from "@/lib/dev-guard";
 import { getEnv } from "@/lib/env";
 import {
+  DEMORA_COLGADA_MS,
   getWaMockState,
   nextN,
   nextOutboundWamid,
@@ -165,6 +166,13 @@ function normalizePath(path: string[]): string[] {
   return path[0] && /^v\d+/.test(path[0]) ? path.slice(1) : path;
 }
 
+/** 072 — Un número sembrado en `colgadas` tarda en contestar, como un Meta sin respuesta. */
+async function esperarSiEstaColgado(id: string): Promise<void> {
+  if (getWaMockState().colgadas.includes(id)) {
+    await new Promise((r) => setTimeout(r, DEMORA_COLGADA_MS));
+  }
+}
+
 export async function GET(req: Request, ctx: Params) {
   const guard = mockGuard();
   if (guard) return guard;
@@ -182,7 +190,7 @@ export async function GET(req: Request, ctx: Params) {
       );
     }
     if (sembrado.colgadas.includes(path[0]!)) {
-      await new Promise((r) => setTimeout(r, 15_000));
+      await new Promise((r) => setTimeout(r, DEMORA_COLGADA_MS));
     }
   }
 
@@ -519,6 +527,7 @@ export async function POST(req: Request, ctx: Params) {
   // POST {phoneNumberId}/messages con status:"read" → typing/leído:
   // NO es un mensaje saliente — no contamina el outbox.
   if (path.length === 2 && path[1] === "messages" && body.status === "read") {
+    await esperarSiEstaColgado(path[0]!);
     return Response.json({ success: true });
   }
 
@@ -596,6 +605,8 @@ export async function POST(req: Request, ctx: Params) {
       body,
       at: new Date().toISOString(),
     });
+    // 072 — «Salió, pero la respuesta se perdió»: se anota y luego se espera.
+    await esperarSiEstaColgado(path[0]!);
     return Response.json({
       messaging_product: "whatsapp",
       contacts: [{ input: body.to, wa_id: body.to }],

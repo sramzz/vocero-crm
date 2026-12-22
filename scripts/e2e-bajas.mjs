@@ -652,7 +652,10 @@ async function main() {
   await confirmarSede.click();
   await liNorte.waitFor({ state: "detached" });
   // Retroalimentación de Oral 10: sin recargar, la sección de políticas también la retira.
-  await hasta(async () => (await operacion.getByText("Norte", { exact: true }).count()) === 0, "Operación y horarios deja de mostrar Norte");
+  // Al cambiar las sedes activas la sección se remonta y, mientras relee sus políticas, solo dice «Cargando…»
+  // (sin Norte, pero también sin Centro): se espera la lectura ya hecha, no ese estado intermedio.
+  await hasta(async () => (await operacion.getByText("Norte", { exact: true }).count()) === 0 &&
+    (await operacion.getByText("Centro", { exact: true }).count()) === 1, "Operación y horarios vuelve a leerse sin Norte");
   ok("sin recargar, Operación y horarios ya no ofrece horario ni política de Norte",
     (await operacion.getByText("Norte", { exact: true }).count()) === 0 && (await operacion.getByText("Centro", { exact: true }).count()) === 1);
   const [bdNorte] = await sql`SELECT retirada_at, nombre FROM sede WHERE id = ${Norte}`;

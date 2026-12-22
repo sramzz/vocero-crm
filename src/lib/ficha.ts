@@ -61,3 +61,25 @@ export function parseFichaValue(
 export function fichaEntries(ficha: FichaDto): [string, FichaValue][] {
   return Object.entries(ficha).sort(([a], [b]) => a.localeCompare(b, "es"));
 }
+
+/** 072 — En qué está la ficha del contacto a la vista. */
+export type EstadoDeFicha = "lista" | "cargando" | "fallo";
+
+/**
+ * 072 — `ficha` es `null` mientras no se ha leído. Si la lectura falló y no
+ * hay ficha, "fallo"; si no hay ficha, "cargando"; si la hay, "lista".
+ */
+export function estadoDeFicha(ficha: FichaDto | null, fallo: boolean): EstadoDeFicha {
+  if (ficha !== null) return "lista";
+  return fallo ? "fallo" : "cargando";
+}
+
+/** 072 — La ficha tras un parche: `null` borra la clave; lo demás la pone. No muta `ficha`. */
+export function conParche(ficha: FichaDto, patch: Record<string, FichaValue | null>): FichaDto {
+  const siguiente: FichaDto = { ...ficha };
+  for (const [clave, valor] of Object.entries(patch)) {
+    if (valor === null) delete siguiente[clave];
+    else siguiente[clave] = valor;
+  }
+  return siguiente;
+}

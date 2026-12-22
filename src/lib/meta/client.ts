@@ -43,6 +43,37 @@ export class MetaApiError extends Error {
       ? Number(sub) || null
       : null;
   }
+
+  /** 072 — Meta no contestó dentro del límite: la petición pudo haber llegado. */
+  get tiempoAgotado(): boolean {
+    return this.status === 0 && this.type === "timeout";
+  }
+}
+
+/** 072 — Límite por defecto de una llamada a Graph, cabeceras y cuerpo incluidos. */
+export const META_TIEMPO_LIMITE_MS = 15_000;
+/** 072 — Límite de subir o bajar un adjunto (`src/server/whatsapp/media.ts`). */
+export const META_TIEMPO_LIMITE_ARCHIVOS_MS = 60_000;
+/** 072 — Límite de «escribiendo…» (`/api/bot/typing`): es cortesía. */
+export const TIEMPO_LIMITE_ESCRIBIENDO_MS = 5_000;
+
+/** 072 — true si `err` (o su `cause`) es el aborto de un `AbortSignal.timeout`. */
+export function esTiempoAgotado(err: unknown): boolean {
+  const nombre = (e: unknown) => (e as { name?: unknown } | null | undefined)?.name;
+  return (
+    nombre(err) === "TimeoutError" ||
+    nombre((err as { cause?: unknown } | null | undefined)?.cause) === "TimeoutError"
+  );
+}
+
+/** 072 — El error de una llamada que no obtuvo respuesta de Meta. */
+export function errorSinRespuesta(
+  cause: unknown,
+  mensaje = "No se pudo contactar la API de Meta"
+): MetaApiError {
+  return esTiempoAgotado(cause)
+    ? new MetaApiError("Meta no respondió a tiempo", { status: 0, type: "timeout", details: cause })
+    : new MetaApiError(mensaje, { status: 0, details: cause });
 }
 
 export async function graphRequest<T>(
@@ -51,7 +82,7 @@ export async function graphRequest<T>(
     method?: "GET" | "POST" | "DELETE";
     token: string;
     body?: unknown;
-    /** Tiempo máximo en ms, cabeceras y cuerpo incluidos; sin él, no hay límite (074). */
+    /** Tiempo máximo en ms, cabeceras y cuerpo incluidos; sin él, `META_TIEMPO_LIMITE_MS` (072). */
     timeoutMs?: number;
   }
 ): Promise<T> {
@@ -68,13 +99,10 @@ export async function graphRequest<T>(
           : {}),
       },
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-      ...(opts.timeoutMs ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? META_TIEMPO_LIMITE_MS),
     });
   } catch (cause) {
-    throw new MetaApiError("No se pudo contactar la API de Meta", {
-      status: 0,
-      details: cause,
-    });
+    throw errorSinRespuesta(cause);
   }
 
   // El cuerpo también puede colgarse: el aborto rompe `res.text()` (074).
@@ -82,10 +110,7 @@ export async function graphRequest<T>(
   try {
     text = await res.text();
   } catch (cause) {
-    throw new MetaApiError("No se pudo contactar la API de Meta", {
-      status: 0,
-      details: cause,
-    });
+    throw errorSinRespuesta(cause);
   }
   let json: unknown = null;
   try {

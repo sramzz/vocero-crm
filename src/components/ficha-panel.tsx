@@ -4,7 +4,13 @@ import { useState, type ReactNode } from "react";
 import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { fichaEntries, fichaLabel, fichaValueText, parseFichaValue } from "@/lib/ficha";
+import {
+  fichaEntries,
+  fichaLabel,
+  fichaValueText,
+  parseFichaValue,
+  type EstadoDeFicha,
+} from "@/lib/ficha";
 import type { FichaDto, FichaValue } from "@/lib/types";
 
 /**
@@ -20,12 +26,18 @@ export function FichaPanel({
   ficha,
   onSave,
   aviso,
+  estado = "lista",
 }: {
   ficha: FichaDto;
   /** Parche: solo lo que cambia. `null` borra la clave. */
   onSave: (patch: Record<string, FichaValue | null>) => Promise<void>;
   /** Por qué no se guardó el último cambio, al pie de la ficha. */
   aviso?: ReactNode;
+  /**
+   * 072 — Mientras la ficha del contacto a la vista no se ha leído (o no se
+   * pudo leer) no se dibuja nada editable: lo que hubiera sería de otro.
+   */
+  estado?: EstadoDeFicha;
 }) {
   const [editando, setEditando] = useState<string | null>(null);
   const [borrador, setBorrador] = useState("");
@@ -35,6 +47,7 @@ export function FichaPanel({
   const [guardando, setGuardando] = useState(false);
 
   const entradas = fichaEntries(ficha);
+  const lista = estado === "lista";
 
   async function guardar(patch: Record<string, FichaValue | null>) {
     setGuardando(true);
@@ -66,12 +79,12 @@ export function FichaPanel({
   }
 
   return (
-    <section className="border-b p-4">
+    <section aria-label="Ficha" className="border-b p-4">
       <div className="mb-2 flex items-center justify-between">
         <p className="kicker">
           Ficha
         </p>
-        {!agregando && (
+        {lista && !agregando && (
           <button
             onClick={() => setAgregando(true)}
             className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-text-3 hover:bg-accent hover:text-foreground"
@@ -82,14 +95,22 @@ export function FichaPanel({
         )}
       </div>
 
-      {entradas.length === 0 && !agregando && (
+      {!lista && (
+        <p role="status" className="text-xs text-text-3">
+          {estado === "cargando"
+            ? "Cargando la ficha…"
+            : "No pudimos leer la ficha. Recarga la página para verla y editarla."}
+        </p>
+      )}
+
+      {lista && entradas.length === 0 && !agregando && (
         <p className="text-xs leading-relaxed text-text-3">
           Todavía vacía. Aquí aparece lo que tu agente va averiguando del lead
           mientras conversa — y puedes escribirlo tú.
         </p>
       )}
 
-      {entradas.length > 0 && (
+      {lista && entradas.length > 0 && (
         <dl className="space-y-1.5">
           {entradas.map(([clave, valor]) => (
             <div key={clave} className="group flex items-start gap-2 text-xs">
@@ -162,7 +183,7 @@ export function FichaPanel({
         </dl>
       )}
 
-      {agregando && (
+      {lista && agregando && (
         <div className="mt-2 space-y-1.5">
           <Input
             autoFocus

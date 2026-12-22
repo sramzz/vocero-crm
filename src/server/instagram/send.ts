@@ -1,4 +1,4 @@
-import { MetaApiError } from "@/lib/meta/client";
+import { META_TIEMPO_LIMITE_MS, MetaApiError, errorSinRespuesta } from "@/lib/meta/client";
 import type { InstagramCredentials } from "@/server/instagram/credentials";
 
 /**
@@ -130,15 +130,17 @@ async function fetchJson(
 ): Promise<unknown> {
   let res: Response;
   try {
-    res = await fetch(url, init);
+    res = await fetch(url, { ...init, signal: init.signal ?? AbortSignal.timeout(META_TIEMPO_LIMITE_MS) });
   } catch (cause) {
-    throw new MetaApiError("No se pudo contactar la API de Instagram", {
-      status: 0,
-      details: cause,
-    });
+    throw errorSinRespuesta(cause, "No se pudo contactar la API de Instagram");
   }
 
-  const text = await res.text();
+  let text: string;
+  try {
+    text = await res.text();
+  } catch (cause) {
+    throw errorSinRespuesta(cause, "No se pudo contactar la API de Instagram");
+  }
   let json: unknown = null;
   try {
     json = text ? JSON.parse(text) : null;

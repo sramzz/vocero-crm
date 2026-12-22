@@ -64,9 +64,10 @@ type CitaVigente = {
 export type CitaEnContexto = CitaVigente & {
   /**
    * 070 — los recordatorios que ya salieron para el horario que la cita tiene
-   * ahora: a ellos puede estar respondiendo el paciente.
+   * ahora: a ellos puede estar respondiendo el paciente. 072 — Falta si no se
+   * pudieron leer: no es lo mismo que `[]`.
    */
-  recordatoriosEnviados: { antes: string; enviadoAt: string }[];
+  recordatoriosEnviados?: { antes: string; enviadoAt: string }[];
 };
 
 export type EstadoCerrada = "cancelada" | "no_show" | "realizada";
@@ -276,5 +277,13 @@ async function conRecordatorios(
   cita: CitaVigente | null
 ): Promise<CitaEnContexto | null> {
   if (!cita) return null;
-  return { ...cita, recordatoriosEnviados: await recordatoriosEnviadosParaBot(organizationId, cita.id) };
+  try {
+    return { ...cita, recordatoriosEnviados: await recordatoriosEnviadosParaBot(organizationId, cita.id) };
+  } catch (err) {
+    // 072: sin este dato la cita sigue sirviendo; una lista vacía diría que no salió ninguno.
+    console.error(
+      `[agenda] no se pudieron leer los recordatorios de la cita ${cita.id}: ${err instanceof Error ? err.name : typeof err}`
+    );
+    return { ...cita };
+  }
 }

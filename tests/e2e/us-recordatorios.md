@@ -476,6 +476,37 @@ sintéticos (contacto, cita, registros `env_`, mensajes y `wamid` del mock).
 8. Al salir, el arnés desmarca la baja, deja los ajustes sin fila y cancela sus
    citas.
 
+## 072 · Meta no contesta (`seccionMetaNoContesta`)
+
+Va al final del guion (después de `seccionRecorrido`). El wa-mock deja
+«colgado» el número —`POST /api/dev/wa-mock/revisar` con
+`{ "colgadas": ["PN-E2E-070"] }`—: tarda 20 s en contestar, más que el límite
+de 15 s del CRM, también con los envíos, y anota lo que le llega antes de
+esperar («salió, pero la respuesta se perdió»). Con los recordatorios y los
+avisos encendidos, dos citas de Ana a menos de 23 h una de otra: con la hora
+del barrido a un día de la segunda, vencen los dos recordatorios de 1 día y
+nada más.
+
+1. **M2.1–M2.3** Con Meta colgado, un barrido: el recordatorio que no obtuvo
+   respuesta queda `incierto` con motivo `meta_unavailable`; el otro no se
+   reclama en ese barrido (no tiene fila y el resumen cuenta un solo incierto y
+   ningún enviado); sale un solo mensaje al mock; y el barrido termina en
+   menos de 25 s.
+2. **M2.4–M2.5** Con Meta de vuelta, otro barrido: sale solo el pendiente, una
+   vez, y el incierto no se reintenta. Ninguna fila queda `enviando`.
+3. **M1.3** En Citas, **Reprogramar** con la casilla de aviso marcada y Meta
+   colgado: la cita se mueve, el diálogo cierra en menos de 25 s y el panel
+   dice «La cita quedó movida. No sabemos si le llegó el aviso: revisa la
+   conversación.».
+4. **M1.1–M1.2** **Cancelar cita** con la casilla marcada y Meta colgado: la
+   cita queda cancelada, el diálogo cierra en menos de 25 s, el aviso es
+   `incierto` y el panel dice «La cita quedó cancelada. No sabemos si le llegó
+   el aviso: revisa la conversación.».
+5. **M1.4** Cuando Meta vuelve, cada aviso salió una sola vez y su registro
+   sigue `incierto`: nada se reintenta solo.
+6. Al salir, el arnés quita el cuelgue, deja los ajustes sin fila y cancela
+   sus citas.
+
 ## Con la agenda apagada (`pnpm test:e2e:recordatorios:sin-agenda`)
 
 Guion aparte (`scripts/e2e-recordatorios-sin-agenda.mjs`): la app tiene que

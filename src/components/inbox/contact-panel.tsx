@@ -26,6 +26,7 @@ import type {
   LossReason,
   StageDto,
 } from "@/lib/types";
+import { conParche, estadoDeFicha } from "@/lib/ficha";
 import { guardarCambio } from "@/lib/guardar-cambio";
 import { cn, formatPhone } from "@/lib/utils";
 import { AnuncioOrigen } from "@/components/anuncio-origen";
@@ -62,7 +63,9 @@ export function ContactPanel({
   onClose: () => void;
 }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [ficha, setFicha] = useState<FichaDto>({});
+  // 072 — `null` hasta leer el contacto a la vista: sin leer no se enseña ni se escribe.
+  const [ficha, setFicha] = useState<FichaDto | null>(null);
+  const [fichaFallo, setFichaFallo] = useState(false);
   /** La primera lectura del contacto ya terminó, bien o mal. */
   const [cargaTerminada, setCargaTerminada] = useState(false);
   const [savingNotes, setSavingNotes] = useState(false);
@@ -120,11 +123,13 @@ export function ContactPanel({
     anotarNotas(detail?.contact);
     if (detail) {
       setFicha(detail.contact?.ficha ?? {});
+      setFichaFallo(false);
       setCurrentStageId(detail.stage?.id ?? null);
       setLeadId(detail.lead?.id ?? null);
       setAnuncio(detail.anuncio ?? null);
       anotarBaja(detail.contact?.sinRecordatorios);
     }
+    if (!detail) setFichaFallo(true);
     if (stagesRes) setStages(stagesRes.stages);
     setCargaTerminada(true);
   }, [contactId, loadBrain, alPedirContacto, alPedirNotas]);
@@ -146,6 +151,7 @@ export function ContactPanel({
       // conversación ocurre, y verla aparecer sola es justo para lo que sirve.
       // No pisa una edición a medias — el borrador vive dentro del panel.
       setFicha(detail.contact?.ficha ?? {});
+      setFichaFallo(false);
       setCurrentStageId(detail.stage?.id ?? null);
       setLeadId(detail.lead?.id ?? null);
       // La imagen del creativo se copia después de que entra el mensaje: este
@@ -161,6 +167,8 @@ export function ContactPanel({
     // Al cambiar de contacto no puede asomarse el anuncio del anterior, ni
     // quedar a mano la etapa de su lead.
     setAnuncio(null);
+    setFicha(null);
+    setFichaFallo(false);
     setLeadId(null);
     setCurrentStageId(null);
     setPorPerder(null);
@@ -203,14 +211,9 @@ export function ContactPanel({
 
   /** Manda SOLO lo que cambió: el servidor hace merge (ver `server/bot/ficha`). */
   async function saveFicha(patch: Record<string, FichaValue | null>) {
-    setFicha((prev) => {
-      const next = { ...prev };
-      for (const [k, v] of Object.entries(patch)) {
-        if (v === null) delete next[k];
-        else next[k] = v;
-      }
-      return next; // optimista: el refetch de abajo confirma
-    });
+    if (ficha === null) return; // sin leer no se escribe
+    // Optimista: el refetch de abajo confirma.
+    setFicha((prev) => (prev === null ? prev : conParche(prev, patch)));
     await decirSiFalla("ficha", guardarCambio(`/api/contacts/${contactId}`, { ficha: patch }));
     void refreshLive();
   }
@@ -453,7 +456,12 @@ export function ContactPanel({
 
         {/* Ficha: lo que se SABE del lead. Va antes de Notas —lo que alguien
             OPINA— porque es lo que se consulta a mitad de una conversación. */}
-        <FichaPanel ficha={ficha} onSave={saveFicha} aviso={avisoDe("ficha")} />
+        <FichaPanel
+          ficha={ficha ?? {}}
+          estado={estadoDeFicha(ficha, fichaFallo)}
+          onSave={saveFicha}
+          aviso={avisoDe("ficha")}
+        />
 
         {/* Notas */}
         <section className={cn("p-4", onDeleteConversation && "border-b")}>
