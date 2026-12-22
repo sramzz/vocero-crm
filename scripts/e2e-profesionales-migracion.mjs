@@ -98,7 +98,11 @@ async function main() {
     // 1) Todas las migraciones anteriores a la de esta feature.
     await mkdir(path.join(carpeta, "meta"));
     const journal = JSON.parse(await readFile(path.join(carpetaMigraciones, "meta/_journal.json"), "utf8"));
-    const previas = journal.entries.filter(({ tag }) => !tag.includes("agenda_por_profesional"));
+    // Solo las ANTERIORES: Drizzle aplica lo que es más nuevo que la última aplicada, así que
+    // dejar pasar una migración posterior (la 0048 de la 076) haría que la de la 075 no se aplicara.
+    const propia = journal.entries.findIndex(({ tag }) => tag.includes("agenda_por_profesional"));
+    if (propia === -1) throw new Error("no encuentro la migración de la agenda por profesional en el journal");
+    const previas = journal.entries.slice(0, propia);
     await Promise.all(
       previas.map(({ tag }) => copyFile(path.join(carpetaMigraciones, `${tag}.sql`), path.join(carpeta, `${tag}.sql`)))
     );
