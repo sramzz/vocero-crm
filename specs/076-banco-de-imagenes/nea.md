@@ -55,9 +55,12 @@ del diseño y el dueño los confirma; Nea trabaja contra ellos:
 1. **La llamada puede tardar.** Lo normal es menos de un segundo. Si Meta va
    lenta, cada imagen puede esperar hasta 75 s (60 s la subida y 15 s el
    envío), y con tres imágenes la respuesta puede tardar unos 3 min 45 s.
-   Usa un tiempo límite de cliente de al menos cuatro minutos para esta
-   llamada. Si Nea corta antes, no sabe qué salió: que no vuelva a pedir
-   imágenes en ese turno.
+   La espera de Nea tiene que caber en su turno (el despacho corta cada
+   turno a los 240 s) y dejar margen para el texto final, así que Nea puede
+   cortar antes de que el CRM termine. Si corta, no sabe qué salió: que no
+   vuelva a pedir imágenes en ese turno y cierre con un texto que no afirme
+   que llegaron ni que no. *(Corregido el 22 de diciembre: antes pedía «al
+   menos cuatro minutos», que no cabe en el turno de Nea.)*
 2. **Tras un fallo, el CRM no sigue.** Si WhatsApp no contesta o falla con
    una imagen, el CRM no intenta las que faltaban de esa petición: siguen
    en `restantes`, no en `fallidas`.

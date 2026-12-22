@@ -131,8 +131,10 @@ aparezca en `enviadas` y, si ya había salido otra, cuente en `fallidas`.
 
 Lo normal es que la ruta conteste en menos de un segundo. En el peor caso
 (tres imágenes lentas pero aceptadas: 3 × 75 s) tarda unos 3 min 45 s, más
-lo que espere si alguien está enviando un adjunto en esa conversación. El
-cliente necesita un tiempo límite de al menos 4 minutos para esta ruta.
+lo que espere si alguien está enviando un adjunto en esa conversación. Un
+cliente que quiera la respuesta completa necesita esperar unos 4 minutos; uno
+cuyo turno dura menos (el de Nea se corta a los 240 s) puede cortar antes:
+entonces no sabe qué salió y no vuelve a pedir imágenes en ese turno.
 
 > Decidido el 20 de diciembre, a confirmar por el dueño
 > ([plan § 6](../plan.md#cuando-meta-no-contesta-072)): la imagen en duda se
