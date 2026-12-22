@@ -2329,7 +2329,7 @@ cargados por los guiones con `prepararBase()` y compañía
   - **Hecho cuando**: el JSON de `docs/openapi.json` sigue siendo válido
     (`node -e "JSON.parse(require('fs').readFileSync('docs/openapi.json','utf8'))"`).
 
-- [ ] **O02** [P] · Encargar el trabajo de Nea a un agente en su proyecto. *Necesita: —*
+- [x] **O02** [P] · Encargar el trabajo de Nea a un agente en su proyecto. *Necesita: —*
   1. Nea es otro proyecto (`sramzz/nea-agent`). **No** se edita desde este
      repositorio. El orquestador lanza un agente **en el proyecto Nea** con
      [nea.md](nea.md) como objetivo (y, si la 076 va en la misma tanda, su
@@ -3636,6 +3636,38 @@ cargados por los guiones con `prepararBase()` y compañía
 ---
 
 ## Fase 10 · Bandera apagada, guion en prosa y documentación — hito H8
+
+> **Unión de la 075 y la 076 (22 de diciembre de 2026).** Rama
+> `integracion-075-076`: la 076 se fusionó sobre la 075. Siete conflictos
+> (CHANGELOG, CLAUDE.md, package.json, specs/README, `ids.ts` y el journal y
+> la instantánea de Drizzle), todos «las dos cosas». La migración de la 076
+> pasó a ser la **0048** (`drizzle-kit generate` dio las mismas sentencias;
+> se conservó el orden a mano: índices únicos antes de las claves
+> compuestas). Las ocho rutas del banco de imágenes ya respondían 403 a la
+> cuenta del profesional (las cierra `agente.conocimiento.editar`) y
+> quedaron clasificadas en `scripts/lib/profesionales-rutas.mjs`. El guion
+> de migración de la 075 aplicaba «todas menos la suya» antes de migrar: con
+> la 0048 detrás, Drizzle se saltaba la 0047; ahora aplica solo las
+> anteriores. **Corrida del orquestador sobre la unión**: gate en los tres
+> estados, 256 archivos y 4.098 pruebas, `pnpm build` en 0; migración 14/14
+> dos veces, y una base que parte de la 0046 con citas recibe la 0047 y la
+> 0048 (49 migraciones, las dos restricciones de cruce y las tres tablas de
+> imágenes); 075: API 94/94, cerebro 28/28, cuenta 40/40, gestión 75/75,
+> bandera apagada 79/79, interruptor apagado 72/72, dos veces cada uno;
+> pantallas 103/103 en una corrida y 101/103 en la otra (las dos filas del
+> doctor que cayeron coinciden con un reinicio de `next dev`; la sección
+> `doctor` sola, 14/14 dos veces); 076: banco 89/89 y pantalla 40/40 dos
+> veces, imágenes 46/46, arrastrar 32/32, etapa 31/31, Meta lenta 15/15,
+> conocimiento 37/37, y banco 89/89 y pantalla 40/40 con
+> `PROFESIONALES=off`; ni un 500; regresión igual que la línea base.
+> **Nea**: el trabajo de los dos encargos está en `main` del fork (PRs
+> [#3](https://github.com/sramzz/nea-agent/pull/3),
+> [#4](https://github.com/sramzz/nea-agent/pull/4) y
+> [#5](https://github.com/sramzz/nea-agent/pull/5)), publicado como
+> `ghcr.io/sramzz/nea-agent:2.1.0-fork.4` y fijado por digest en
+> `integraciones/nea/Dockerfile`. La espera de Nea al pedir imágenes es de
+> 140 s por turno (su turno se corta a los 240 s), no «al menos cuatro
+> minutos».
 
 > **Construido el 21 de diciembre (T86, T87, T60). Hito H8 cerrado (Q11).**
 >

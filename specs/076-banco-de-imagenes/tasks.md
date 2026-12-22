@@ -2128,7 +2128,39 @@ y 9) antes del commit; la verificación oficial es de su `Q`.
 **Las hace el dueño, o el agente `deploy-ops` con su aprobación escrita en
 cada paso. Ningún agente hace `push`, une ramas ni despliega por su cuenta.**
 
-- [ ] **O01** · Unir la rama, con un solo número de migración. *Necesita: T33 y la aprobación escrita del dueño.*
+> **Unión de la 075 y la 076 (22 de diciembre de 2026).** Rama
+> `integracion-075-076`: la 076 se fusionó sobre la 075. Siete conflictos
+> (CHANGELOG, CLAUDE.md, package.json, specs/README, `ids.ts` y el journal y
+> la instantánea de Drizzle), todos «las dos cosas». La migración de la 076
+> pasó a ser la **0048** (`drizzle-kit generate` dio las mismas sentencias;
+> se conservó el orden a mano: índices únicos antes de las claves
+> compuestas). Las ocho rutas del banco de imágenes ya respondían 403 a la
+> cuenta del profesional (las cierra `agente.conocimiento.editar`) y
+> quedaron clasificadas en `scripts/lib/profesionales-rutas.mjs`. El guion
+> de migración de la 075 aplicaba «todas menos la suya» antes de migrar: con
+> la 0048 detrás, Drizzle se saltaba la 0047; ahora aplica solo las
+> anteriores. **Corrida del orquestador sobre la unión**: gate en los tres
+> estados, 256 archivos y 4.098 pruebas, `pnpm build` en 0; migración 14/14
+> dos veces, y una base que parte de la 0046 con citas recibe la 0047 y la
+> 0048 (49 migraciones, las dos restricciones de cruce y las tres tablas de
+> imágenes); 075: API 94/94, cerebro 28/28, cuenta 40/40, gestión 75/75,
+> bandera apagada 79/79, interruptor apagado 72/72, dos veces cada uno;
+> pantallas 103/103 en una corrida y 101/103 en la otra (las dos filas del
+> doctor que cayeron coinciden con un reinicio de `next dev`; la sección
+> `doctor` sola, 14/14 dos veces); 076: banco 89/89 y pantalla 40/40 dos
+> veces, imágenes 46/46, arrastrar 32/32, etapa 31/31, Meta lenta 15/15,
+> conocimiento 37/37, y banco 89/89 y pantalla 40/40 con
+> `PROFESIONALES=off`; ni un 500; regresión igual que la línea base.
+> **Nea**: el trabajo de los dos encargos está en `main` del fork (PRs
+> [#3](https://github.com/sramzz/nea-agent/pull/3),
+> [#4](https://github.com/sramzz/nea-agent/pull/4) y
+> [#5](https://github.com/sramzz/nea-agent/pull/5)), publicado como
+> `ghcr.io/sramzz/nea-agent:2.1.0-fork.4` y fijado por digest en
+> `integraciones/nea/Dockerfile`. La espera de Nea al pedir imágenes es de
+> 140 s por turno (su turno se corta a los 240 s), no «al menos cuatro
+> minutos».
+
+- [x] **O01** · Unir la rama, con un solo número de migración. *Necesita: T33 y la aprobación escrita del dueño.*
   1. `076-banco-de-imagenes` contiene la 072, que aún no está en
      `codex/coolify-deploy`. El dueño decide: unir antes la 072 (su O01) o
      llevarla junto con la 076.
@@ -2141,7 +2173,7 @@ cada paso. Ningún agente hace `push`, une ramas ni despliega por su cuenta.**
   3. Tras unir: Q03 y Q09 otra vez, en verde.
   4. El dueño sube la rama a los remotos que usa para Oral 10.
 
-- [ ] **O02** [P] · El encargo de Nea. *Necesita: la aprobación del dueño.*
+- [x] **O02** [P] · El encargo de Nea. *Necesita: la aprobación del dueño.*
   1. Es **el mismo encargo** que la O02 de la 075: un agente en el proyecto
      Nea (`sramzz/nea-agent`) recibe [075/nea.md](../075-agenda-por-profesional/nea.md)
      y [nea.md](nea.md) y publica **una** imagen con los dos cambios. Nea no
