@@ -2197,6 +2197,13 @@ cada paso. Ningún agente hace `push`, une ramas ni despliega por su cuenta.**
      - Con la llave del cerebro de Oral 10: `GET /api/bot/profile` no trae
        `imagenes`.
   3. Si algo falla: `deploy-ops` vuelve a la imagen anterior y avisa.
+  - **Hecho en parte (2026-12-22)**, junto con la 075 (su O03): respaldos
+    19:17 UTC, despliegue de `ccf9bc8`, `/api/health` 200. Con sesión de
+    dueño: `GET /api/agent/imagenes` → 200 con `albumes: []` (las tablas de
+    la 0048 existen) y las herramientas del agente sin `imagenes`. **Sin
+    comprobar** (el token de Coolify no lee logs ni la base, y la llave del
+    cerebro no sale del servidor): los registros del arranque, el locale
+    (pendiente 4 del plan) y `GET /api/bot/profile`.
 
 - [ ] **O04** · Fotos reales y prueba por WhatsApp. *Necesita: O03, O02.* **Solo el dueño.**
   Lo que **da la clínica**: las fotos por servicio (JPEG o PNG; las de
@@ -2217,5 +2224,10 @@ cada paso. Ningún agente hace `push`, une ramas ni despliega por su cuenta.**
      cómo se ve la pantalla en claro, oscuro y en el teléfono (lo que
      ninguna prueba juzga).
   4. **Vuelta atrás**: apagar la herramienta. No hace falta redesplegar.
+  - **Paso 1, preparado (2026-12-22)**: álbum «Prueba (borrar antes de salir
+    en vivo)» con dos imágenes rotuladas «Imagen de prueba 1/2» (hechas para
+    esto, sin personas), cada una con su pie; una se leyó de vuelta del
+    almacenamiento (PNG, 23 496 bytes). «Enviar imágenes» encendida. **Falta
+    pedir las fotos por WhatsApp (el dueño), y después apagar y borrar «Prueba».**
   5. Una semana después: cuánto creció `MEDIA_DIR` y si recepción ve fotos
      enviadas cuando no tocaba.

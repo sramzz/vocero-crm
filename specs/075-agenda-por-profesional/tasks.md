@@ -564,7 +564,7 @@ cargados por los guiones con `prepararBase()` y compañía
     de `src/lib/time/slots.ts` (si Bogotá cambiara de horario, esto lo dice).
   - **Hecho cuando**: `pnpm test tests/unit/profesionales-e2e-fechas.test.ts` verde.
 
-- [ ] **O01** [P] · ¿La base de Oral 10 admite `btree_gist`? *Necesita: —*
+- [x] **O01** [P] · ¿La base de Oral 10 admite `btree_gist`? *Necesita: —*
   Lo hace el agente `deploy-ops` (solo lectura) o el dueño.
   1. En la base de producción de Oral 10:
      `select name, installed_version, trusted from pg_available_extensions join pg_available_extension_versions using (name) where name = 'btree_gist' limit 1;`
@@ -573,6 +573,10 @@ cargados por los guiones con `prepararBase()` y compañía
      superusuario: **avisa al dueño antes de seguir**; hay que crear la
      extensión con el usuario administrador de la base (O03, paso 4).
   - **Evidencia**: las dos salidas, sin la cadena de conexión.
+  - **Hecho (2026-12-22), por el resultado y no por la consulta**: el token
+    de Coolify no lee la base. Tras desplegar (O03), con sesión de dueño,
+    `GET /api/calendar/settings` → `profesionales.requisitos` no nombra las
+    restricciones: la migración 0047 creó `btree_gist` y las dos exclusiones.
 
 ---
 
@@ -3903,7 +3907,7 @@ cargados por los guiones con `prepararBase()` y compañía
 
 Cada paso que toca producción lo **confirma el dueño** antes de hacerse.
 
-- [ ] **O03** · Respaldo, despliegue con el interruptor apagado y restricciones. *Necesita: Q11, O01*
+- [x] **O03** · Respaldo, despliegue con el interruptor apagado y restricciones. *Necesita: Q11, O01*
   1. Respaldo de la base de Oral 10 desde Coolify; anota la hora.
   2. Fusiona `075-agenda-por-profesional` en `codex/coolify-deploy` y haz
      push a los dos remotos (`vocero` y `origin`). Nunca con `--force`.
@@ -3917,6 +3921,13 @@ Cada paso que toca producción lo **confirma el dueño** antes de hacerse.
      con el usuario administrador de la base y repite la consulta.
   - **Evidencia**: hora del respaldo, commit desplegado, salida de `health` y
     las dos filas.
+  - **Hecho (2026-12-22)**, junto con la 076: respaldo de la base 19:17:23 UTC
+    y de los archivos 19:17:39 UTC (uno tras otro); `codex/coolify-deploy` en
+    `ccf9bc8` en los dos remotos; `PROFESIONALES=on` en Coolify; despliegue
+    `iauyplzepcpl7uidocltxvue` terminado. `/api/health` →
+    `{"ok":true,"version":"2.7.0","commit":"ccf9bc8","features":{"agenda":true,"profesionales":true,…,"media":"bucket"}}`.
+    Las restricciones: sin acceso a logs ni a la base, se comprobaron por la
+    app (ver O01): `requisitos` solo pedía doctor, sala y servicio por defecto.
 
 - [ ] **O04** · Cargar la clínica y la plantilla «misma hora, otro doctor». *Necesita: O03*
   Datos que **da la clínica** (pídelos antes): doctores con sus
@@ -3935,6 +3946,17 @@ Cada paso que toca producción lo **confirma el dueño** antes de hacerse.
      «Actualizar estado». Mientras tanto, ese aviso va a recepción.
   - **Evidencia**: el estado de la plantilla y la salida de
     `GET /api/calendar/settings` → `profesionales.requisitos` vacío.
+  - **A medias (2026-12-22): datos DE PRUEBA, no los de la clínica.** Por la
+    API, con sesión de dueño: palabras «Clínica»; especialidades Odontología
+    general, Endodoncia, Diseño de sonrisa y Ortodoncia; «Dra. Prueba Ruiz»
+    (orden 1; L–V 09–12 y 14–18), «Dr. Prueba Gómez» (orden 2; L, X, V 09–13;
+    M, J 14–18) y «Dra. Prueba Pérez» (orden 3; M 09–12, S 09–13);
+    Consultorio 1 y 2; Valoración 30 min (por defecto), Diseño de sonrisa 60,
+    Ortodoncia 60 y Endodoncia 90 (solo recepción). `requisitos` → `[]`.
+    **Falta**: la dirección y el enlace de Maps de la sede (sigue «Sede
+    principal», sin dirección), los datos reales, las cuentas de los doctores
+    y la plantilla `cita_cambio_profesional` (no existe en Meta). **Antes de
+    salir en vivo: desactivar o borrar a los tres «Prueba».**
 
 - [ ] **O05** · Nea al día, encender y probar en vivo. *Necesita: O02, O04*
   1. Cuando el proyecto Nea publique la imagen, cambia la etiqueta en
@@ -3953,6 +3975,14 @@ Cada paso que toca producción lo **confirma el dueño** antes de hacerse.
      creadas conservan su doctor; la agenda vuelve a la de siempre. No hace
      falta redesplegar.
   - **Evidencia**: etiqueta de Nea desplegada, capturas del chat y de Citas.
+  - **Pasos 1 y 2 hechos (2026-12-22)**: `GET /api/agent/brain-status` →
+    cerebro `2.1.0-fork.4`, commit `ae2677c`, alcanzable, despacho activo.
+    «Agendar por doctor» encendido (regla «orden», avisos automáticos
+    apagados). Con él encendido, `GET /api/calendar/availability` del 23 al
+    30 de diciembre da lo que dice el horario de prueba: Valoración 137
+    horas, sin ninguna entre 12:30 y 14:00; Ortodoncia solo con Pérez;
+    Endodoncia solo con Gómez; `profesionalId` de Gómez → `preferido` con
+    motivo `pedido`. **Faltan los pasos 3 y 4: la prueba por WhatsApp, del dueño.**
 
 - [ ] **O06** · Cierre — hito H9. *Necesita: O05*
   1. Una semana después: revisa Pendientes (¿quedan avisos sin atender?),
