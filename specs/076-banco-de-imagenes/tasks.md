@@ -2204,6 +2204,15 @@ cada paso. Ningún agente hace `push`, une ramas ni despliega por su cuenta.**
     comprobar** (el token de Coolify no lee logs ni la base, y la llave del
     cerebro no sale del servidor): los registros del arranque, el locale
     (pendiente 4 del plan) y `GET /api/bot/profile`.
+  - **Registros del arranque (los pegó el dueño, 25 de diciembre)**, del
+    contenedor de `dd7f6a2`: `[migrate] migraciones aplicadas`, `Ready`,
+    `[boot] despacho al cerebro activo → nea:8000`, `[boot] recordatorios de
+    cita: un barrido cada 5 minutos` y limpiezas de `[webhooks]`; ni
+    `TypeError`, ni `Unhandled`, ni `075:`. Ese arranque ya no tenía
+    migraciones por aplicar: el de `ccf9bc8`, que aplicó la 0047 y la 0048,
+    no se vio (sus efectos sí: ver la O01 y la O03 de la 075). Sigue sin
+    mirar el locale (solo decide si «DISEÑO» y «Diseño» cuentan como el mismo
+    nombre de álbum); `GET /api/bot/profile` lo cubre la prueba por WhatsApp.
 
 - [ ] **O04** · Fotos reales y prueba por WhatsApp. *Necesita: O03, O02.* **Solo el dueño.**
   Lo que **da la clínica**: las fotos por servicio (JPEG o PNG; las de
