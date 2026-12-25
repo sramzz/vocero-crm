@@ -3963,7 +3963,7 @@ Cada paso que toca producción lo **confirma el dueño** antes de hacerse.
     **Falta**: los datos reales de la clínica y las cuentas de los doctores.
     **Antes de salir en vivo: desactivar o borrar a los tres «Prueba».**
 
-- [ ] **O05** · Nea al día, encender y probar en vivo. *Necesita: O02, O04*
+- [x] **O05** · Nea al día, encender y probar en vivo. *Necesita: O02, O04*
   1. Cuando el proyecto Nea publique la imagen, cambia la etiqueta en
      `integraciones/nea/Dockerfile` (un commit propio) y despliega. Si el
      perfil del agente de Oral 10 nombra doctores a mano, quítalo: ahora
@@ -3988,6 +3988,18 @@ Cada paso que toca producción lo **confirma el dueño** antes de hacerse.
     horas, sin ninguna entre 12:30 y 14:00; Ortodoncia solo con Pérez;
     Endodoncia solo con Gómez; `profesionalId` de Gómez → `preferido` con
     motivo `pedido`. **Faltan los pasos 3 y 4: la prueba por WhatsApp, del dueño.**
+  - **Pasos 3 y 4 hechos (25 de diciembre de 2026)**: el dueño hizo la prueba
+    desde su número y el hilo y la cita se leyeron después por la API, con
+    sesión de dueño. Pidió una valoración para el lunes en la mañana → tres
+    horas, cada una con su doctor (la de las 11:40 con Gómez: a Ruiz ya no le
+    cabe antes de las 12:00) → eligió las 10:00 con Ruiz → confirmación con
+    doctor, sede, dirección y enlace de Maps. Preguntó por Gómez el martes →
+    solo horas de la tarde y solo con él. Pidió una endodoncia → el agente no
+    agendó y pasó el chat (`handoffReason: modelo`). En Citas: Valoración,
+    lunes 28 a las 10:00, Consultorio 1, origen `ai`. Reasignada a Gómez con
+    aviso → la plantilla `cita_cambio_profesional` llegó y figura leída;
+    cancelada → `cita_cancelada`, leída. Pendientes: 0. Todos los mensajes
+    del hilo sin error. El hilo quedó en manos de una persona (en cola).
 
 - [ ] **O06** · Cierre — hito H9. *Necesita: O05*
   1. Una semana después: revisa Pendientes (¿quedan avisos sin atender?),

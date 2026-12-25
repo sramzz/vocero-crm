@@ -2181,7 +2181,7 @@ cada paso. Ningún agente hace `push`, une ramas ni despliega por su cuenta.**
      puede empezar el primer día.
   2. Informa con: PR, etiqueta de la imagen, qué probó y qué no.
 
-- [ ] **O03** · Desplegar y comprobar sin manos. *Necesita: O01 y la aprobación escrita del dueño.*
+- [x] **O03** · Desplegar y comprobar sin manos. *Necesita: O01 y la aprobación escrita del dueño.*
   1. Con `deploy-ops`: copia de seguridad de la base de Oral 10;
      despliegue manual en Coolify.
   2. Sin manos, con `deploy-ops`:
@@ -2213,6 +2213,10 @@ cada paso. Ningún agente hace `push`, une ramas ni despliega por su cuenta.**
     no se vio (sus efectos sí: ver la O01 y la O03 de la 075). Sigue sin
     mirar el locale (solo decide si «DISEÑO» y «Diseño» cuentan como el mismo
     nombre de álbum); `GET /api/bot/profile` lo cubre la prueba por WhatsApp.
+  - **Locale (lo corrió el dueño, 25 de diciembre)**: `en_US.utf8` y
+    `lower('DISEÑO')` → `diseño`. En Oral 10 «DISEÑO DE SONRISA» y «Diseño de
+    sonrisa» **sí** cuentan como el mismo nombre de álbum (pendiente 4 del
+    plan, cerrado). Y el cerebro recibe los álbumes: ver la O04, paso 1.
 
 - [ ] **O04** · Fotos reales y prueba por WhatsApp. *Necesita: O03, O02.* **Solo el dueño.**
   Lo que **da la clínica**: las fotos por servicio (JPEG o PNG; las de
@@ -2238,5 +2242,10 @@ cada paso. Ningún agente hace `push`, une ramas ni despliega por su cuenta.**
     esto, sin personas), cada una con su pie; una se leyó de vuelta del
     almacenamiento (PNG, 23 496 bytes). «Enviar imágenes» encendida. **Falta
     pedir las fotos por WhatsApp (el dueño), y después apagar y borrar «Prueba».**
+  - **Paso 1, probado (25 de diciembre de 2026)**: el dueño pidió fotos desde
+    su número → llegaron las dos imágenes, cada una con su pie, y un texto
+    del agente; en el hilo figuran como de la IA, leídas y sin error. **Sigue
+    encendida «Enviar imágenes» y sigue el álbum «Prueba»**: se apagan y se
+    borran al cargar las fotos reales (paso 2).
   5. Una semana después: cuánto creció `MEDIA_DIR` y si recepción ve fotos
      enviadas cuando no tocaba.
