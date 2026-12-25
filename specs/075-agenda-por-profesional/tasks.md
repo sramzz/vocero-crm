@@ -4001,6 +4001,10 @@ Cada paso que toca producción lo **confirma el dueño** antes de hacerse.
     cancelada → `cita_cancelada`, leída. Pendientes: 0. Todos los mensajes
     del hilo sin error. El hilo quedó en manos de una persona (en cola).
 
+> **Aprobada por el dueño el 25 de diciembre de 2026**, tras la prueba en
+> vivo de la O05. Lo que sigue: empleados de la clínica la prueban con
+> usuarios de prueba; los datos de prueba se quedan hasta entonces (O04).
+
 - [ ] **O06** · Cierre — hito H9. *Necesita: O05*
   1. Una semana después: revisa Pendientes (¿quedan avisos sin atender?),
      los logs (`23P01` inesperados, errores de `[075]`) y pregunta a

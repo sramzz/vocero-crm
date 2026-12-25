@@ -3,8 +3,10 @@
 [Spec](spec.md) · [Plan, firmas y guiones](plan.md) ·
 [Contrato](contracts/banco-imagenes.md) · [Entorno y datos](quickstart.md)
 
-> **Estado (20 de diciembre de 2026): construido y verificado; faltan las
-> tareas del dueño (O01–O04).** T01–T33 y Q01–Q09 hechas. Última pasada de
+> **Estado (25 de diciembre de 2026): en producción en Oral 10, probado en
+> vivo y aprobado por el dueño; faltan las fotos reales (O04, pasos 2 a 5).**
+> Antes (20 de diciembre): construido y verificado; faltaban las tareas del
+> dueño (O01–O04). T01–T33 y Q01–Q09 hechas. Última pasada de
 > Q09, sobre una base nueva: `192` archivos y `2395` pruebas unitarias en
 > verde, `pnpm build` en 0; `e2e-banco-imagenes` `89/89` y
 > `e2e-banco-imagenes-pantalla` `40/40`, dos veces seguidas cada uno; las
