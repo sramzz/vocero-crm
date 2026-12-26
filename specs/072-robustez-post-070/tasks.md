@@ -865,7 +865,7 @@ todas existen.
      → no imprime nada.
   7. `git status --short` → vacío.
 
-- [ ] **O01** · Llevar el Tramo A a Oral 10. *Necesita: Q06 y la aprobación
+- [x] **O01** · Llevar el Tramo A a Oral 10. *Necesita: Q06 y la aprobación
   escrita del dueño.* **No se hace sin esa aprobación. Ningún agente hace
   `push` por su cuenta.**
   1. El dueño une `072-robustez-post-070` a `codex/coolify-deploy` y la
@@ -881,6 +881,16 @@ todas existen.
        `[recordatorios]` con `error_desconocido`.
   4. Si algo falla: `deploy-ops` vuelve a la imagen anterior y avisa al
      dueño.
+  - **Hecho (22 de diciembre de 2026)**, con la aprobación del dueño: la
+    rama se unió a `codex/coolify-deploy` (`65d88dc`) y se subió a los dos
+    remotos; respaldo de la base y de los archivos; despliegue manual en
+    Coolify; `/api/health` 200. Los registros no se podían leer con el token
+    de Coolify: el 25 de diciembre el dueño pegó los del arranque de un
+    despliegue posterior (`dd7f6a2`, que trae el Tramo A): aparece
+    `[boot] recordatorios de cita: un barrido cada 5 minutos` y no hay
+    `TypeError` ni `Unhandled`. **Sin mirar**: los barridos a los 30 minutos
+    (`error_desconocido`); en la prueba en vivo del 25 los avisos de cambio
+    de doctor y de cancelación salieron y figuran leídos.
 
 ---
 

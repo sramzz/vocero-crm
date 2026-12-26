@@ -392,6 +392,9 @@ el dueño lo confirma):
    chocan las que difieren en letras sin acento. El Postgres de Oral 10 puede
    tener otro locale: O03 lo mira, sin escribir nada. Las pruebas usan
    variaciones sin acento para dar el mismo resultado en los dos.
+   **Mirado el 25 de diciembre de 2026**: la base de Oral 10 tiene locale
+   `en_US.utf8` y `lower('DISEÑO')` da `diseño`: allí esos dos nombres **sí**
+   chocan.
 
 ### `perfil.ts`
 

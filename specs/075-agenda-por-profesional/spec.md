@@ -256,7 +256,8 @@ negocios que no son clínicas. En pantalla, cada negocio elige sus palabras
   **Como quedó construido (21 de diciembre de 2026)**: A6 vale con la bandera
   `PROFESIONALES` encendida —esté o no encendido el interruptor— y **no** con
   la bandera apagada, para que una instancia que no la enciende no cambie en
-  nada. Lo decide el dueño: ver la nota de la Fase 10 en [tasks.md](tasks.md).
+  nada. **Decidido por el dueño el 26 de diciembre de 2026: se queda como
+  quedó construido.** La nota de la Fase 10 en [tasks.md](tasks.md) lo cuenta.
 - **Una solicitud abierta por doctor.** Una segunda se rechaza con «ya tienes
   un cambio pendiente».
 - **Un solo intento de aviso** por cita, tipo y horario (regla de la 070). Si

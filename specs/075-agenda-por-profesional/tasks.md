@@ -3698,6 +3698,8 @@ cargados por los guiones con `prepararBase()` y compañía
 >   se construyó atado a la bandera (`7c4dcd8`) para que una instancia
 >   sin la bandera no cambie en nada. Se dejó así y se documentó; atarlo
 >   al interruptor es un cambio pequeño en `src/server/agenda/acceso.ts`.
+>   **Decidido por el dueño el 26 de diciembre de 2026: se queda así**
+>   (el supervisor conserva el permiso con el interruptor apagado).
 > - **Lo que la lista decía y el código no** (manda el código; corregido
 >   en e2e.md, el contrato y la guía): la fila A6 con la bandera apagada
 >   es un 403 con el texto de hoy, no un 200; el CHANGELOG no dice que el
