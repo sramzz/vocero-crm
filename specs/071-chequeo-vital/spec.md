@@ -4,7 +4,13 @@
 
 **Created**: 2026-12-04
 
-**Status**: Diseño acordado con el dueño, con plan y tareas. Sin construir (revisado el 2026-12-19).
+**Status**: Diseño acordado con el dueño, con plan y tareas. Sin construir.
+Revisada contra el código de `590bc39` el 2026-12-26 y el 2026-12-27: el
+diseño de producto no cambió; lo que el código nuevo obligó a ajustar está en
+[research.md R15](research.md#r15--qué-cambió-al-revisar-contra-el-código-del-26-de-diciembre)
+y [R17](research.md#r17--segunda-pasada-contra-el-código-27-de-diciembre). Queda
+una decisión abierta del dueño, anotada en R17 (un hilo «finalizado» sin
+respuesta).
 
 **Input**: conversación con el dueño del 2026-12-04. Pide un chequeo
 automático de las partes vitales de cada instancia. Si algo falla,
@@ -31,9 +37,10 @@ chequeo programado. No se prevé migración. Si el plan la necesita, será aditi
      crédito, alguien apagó el interruptor del Agente o el despacho falla. Los
      clientes esperan y nadie sabe que hay que contestar a mano.
 3. **Quien avisa comparte suerte con lo que vigila.** Kuma y las tres
-   instancias (Oral 10, Tejas Trading, Staging) están hoy en el mismo
-   servidor, `sramzz-ubuntu-8gb-nbg1-1`. Si ese servidor cae, Kuma cae con él
-   y no llega ningún Telegram.
+   instancias (Oral 10, Tejas Trading, Staging) estaban el 4 de diciembre en
+   el mismo servidor, `sramzz-ubuntu-8gb-nbg1-1`. Si ese servidor cae, Kuma
+   cae con él y no llega ningún Telegram. Tejas Trading está detenida desde
+   ese día: entra al chequeo cuando vuelva a arrancar.
 
 ## Decisiones
 
@@ -90,12 +97,16 @@ respuestas daría falsas alarmas.
 
 Hoy, cuando el cerebro no acepta un despacho, Vocero lo intenta tres veces y,
 en cerca de un minuto, pasa la conversación al equipo: `caducado_a_humano`,
-traspaso con motivo `error`. El reparto le asigna una persona en segundos.
-Asignar no es contestar. Por eso la señal es roja en dos casos:
+traspaso con motivo `error`. El mismo traspaso lo pide el propio cerebro
+cuando recibe el mensaje y no puede contestar. El reparto le asigna una
+persona en segundos. Asignar no es contestar. Por eso la señal es roja en dos
+casos:
 
 - **El agente se rindió y nadie escribió.** En las últimas 24 horas, el agente
   se rindió con una conversación, y 10 minutos después ninguna persona le ha
-  escrito al cliente. Se apaga en cuanto alguien escribe.
+  escrito al cliente. Se apaga en cuanto alguien escribe. Un recordatorio de
+  cita o un aviso automático ([070](../070-recordatorios-de-cita/spec.md)) no
+  cuenta como «alguien escribió», y un mensaje que no se pudo enviar tampoco.
 - **Un despacho atascado.** Un despacho lleva más de 10 minutos sin
   entregarse. Es una red de seguridad por si el despacho mismo se atasca, ya
   que lo normal es que caduque en un minuto.
@@ -111,10 +122,15 @@ conversación de prueba de cada ejecución (D6).
 - **Qué se manda.** Una línea neutra entra como cliente de prueba, por omisión
   «Hola, ¿siguen atendiendo hoy?». Se despacha al cerebro real sin ventana de
   agrupado.
-- **Cuándo pasa.** Si el cerebro escribe texto en menos de 90 segundos. No se
-  califica la respuesta: eso lo hace el Laboratorio.
+- **Cuándo pasa.** Si el cerebro escribe en menos de 90 segundos, o pasa la
+  conversación a una persona por un motivo que no sea un error (a las 23:00
+  puede estar fuera de horario). No se califica la respuesta: eso lo hace el
+  Laboratorio.
+- **Cuándo falla.** Si el cerebro no acepta el mensaje, si lo recibe y se
+  rinde (traspaso por error), o si calla 90 segundos.
 - **Aislamiento.** La conversación es `is_test`. El sender lanza si algo
-  intenta enviarla, y una cita de prueba nunca llega a un conector. No aparece
+  intenta enviarla, una cita de prueba nunca llega a un conector y el banco de
+  imágenes ([076](../076-banco-de-imagenes/spec.md)) no manda nada. No aparece
   en la bandeja ni en Resultados.
 - **Una sola conversación a la vez.** Cada ejecución crea una conversación de
   prueba nueva, y la de la ejecución anterior se elimina con su aviso de olvido al
@@ -144,8 +160,9 @@ queda opcional y fuera de esta spec.
 - Sin token o con uno incorrecto, responden 401.
 
 **D10 — Una instancia sin cerebro no tiene agente que vigilar.** Si la
-instancia no tiene despacho configurado (`BRAIN_DISPATCH_URL`), funciona como
-bandeja manual. En ese caso:
+instancia no tiene despacho configurado (falta `BRAIN_DISPATCH_URL` o
+`BOT_API_KEY`), funciona como bandeja manual. En Coolify eso no pasa: cada
+instancia trae su Nea. En ese caso:
 
 - Agente y Clientes esperando responden 200 con el motivo «no aplica».
 - El chequeo programado omite la conversación de prueba y lo anota.
@@ -170,14 +187,14 @@ monitor en Kuma.
 
 | Comprobación | Falla cuando |
 |---|---|
-| Conversación de prueba (D6) | el despacho no se entrega, o el cerebro no escribe en 90 s |
-| WhatsApp | el token no es válido, el número no está conectado, o Meta no entregaría los mensajes del número a esta instancia. Vocero registra el webhook en el propio número (override), y eso es lo que se comprueba, junto con la suscripción de la cuenta y de la Cuenta de mensajes ([065](../065-cuenta-de-mensajes/spec.md)). Si la cuenta enruta a propósito a otro sitio (`waba_override`, por ejemplo un cerebro que recibe de Meta), la comprobación dice «no aplica»: Vocero no espera recibir ahí |
+| Conversación de prueba (D6) | el despacho no se entrega, el cerebro se rinde, o no escribe en 90 s |
+| WhatsApp | el token no es válido, el número no está conectado, o Meta no entregaría los mensajes del número a esta instancia. Se usa el mismo veredicto que la tarjeta «Revisar la conexión con Meta» de Ajustes → WhatsApp ([074](../074-revisar-meta/spec.md)), que lee el override del número y las suscripciones de la cuenta y de la Cuenta de mensajes ([065](../065-cuenta-de-mensajes/spec.md)): Kuma y la tarjeta dicen siempre lo mismo. Si la cuenta enruta a propósito a otro sitio (`waba_override`), la comprobación dice «no aplica»: Vocero no espera recibir ahí |
 | Tráfico | hubo menos de N mensajes de clientes por WhatsApp en las últimas 24 h. Cuentan todas las conversaciones salvo las de prueba, también las que atiende una persona o las de contactos «sin agente»: esta comprobación prueba que Meta entrega, no que el agente conteste. N vale 1 por omisión y se ajusta con `VITALES_MIN_ENTRANTES_24H`; 0 apaga la comprobación |
 | Señales ligeras | también se evalúan, para que el resumen de cada ejecución lo diga todo |
 
 El veredicto es uno solo. Es *up* si todo pasa. Si no, es *down* con la lista
-de lo que falló, por ejemplo: «Prueba con el cerebro: sin respuesta en 90 s ·
-WhatsApp: token inválido».
+de lo que falló, por ejemplo: «Prueba con el cerebro: recibió el mensaje y no
+contestó en 90 s · WhatsApp: el token no es válido o expiró».
 
 ## Comportamiento observable y criterios de aceptación
 
@@ -206,13 +223,16 @@ WhatsApp: token inválido».
   - Una conversación entregada en la que el cerebro calló a propósito sigue en
     200.
 - **AC6 — El agente se rindió.** El agente se rinde con una conversación
-  (despacho caducado, traspaso con motivo `error`):
+  (traspaso con motivo `error`, por un despacho caducado o porque lo pide el
+  cerebro):
   - Si una persona le escribe al cliente antes de 10 minutos, la señal nunca
     se pone roja.
   - Si a los 10 minutos nadie ha escrito, la señal pasa a 503 con el conteo,
     aunque el reparto ya haya asignado a alguien.
   - Vuelve a 200 en cuanto una persona escribe, o cuando pasan 24 h desde el
     último mensaje del cliente.
+  - Un envío automático (recordatorio o aviso de cita) o un mensaje fallido
+    no la apagan.
   - La señal Agente ya estaba en rojo desde el primer despacho rechazado.
 - **AC7 — Lo que nunca cuenta.**
   - Las conversaciones de prueba no cuentan en ninguna señal ni en el tráfico.
@@ -225,8 +245,9 @@ WhatsApp: token inválido».
 - **AC8 — Ejecución en verde.** Con todo sano, la tarea imprime una línea ✓ por
   comprobación, envía *up* con un resumen y sale con 0.
 - **AC9 — Ejecución con fallo.** Con el cerebro sin contestar, la tarea envía
-  *down* con «Prueba con el cerebro: sin respuesta en 90 s» y sale distinto de
-  cero. Si fallan varias cosas, salen todas en el mensaje.
+  *down* con «Prueba con el cerebro: recibió el mensaje y no contestó en
+  90 s» y sale distinto de cero. Si fallan varias cosas, salen todas en el
+  mensaje.
 - **AC10 — Sandbox.** La conversación de prueba no produce envíos a la API de
   WhatsApp: el wa-mock registra cero envíos. Tampoco crea citas reales ni
   aparece en la bandeja ni en Resultados. Tras varias ejecuciones, sigue
@@ -240,7 +261,7 @@ WhatsApp: token inválido».
   corrida.
 - **AC13 — Proveedor con hipo.** Un error transitorio de Meta o del cerebro se
   reintenta una vez antes de contar como fallo.
-- **AC14 — Sin cerebro.** En una instancia sin `BRAIN_DISPATCH_URL`:
+- **AC14 — Sin cerebro.** En una instancia sin despacho configurado:
   - Agente y Clientes esperando responden 200 «no aplica»;
   - el chequeo programado omite la prueba y lo anota.
 
@@ -276,6 +297,9 @@ repetible.
    - `VITALES_TOKEN`, un secreto generado;
    - `VITALES_PUSH_URL`, la URL del monitor *Push*;
    - `VITALES_MIN_ENTRANTES_24H`, solo si la instancia necesita otro umbral.
+
+   Llegan al contenedor porque `docker-compose.coolify.yml` las pasa: es
+   parte del código de esta spec.
 3. **Monitores en Kuma**, por instancia:
    - Alcanzable: HTTP a `/api/health`, cada 60 s.
    - Entrada, Agente y Clientes esperando: HTTP con la cabecera del token,
@@ -287,12 +311,16 @@ repetible.
    17:00 y 23:00 del negocio. Oral 10 está en Bogotá (UTC−5):
    `0 4,12,18,22 * * *` si el servidor está en UTC, o `0 7,13,17,23 * * *` si
    está en America/Bogota. El plan fija el comando exacto.
-5. **Verificación en vivo con Staging.**
+5. **Verificación en vivo, primero en Staging y luego en Oral 10.**
    - Detener Staging y comprobar que llega el Telegram, aunque el aviso de
      Staging esté apagado: el monitor se prueba con el aviso encendido un
      momento.
-   - Apagar su interruptor del Agente y ver Agente en rojo.
-   - Correr la tarea a mano y ver *up* en Kuma.
+   - En Staging se ensaya la tubería: el despliegue, las variables, la tarea
+     programada y el *Push*. Staging está parado para pruebas: si no tiene
+     WhatsApp conectado, sus señales dirán «no aplica».
+   - En Oral 10, que todavía no atiende pacientes reales: correr la tarea a
+     mano y ver *up* con la prueba de Nea en verde, y apagar el interruptor
+     del Agente para ver Agente en rojo.
 
 ## Qué NO se hace y por qué
 
@@ -315,7 +343,10 @@ repetible.
   - las copias de seguridad (067);
   - la escritura de adjuntos (`mediaWritable`);
   - los conectores de agenda (Google, Zoom);
-  - las plantillas;
+  - las plantillas, y que Meta bloquee los envíos que inicia el negocio (la
+    tarjeta de la 074 ya lo muestra);
+  - el barrido de los recordatorios de cita (070): que siga vivo y que sus
+    envíos salgan;
   - el interior de Nea, que es otro proyecto.
 
   Son candidatos a una señal más adelante, pero no son las dos fallas que
@@ -338,9 +369,9 @@ repetible.
   Si una instancia corre Nea con lista de permitidos (`ALLOWED_WA_IDS`), el
   contacto de prueba tiene que estar en ella. Se verifica en Staging antes de
   encender Oral 10.
-- El comando de la tarea lo fija el plan. Los scripts de 067 son `.mjs`
-  sueltos que no usan el código TypeScript de la app. Las salidas son
-  empaquetarlo como `migrate.mjs` o llamar un endpoint interno protegido.
+- El comando de la tarea lo fija el plan: un script `.mjs` suelto, como los
+  de 067, que llama un endpoint interno protegido
+  ([research.md R1](research.md#r1--el-chequeo-programado-corre-dentro-de-la-app-no-en-un-proceso-aparte)).
 - Kuma admite monitores HTTP con cabeceras y monitores *Push*, como todas sus
   versiones actuales.
 - Una instancia es un negocio con una sola organización: el registro se
@@ -354,9 +385,9 @@ repetible.
 | I · Seguridad | El token se compara en tiempo constante y nunca va a logs. Las señales no llevan datos de clientes ni secretos. Del token de WhatsApp solo se dice si es válido |
 | II · Soberanía | Kuma es un conector opcional: apagado sin `VITALES_PUSH_URL`, con un camino sin dependencia (la salida de la tarea). Su caída no toca la operación. Sin colas ni procesos nuevos |
 | III · Multi-tenancy | Toda lectura pasa por `scoped()` con la organización de la instancia |
-| IV · Idempotencia | Una sola conversación de prueba, reutilizada. Una ejecución a la vez. Leer una señal no cambia nada |
-| V · Hecho | Unitarias de cada regla de señal. Arnés E2E con mocks: verde, cerebro mudo, despacho caducado, Kuma caído. Los cuatro gates |
+| IV · Idempotencia | Una sola conversación de prueba viva: cada ejecución borra la anterior. Una ejecución a la vez. Leer una señal no cambia nada |
+| V · Hecho | Unitarias de cada regla de señal. Guiones E2E con mocks: verde, cerebro mudo, despacho caducado, Kuma caído, y el módulo apagado. Los cuatro gates |
 | VI · Specs | Ciclo completo: esta spec, `plan.md` y `tasks.md` antes del código. Contrato de `/api/vitales/*` en `contracts/` |
 | VII · Trazabilidad | D1 a D10. El hueco aceptado de D8 queda escrito |
 | VIII · Foco | Que ninguna conversación de WhatsApp quede sin atender sin que alguien lo sepa |
-| IX · En vivo | Verificación con Staging (paso 5) antes de encender los avisos de Oral 10 |
+| IX · En vivo | La tubería en Staging y Nea de verdad en Oral 10 (paso 5), antes de dar por buena la semana de avisos |
