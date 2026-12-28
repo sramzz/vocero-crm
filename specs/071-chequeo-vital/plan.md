@@ -230,7 +230,7 @@ Además de cada tarea:
 | Un marcador `REEMPLAZA_…` en `.env` enciende el módulo con una llave adivinable | las `VITALES_*` solo van comentadas en `.env` y `.env.example` (T01) |
 | Los guiones no pueden escribir como operador (072: solo quien tiene el hilo) | toman el hilo antes de escribir (`asumir`, T16) |
 | Un guion que depende del reloj: con un 500 el despacho caduca alrededor del límite de la prueba | los guiones rechazan con 422, que no se reintenta (R17) |
-| Un hilo traspasado por error que se cierra con «Finalizar» sin escribir sigue sonando hasta 24 h | decisión del dueño, abierta en R17. Se mira en O09 |
+| Un hilo traspasado por error que se cierra con «Finalizar» sin escribir sigue sonando hasta 24 h | es lo que decidió el dueño el 28 de diciembre (R17): nadie contestó. Se apaga con un mensaje de una persona, una plantilla a mano o devolviendo el hilo a la IA |
 | Kuma avisa en cada despliegue | 1 o 2 reintentos en cada monitor (docs/chequeo-vital.md) |
 | El chequeo se cuelga | 90 s por prueba, tiempo límite en toda llamada a Meta (072), 280 s en el script, y el candado se suelta en `finally` |
 | Kuma y la tarjeta de Ajustes dicen cosas distintas sobre Meta | las dos leen el mismo veredicto de la 074 (R9) |

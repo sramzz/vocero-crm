@@ -8,9 +8,9 @@
 Revisada contra el código de `590bc39` el 2026-12-26 y el 2026-12-27: el
 diseño de producto no cambió; lo que el código nuevo obligó a ajustar está en
 [research.md R15](research.md#r15--qué-cambió-al-revisar-contra-el-código-del-26-de-diciembre)
-y [R17](research.md#r17--segunda-pasada-contra-el-código-27-de-diciembre). Queda
-una decisión abierta del dueño, anotada en R17 (un hilo «finalizado» sin
-respuesta).
+y [R17](research.md#r17--segunda-pasada-contra-el-código-27-de-diciembre). El
+dueño decidió el 2026-12-28 que un hilo «finalizado» sin respuesta sigue
+contando en «Clientes esperando» (R17).
 
 **Input**: conversación con el dueño del 2026-12-04. Pide un chequeo
 automático de las partes vitales de cada instancia. Si algo falla,

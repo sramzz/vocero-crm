@@ -241,10 +241,10 @@ Lo revisa el dueño en las tareas `O`, o queda anotado como riesgo:
    tiene sus pruebas. La 071 no la toca ni la vuelve a probar.
 9. **Un hilo traspasado por error que se cierra con «Finalizar» sin
    escribirle al cliente** sigue contando en «Clientes esperando» hasta 24 h
-   después de su último mensaje. Es fiel a la spec (nadie le contestó), pero
-   puede sentirse como una falsa alarma. Es una decisión del dueño, abierta
-   en [research.md R17](research.md#r17--segunda-pasada-contra-el-código-27-de-diciembre):
-   se mira en O09.
+   después de su último mensaje. Es lo que el dueño decidió el 28 de
+   diciembre: nadie le contestó, así que no es una falsa alarma
+   ([research.md R17](research.md#r17--segunda-pasada-contra-el-código-27-de-diciembre)).
+   Ninguna prueba lo cubre aparte; O09 lo anota si pasa.
 
 ---
 
@@ -1868,11 +1868,12 @@ hay que saber antes:
     con: hora, monitor, motivo, ¿real o falso?, causa.
   - Cada **falsa alarma** abre una tarea nueva con lo observado. La 071 no
     se da por cerrada con una falsa alarma sin resolver.
-  - Mira en especial «Clientes esperando» cuando alguien cierra con
-    «Finalizar» un hilo traspasado por error sin escribirle al cliente: hoy
-    sigue sonando hasta 24 h
+  - «Clientes esperando» sigue sonando hasta 24 h cuando alguien cierra con
+    «Finalizar» un hilo traspasado por error sin escribirle al cliente. Es
+    lo decidido, **no una falsa alarma**
     ([research.md R17](research.md#r17--segunda-pasada-contra-el-código-27-de-diciembre)).
-    Si pasa, anótalo: es el dato que falta para decidirlo.
+    Si pasa, anótalo como aviso real y di cómo se apagó: un mensaje de una
+    persona, una plantilla enviada a mano o devolver el hilo a la IA.
   - Al terminar, resume: avisos reales, avisos falsos y tiempo medio hasta
     el aviso.
 

@@ -457,10 +457,27 @@ montado: el rol, la base, los tres archivos de entorno y la app en el 3280
 minutos) y `e2e-revisar-meta` en `34/34`, cada uno sobre una base nueva. Es
 la línea base de las regresiones. `e2e-despacho.mjs` no se corrió.
 
-**Queda por decidir (dueño).** Si alguien pulsa «Finalizar» en un hilo
-traspasado por `error` sin haberle escrito al cliente, «Clientes esperando»
-sigue en rojo hasta 24 h después del último mensaje del cliente: solo lo
-apagan un mensaje de una persona o devolver el hilo a la IA (`devolver_ia`).
-Tal como está, es fiel a la spec: nadie le contestó. La alternativa es contar
-un hilo finalizado después del traspaso como atendido. Mientras no se decida,
-queda como está y se mira en O09.
+**Decidido por el dueño (28 de diciembre): se queda como está.** Si alguien
+pulsa «Finalizar» en un hilo traspasado por `error` sin haberle escrito al
+cliente, «Clientes esperando» sigue en rojo hasta 24 h después del último
+mensaje del cliente. No es una falsa alarma: nadie le contestó. La regla del
+dueño: Nea contesta siempre, salvo que el hilo pase a una persona; entonces
+contesta la persona, y si no lo hace a tiempo esta versión no hace nada más
+que avisar.
+
+Lo que apaga el aviso hoy:
+
+- un mensaje escrito por una persona en el hilo;
+- una plantilla enviada a mano desde el hilo. Sale con `origin = 'template'`
+  y `ai_generated = false` (`sendTemplate` en
+  `src/server/whatsapp/templates.ts`), así que cuenta como «un mensaje de una
+  persona»;
+- devolver el hilo a la IA (`devolver_ia`).
+
+**Para una feature futura.** El dueño quiere que mover al cliente a una etapa
+pueda disparar una plantilla de WhatsApp. Eso no existe hoy: ninguna etapa
+envía nada (los únicos que llaman a `sendTemplate` son el hilo, «Iniciar
+conversación» y los recordatorios de la 070). Quien lo construya debe decidir
+cómo se guarda ese envío. Si sale como `automatico`, no apagará «Clientes
+esperando». Para que lo apague debe salir como `template`, porque lo provocó
+una persona al mover la etapa.
