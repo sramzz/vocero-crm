@@ -36,6 +36,8 @@ export type ServicioEnContexto = {
   bookable: boolean;
   /** Exactamente uno: el que se agenda cuando no está claro qué necesita la persona. */
   default: boolean;
+  /** 077 — La que debe tener quien lo atiende; `null` ⇒ lo hace cualquiera. */
+  especialidad: { id: string; name: string } | null;
 };
 
 export type CatalogoParaCerebro = {
@@ -104,6 +106,7 @@ export async function catalogoParaCerebro(
       durationMinutes: s.duracionMinutos,
       bookable: s.agendablePorAgente,
       default: s.predeterminado,
+      especialidad: s.especialidad ? { id: s.especialidad.id, name: s.especialidad.nombre } : null,
     })),
     agendaHabitual: habitual ? { id: habitual.id, name: habitual.nombre } : null,
   };

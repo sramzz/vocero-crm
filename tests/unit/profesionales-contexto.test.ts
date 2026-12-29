@@ -136,10 +136,20 @@ describe("catalogoParaCerebro", () => {
     ];
     const r = await catalogoParaCerebro("org_1", "ct_1");
     expect(r?.servicios).toEqual([
-      { id: "sv_v", name: "Valoración", description: "Primera visita.", durationMinutes: 30, bookable: true, default: true },
-      { id: "sv_e", name: "Endodoncia", description: null, durationMinutes: 90, bookable: false, default: false },
-      { id: "sv_x", name: "Limpieza", description: null, durationMinutes: 30, bookable: true, default: false },
+      { id: "sv_v", name: "Valoración", description: "Primera visita.", durationMinutes: 30, bookable: true, default: true, especialidad: null },
+      { id: "sv_e", name: "Endodoncia", description: null, durationMinutes: 90, bookable: false, default: false, especialidad: null },
+      { id: "sv_x", name: "Limpieza", description: null, durationMinutes: 30, bookable: true, default: false, especialidad: null },
     ]);
+  });
+
+  it("077 A1 cada servicio dice su especialidad, o null", async () => {
+    h.servicios = [
+      servicio("sv_v"),
+      servicio("sv_d", { especialidad: { id: "esp_s", nombre: "Diseño de sonrisa" } }),
+    ];
+    const r = await catalogoParaCerebro("org_1", "ct_1");
+    expect(r?.servicios[0]).toHaveProperty("especialidad", null);
+    expect(r?.servicios[1]?.especialidad).toEqual({ id: "esp_s", name: "Diseño de sonrisa" });
   });
 
   it("agendaHabitual: el profesional que atendió al contacto, solo id y nombre", async () => {
