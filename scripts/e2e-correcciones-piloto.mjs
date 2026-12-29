@@ -5,6 +5,8 @@
  * Secciones (en este orden; `SECCIONES=a,b` corre solo esas):
  *   cerebro  — el tipo de cita: la especialidad de cada servicio, de qué servicio
  *              es la oferta vigente, y que reservar no acepte otro (A1–A5).
+ *   bandeja  — el texto que explica «Sin asignar» (B1).
+ *   borrador — lo escrito a medias sobrevive a recargar la página (X6).
  *
  * Cada etiqueta es la del diseño, letra por letra. Se puede repetir sobre la
  * misma base: lo que crea lleva el sufijo de la corrida, y lo que cambia lo
@@ -15,9 +17,12 @@
  * PROFESIONALES=on y los mocks, sobre la base `vocero_075_e2e`.
  */
 import {
+  BASE,
   C,
+  CORRIDA,
   DATOS,
   api,
+  asumir,
   cerebro,
   encenderModo,
   guardias,
@@ -29,10 +34,12 @@ import {
   prepararCatalogo,
   resumen,
   secciones,
+  sesionDelPropietario,
   sql,
+  until,
 } from "./lib/profesionales-e2e.mjs";
 
-const SECCIONES = ["cerebro"];
+const SECCIONES = ["cerebro", "bandeja", "borrador"];
 
 /** El código de error de una respuesta: `json.error.code`. */
 const codigo = (r) => r.json?.error?.code ?? null;
@@ -176,9 +183,87 @@ async function seccionCerebro() {
 }
 
 // ---------------------------------------------------------------------------
+// bandeja
+// ---------------------------------------------------------------------------
+
+/** Abre una ruta y espera la carga. Nunca `networkidle`: `/api/events` no termina. */
+async function visitar(page, ruta) {
+  await page.goto(`${BASE}${ruta}`, { waitUntil: "domcontentloaded", timeout: 120000 });
+  await page.waitForLoadState("load");
+}
+
+async function seccionBandeja() {
+  console.log("== bandeja ==");
+  await limpiarEstado();
+  const page = await sesionDelPropietario().newPage();
+  try {
+    await visitar(page, "/inbox");
+    const boton = page.getByRole("button", { name: /^Sin asignar/ });
+    await boton.waitFor({ timeout: 60000 });
+    const texto = page.getByText(
+      "Conversaciones abiertas sin una persona asignada. Incluye las que atiende la IA; no las finalizadas.",
+      { exact: true }
+    );
+    // El clic se repite: la lista pintada por el servidor puede no responder antes de hidratar.
+    const seVe = await until(async () => {
+      if (await texto.isVisible()) return true;
+      await boton.click({ timeout: 2000 });
+      return texto.isVisible();
+    }, 20000);
+    ok("B1 bajo «Sin asignar» se lee qué muestra", seVe);
+  } finally {
+    await page.close();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// borrador
+// ---------------------------------------------------------------------------
+
+async function seccionBorrador() {
+  console.log("== borrador ==");
+  await limpiarEstado();
+  const cinco = await pacienteNuevo(4);
+  // La caja solo existe en una conversación tuya.
+  const tomada = await asumir(cinco.conversationId);
+  if (tomada.status >= 400) throw new Error(`no se tomó el hilo de ${cinco.telefono}: ${visto(tomada)}`);
+  const page = await sesionDelPropietario().newPage();
+  try {
+    await visitar(page, `/inbox?conversation=${cinco.conversationId}`);
+    const caja = page.getByPlaceholder("Escribe una respuesta");
+    await caja.waitFor({ timeout: 60000 });
+    const texto = `Borrador 077 ${CORRIDA}`;
+    // Hasta que React toma el campo, lo escrito no llega al borrador: se repite.
+    const guardado = await until(async () => {
+      await caja.fill("");
+      await caja.fill(texto);
+      return page.evaluate(
+        ([id, t]) => (localStorage.getItem(`vocero.borrador.responder.${id}`) ?? "").includes(t),
+        [cinco.conversationId, texto]
+      );
+    }, 20000);
+
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForLoadState("load");
+    // Volver a abrirla sola está fuera de alcance: si no quedó abierta, se abre por su nombre.
+    if (!(await until(() => caja.isVisible(), 15000))) {
+      await page.getByText(`Paciente ${CORRIDA}-4`).first().click();
+      await caja.waitFor({ timeout: 30000 });
+    }
+    const sigue = await until(async () => (await caja.inputValue()) === texto, 10000);
+    ok("X6 lo escrito a medias sigue ahí después de recargar", guardado && sigue, `guardado=${guardado} caja=${JSON.stringify(await caja.inputValue())}`);
+    await caja.fill("");
+  } finally {
+    await page.close();
+  }
+}
+
+// ---------------------------------------------------------------------------
 
 const SECCION = {
   cerebro: seccionCerebro,
+  bandeja: seccionBandeja,
+  borrador: seccionBorrador,
 };
 
 async function main() {
