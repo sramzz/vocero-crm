@@ -1,6 +1,6 @@
 # Guion E2E — Vocero en el celular (048)
 
-> Automatizado en `scripts/e2e-pwa.mjs` (36 checks: API, HTML, CDP y Playwright
+> Automatizado en `scripts/e2e-pwa.mjs` (37 checks: API, HTML, CDP y Playwright
 > con un perfil persistente de Chromium). Spec:
 > [048](../../specs/048-pwa/spec.md).
 
@@ -49,7 +49,8 @@ porque en incógnito Chromium nunca da una app por instalable.
 6. **Sin conexión (AC5).** Con la red cortada, navegar a `/pipeline` da
    «Sin conexión» con **Reintentar**, sin nombre de marca.
    ✅ `fetch("/api/conversations")` falla, sin respuesta inventada.
-   ✅ Al volver la red, Reintentar carga la pantalla.
+   ✅ Al volver la red la página se recarga sola, sin tocar nada (077 · X1).
+   ✅ Y Reintentar carga la pantalla.
 7. **Nada en caché (AC7).** `caches.keys()` está vacío.
 8. La marca vuelve a como estaba.
 
