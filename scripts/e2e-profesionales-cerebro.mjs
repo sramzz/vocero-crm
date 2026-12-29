@@ -248,7 +248,7 @@ async function seccionCerebro() {
     const hRuiz = await pedirHoras(dos.conversationId, `agendaId=${prof.ruiz}`);
     const deRuiz = horasDe(hRuiz)[0];
     const conOtro = deRuiz
-      ? await reservar(dos.conversationId, deRuiz.startUtc, { agendaId: prof.gomez, servicioId: srv.ortodoncia, profesionalId: prof.gomez })
+      ? await reservar(dos.conversationId, deRuiz.startUtc, { agendaId: prof.gomez, profesionalId: prof.gomez })
       : null;
     const citaDos = conOtro?.json?.bookingId ? await filaDeCita(conOtro.json.bookingId) : null;
     ok(

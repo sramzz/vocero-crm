@@ -7,6 +7,7 @@ import { falsa } from "./helpers/db-falsa-075";
  * 075 T38 — `POST` y `PATCH /api/bot/bookings` con el modo por profesional
  * (contrato § 1.3): la petición no cambia, el profesional y el servicio salen
  * de la oferta guardada y la respuesta gana `agenda`, `servicio` y `lugar`.
+ * 077 — `servicioId` no elige: viaja como `servicioEsperado`, para comprobarlo.
  * El servicio de agenda es simulado (tiene sus propias pruebas); la base, de
  * mentira (regla 4); banderas y modo, simulados (regla 5).
  */
@@ -135,7 +136,7 @@ describe("reservar por el cerebro con el modo por profesional", () => {
     expect(json).toMatchObject(RECURSOS);
   });
 
-  it("075 R1 servicioId y agendaId del cuerpo se ignoran", async () => {
+  it("075 R1 agendaId, profesionalId y sedeId del cuerpo se ignoran", async () => {
     h.resultado = { ...RESERVA_DE_HOY, recursos: RECURSOS };
     const intruso = { servicioId: "sv_endo", agendaId: "pr_gomez", profesionalId: "pr_gomez", sedeId: "sede_lau" };
     const { status } = await llamar(POST, cuerpo(intruso));
@@ -150,6 +151,30 @@ describe("reservar por el cerebro con el modo por profesional", () => {
       organizationId: "org_1", conversationId: "cv_1", startUtc: "2026-12-22T15:00:00.000Z",
       source: "ai", requireOffer: true,
     });
+  });
+
+  it("077 A3 la ruta pasa servicioId como servicioEsperado, y nada más del cuerpo", async () => {
+    expect((await llamar(POST, cuerpo({ servicioId: "sv_endo", agendaId: "pr_gomez" }))).status).toBe(201);
+    expect(h.creaciones[0]).toMatchObject({ servicioEsperado: "sv_endo" });
+    for (const llave of ["servicioId", "agendaId", "profesionalId"]) {
+      expect(h.creaciones[0], llave).not.toHaveProperty(llave);
+    }
+
+    await llamar(POST, cuerpo());
+    expect(h.creaciones[1]).toHaveProperty("servicioEsperado", null);
+
+    // Mover conserva el tipo de la cita: no lee `servicioId`.
+    await llamar(PATCH, cuerpo({ servicioId: "sv_endo" }));
+    expect(Object.keys(h.movimientos[0]!).sort()).toEqual(["conversationId", "organizationId", "startUtc"]);
+  });
+
+  it("077 A4 un servicioId que no es texto llega como null y no es un 422", async () => {
+    for (const servicioId of [42, null, "", "   ", { a: 1 }]) {
+      h.creaciones = [];
+      const { status } = await llamar(POST, cuerpo({ servicioId }));
+      expect(status, JSON.stringify(servicioId)).toBe(201);
+      expect(h.creaciones[0], JSON.stringify(servicioId)).toHaveProperty("servicioEsperado", null);
+    }
   });
 
   it("al mover, tampoco pasan servicioId ni profesionalId: la cita toma los de la oferta", async () => {
@@ -262,6 +287,21 @@ describe("el 409 con el modo por profesional trae agenda y lugar en cada hora (c
     ]);
   });
 
+  it("077 A3 servicio_distinto responde 409 con las horas ofrecidas", async () => {
+    h.fallo = () => new BookingError("servicio_distinto", "x", [oferta("2026-12-22T16:00:00.000Z", "pr_ruiz", "sede_pob")]);
+    const { status, json } = await llamar(POST, cuerpo({ servicioId: "sv_endo" }));
+    expect(status).toBe(409);
+    expect(json.error).toEqual({ code: "servicio_distinto", message: "x" });
+    expect(json.slots).toEqual([
+      {
+        startUtc: "2026-12-22T16:00:00.000Z", label: "etiqueta 16:00",
+        agenda: { id: "pr_ruiz", name: "Dra. Ruiz" },
+        lugar: { name: "Poblado", address: "Cra 43A # 1-50, Medellín", mapsUrl: "https://maps.app.goo.gl/x" },
+      },
+    ]);
+    expect(JSON.stringify(json.slots)).not.toMatch(/profesionalId|servicioId|sedeId/);
+  });
+
   it("también al mover (PATCH): slot_taken con alternativas con agenda y lugar", async () => {
     h.fallo = () =>
       new BookingError("slot_taken", "Ese horario ya no está disponible", [oferta("2026-12-22T16:00:00.000Z", "pr_ruiz", "sede_pob")]);
@@ -326,6 +366,22 @@ describe("el OpenAPI describe lo que devuelve reservar", () => {
       components: { schemas: Record<string, { properties: Record<string, unknown> }> };
     };
     expect(Object.keys(json).sort()).toEqual(Object.keys(doc.components.schemas.Cita!.properties).sort());
+  });
+
+  it("077 A3 A4 el OpenAPI declara servicioId al reservar y servicio_distinto", () => {
+    const doc = JSON.parse(readFileSync("docs/openapi.json", "utf8")) as {
+      paths: Record<string, { post: {
+        description: string;
+        requestBody: { content: Record<string, { schema: { required: string[]; properties: Record<string, unknown> } }> };
+      } }>;
+      components: { responses: Record<string, { description: string }> };
+    };
+    const { post } = doc.paths["/api/bot/bookings"]!;
+    const { schema: peticion } = post.requestBody.content["application/json"]!;
+    expect(peticion.properties).toHaveProperty("servicioId");
+    expect(peticion.required).not.toContain("servicioId");
+    expect(doc.components.responses.ConflictoDeAgenda!.description).toContain("servicio_distinto");
+    expect(post.description).not.toContain("`servicioId` o `agendaId` en el cuerpo se ignora");
   });
 
   it("el 409 describe sus horas con HoraOfrecida: startUtc, label, agenda y lugar", () => {
