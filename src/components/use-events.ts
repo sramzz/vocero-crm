@@ -176,6 +176,12 @@ export function useEvents(handlers: EventHandlers): void {
     const alVolverAlFrente = () => {
       if (document.visibilityState === "visible") reabrirSiHaceFalta();
     };
+    // Durante el corte pudo llegar una señal por la conexión que sobrevivió, y
+    // con ella una puesta al día que falló por falta de red: aquí se repite.
+    const alVolverLaRed = () => {
+      hadError = true;
+      reabrirSiHaceFalta();
+    };
     const sinRed = () => {
       hadError = true;
       estado.caida();
@@ -191,7 +197,7 @@ export function useEvents(handlers: EventHandlers): void {
       intento = 0;
       conectar();
     }, REVISAR_CADA_MS);
-    window.addEventListener("online", reabrirSiHaceFalta);
+    window.addEventListener("online", alVolverLaRed);
     window.addEventListener("offline", sinRed);
     document.addEventListener("visibilitychange", alVolverAlFrente);
 
@@ -201,7 +207,7 @@ export function useEvents(handlers: EventHandlers): void {
       clearInterval(vigia);
       source?.close();
       estado.quitar();
-      window.removeEventListener("online", reabrirSiHaceFalta);
+      window.removeEventListener("online", alVolverLaRed);
       window.removeEventListener("offline", sinRed);
       document.removeEventListener("visibilitychange", alVolverAlFrente);
     };
