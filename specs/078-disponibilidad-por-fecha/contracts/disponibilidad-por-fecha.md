@@ -9,10 +9,10 @@ Convenciones (las de hoy, ver `src/lib/api.ts`):
 - las rutas internas van dentro de `withAuth`: sin sesión, `401`;
 - las fechas son «YYYY-MM-DD» y las horas «HH:mm», de pared, en la zona de la
   agenda; los instantes (`…Utc`) son ISO 8601 en UTC;
-- todo cuerpo se valida con Zod (`parseBody`); un cuerpo que no cumple el
-  esquema responde `400` (**por comprobar** el código exacto que da
-  `parseBody`: `grep -n "parseBody" -A 20 src/lib/api.ts`; los guiones
-  comparan el que devuelva).
+- todo cuerpo se valida con Zod (`parseBody`); un cuerpo que no es JSON o
+  no cumple el esquema responde **`422 invalid_body`** (comprobado en
+  `src/lib/api.ts`; no hay `400`). Las reglas que Zod no expresa responden
+  `422` con el código que dice cada ruta.
 
 ## 0. Cuándo existe cada cosa
 
@@ -64,9 +64,11 @@ agenda**, repartidas con los mismos `limit` y `perDay`. `coveredUntil` sigue
 queriendo decir «último día revisado»: todos los días hasta él que no aparecen
 **no tienen horas**. La oferta se registra con esas horas, como siempre.
 
-Sin `days`, o con `date`, nada cambia. Si no hay ninguna hora en todo el
-horizonte, la respuesta es la de hoy: `slots: []`, `windowStart` = hoy,
-`emptyUntil: null`.
+Con `date`, nada cambia (las dos llaves van `null`). En esta ruta `days`
+**siempre** tiene valor (1–14; `5` si no viene: comprobado en
+`src/app/api/bot/availability/route.ts`), así que el salto vale para toda
+consulta sin `date`. Si no hay ninguna hora en todo el horizonte, la respuesta
+es la de hoy: `slots: []`, `windowStart` = hoy, `emptyUntil: null`.
 
 `horizonEnd` puede quedar hasta 120 días después de hoy (antes, 60).
 
@@ -255,7 +257,10 @@ const festivosSchema = z.object({
 ```
 
   - Permiso: `session.politica["negocio.configurar"] === "organizacion"`; si
-    no, `403 forbidden`.
+    no, `403 forbidden`. **El permiso se mira antes de leer el cuerpo**: sin
+    permiso, un cuerpo inválido también responde `403` (el guion de la cuenta
+    del doctor de la 075 manda `{}` a toda mutación cerrada y cuenta un `422`
+    como fallo).
   - Una fecha que no existe en el calendario (30 de febrero) o repetida en la
     lista → `422 datos_invalidos`.
   - `200 { festivos: FestivoDto[] }` con lo guardado.
@@ -292,8 +297,13 @@ venir del doctor.
 `{ tipo: "fechas", operacion: OperacionFechas, dias: string[] }` y `resumen`,
 una frase («Quita 2 días (3 mar, 10 mar)»). Aprobar, rechazar y retirar
 responden lo de hoy; aprobar aplica la operación entera.
-(**Por comprobar** los métodos y cuerpos exactos de la ruta:
-`sed -n 1,80p "src/app/api/agenda/solicitudes/[id]/route.ts"`. No cambian.)
+
+Las acciones (comprobado en `src/app/api/agenda/solicitudes/[id]/route.ts`;
+no cambian): `PATCH /api/agenda/solicitudes/{id}` con el cuerpo
+`{ "accion": "aprobar" | "rechazar" | "retirar" }`. Aprobar con alguna cita
+todavía afectada responde `409 citas_sin_resolver`; una solicitud ya resuelta,
+`409 ya_resuelta`; una que ya no se puede aplicar, `409 no_aplicable`. El
+`200` trae `{ estado: "aprobada" | "rechazada" | "retirada" }`.
 
 ### 3.5 `GET /api/bookings` → `recursos`
 

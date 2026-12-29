@@ -85,12 +85,12 @@ mano.
 |---|---|---|
 | ES1 | Como propietario quiero ver los tipos de cita dentro de su especialidad. | Ajustes → Tipos de cita muestra un grupo por especialidad, con sus tipos debajo, y un grupo «Sin especialidad» al final. Cada grupo dice qué doctores activos tienen esa especialidad. |
 | ES2 | Como propietario quiero crear, renombrar y borrar especialidades donde las uso. | En esa misma pantalla: «Agregar especialidad», «Renombrar» y «Borrar» en cada grupo. Borrar una especialidad con tipos de cita o con doctores responde `409 en_uso` y la pantalla lo dice. Una especialidad recién creada aparece como grupo vacío. |
-| ES3 | Como clínica con datos cargados no quiero que nada deje de ofrecerse. | Un tipo sin especialidad se sigue ofreciendo con cualquier doctor, como hoy. Aparece en «Sin especialidad» con el aviso «Lo puede atender cualquier doctor. Asígnale una especialidad.». `GET /api/agenda/servicios` lo lista en `avisos.sinEspecialidad`. |
+| ES3 | Como clínica con datos cargados no quiero que nada deje de ofrecerse. | Un tipo sin especialidad se sigue ofreciendo con cualquier doctor, como hoy. Aparece en «Sin especialidad» con el aviso «Lo puede atender cualquier doctor. Asígnale una especialidad.». `GET /api/agenda/servicios` lo lista en `sinEspecialidad` (una lista del nivel superior de la respuesta, junto a `sinProfesional` y `sinSala`). |
 | ES4 | Como propietario quiero que un doctor atienda todo lo de sus especialidades sin marcarlo dos veces. | Al marcar una especialidad en la ficha del doctor aparecen debajo sus tipos de cita, todos marcados. Un tipo de cita nuevo en esa especialidad lo atiende ese doctor sin tocar su ficha. |
 | ES5 | Como propietario quiero decir que un doctor no hace un tipo concreto. | Desmarco ese tipo en la ficha del doctor. Desde ese momento ese doctor no se ofrece para ese tipo, ni por el agente ni por recepción, y reservar con él ese tipo responde `422`. Sus citas ya agendadas no cambian. Vale también para un tipo sin especialidad. |
 | ES6 | Como supervisor quiero que el horario solo me deje elegir lo que el doctor hace. | En el editor de horario, «Solo algunos» lista únicamente los tipos que ese doctor atiende. Guardar una franja con un tipo que no atiende responde `422 franjas_invalidas`. Un tipo que dejó de atender desaparece de la franja al abrir el editor, igual que hoy uno desactivado. |
-| ES7 | Como recepción quiero elegir solo entre los doctores que hacen ese tipo. | En «Agendar», al elegir un tipo de cita, el selector de doctor lista solo a quienes lo atienden. Si el doctor elegido no hace el tipo nuevo, el selector vuelve a «Cualquiera». |
-| ES8 | Como propietario quiero saber si un tipo de cita se quedó sin nadie. | Un tipo activo que ningún doctor activo atiende (por especialidad o porque todos lo desmarcaron) muestra «Nadie activo lo atiende: no se ofrecerá.» y sale en `avisos.sinProfesional`. |
+| ES7 | Como recepción quiero elegir solo entre los doctores que hacen ese tipo. | En «Agendar», al elegir un tipo de cita, el selector de doctor lista solo a quienes lo atienden. Si el doctor elegido no hace el tipo nuevo, el selector vuelve a «El que toque» (la opción vacía que ya existe). |
+| ES8 | Como propietario quiero saber si un tipo de cita se quedó sin nadie. | Un tipo activo que ningún doctor activo atiende (por especialidad o porque todos lo desmarcaron) muestra «Nadie activo lo atiende: no se ofrecerá.» y sale en `sinProfesional` (nivel superior de la respuesta de `GET /api/agenda/servicios`). |
 
 ### Detalles de cada tipo de cita (A1)
 
@@ -113,7 +113,7 @@ mano.
 | PF4 | Regla «Repartir al azar». | A cada persona le toca un doctor al azar entre los que atienden ese tipo, **siempre el mismo** mientras no cambie la lista: preguntar dos veces da el mismo doctor a la misma hora. Entre muchas personas, cada doctor recibe una parte parecida. |
 | PF5 | Regla «Repartir por porcentaje». | Cada doctor tiene un peso por especialidad (0 a 100). Con pesos 70 y 30, cerca del 70 % de las personas ve primero al primero. Peso 0: ese doctor solo se ofrece cuando nadie más puede a esa hora. La misma persona ve siempre al mismo. |
 | PF6 | El personal ve por qué se ofrece a ese doctor. | En «Agendar», al elegir una hora aparece la razón: «Se ofrece a {doctor} porque …» (lo elegiste, le atendió la última vez, tuvo su última cita, nadie más lo atiende, va primero en el orden, tiene menos citas ese día, le tocó al azar, le tocó en el reparto). Los ocho textos exactos están en el [contrato § 7](contracts/tipos-de-cita.md#7-textos-del-motivo-pf6). |
-| PF7 | La regla se elige en un solo lugar. | Ajustes → Agenda → «Cuando varios pueden atender» tiene cuatro opciones: «Seguir el orden de la lista», «Quien tenga menos citas ese día», «Repartir al azar», «Repartir por porcentaje». La sección «A quién se ofrece primero» dice cuál está puesta y solo muestra los pesos con la última. |
+| PF7 | La regla se elige en un solo lugar. | Ajustes → Agenda (`/settings/calendar`) → «Cuando varios pueden atender» tiene cuatro opciones: «Seguir el orden de la lista», «Quien tenga menos citas ese día», «Repartir al azar», «Repartir por porcentaje». La sección «A quién se ofrece primero» dice cuál está puesta y solo muestra los pesos con la última. |
 
 ## Reglas y garantías
 
@@ -125,7 +125,7 @@ mano.
 | RG4 | **Sandbox.** Las citas del Laboratorio no cuentan como «última cita» ni ocupan a nadie. | Unitaria de `doctorAnterior`. |
 | RG5 | **Determinismo.** El reparto no usa `Math.random()` ni el reloj: la misma entrada da la misma salida, llegue en el orden que llegue. | Unitarias de `reparto.ts` y del motor; `grep` en la Q. |
 | RG6 | **El contrato del cerebro no se rompe.** Ninguna llave de `/api/bot/*` se quita ni cambia de nombre. Nea no necesita ningún cambio. | `tests/unit/openapi.test.ts` y la unitaria de las llaves de `servicios[]`. |
-| RG7 | **Permisos.** El catálogo (tipos, especialidades, exclusiones, orden y pesos) lo cambian el propietario y los supervisores (`puedeConfigurarCatalogo`). La regla la cambia solo el propietario, como hoy. Operador y doctor reciben `403`. | Unitarias de las rutas + guion. |
+| RG7 | **Permisos.** El catálogo (tipos, especialidades, exclusiones, orden y pesos) lo cambian el propietario y los supervisores (`puedeConfigurarCatalogo`). La regla la cambia solo quien configura el negocio entero (`session.politica["negocio.configurar"] === "organizacion"`: el propietario), como hoy; un supervisor recibe `403` en `PUT /api/calendar/settings`. Operador y doctor reciben `403` en todo lo anterior. | Unitarias de las rutas + guion. |
 
 ## Fuera de alcance
 

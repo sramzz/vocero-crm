@@ -140,8 +140,8 @@ nuevos `azar` y `reparto` **no necesitan SQL**: solo cambia la lista del tipo
 en `schema.ts` (`enum: ["orden", "menos_citas", "azar", "reparto"]`), que
 `drizzle-kit` no convierte en migración.
 
-Compruébalo: después de `pnpm db:generate`, la migración no debe nombrar
-`regla_profesional`.
+Compruébalo: después de generar la migración (§ 3, paso 2), el archivo no
+debe nombrar `regla_profesional`.
 
 ## 3. La migración 0050
 

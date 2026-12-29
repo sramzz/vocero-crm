@@ -77,9 +77,18 @@ export const serieFecha = pgTable("serie_fecha", {
 ]);
 ```
 
-`WeekdayKey` ya se importa en `schema.ts` para `franja_profesional`
-(**por comprobar** al escribir: `grep -n "WeekdayKey" src/lib/db/schema.ts`;
-si no, el `enum` de `dia` de `franjaProfesional` muestra los valores).
+`WeekdayKey` **no** está importado en `schema.ts` (comprobado:
+`grep -n "WeekdayKey" src/lib/db/schema.ts` no imprime nada; `franja_profesional`
+escribe sus días a mano). Añade arriba, junto al otro `import type` y **con
+ruta relativa** (`drizzle-kit` corre fuera de Next y no entiende `@/`; un
+`import type` se borra al compilar, así que no carga nada):
+
+```ts
+import type { WeekdayKey } from "../time/slots";
+```
+
+Los demás nombres que usan estas tablas (`boolean`, `check`, `foreignKey`,
+`index`, `jsonb`, `uniqueIndex`, `sql`) ya están importados.
 
 ### `franja_fecha`
 
@@ -197,6 +206,10 @@ valor). Es nula en todo lo demás y en todas las filas de hoy.
   `CHECK` son `sala_limpieza_ck` y `servicio_duracion_ck`), así que el cambio
   es solo del `enum` de TypeScript:
   `tipo: text("tipo", { enum: ["horario", "ausencia", "fechas"] }).notNull()`.
+  **En el mismo commit** cambia `SolicitudDto.tipo` en
+  `src/lib/agenda-profesionales.ts` a `"horario" | "ausencia" | "fechas"`:
+  `solicitudes.ts` tipa con él la fila que lee de esta tabla y, sin eso,
+  `pnpm typecheck` falla (comprobado con `tsc`).
 - El índice de «una sola abierta por profesional» deja fuera las de fechas
   (spec Y4):
 
@@ -219,7 +232,13 @@ valor). Es nula en todo lo demás y en todas las filas de hoy.
    `0049_disponibilidad_por_fecha.sql` y cambia el `tag` de su entrada en
    `drizzle/meta/_journal.json` por `0049_disponibilidad_por_fecha` (el
    archivo de `drizzle/meta/0049_snapshot.json` no se renombra).
-3. Abre el SQL y déjalo en este orden, con esta cabecera:
+3. Abre el SQL. `drizzle-kit` lo genera así (comprobado el 29 de diciembre
+   con este mismo esquema, sobre una copia del repositorio): las tres
+   `CREATE TABLE` (en orden alfabético), `DROP INDEX "solicitud_cambio_abierta_uq"`,
+   el `ALTER TABLE "booking" ADD COLUMN`, **las claves foráneas**, y solo
+   después los índices. `franja_fecha_serie_fk` queda antes del índice único
+   que necesita (`serie_fecha_org_id_uq`) y Postgres la rechaza. Déjalo en
+   este orden, con esta cabecera:
 
 ```sql
 -- 078: los índices únicos (org_id, id) van ANTES de las claves foráneas compuestas que los usan.
@@ -230,22 +249,29 @@ valor). Es nula en todo lo demás y en todas las filas de hoy.
    1. `CREATE TABLE "serie_fecha"`, `CREATE TABLE "franja_fecha"`,
       `CREATE TABLE "festivo"`;
    2. `ALTER TABLE "booking" ADD COLUMN "serie_fecha_id" text;`
-   3. los tres `CREATE UNIQUE INDEX … ("organization_id","id")`
-      (`serie_fecha_org_id_uq`, `franja_fecha_org_id_uq`) y
+   3. los dos `CREATE UNIQUE INDEX … ("organization_id","id")`
+      (`serie_fecha_org_id_uq` —el que usan `franja_fecha_serie_fk` y
+      `booking_serie_fecha_fk`— y `franja_fecha_org_id_uq`) y
       `festivo_org_fecha_uq`;
    4. las claves foráneas (`… ADD CONSTRAINT …`);
    5. el resto de índices;
-   6. el índice de solicitudes, que `drizzle-kit` genera como `DROP INDEX` +
-      `CREATE UNIQUE INDEX`. Déjalo así, para que repetirlo no falle:
+   6. el índice de solicitudes, que `drizzle-kit` genera como
+      `DROP INDEX "solicitud_cambio_abierta_uq";` (arriba, tras las tablas) y
+      `CREATE UNIQUE INDEX …` (al final). Junta las dos líneas aquí y añade
+      **a mano** `IF EXISTS`:
 
 ```sql
 DROP INDEX IF EXISTS "solicitud_cambio_abierta_uq";--> statement-breakpoint
 CREATE UNIQUE INDEX "solicitud_cambio_abierta_uq" ON "solicitud_cambio" USING btree ("organization_id","profesional_id") WHERE "solicitud_cambio"."estado" = 'pendiente' and "solicitud_cambio"."tipo" in ('horario', 'ausencia');
 ```
 
-4. **Nada a mano más allá del orden.** No hay extensiones ni restricciones de
-   exclusión nuevas. No se rellena ningún dato: las tablas nacen vacías y
-   `booking.serie_fecha_id` nace nula.
+4. **A mano solo tres cosas**: el nombre del archivo y su `tag`, el orden de
+   las sentencias y el `IF EXISTS`. Cada sentencia conserva su
+   `--> statement-breakpoint` al final (la última, no). No hay extensiones ni
+   restricciones de exclusión nuevas. No se rellena ningún dato: las tablas
+   nacen vacías y `booking.serie_fecha_id` nace nula. Al terminar,
+   `pnpm db:generate` otra vez imprime `No schema changes, nothing to migrate`
+   y no crea nada (no se conecta a ninguna base).
 5. La migración no depende de `btree_gist`: una base donde la 0047 no pudo
    crear la extensión aplica la 0049 igual.
 

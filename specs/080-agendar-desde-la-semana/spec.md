@@ -39,7 +39,8 @@ crea desde el chat)». Desde la 080 sí se puede (ver
 ## Vocabulario
 
 Las palabras del negocio salen de la capa de vocabulario de la 075
-(`useVocabulario()` y `enFrase()` de `src/lib/vocabulario.ts`). En este
+(`useVocabulario()` de `src/components/vocabulario.tsx` y `enFrase()` de
+`src/lib/vocabulario.ts`). En este
 documento se escribe con las de «Clínica» (Doctor, Consultorio, Tipo de
 cita); el código nunca las lleva escritas, y nunca pega un artículo o un
 adjetivo a la palabra.
@@ -119,8 +120,10 @@ Lo que ya pasa hoy, comprobado en el código (detalle en
 [plan § 9](plan.md#9-mensajes-qué-sale-y-qué-no)): crear una cita **no envía
 nada** a la persona, tenga o no chat. Los recordatorios (070) y los avisos al
 cancelar, mover o cambiar de doctor salen solo por la conversación unida a la
-cita; una cita sin conversación los deja anotados como omitidos («la cita no
-tiene conversación») y no los reintenta.
+cita; una cita sin conversación deja el recordatorio anotado como omitido
+(«la cita no tiene conversación») cuando llega su hora, y no lo reintenta. El
+aviso de cancelar o mover se ofrece solo si hay plantilla elegida **y**
+conversación: sin conversación, no se ofrece.
 
 | ID | Criterio |
 |---|---|
@@ -128,7 +131,7 @@ tiene conversación») y no los reintenta.
 | **M2** | Si la persona elegida no tiene conversación (también la recién creada), el panel lo dice con todas las letras: «Todavía no hay chat con {nombre}: no le van a llegar recordatorios ni avisos de esta cita. Avísale tú.» Si su canal no es WhatsApp: «{nombre} no escribe por WhatsApp: los recordatorios y avisos solo salen por WhatsApp.» Si pidió no recibir recordatorios: «{nombre} pidió no recibir recordatorios.» Si no hay impedimento, el panel **no dice nada** sobre recordatorios (no promete). |
 | **M3** | Cuando la persona sí tiene conversación, la cita creada desde el panel queda unida a ella aunque quien agenda no lleve ese chat. Así los recordatorios y avisos siguen las reglas de la 070 como en una cita creada desde el chat. |
 | **M4** | Si una persona con citas sin chat escribe después, o alguien le abre un chat con una plantilla desde Contactos, sus citas futuras y agendadas se unen a esa conversación en ese momento. Desde ahí reciben los recordatorios cuya hora de envío todavía no llegó; los que ya quedaron omitidos no se recuperan. |
-| **M5** | El detalle de una cita sin chat sigue diciendo por qué no hay recordatorios («la cita no tiene conversación»), como hoy. |
+| **M5** | El detalle de una cita sin chat sigue diciendo por qué no hay recordatorios («la cita no tiene conversación»), como hoy. Eso se ve con los recordatorios del negocio **encendidos** (Ajustes → Agenda → Recordatorios); con ellos apagados el detalle dice, como hoy, «Los recordatorios están apagados». |
 
 ### H · Buscar hueco
 
@@ -244,7 +247,7 @@ conviene que el dueño las mire.
 
 | # | Decisión | Por qué |
 |---|---|---|
-| D1 ★ | **Capacidad nueva `agenda.agendar`** (propietario: toda la organización; supervisor y operador: sus sedes). Con ella se agenda desde la semana a una persona visible, en un consultorio de la sede, sin llevar su chat. | Hoy `POST /api/bookings` exige llevar el chat de la persona (o, solo para quien lee toda la organización, que la persona no tenga chat). Con esa regla, recepción y supervisor reciben `404` casi siempre: lo contrario de lo que pidió el dueño. El rol `admin` no recibe la capacidad (no la pidió nadie). |
+| D1 ★ | **Capacidad nueva `agenda.agendar`** (propietario: toda la organización; supervisor y operador: sus sedes). Con ella se agenda desde la semana a una persona visible, en un consultorio de la sede, sin llevar su chat. | Hoy `POST /api/bookings` exige que la persona sea visible **y** que quien agenda lleve su chat; la única excepción es una persona **sin** chat, y solo para quien lee toda la organización (propietario y `admin`). Con esa regla, recepción y supervisor reciben `404` «Contacto no encontrado» para toda persona sin chat y para toda persona cuyo chat lleva otro —y el propietario también, si la persona tiene chat y no lo lleva él—: lo contrario de lo que pidió el dueño. El rol `admin` no recibe la capacidad (no la pidió nadie). Detalle de lo que hay hoy y de lo que cambia: [plan § 7](plan.md#7-permisos). |
 | D2 ★ | **Una cita sin chat la gestiona la sede** (P4). | Sin chat no hay «responsable actual» (068). Si no, el operador que agendó por teléfono no podría corregir su propia cita. |
 | D3 ★ | **La cita se une sola al chat de la persona**, al crearla (M3) y cuando el chat aparece después (M4). | Es la única forma de que los recordatorios funcionen igual que desde el chat. No se envía nada al unir. |
 | D4 | El permiso nuevo solo se evalúa cuando la petición trae el consultorio (`salaId`). | El consultorio fija la sede sin ambigüedad. Sin él la sede es una preferencia del motor y la cita podría caer en otra. |
@@ -260,14 +263,79 @@ conviene que el dueño las mire.
 
 No bloquea construir, pero es del dueño:
 
-1. **D1, D2 y D3** (arriba): confirmar o corregir.
+1. **D1, D2 y D3** (arriba): confirmar o corregir. Para cada una, las
+   opciones son (a) como está escrita o (b) no hacerla: sin D1, recepción y
+   supervisor siguen sin poder agendar a quien no tiene chat o no llevan;
+   sin D2, una cita sin chat solo la corrigen el supervisor de la sede, el
+   propietario y el `admin`; sin D3, una cita agendada desde la semana nunca recibe
+   recordatorios aunque la persona tenga chat. Recomendación: (a) en las
+   tres.
 2. **¿El operador debe leer todas las citas de su sede?** Hoy lee las de las
    personas que puede ver (las de su sede y las de los chats que ve). En un
    negocio de una sola sede eso es todo. Con varias sedes, una cita en su
    sede de una persona de otra sede no le sale como bloque; con foco la verá
-   como «Ocupado» (L2). Cambiarlo es ampliar la lectura de la 068.
-3. **El rol `admin`**: hoy no opera la agenda por profesional. Si se usa en
-   algún negocio, hay que decir si agenda desde la semana.
+   como «Ocupado» (L2). El supervisor sí las lee todas (`agenda.operar`).
+   - (a) Dejarlo así (lo que se construye): el operador ve «Ocupado».
+   - (b) Que el operador lea todas las citas de sus sedes, como el
+     supervisor: es ampliar la lectura de la 068
+     (`filtroCitasDelActor`, `src/server/agenda/acceso.ts`).
+   Recomendación: (a): no amplía lo que cada rol lee; se revisa si
+   recepción lo pide tras usarlo.
+3. **El rol `admin`**: hoy no tiene ninguna capacidad de la agenda por
+   profesional (ni `agenda.configurar` ni `agenda.operar`), pero lee todas
+   las citas y, por la regla de la 068, puede crear y gestionar la cita de
+   una persona sin chat o de un chat que él lleve. Con la 080 ve la Semana
+   con riel y foco, pero **no** las franjas, ni el panel, ni «Buscar hueco»
+   (no tiene `agenda.agendar`). ¿Debe agendar desde la semana?
+   - (a) No (lo que se construye): el `admin` configura la cuenta, no la
+     agenda.
+   - (b) Sí, en toda la organización, como el propietario: una línea en
+     `capacidades.ts`.
+   Recomendación: (a) mientras ningún negocio use ese rol para recepción.
+4. **Corregir una cita de alguien con chat.** Si la persona tiene chat, la
+   cita agendada desde la semana nace unida a ese chat (M3). Desde ese
+   momento vale la regla de hoy: la mueve o la cancela quien **lleva** el
+   chat, el supervisor de la sede o el propietario. Un operador que la
+   agendó sin llevar el chat **no** puede corregirla después (recibe `403`),
+   y lo mismo le pasa con una cita sin chat cuando la persona escribe y la
+   cita se une (M4).
+   - (a) Dejarlo así (lo que se construye): es la regla de la 068.
+   - (b) Que quien agenda en la sede gestione **todas** las citas de la
+     sede, con o sin chat (equivale a dar `agenda.operar` al operador).
+   - (c) Que el operador gestione solo las citas que agendó él (hace falta
+     guardar quién la creó: columna nueva, otra spec).
+   Recomendación: (a) para el piloto, y mirar en la primera semana si
+   recepción se queda atascada; si pasa, (b) es un cambio de una línea.
+5. **El tope de «días adelante» al confirmar.** Hoy ese tope
+   (`maxDaysAhead`) solo acota la ventana por defecto de las horas que se
+   ofrecen; ni `GET /api/calendar/availability` con fechas ni
+   `POST /api/bookings` rechazan una hora más lejana. La 080 lo respeta en
+   pantalla (el panel dice «Solo se agenda hasta {n} días adelante.» y
+   «Buscar hueco» no pasa de ese día), pero una llamada directa a la API lo
+   puede saltar, igual que hoy desde el chat.
+   - (a) Dejarlo así (lo que se construye): no cambia nada de lo que ya
+     funciona desde el chat ni para el agente.
+   - (b) Que el servidor también lo rechace al confirmar: cambia
+     `resolverRecursos` para todos (chat, agente y semana); es otra spec.
+   Recomendación: (a).
+6. **Lo que la 079 espera del panel.** El plan de la 079 (§ 7.5 y § 9) dice
+   que el panel de la 080 «debe reutilizar» tres piezas de su «Agendar» del
+   chat: listar solo los doctores que atienden el tipo elegido, la línea
+   «Precio: … · {n} sesiones» del tipo, y la línea que explica por qué se
+   ofrece ese doctor. El panel de esta spec hace otra cosa en la primera
+   (lista a **todos** los doctores visibles y deshabilita al que no atiende
+   el tipo, con su motivo: G5) y no trae las otras dos. El servidor rechaza
+   igual lo que no cumple, así que no hay riesgo de datos; la diferencia es
+   de pantalla.
+   - (a) Dejar el panel como está escrito aquí (lo que se construye) y
+     corregir esa frase en la 079.
+   - (b) Añadir al panel la línea de precio y sesiones (un criterio nuevo en
+     G4 y una fila de guion; los datos ya llegan en `GET /api/agenda/servicios`
+     cuando la 079 esté).
+   - (c) Además, ocultar en vez de deshabilitar a los doctores que no
+     atienden el tipo (cambia G5).
+   Recomendación: (b) si recepción cotiza al agendar; si no, (a). No (c):
+   ver por qué un doctor no sale evita llamadas a soporte.
 
 ## Enmiendas a otras specs
 
@@ -281,7 +349,9 @@ No bloquea construir, pero es del dueño:
 
 ## Para el constructor
 
-- El prototipo `opcion-c-hibrido.html` es referencia de **comportamiento**.
+- El prototipo `opcion-c-hibrido.html` es referencia de **comportamiento**
+  y **no está en el repositorio**: no hace falta abrirlo, todo lo que hay
+  que construir está escrito aquí, en el plan y en e2e.md.
   No es código para copiar: se usan los componentes de `src/components/ui/`,
   `src/components/bookings/` y `src/components/agenda/` y los tokens de
   `src/app/globals.css` (claro y oscuro).

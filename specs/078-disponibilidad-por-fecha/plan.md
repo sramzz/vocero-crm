@@ -6,9 +6,12 @@
 
 Todo lo que este plan cita del código se abrió el 29 de diciembre de 2026 en
 la rama `codex/coolify-deploy` (commit `ad2088c`). El código se señala por el
-**nombre de la función**, no por número de línea: búscalo con `grep -n`. Lo
-que no se pudo abrir está marcado **«por comprobar»** con el comando que lo
-comprueba.
+**nombre de la función**, no por número de línea: búscalo con `grep -n`.
+
+Una segunda pasada (el mismo día, sobre `1ca1d53`, que solo añade documentos)
+contrastó cada referencia con el repositorio y resolvió lo que estaba «por
+comprobar»: donde este plan dice **«comprobado»**, el dato se leyó en el
+archivo que se nombra.
 
 ## 1. Resumen técnico
 
@@ -80,11 +83,13 @@ horario semanal; ningún tipo de cita exige especialidad.
 | `src/server/agenda/settings.ts` | `LIMITS.maxDaysAhead.max`: 60 → 120. |
 | `src/components/settings/agenda-client.tsx` | `max={120}` en «Agenda abierta (días)»; monta `FestivosCard`. |
 | `src/server/agenda/spread.ts` | `armarHuecos`: el salto; `ConsultaDeHuecos` gana `windowStart` y `emptyUntil`. |
-| `src/app/api/bot/availability/route.ts` | Solo si alguna rama no devuelve `query` entero (**por comprobar**: `grep -n "query" src/app/api/bot/availability/route.ts`). |
+| `src/app/api/bot/availability/route.ts` | **Sin cambio** (comprobado): las tres respuestas —la clásica, `vacio()` y la de profesional— devuelven el `query` de `armarHuecos` entero (`query` o `...query`). |
+| `tests/unit/bot-availability-date.test.ts`, `tests/unit/profesionales-bot-availability.test.ts` | Comparan `query` **entero** con `toEqual` (y la segunda, además, la lista exacta de sus llaves): ganan `windowStart` y `emptyUntil` en el mismo commit que cambia `armarHuecos`. |
 | `src/server/agenda/profesionales/motor.ts` | `FranjaMotor`, `ventanasDelDia`, `estaLibre`, `elegirSala`, `calcularHuecos`, `reservadaParaOtro` (nueva). |
-| `src/server/agenda/profesionales/carga.ts` | Lee `franja_fecha`; `repartirFechas` (nueva); `leerPropuesta` entiende `fechas`. |
+| `tests/unit/profesionales-motor-base.test.ts` | Tres casos comparan con `toEqual` el tramo **entero** que devuelve `ventanasDelDia` (`{ sedeId, desdeMs, hastaMs }`): ganan `salaId: null, deFecha: false`. |
+| `src/server/agenda/profesionales/carga.ts` | Lee `franja_fecha`; `repartirFechas` (nueva); `leerPropuesta` entiende `fechas` (hoy es privada: se exporta para su prueba). |
 | `src/server/agenda/profesionales/reserva.ts` | `quienesPueden` y `EntradaDeReasignacion` respetan la reserva. |
-| `src/server/agenda/profesionales/solicitudes.ts` | `citasAfectadas`, `prepararCambio`, `resumenDePropuesta`, `aprobarSolicitud`, `solicitudPendienteDe`, `cerrarSolicitudAbierta`. |
+| `src/server/agenda/profesionales/solicitudes.ts` | `citasAfectadas`, `prepararCambio`, `resumenDePropuesta`, `resumenDeSede`, `sedesTocadas`, `aprobarSolicitud`, `solicitudPendienteDe`, `solicitudesDeFechasDe` (nueva), `reclamarYCerrar` y quienes la llaman (`cerrarSolicitudAbierta`, `aprobarSolicitud`, `cerrarComo`). |
 | `src/server/agenda/profesionales/franjas.ts` | `validarFranjas` no cambia; nueva `cruceConFechas`. |
 | `src/server/agenda/profesionales/profesionales.ts` | `listarProfesionales`: `sedes` incluye las de fechas por venir. |
 | `src/server/agenda/profesionales/modo.ts` | `requisitosDelModo`: vale un doctor con fechas por venir. |
@@ -92,14 +97,17 @@ horario semanal; ningún tipo de cita exige especialidad.
 | `src/server/agenda/service.ts` | `createBlock` acepta `serieFechaId`. |
 | `src/app/api/bookings/route.ts` | `GET`: pasa el rango a `recursosParaCalendario`. |
 | `src/lib/time/rejilla-recursos.ts`, `src/components/bookings/recursos-grid.tsx` | Sombras con fechas sueltas; banda de reserva. |
+| `tests/unit/profesionales-rejilla.test.ts` | Su constante `RECURSOS: RecursosCalendario` gana `fechas: []` (las pruebas entran en `pnpm typecheck`: `tsconfig.json` incluye `**/*.ts`). |
 | `src/components/agenda/horario-profesional.tsx` | «Copiar horario de…», «Copiar a…»; el formulario de ausencias pasa a enlace. |
-| `src/components/bookings/resolver-solicitud.tsx` | Muestra una solicitud de fechas (**por comprobar** qué lee de `propuesta`: `grep -n "propuesta" src/components/bookings/resolver-solicitud.tsx`). |
+| `src/components/agenda/resolver-solicitud.tsx` | **Sin cambio** (comprobado): no lee `propuesta`; pinta `{solicitud.profesional.nombre} pide: {solicitud.resumen}`, y `resumen` lo arma el servidor (`resumenDePropuesta`). Ojo con la carpeta: está en `src/components/agenda/`, no en `bookings/`. |
 | `src/components/bookings/calendar-toolbar.tsx`, `src/app/(app)/bookings/page.tsx` | El interruptor «Citas \| Disponibilidad». |
 | `src/app/(app)/bookings/disponibilidad/page.tsx` | Deja de pintar el editor semanal: pinta la vista. |
 | `src/lib/nav.ts` | Sin cambio de rutas: «Mi disponibilidad» sigue apuntando a `/bookings/disponibilidad`. |
 | `docs/openapi.json`, `tests/unit/openapi.test.ts` | Las dos llaves nuevas de `query`. |
 | `scripts/lib/profesionales-e2e.mjs`, `scripts/lib/profesionales-fechas.mjs` | `limpiarEstado` limpia las tablas nuevas; `diaLejano`. |
-| `scripts/e2e-profesionales-pantallas.mjs` | La fila D3 y la sección `doctor` (rutas que se mueven). |
+| `scripts/lib/profesionales-rutas.mjs`, `tests/unit/profesionales-rutas-rol.test.ts` | **Obligatorio con cada ruta nueva**: esa prueba recorre `src/app/api` y falla si un `GET` o una mutación no están clasificados para la cuenta del doctor ([§ 10](#10-permisos), «Registro de rutas»). |
+| `scripts/e2e-profesionales-sin-bandera.mjs` | `BOT_QUERY_DE_ANTES` (las llaves **exactas** de `query` con la bandera apagada) gana `"windowStart"` y `"emptyUntil"`: H6 las añade en toda instancia. |
+| `scripts/e2e-profesionales-pantallas.mjs` | Las **tres** filas `D3 …` (sección `horario`), el paso «Retirar desde el editor de la doctora» (sección `pendientes`) y las filas `P3 …` y `S2 …` (sección `doctor`): [§ 8](#8-lo-que-solo-conocía-el-horario-semanal), última fila. |
 | `package.json` | Tres `test:e2e:disponibilidad*`. |
 | `docs/agenda-profesionales.md`, `AGENTS.md`, `specs/015-motor-agenda-universal/data-model.md`, `specs/015-motor-agenda-universal/contracts/agenda.md` | Documentación. |
 
@@ -115,7 +123,15 @@ horario semanal; ningún tipo de cita exige especialidad.
 `{ min: 1, max: 120 }`. `upsertSettings` ya recorta con `clampInt`. El
 `<Input id="ahead">` de `agenda-client.tsx` pasa a `max={120}`. La ventana
 tope de verdad es `MAX_DIAS_VENTANA = 400` en `src/lib/time/slots.ts`: no se
-toca. Los comentarios de `slots.ts` que dicen «60» se corrigen.
+toca. Los dos comentarios de `slots.ts` que dicen «60» (el de
+`MAX_DIAS_VENTANA` y el «Tope defensivo» de `eachDateInRange`) se corrigen.
+
+Comprobado: `normalizarVentana` **no** recorta un `toISO` explícito al
+horizonte (solo a `fromISO + 399`); `maxDaysAhead` solo se usa cuando `toISO`
+falta. Por eso `GET /api/calendar/availability` con `from` y `to` dados ya
+responde hoy más allá de `maxDaysAhead`: quien depende del tope es la ventana
+por defecto (sin `to`) y la ruta del cerebro (`date` más allá del horizonte →
+`beyond_horizon`; el reparto calcula hasta `horizonEnd`).
 
 ### 4.2 `estaLibre` sin recorrer la lista entera
 
@@ -147,7 +163,10 @@ datos al azar de semilla fija.
 
 ### 4.3 El salto del reparto (`armarHuecos`, puro)
 
-Solo en la rama **sin** `date` y **con** `days`:
+Solo en la rama **sin** `date` y **con** `days` (sin `days` la ventana ya es
+todo el horizonte y no hay adónde saltar). En `GET /api/bot/availability`
+`days` **siempre** tiene valor —`clamp(…, LIMITS.days)`: de 1 a 14, 5 por
+defecto—, así que por HTTP el salto vale para toda consulta sin `date`:
 
 1. Calcula `ventanaHasta` como hoy.
 2. `enVentana` = los de `todos` con día entre `hoy` y `ventanaHasta`.
@@ -173,9 +192,17 @@ Sirve a las dos agendas: la ruta clásica y `ofrecerPorProfesional` ya le pasan
 todo el horizonte en `todos`. Las ofertas se registran como hoy
 (`replaceOffers` / las de profesional) con los huecos que salen.
 
-**Por comprobar** (lo hace la sección `cerebro` del guion): que
-`POST /api/bot/bookings` acepta una oferta a 75 días. Nada del código leído
-lo impide, pero no se abrió esa ruta (es de la 077).
+Quien compara `query` **entero** y hay que tocar en el mismo commit:
+`tests/unit/bot-availability-date.test.ts` (dos `toEqual`),
+`tests/unit/profesionales-bot-availability.test.ts` (dos `toEqual` y una
+lista exacta de llaves) y, en los guiones, `BOT_QUERY_DE_ANTES` de
+`scripts/e2e-profesionales-sin-bandera.mjs`.
+
+Comprobado: `POST /api/bot/bookings` acepta una oferta a 75 días. La ruta
+llama a `createSessionBooking({ requireOffer: true })`, que busca la hora en
+la oferta registrada (`findOffered`) y vuelve a calcular con `buscarHueco`
+sobre una ventana de ese día ± 1; ninguno de los dos mira el horizonte.
+Responde `201`. La sección `cerebro` del guion lo afirma en vivo (H4).
 
 ## 5. El motor (`motor.ts`, puro)
 
@@ -213,8 +240,12 @@ Misma entrada. Devuelve
   abre devuelve `[]` también para una fecha suelta (F4).
 - `salaId` = `franja.salaId ?? null`; `deFecha` = `franja.fecha != null`.
 
-Quien ya la usa (`calcularHuecos`, `quienesPueden`) lee `sedeId`, `desdeMs` y
-`hastaMs`: las llaves nuevas no rompen nada.
+Quien ya la usa en el código (`calcularHuecos`, `quienesPueden`) lee
+`sedeId`, `desdeMs` y `hastaMs`: las llaves nuevas no rompen nada ahí. **Sí
+rompen tres casos de `tests/unit/profesionales-motor-base.test.ts`**, que
+comparan el tramo entero con `toEqual([{ sedeId, desdeMs, hastaMs }])`: en el
+mismo commit, esos tres ganan `salaId: null, deFecha: false`. (La forma no se
+cambia para evitarlo: la 079 y la 080 leen `salaId` y `deFecha`.)
 
 ### `reservadaParaOtro` (nueva, exportada)
 
@@ -312,6 +343,11 @@ export function repartirFechas(filas: FilaFecha[], ctx: {
     `zonedWallClockToUtc(fecha, inicio | fin, timezone)` (devuelve
     `Date | null`: si alguno es `null`, sin reserva).
 
+Dos detalles de `cargarEntrada` tal como está hoy: su `sedesActivas` es un
+`Map<id, nombre>` (pásale a `repartirFechas` `new Set(sedesActivas.keys())`),
+y `leerPropuesta` es una función **privada** del archivo (se exporta para su
+prueba).
+
 `EntradaCargada.entrada` es `Omit<EntradaMotor, …>`: gana `reservasSala` sin
 tocar el tipo. `huecosProfesional` y `buscarHueco`
 (`disponibilidad.ts`) no cambian: reciben la entrada ya completa, así que
@@ -320,7 +356,10 @@ tocar el tipo. `huecosProfesional` y `buscarHueco`
 ### `quienesPueden` (`reserva.ts`)
 
 `EntradaDeReasignacion` añade `"reservasSala"` a su `Pick`. Con
-`finSalaMs = finMs + limpieza del consultorio de la cita`:
+`finSalaMs = finMs + limpieza del consultorio de la cita` (`CitaAReasignar`
+no trae la limpieza: es
+`entrada.salas.find((s) => s.id === cita.salaId)?.limpiezaMinutos ?? 0`, en
+minutos):
 
 - **Doctores** (pasar la cita a otro, a la misma hora y en el mismo
   consultorio): además de lo de hoy, el tramo que contiene la cita debe tener
@@ -379,8 +418,8 @@ El primer motivo que aplique, en este orden:
 | 2 | `hoy` | `fecha === hoy` | «hoy ya está en curso» |
 | 3 | `lejos` | `fecha > addDaysISO(hoy, 365)` | «está a más de un año» |
 | 4 | `en_pendientes` | `diasEnPendientes.has(fecha)` | «tiene un cambio en Pendientes» |
-| 5 | `cerrado` | *atiende* y `horarioNegocio[dia]` vacío | «la clínica no abre ese día» |
-| 6 | `fuera_de_horario` | *atiende* y algún rango no cabe **entero** en un intervalo de `horarioNegocio[dia]` | «la clínica abre de 08:00 a 18:00» (los intervalos del día, unidos con « y ») |
+| 5 | `cerrado` | *atiende* y `horarioNegocio[dia]` vacío | «el negocio no abre ese día» |
+| 6 | `fuera_de_horario` | *atiende* y algún rango no cabe **entero** en un intervalo de `horarioNegocio[dia]` | «el negocio abre de 08:00 a 18:00» (los intervalos del día, unidos con « y ») |
 | 7 | `no_atiende` | *atiende* y algún rango cruza una ausencia | «no atiende» + (`: motivo` si lo hay) |
 | 8 | `cruza_semanal` | *atiende* y algún rango cruza una franja semanal de ese día | «ya atiende 09:00–13:00 cada semana» |
 | 9 | `cruza_fecha` | *atiende* y algún rango cruza otra fecha suya | «ya tiene 09:00–12:00» |
@@ -388,10 +427,13 @@ El primer motivo que aplique, en este orden:
 | 11 | `ya_no_atiende` | *no atiende* y cruza una ausencia | «ya está como No atiende» |
 
 `festivo` y `sin_consultorio` los pone el servidor (no son de `evaluarDia`).
-La palabra «clínica» de las frases sale del vocabulario en pantalla
-(**por comprobar** si el vocabulario tiene palabra para el negocio:
-`grep -n "negocio\|clinica" src/lib/vocabulario*.ts src/lib/agenda-profesionales.ts`;
-si no la tiene, se usa «el negocio»: «el negocio abre de…»).
+**«el negocio», no «la clínica»** (comprobado): el vocabulario
+(`Vocabulario` en `src/lib/vocabulario.ts`) solo tiene palabra para
+`profesional`, `sala` y `servicio`; no hay ninguna para el negocio. Las
+frases de las filas 5 y 6, y el aviso de festivo de § 9, dicen «el negocio»
+en toda instancia. La spec las escribe con «la clínica» (F4, G2) porque usa
+las palabras de Oral 10: si el dueño quiere esa palabra en pantalla, hace
+falta añadirla al vocabulario, y eso no es de esta spec.
 
 ```ts
 export function estadoDeSala(input: {
@@ -443,7 +485,10 @@ export async function aplicarOperacion(organizationId: string, profesionalId: st
 este orden:
 
 1. **Doctor**: `buscarProfesional`; si no existe, `sin_permiso` (como
-   `prepararCambio`).
+   `prepararCambio`). Las **rutas** responden antes `404 not_found`
+   (contrato §§ 2.2–2.4): hacen su propio `buscarProfesional` al empezar,
+   igual que `GET` / `PUT …/franjas`, así que este `sin_permiso` solo se ve
+   si el doctor desaparece entre las dos lecturas.
 2. **Permiso**: `puedeEditarHorario(actor, profesionalId, sedeIds)` con
    `sedeIds` = sedes de sus franjas semanales (`leerFranjas`) ∪ sedes de sus
    fechas por venir ∪ `entrada.sedeId`. `"no"` → `sin_permiso`.
@@ -507,6 +552,23 @@ contrato). `guardarFechas`:
 `quitarFechas` arma una operación solo con `quitar` / `quitarAusencias` y
 sigue el mismo camino (afectadas → Pendientes).
 
+**El turno tiene tope** (comprobado en `turno.ts`): `tomarTurnoDeAgenda` no
+es reentrante y quien espera más de `ESPERA_MAXIMA_MS` (5 s) **sigue sin
+él** («es orden, no seguridad»). Dos consecuencias:
+
+- dentro del turno no llames a nada que lo tome otra vez
+  (`createSessionBooking`, `rescheduleBooking`, `reasignarCita`).
+  `createBlock` y `cancelBooking` no lo toman: se pueden usar;
+- lo que la reserva necesita proteger es el tramo «volver a evaluar →
+  insertar `franja_fecha`» (paso 1 de `aplicarOperacion`): que sea corto. Si
+  ese tramo pasara de 5 s, una cita que esperaba seguiría sin el turno y
+  podría caer en el consultorio que se está reservando (la base no lo
+  impide: [§ 13](#13-riesgos)). El paso 2 (las ausencias, una por día) no
+  necesita el turno —una ausencia que choca con una cita la rechaza la base
+  con `slot_taken`—: el turno se puede soltar al terminar el paso 1 para no
+  hacer esperar a las citas (soltarlo dos veces no hace nada, así que el
+  `finally` se queda).
+
 ### Festivos (`festivos.ts`)
 
 ```ts
@@ -547,7 +609,20 @@ Cambios en `solicitudes.ts`:
   `leerFechas`) a `citasAfectadas`. El paso «una sola solicitud abierta» mira
   solo las de tipo `horario` y `ausencia`. Con propuesta `horario`, llama a
   `cruceConFechas` (abajo) y, si hay cruce, rechaza con `franjas_invalidas`
-  (Y6).
+  (Y6). Solo recibe propuestas `horario` y `ausencia` (las de `fechas` van
+  por `fechas.ts`): donde hoy hace `if (horario) … else …`, el `else` pasa a
+  ser `else if (propuesta.tipo === "ausencia")`, o TypeScript no compila.
+- **`sedesTocadas`** (privada; la usan `armar` para `puedoAprobar` y
+  `proponerCambio` para el aviso «cambio aplicado»): hoy no conoce `fechas`.
+  Para una propuesta `fechas` devuelve las sedes de `operacion.poner` más las
+  de las filas vigentes cuyo id está en `operacion.quitar`; si la operación
+  trae `ausencias` o `quitarAusencias`, además las sedes del doctor (franjas
+  semanales y fechas por venir); si no queda ninguna, `[null]`. Sin esto, un
+  supervisor de sede no podría aprobar una solicitud de fechas cuyas citas ya
+  se resolvieron (`armar` decide entonces con `tocadas`). Necesita las fechas
+  vigentes: gana un tercer parámetro opcional `fechas?: FranjaFechaDto[]`.
+- **`resumenDeSede`** (privada): con una propuesta `fechas` devuelve lo mismo
+  que `resumenDePropuesta` (como ya hace con `ausencia`).
 - **`cruceConFechas(franjas: FranjaDto[], fechas: FranjaFechaDto[], timezone): string | null`**
   (`franjas.ts`, pura): la frase «Se cruza con fechas sueltas: 3 mar, 10 mar»
   (hasta 5 fechas y «y N más»), o `null`.
@@ -555,18 +630,35 @@ Cambios en `solicitudes.ts`:
   `inArray(solicitudCambio.tipo, ["horario", "ausencia"])`. Es la que pone el
   editor semanal en solo lectura: una solicitud de fechas no debe bloquearlo.
 - **`solicitudesDeFechasDe(organizationId, profesionalId)`** (nueva):
-  `{ id, dias }[]` de las pendientes de tipo `fechas`.
+  `{ id, dias }[]` de las pendientes de tipo `fechas`. La usan la lectura de
+  la vista y el candado de Y4 al guardar, así que se escribe con la lectura
+  (tarea T16), antes que el resto de este apartado (T19).
 - **`resumenDePropuesta`** / `resumenDeSede`: para `fechas`, una frase:
   «Quita 2 días (3 mar, 10 mar)», «Cambia el 3 mar a 09:00–11:00», «No
   atiende 3 días (del 3 al 5 mar)».
 - **`aprobarSolicitud`**: rama `fechas` → `aplicarOperacion` con la operación
   guardada. Si algo ya no se puede aplicar, `no_aplicable` con la frase.
+  **Ojo**: hoy la rama `ausencia` llama a `createBlock` dentro del
+  `getDb().transaction(…)` que reclama la solicitud, pero `createBlock` va
+  por su propia conexión: no forma parte de esa transacción. Con
+  `aplicarOperacion` pasa lo mismo (abre **su** transacción y luego crea los
+  bloqueos). Por eso `aplicarOperacion` no lanza por un día que ya no cabe
+  —lo devuelve omitido— y `aprobarSolicitud` solo responde `no_aplicable`
+  cuando `aplicarOperacion` lanza **antes** de escribir (una clave foránea:
+  la sede o el consultorio ya no existen). Como hoy, aprobar no toma el turno
+  ni vuelve a mirar si el consultorio fijo sigue libre.
 - **`cerrarSolicitudAbierta` / `reclamarYCerrar`** — **trampa**: hoy el
   `update` cierra todas las solicitudes pendientes que cumplen `donde`, pero
   `returning` toma **solo la primera** y resuelve los pendientes de esa. Con
   varias solicitudes de fechas por doctor, las demás quedarían cerradas con
   sus pendientes abiertos. `reclamarYCerrar` debe devolver **todos** los ids
-  y resolver los pendientes de todos (`inArray`) (Y7).
+  y resolver los pendientes de todos (`inArray`) (Y7). `reclamarYCerrar` es
+  **privada** y hoy devuelve `string | null`; sus tres llamadas preguntan
+  `!id` o `id !== null`. Al pasar a `string[]`, cámbialas a
+  `ids.length === 0` / `ids.length > 0` (`![]` es `false`: si no, «ya
+  resuelta» dejaría de detectarse) y, donde se usa el id, toma `ids[0]`.
+  La prueba de Y7 entra por `cerrarSolicitudAbierta(tx, …)`, que sí está
+  exportada.
 - **`armar`** (la lectura de una solicitud): pasa `fechas` y `semanales` a
   `citasAfectadas` para recalcular las que siguen afectadas.
 
@@ -588,7 +680,10 @@ Cada uno es una trampa de regresión con su prueba.
 | `GET` / `PUT …/profesionales/{id}/franjas` y `DELETE /api/agenda/ausencias/{id}` | `puedeEditarHorario(session, id, sedesDe(vigentes))`: las sedes del doctor son las de sus franjas semanales. | Con la lista vacía, `every` da `true`: un supervisor de **otra** sede puede editar a un doctor que solo tiene fechas sueltas en una sede que no es la suya. (Con un doctor recién creado, sin nada cargado, que cualquier supervisor pueda empezar su horario es lo esperado y no cambia.) | En los tres sitios, las sedes del doctor son las de sus franjas **más** las de sus fechas por venir: una función `sedesDelProfesional(organizationId, profesionalId, hoy)` en `fechas.ts`. |
 | `GET /api/bookings` (`parseRangeQuery`, `MAX_RANGE_DAYS = 92`) | El listado admite 92 días. | Tres meses pueden ser 92–93 días y, con los días de relleno de la rejilla, más. | La vista **no** usa `/api/bookings`: tiene su `GET /api/agenda/disponibilidad`, con tope propio de 190 días y solo un conteo de citas por día. |
 | `e2e.md` de la 075, regla 11 | «Todo cae dentro de los 14 días de la agenda». | Los guiones nuevos necesitan días a 75. | `diaLejano` en `profesionales-fechas.mjs`; cada sección que sube `maxDaysAhead` lo devuelve a 14 en un `finally`. |
-| `scripts/e2e-profesionales-pantallas.mjs` | La fila D3 usa «Guardar ausencia» del editor semanal; la sección `doctor` abre el editor en `/bookings/disponibilidad`; `abrir…` espera el título «No atiende». | Las tres se rompen con U4 y L1. | El título «No atiende» **se conserva** en el editor. La fila D3 y la sección `doctor` se reescriben en la misma tarea que mueve las pantallas. |
+| `scripts/e2e-profesionales-pantallas.mjs` (comprobado fila por fila) | (a) Sección `horario`: **tres** filas usan el formulario de ausencias del editor semanal («Guardar ausencia»): `D3 No atiende crea una ausencia y Quitar la borra`, `D3 una ausencia de varios días se guarda de una vez` (espera **una** ausencia de 72 h) y `D3 una ausencia que pisa citas avisa cuántas caen` (espera el diálogo «1 cita cae en esa ausencia»). (b) Sección `pendientes`: «Retirar desde el editor de la doctora» abre `/bookings/disponibilidad` y busca «Retirar solicitud». (c) Sección `doctor`: `P3 Mi disponibilidad es el editor de su horario` espera en `/bookings/disponibilidad` el campo «Lunes, franja 2: inicio» y el título «Mi disponibilidad», y `S2 …` sigue en esa página. `abrirEditor` espera el título «No atiende». | Todas se rompen con U4 y L1. | El título «No atiende» **se conserva** en el editor. Las tres filas D3 crean la ausencia desde la vista nueva (enlace «Agregar ausencia») y la quitan con «Quitar» en el editor; la de varios días pasa a esperar **una ausencia por día** (3 de 24 h, con el mismo `serie_fecha_id`: spec U1) y la que pisa citas, el aviso del formulario nuevo (§ 9, punto 12). (b) y (c) abren el editor en `/bookings/disponibilidad/semana`; `P3` comprueba además que «Mi disponibilidad» lleva a la vista. Las etiquetas no cambian. Todo en la tarea que mueve las pantallas (T29b). |
+| `scripts/e2e-profesionales-pantallas.mjs`, fila `P1 las dos pantallas no piden nada que el servidor le cierre` | Junta toda respuesta `403` que el navegador de la cuenta del doctor recibe. | Si la vista nueva pide algo que al doctor le responde 403, esa fila falla. | La vista, con la cuenta del doctor, solo pide `…/disponibilidad/profesionales`, `…/disponibilidad?profesionalId=<el suyo>` y `…/festivos` (las tres le responden 200). |
+| `scripts/e2e-profesionales-sin-bandera.mjs`, `BOT_QUERY_DE_ANTES` | Con la bandera apagada, `query` tiene **exactamente** `date`, `status`, `coveredUntil`, `horizonEnd`, `perDay` (dos filas `R3 …` lo comparan llave a llave). | H6 añade `windowStart` y `emptyUntil` en toda instancia: las dos filas fallan. | Añadir las dos llaves a esa constante (tarea T04). |
+| `tests/unit/profesionales-rutas-rol.test.ts` | Toda ruta de `src/app/api` (fuera de `dev/`, `bot/`, `webhooks/`, `auth/`) está clasificada en `scripts/lib/profesionales-rutas.mjs`. | `pnpm test` falla en cuanto existe una ruta nueva sin clasificar. | [§ 10](#10-permisos), «Registro de rutas». |
 
 ## 9. Pantallas
 
@@ -608,12 +703,18 @@ color por doctor; se usa el acento.
   (`esSoloProfesional`) la ve fija en su perfil (`perfilDelActor`); sin perfil
   vinculado, `CuentaSinVincular` como hoy.
 - `/bookings/disponibilidad/semana` → `HorarioProfesional` de la cuenta del
-  doctor (lo que hoy pinta `/bookings/disponibilidad`). Quien no es cuenta de
-  doctor → `redirect("/settings/profesionales")`.
+  doctor (lo que hoy pinta `/bookings/disponibilidad`), con el título
+  «Horario de la semana». Con la bandera apagada, `notFound()` (el guion de
+  la bandera apagada de la 075 recorre toda la carpeta
+  `bookings/disponibilidad` y exige 404 en cada página). Quien no es cuenta
+  de doctor → `redirect("/settings/profesionales")`.
 - El interruptor «Citas | Disponibilidad» son dos enlaces con aspecto de
   control segmentado, en la barra de Citas y en la de la vista. Solo se pinta
-  para quien puede abrir la vista. **Por comprobar** dónde encaja en
-  `calendar-toolbar.tsx` (`grep -n "Semana\|Lista" src/components/bookings/calendar-toolbar.tsx`).
+  para quien puede abrir la vista. En `calendar-toolbar.tsx` va dentro de
+  `<div className="ml-auto flex items-center gap-2">`, **antes** del grupo
+  `<div role="group" aria-label="Vista">` (Día / Semana / Mes / Lista), con
+  las mismas clases de ese grupo. La cuenta del doctor no ve esa barra (en
+  `/bookings` ve «Mis citas»): llega por «Mi disponibilidad» del menú.
 - Admite `?profesional=<id>` (doctor elegido) y `?accion=no-atiende` (abre el
   formulario en «No atiende»): los usa el enlace del editor semanal (U4).
 
@@ -672,7 +773,8 @@ ausencia», «Copiar a otros días».
    día» / «Toda la serie» (o «Los N días» en un grupo sin repetición).
 3. Los días: fichas que se quitan (hasta 8 y «y N más»), o un campo de fecha
    con un solo día.
-4. Aviso de festivo (spec G2).
+4. Aviso de festivo (spec G2): «El 1 de enero es festivo (Año Nuevo).
+   Confirma que el negocio abre.» («el negocio»: § 6.)
 5. «Ese día ya tiene»: lo semanal y lo ya cargado (un clic edita).
 6. Horas: una o más franjas (`type="time"`, `step={300}`, como el editor
    semanal), «+ otra franja», quitar. En ausencia: «Todo el día» y «Motivo».
@@ -701,6 +803,20 @@ Al guardar: `200` → aviso con «Deshacer» (8 s); `202` → «Quedó en Pendie
 resuelve las citas para aplicar el cambio.»; `409`/`422` → la frase del
 error.
 
+Dos hechos del código de hoy (comprobados) que deciden cómo se construye:
+
+- **No hay `Sheet` ni `Dialog` en `src/components/ui/`** (solo `badge`,
+  `button`, `card`, `empty-state`, `input`, `label`, `switch`, `textarea`), y
+  `booking-drawer.tsx` solo exporta `BookingDrawer` y `ActResult`: su
+  contenedor no es reutilizable. El formulario escribe el suyo con el mismo
+  patrón: `<aside role="dialog" aria-label="…">` con las clases de ese
+  `aside` (fijo a la derecha; `lg:static` para que empuje el contenido) y el
+  botón de fondo `fixed inset-0 bg-overlay` en pantallas angostas.
+- **No hay sistema de «toasts».** Los avisos de Citas y del editor semanal
+  son un párrafo en línea con `role="status"` (`setAviso(…)` en
+  `horario-profesional.tsx`). El aviso con «Deshacer» es eso mismo: un
+  `role="status"` con el botón dentro, que se quita a los 8 s.
+
 «Deshacer» envía la operación inversa con las mismas rutas: lo creado se
 quita (`…/fechas/quitar` con sus ids) y lo quitado se vuelve a poner
 (`…/fechas` con sus datos). Si la inversa no aplica entera, lo dice.
@@ -720,9 +836,10 @@ quita (`…/fechas/quitar` con sus ids) y lo quitado se vuelve a poner
   selector con los demás doctores) y, en cada día, «Copiar a…» (casillas de
   los otros días). El bloque «No atiende» conserva título, lista y «Quitar»;
   su formulario se reemplaza por el enlace «Agregar ausencia».
-- **Resolver solicitud** (`resolver-solicitud.tsx`): una solicitud de fechas
-  se muestra con su `resumen`; la lista de citas afectadas y sus acciones son
-  las de hoy.
+- **Resolver solicitud** (`src/components/agenda/resolver-solicitud.tsx`):
+  una solicitud de fechas se muestra con su `resumen`; la lista de citas
+  afectadas y sus acciones son las de hoy. El componente ya pinta
+  `solicitud.resumen` y no lee `propuesta`: no necesita cambios.
 
 ### Copiar (`src/lib/copiar-horario.ts`, puro)
 
@@ -738,6 +855,16 @@ Las franjas del otro doctor salen de
 `puedeEditarHorario` sobre ese doctor. La cuenta de un doctor no puede leer
 el horario de otro: para ella «Copiar horario de…» no se pinta.
 
+**Límite de esa ruta** (comprobado): `puedeEditarHorario` exige que **todas**
+las sedes del otro doctor estén en el ámbito de quien pide. Un supervisor de
+una sola sede recibe `403` al pedir las franjas de un doctor que también
+atiende en otra sede: no llega a recibir «solo las suyas». Con esta ruta,
+`fuera` solo puede ser mayor que cero por franjas de una sede que ya no está
+en el formulario (una sede retirada). Si la ruta responde `403`, el editor
+muestra el mensaje del servidor y no cambia nada. Que X1 deba dejar copiar
+«la parte de mi sede» de un doctor de varias sedes es una decisión del dueño
+que esta spec no toma (haría falta otra lectura con otro permiso).
+
 ## 10. Permisos
 
 | Acción | Quién |
@@ -748,6 +875,41 @@ el horario de otro: para ella «Copiar horario de…» no se pinta.
 | Aprobar o rechazar una solicitud de fechas | Las reglas de la 075 (`puedoAprobar`). |
 | Leer los festivos | Cualquier sesión con la bandera encendida. |
 | Editar los festivos | `session.politica["negocio.configurar"] === "organizacion"` (la misma regla de `PUT /api/calendar/settings`). |
+
+`GET /api/calendar/settings` también exige `negocio.configurar` de
+organización (un supervisor recibe 403): por eso la vista no lo usa y
+`GET /api/agenda/disponibilidad` trae `weeklyHours`, `timezone` y
+`maxDaysAhead`.
+
+### Registro de rutas de la cuenta del doctor
+
+`tests/unit/profesionales-rutas-rol.test.ts` recorre `src/app/api` y **falla
+si una ruta no está en `scripts/lib/profesionales-rutas.mjs`**. Cada tarea
+que crea una ruta añade su entrada en el mismo commit:
+
+| Dónde | Entrada | Valor | Por qué |
+|---|---|---|---|
+| `RUTAS_ROL_PROFESIONAL` | `"/api/agenda/disponibilidad"` | `"sin-datos"` | El guion de la cuenta la pide **sin parámetros**: responde `422` (falta `profesionalId`), sin datos de nadie. |
+| `RUTAS_ROL_PROFESIONAL` | `"/api/agenda/disponibilidad/profesionales"` | `"libre"` | `200` con su propio perfil. |
+| `RUTAS_ROL_PROFESIONAL` | `"/api/agenda/festivos"` | `"libre"` | `200`: la lista del negocio. |
+| `MUTACIONES_ROL_PROFESIONAL` | `"POST /api/agenda/disponibilidad/fechas"` | `"propia"` | Carga lo suyo (RG5). |
+| `MUTACIONES_ROL_PROFESIONAL` | `"POST /api/agenda/disponibilidad/fechas/quitar"` | `"propia"` | Quita lo suyo. |
+| `MUTACIONES_ROL_PROFESIONAL` | `"PUT /api/agenda/festivos"` | `"403"` | No configura el negocio. |
+
+Dos consecuencias:
+
+- esa misma prueba tiene **escrita a mano la lista de las «propia»** (caso
+  «solo son «propias» el resultado de sus citas, su disponibilidad y retirar
+  su solicitud»): gana las dos `POST` nuevas;
+- `scripts/e2e-profesionales-cuenta.mjs` llama a cada mutación `"403"` con el
+  cuerpo `{}` y exige `403` o `404` (un `422` cuenta como fallo). En
+  `PUT /api/agenda/festivos`, **el permiso se comprueba antes de
+  `parseBody`**.
+
+`scripts/e2e-profesionales-sin-bandera.mjs` no necesita lista: descubre sola
+toda ruta bajo `/api/agenda/` y toda `page.tsx` bajo
+`bookings/disponibilidad`, y exige `404` con la bandera apagada. Por eso la
+guarda va en la primera línea de cada handler y `notFound()` en cada página.
 
 ## 11. Pruebas
 
@@ -762,9 +924,17 @@ el horario de otro: para ella «Copiar horario de…» no se pinta.
   con 3 fechas cada uno), 2 consultorios, paso 20, servicio de 30 min y 1.200
   citas repartidas; mediana de 5 corridas de `calcularHuecos` menor que
   500 ms. La tarea anota cuánto tardaba **antes** del cambio de § 4.2.
-- **Regresión**: los siete guiones `e2e-profesionales*`, `e2e-calendario`,
-  `e2e-recordatorios` y `e2e-selftest`, comparados con la línea base que toma
-  la Q01.
+- **Regresión**: los guiones de la 075 (`e2e-profesionales`, `-cerebro`,
+  `-cuenta`, `-gestion`, `-sin-bandera` y `-pantallas`) y los cinco de
+  `scratch/regresion-075.sh` (`e2e-calendario`, `e2e-citas-meet`,
+  `e2e-recordatorios`, `e2e-bajas`, `e2e-selftest`), comparados con la línea
+  base que toma la Q01. **Cada guion corre sobre su base nueva y con la app
+  recién arrancada** (así los cerró la 075: `next dev` no aguanta todos
+  seguidos y varios parten de una base vacía); `-sin-bandera` es la
+  excepción: no prepara nada y corre sobre la base que deja `-gestion`, con
+  `PROFESIONALES=off`. El ayudante `scratch/regresion-api-078.sh` de la Q01
+  lo hace así. `e2e-profesionales-migracion` se queda fuera: afirma el
+  esquema de la 075 sobre una base vacía y no lee nada de esta spec.
 
 ## 12. Convivencia con las otras specs
 
@@ -810,7 +980,9 @@ La 077 toca `src/app/api/bot/bookings/route.ts`; la 078 no. La 078 toca
 | El reparto calcula 120 días en cada consulta del cerebro. | § 4.2 y la prueba de rendimiento. |
 | Un guardado de 300 días tarda. | Una transacción con inserción por lotes; las ausencias, una por día, fuera de ella. Límite de 320 días. |
 | Una serie y una edición a la vez sobre el mismo día. | Todo guardado toma el turno y vuelve a evaluar dentro. |
-| Cambiar el horario del negocio deja fechas fuera. | El motor ya recorta: esas horas no se ofrecen. La vista dibuja la fecha y el aviso «la clínica abre de…» aparece al editarla. No se valida al cambiar el horario del negocio (queda anotado en «Lo que queda» de tasks.md). |
+| El turno espera 5 s como mucho (`ESPERA_MAXIMA_MS`) y no es reentrante. | Quien espera más de 5 s **sigue sin él**, sin error: el turno ordena, no cierra. Por eso lo que va dentro es corto (evaluar y una transacción por lotes) y las ausencias se crean con `createBlock`, que no lo toma. § 6, «El turno tiene tope». |
+| Aprobar una solicitud de fechas no toma el turno ni vuelve a mirar el consultorio fijo. | Se aplica la operación tal como se guardó (§ 7). Entre pedir y aprobar, otro doctor pudo ocupar ese consultorio: dos citas en el mismo consultorio a la misma hora las sigue rechazando la base (restricciones de la 075), pero la reserva puede quedar cruzada con una cita ya dada a otro doctor. Anotado en «Lo que queda» de tasks.md; decisión del dueño si hace falta más. |
+| Cambiar el horario del negocio deja fechas fuera. | El motor ya recorta: esas horas no se ofrecen. La vista dibuja la fecha y el aviso «el negocio abre de…» aparece al editarla. No se valida al cambiar el horario del negocio (queda anotado en «Lo que queda» de tasks.md). |
 | Los guiones de la 075 dependen de pantallas que se mueven. | § 8, última fila: se actualizan en la misma tarea. |
 
 ## 14. Salida a Oral 10

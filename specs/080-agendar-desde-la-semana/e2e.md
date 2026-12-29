@@ -48,7 +48,8 @@ Propias de la 080:
 
 El mismo de la 075, porque los guiones usan su biblioteca y sus guardias
 (`guardias()` de `scripts/lib/profesionales-e2e.mjs` exige que
-`DATABASE_URL` termine en `/vocero_075_e2e`):
+`DATABASE_URL` termine en `/vocero_075_e2e`; la 079 le enseña a aceptar
+además su propia base, que la 080 no usa):
 
 | Cosa | Valor |
 |---|---|
@@ -65,22 +66,40 @@ crear copiándolos de la Q01 de la 075.
 De `scripts/lib/profesionales-e2e.mjs` se usa lo que ya exporta: `BASE`, `C`,
 `CORRIDA`, `DATOS`, `PN`, `api`, `aprobar`, `asumir`, `cerebro`,
 `conReintento`, `crearPlantilla`, `cuentaDeEquipo`, `elegir`,
-`encenderModo`, `guardias`, `limpiarEstado`, `navegador`, `ok`, `outbox`,
-`pacienteNuevo`, `prepararBase`, `prepararCatalogo`, `prepararHorarios`,
-`resumen`, `secciones`, `sesionDelPropietario`, `sleep`, `sql`, `until`.
+`encenderModo`, `guardias`, `limpiarEstado`, `navegador`, `nuevaSesion`,
+`ok`, `omitir`, `outbox`, `pacienteNuevo`, `prepararBase`,
+`prepararCatalogo`, `prepararHorarios`, `resumen`, `secciones`,
+`sesionDelPropietario`, `sleep`, `sql`, `until`.
 **No se cambia** esa biblioteca, salvo lo que hayan añadido la 078 y la 079.
+De `scripts/lib/profesionales-fechas.mjs`: `semana`, `utcDe`, `sumarDias`,
+`hoyEnBogota`, `horaDe`.
+
+Tres cosas de esa biblioteca que hay que saber:
+
+- `api(ruta, opciones, sesion)`: la sesión es el **tercer** argumento (por
+  defecto, el propietario). `cuentaDeEquipo(email, rol, sedeIds)` devuelve
+  `{ sesion, memberId }`.
+- `pacienteNuevo(n)` admite `n` de 0 a 9, usa el teléfono
+  `57300${CORRIDA}${n}` y un `waMessageId` fijo por teléfono: llamarla dos
+  veces con el mismo `n` en una corrida devuelve a la misma persona (no
+  falla, pero tampoco crea otra). Cada sección usa un `n` distinto.
+- `limpiarEstado()` cancela **todas** las citas, bloqueos y ausencias
+  vigentes de la organización (son filas de `booking`), pero no borra
+  contactos.
 
 Ayudantes propios, escritos dentro de cada guion (no en la biblioteca):
 
 | Ayudante | Hace |
 |---|---|
-| `personaSinChat(n, sesion)` | `POST /api/contacts { name: "Persona ${CORRIDA}-${n}", phone: "57301${CORRIDA}${n}" }` con esa sesión (por defecto, el propietario). Si responde `409 duplicate` (segunda corrida no pasa: el teléfono lleva `CORRIDA`), falla. Devuelve `{ contactId, nombre, telefono }`. `n` de 0 a 9. |
+| `personaSinChat(n, sesion)` | `POST /api/contacts { name: "Persona ${CORRIDA}-${n}", phone: "57301${CORRIDA}${n}" }` con esa sesión (por defecto, el propietario); la respuesta es `201 { contact, lead }` y el id es `json.contact.id`. Devuelve `{ contactId, nombre, telefono }`. `n` de 0 a 99. **Guarda lo creado en un `Map` por `n`**: una segunda llamada con el mismo `n` en la misma corrida devuelve lo guardado sin volver a llamar (crear dos veces el mismo teléfono responde `409 duplicate`). Cada `n` se usa siempre con la misma sesión: los de la tabla «Personas» de § 3. Cualquier respuesta que no sea `201` es un fallo, con el cuerpo. El contacto queda en la sede predeterminada de quien lo crea (o en su primera sede). |
 | `agendar(sesion, { contactId, dia, hora, servicio, profesional, sala })` | `POST /api/bookings { kind: "session", contactId, startUtc: utcDe(dia, hora), servicioId, profesionalId, salaId }`; devuelve `{ status, json }`. Los que falten no se mandan. |
-| `cita(id)` | `sql` → la fila de `booking` (`sala_id`, `profesional_id`, `sede_id`, `conversation_id`, `status`). |
+| `cita(id)` | `sql` → la fila de `booking` (`sala_id`, `profesional_id`, `sede_id`, `conversation_id`, `status`, `scheduled_at`). |
 | `opciones(sesion, { dia, hora, servicio, profesional, sala, contactId })` | `GET /api/agenda/opciones-de-hora?…` |
 | `ocupacion(sesion, from, to)` | `GET /api/agenda/ocupacion?from=&to=` |
-| `fechaSuelta(sesion, { profesional, dia, inicio, fin, sede, sala })` | Ruta de la 078: `POST /api/agenda/disponibilidad/fechas { profesionalId, clase: "atiende", dias: [dia], rangos: [{ inicio, fin }], sedeId, salaId }` (`salaId` solo si viene `sala`). Exige `200` y `estado: "aplicado"`; si no, falla con el cuerpo. Devuelve los ids de `creadas` (por comprobar en T00 que `FranjaFechaDto` trae `id`: contrato de la 078 § 2.2). |
-| `quitarFechaSuelta(sesion, profesional, ids)` | `POST /api/agenda/disponibilidad/fechas/quitar { profesionalId, alcance: "dia", ids }`. Va siempre en un `finally`: `limpiarEstado()` de la 075 no conoce las fechas sueltas (por comprobar en T00 si la 078 se lo añadió: `grep -n "franja_fecha" scripts/lib/profesionales-e2e.mjs`). |
+| `fechaSuelta(sesion, { profesional, dia, inicio, fin, sede, sala })` | Ruta de la 078: `POST /api/agenda/disponibilidad/fechas { profesionalId, clase: "atiende", dias: [dia], rangos: [{ inicio, fin }], sedeId, salaId }` (`salaId` solo si viene `sala`). Exige `200` y `estado: "aplicado"`; si no, falla con el cuerpo. Devuelve los ids de `creadas` (`FranjaFechaDto.id`, según el data-model de la 078; T00, fila N6, lo comprueba contra el código). |
+| `quitarFechaSuelta(sesion, profesional, ids)` | `POST /api/agenda/disponibilidad/fechas/quitar { profesionalId, alcance: "dia", ids }`. Va siempre en un `finally`, para que la fecha suelta no siga viva en las filas siguientes de la misma sección. Según el e2e.md de la 078 (§ 1, regla 5), desde esa spec `limpiarEstado()` también borra `franja_fecha` y `festivo`; T00 lo confirma con `grep -n "franja_fecha" scripts/lib/profesionales-e2e.mjs` (si no imprime nada, el `finally` es lo único que limpia). |
+| `encenderRecordatorios()` · `apagarRecordatorios()` | Con el propietario. Encender: guarda `(await api("/api/calendar/recordatorios")).json.ajustes`; `crearPlantilla("rec_080", "Tu cita es el {{1}}. Te esperamos.")` y `aprobar(nombre)` (una vez por corrida); `PUT /api/calendar/recordatorios { activos: true, minutos: [1440], plantillaRecordatorioId: <id>, variablesRecordatorio: ["fecha"] }` → exige `200` (sin plantilla aprobada responde `422 plantilla_requerida`). Apagar: `PUT { activos: false }` y después otro `PUT` con lo guardado (`activos`, `minutos`, `plantillaRecordatorioId`, `variablesRecordatorio`). Modelo: «La dirección de la sede en el recordatorio» en `scripts/e2e-profesionales-gestion.mjs` y el `finally` de la sección `pendientes` de `scripts/e2e-profesionales-pantallas.mjs`. |
+| `temaOscuro()` · `temaDeAntes()` | Con el propietario (cambiar la apariencia del negocio exige propietario o admin). `GET /api/settings/appearance` → `{ apariencia }`, que se guarda; `PUT /api/settings/appearance { tema: "noche", letra, tamano, densidad }` con los otros tres valores de lo guardado. Las cuentas de prueba no eligieron tema propio (va en una cookie), así que ven el del negocio: `<html data-theme="dark" data-tema="noche">`. `temaDeAntes()` hace el `PUT` con lo guardado; va en un `finally`. |
 | `visitar(page, ruta)` · `ancho(page)` | copiadas de `scripts/e2e-profesionales-pantallas.mjs` |
 | `y(hhmm)` | los píxeles de esa hora (regla de arriba) |
 
@@ -109,6 +128,12 @@ T00**: que ninguna de las dos haya cambiado `DATOS` ni `prepararHorarios()`
 (fila N12). Si cambiaron, los valores esperados de las tablas de abajo se
 recalculan en T00 y se corrigen **aquí** antes de escribir los guiones.
 
+Los guiones de la 078 dejan en la base datos propios con nombre fijo (doctor
+«Dra. Fechas», especialidad y tipo de cita «Periodoncia 078»: su e2e.md § 1,
+regla 6). Los de la 080 se corren siempre sobre una base **recién creada**
+(así lo hacen todas las `Q`), no sobre la que dejaron los de la 078: con esos
+datos, el riel tendría un doctor más y «Buscar hueco» un tipo más.
+
 Cuentas (con `cuentaDeEquipo`):
 
 | Cuenta | Rol | Sedes |
@@ -117,11 +142,19 @@ Cuentas (con `cuentaDeEquipo`):
 | `supervisor080@prueba.test` | supervisor | Poblado |
 | `operador080@prueba.test` | operador (`member`) | Poblado |
 | `laureles080@prueba.test` | supervisor | Laureles |
-| `ruiz080@prueba.test` | profesional | — (por comprobar cómo se vincula a Dra. Ruiz: sección `doctor` de `scripts/e2e-profesionales-pantallas.mjs`) |
+| `ruiz080@prueba.test` | profesional | — · `cuentaDeEquipo("ruiz080@prueba.test", "profesional", [])` y después, con el propietario, `PATCH /api/agenda/profesionales/{Ruiz} { memberId }` (exige `200`); el `finally` del guion la suelta con `{ memberId: null }`. Es lo que hace la sección `doctor` de `scripts/e2e-profesionales-pantallas.mjs`. |
 
 Personas: las que crea `personaSinChat` con el propietario quedan en la sede
 por defecto (Poblado) y el operador las ve. Una creada con la sesión de
 `laureles080` queda en Laureles y el operador de Poblado **no** la ve.
+
+Qué número usa cada sección (ninguno se repite con otra sesión, y `n` no se
+comparte entre `personaSinChat` y `pacienteNuevo`: son teléfonos distintos):
+
+| Guion | `personaSinChat(n)` | `pacienteNuevo(n)` |
+|---|---|---|
+| API | `permisos`: 0 · `sala`: 2 y 3 · `opciones`: 4 y 1 · `ocupacion`: 5 · `mensajes`: 6, 7 y 8 · `gestion`: 9 · `apagado`: 11 · **con `laureles080`**: 10 (`permisos` y `mensajes`) | `permisos`: 0 · `mensajes`: 1 · `gestion`: 2 · `hueco`: 3 |
+| Pantallas | `ver`: 0, 1 y 2 · `panel`: 3 · `franjas`: 4 · `accesible`: 6 · **con `laureles080`**: 5 (`franjas` y `panel`) | `panel`: 2 |
 
 ## 4. Los guiones y sus comprobaciones
 
@@ -134,7 +167,7 @@ Secciones, en este orden: `permisos`, `sala`, `opciones`, `ocupacion`,
 `mensajes`, `gestion`, `hueco`, `apagado`. Cada una empieza con
 `limpiarEstado()`.
 
-**`permisos`** — `p0` = `personaSinChat(0)`; `pL` = `personaSinChat(1, laureles080)`.
+**`permisos`** — `p0` = `personaSinChat(0)`; `pL` = `personaSinChat(10, laureles080)`.
 
 | Etiqueta | Cómo | Esperado |
 |---|---|---|
@@ -192,10 +225,10 @@ Secciones, en este orden: `permisos`, `sala`, `opciones`, `ocupacion`,
 | `L1 trae las ventanas por fecha de cada doctor` | propietario, `LUN`…`SAB` | Ruiz en `LUN`: 08:00–12:00 y 14:00–18:00 en Poblado; Gómez en `MAR`: 09:00–17:00 en Laureles; Pérez solo en `SAB`: 08:00–12:00 |
 | `L2 una cita ocupa a su doctor y a su consultorio con la limpieza` | la misma respuesta | `ocupado.profesionales[Ruiz]` tiene `LUN` 10:00–10:30; `ocupado.salas[C1]` tiene `LUN` 10:00–10:40 |
 | `L2 la ocupación no lleva datos de nadie` | `JSON.stringify` de la respuesta | no contiene `K`, ni el nombre ni el teléfono de la persona, ni «Valoración» |
-| `L2 el operador recibe solo lo de sus sedes` | operador | `ocupado.salas` sin la llave L1; ninguna ventana con la sede Laureles |
-| `L2 un bloqueo general sale en cierres` | propietario: `POST /api/bookings { kind: "block", … }` `LUN` 17:00–18:00 (por comprobar el cuerpo: `grep -n '"block"' -A 12 src/app/api/bookings/route.ts`) | `ocupado.cierres` tiene ese tramo |
+| `L2 el operador recibe solo lo de sus sedes` | operador | `ocupado.salas` sin la llave L1; ninguna ventana con la sede Laureles (las de Gómez el martes y el jueves no salen: contrato § 2); sí salen las de Gómez en Poblado |
+| `L2 un bloqueo general sale en cierres` | propietario (un bloqueo sin `salaId` solo lo crea el propietario): `POST /api/bookings { kind: "block", startUtc: utcDe(LUN, "17:00"), durationMinutes: 60 }` → `201` | `ocupado.cierres` tiene ese tramo |
 | `L2 una cita cancelada deja de ocupar` | `PATCH /api/bookings/K { action: "cancel", aviso: "ninguno" }` | el tramo de `K` ya no está en ninguno de los dos |
-| `V5 la ausencia de un doctor cuenta` | ausencia de Ruiz `MAR` 08:00–12:00 (`POST /api/agenda/ausencias`; por comprobar el cuerpo en el contrato de la 075 § 2.4) | ese tramo está en `ocupado.profesionales[Ruiz]`, o ninguna ventana de Ruiz lo cubre |
+| `V5 la ausencia de un doctor cuenta` | propietario: ausencia de Ruiz `MAR` 08:00–12:00 con `POST /api/agenda/ausencias { profesionalId, desdeUtc: utcDe(MAR, "08:00"), hastaUtc: utcDe(MAR, "12:00"), motivo: "080" }` → `200` (no hay citas encima) | ese tramo está en `ocupado.profesionales[Ruiz]`, o ninguna ventana de Ruiz lo cubre |
 | `V5 una fecha suelta abre una ventana fuera del horario semanal` | `fechaSuelta`: Pérez, `MIE` 09:00–11:00, Poblado, Consultorio 2 (T00, fila N6) | hay una ventana de Pérez en `MIE` 09:00–11:00 con `salaId` = C2; las ventanas de Ruiz ese día llevan `salaId: null`; el `finally` la quita |
 | `V5 un festivo no cierra el día` | propietario: guarda la lista de `GET /api/agenda/festivos`; `PUT /api/agenda/festivos { festivos: [...lista, { fecha: JUE, nombre: "Festivo de prueba" }] }`; el `finally` vuelve a poner la lista guardada | las ventanas de `JUE` son las mismas que antes del `PUT` (078, criterio G4: un festivo no cierra nada) |
 | `L2 más de 31 días es 422` | `from` = `LUN`, `to` = `LUN` + 40 | `422 invalid_body` |
@@ -207,30 +240,32 @@ Secciones, en este orden: `permisos`, `sala`, `opciones`, `ocupacion`,
 |---|---|---|
 | `M2 las opciones dicen sin_conversacion para una persona sin chat` | supervisor: `opciones` con `contactId` = `p6` | `mensajes.impedimento === "sin_conversacion"` |
 | `M2 para una persona con chat de WhatsApp no hay impedimento` | `contactId` = `c.contactId` | `mensajes.impedimento === null` |
-| `M2 quien pidió no recibir recordatorios lo dice` | `sql`: `contact.sin_recordatorios = true` para `c` (por comprobar el nombre de la columna: `grep -n "sinRecordatorios" src/lib/db/schema.ts`); el `finally` lo devuelve | `"contacto_sin_recordatorios"` |
-| `M2 una persona que el actor no ve no trae mensajes` | operador, `contactId` de una persona de Laureles | `mensajes === null` |
+| `M2 quien pidió no recibir recordatorios lo dice` | `sql`: `UPDATE contact SET sin_recordatorios = true WHERE id = <c.contactId>` (la columna existe con ese nombre en `src/lib/db/schema.ts`); el `finally` lo devuelve a `false` | `"contacto_sin_recordatorios"` |
+| `M2 una persona que el actor no ve no trae mensajes` | operador, `contactId` = `personaSinChat(10, laureles080)` | `mensajes === null` |
 | `M3 la cita de una persona con chat queda unida a su chat` | supervisor: `agendar` `c.contactId`, `JUE` 09:00, Valoración, Ruiz, Consultorio 1, **sin** `conversationId` | `201`; `conversation_id` = `c.conversationId` |
 | `AO3 agendar desde la semana no envía nada en 3 s` | `outbox()` antes y 3 s después de la anterior | mismos envíos |
-| `M4 cuando la persona escribe, su cita futura se une al chat` | propietario: `agendar` `p6`, `JUE` 10:00 (`conversation_id` nulo); mensaje entrante por `POST /api/dev/wa-mock/inbound` desde el teléfono de `p6` (mismo cuerpo que `pacienteNuevo`) | `until`: la cita tiene `conversation_id` y es el de la conversación nueva de `p6` |
+| `M4 cuando la persona escribe, su cita futura se une al chat` | propietario: `agendar` `p6`, `JUE` 10:00 (`conversation_id` nulo); mensaje entrante por `POST /api/dev/wa-mock/inbound { phoneNumberId: PN, from: p6.telefono, name: p6.nombre, text: "Hola (080)", waMessageId: "wamid.e2e.080." + p6.telefono }` (el cuerpo de `pacienteNuevo`, con otro `waMessageId`) | `until`: la cita tiene `conversation_id` y es el de la conversación nueva de `p6` |
 | `M4 una cita cancelada no se une` | antes del mensaje: otra cita de `p6` (`JUE` 11:00) cancelada | sigue con `conversation_id` nulo |
-| `M4 abrir el chat con una plantilla también une` | `p7` = `personaSinChat(7)` con cita `VIE` 09:00; plantilla con `crearPlantilla` + `aprobar`; `POST /api/contacts/{p7}/start-conversation` (por comprobar el cuerpo: leer el esquema Zod de esa ruta) | `2xx`; la cita queda con `conversation_id` |
-| `M5 el detalle de una cita sin chat dice que no hay conversación` | `p8` con cita; `GET /api/bookings/{id}` | `avisos.cancelacion.disponible === false` y su `motivo` contiene «conversación» `// [ya pasa]` |
+| `M4 abrir el chat con una plantilla también une` | propietario (abrir un chat nuevo exige `trabajo.asignar`: propietario, admin o supervisor; al operador le responde `403`). `p7` = `personaSinChat(7)` con cita `VIE` 09:00; `crearPlantilla("abrir_080", "Hola, te escribimos de la clínica.")` + `aprobar`; `POST /api/contacts/{p7.contactId}/start-conversation { templateId }` | `200` con `conversationId`; `until`: la cita queda con ese `conversation_id` |
+| `M5 el detalle de una cita sin chat dice que no hay conversación` | **la última fila de la sección.** Propietario: `p8` = `personaSinChat(8)` con cita `VIE` 10:00 (Valoración, Ruiz, Consultorio 1). `encenderRecordatorios()` (§ 2); el `finally` llama a `apagarRecordatorios()`. `GET /api/bookings/{id}` | `json.booking.recordatoriosActivos === true`; en `json.booking.envios` hay una fila con `tipo: "recordatorio"`, `estado: "no_se_enviara"` y `motivo: "sin_conversacion"`; y `json.booking.avisos.cancelacion.disponible === false` `// [ya pasa]` |
 
 **`gestion`** — `p9` = `personaSinChat(9)`. El propietario agenda `A` (`p9`,
-`LUN` 14:00, Ruiz, C1) y `B` (`p9`, `MAR` 09:00, Gómez, L1). `C` es la cita
-de `M3` rehecha aquí: una persona con chat, agendada por el supervisor
-(`JUE` 09:00).
+`LUN` 14:00, Ruiz, C1), `A2` (`p9`, `LUN` 16:00, Ruiz, C1; es la que usa la
+fila de la cuenta del doctor) y `B` (`p9`, `MAR` 09:00, Gómez, L1). `C` es
+la cita de `M3` rehecha aquí: `pacienteNuevo(2)` (nadie toma el chat),
+agendada por el supervisor (`JUE` 09:00, Valoración, Ruiz, Consultorio 1).
+La cuenta `ruiz080` se vincula a Dra. Ruiz al empezar (§ 3).
 
 | Etiqueta | Cómo | Esperado |
 |---|---|---|
 | `P4 puedoGestionar es verdadero en la cita sin chat de mi sede` | operador: `GET /api/bookings?from=LUN&to=SAB` | `A.puedoGestionar === true`; `C.puedoGestionar === false` |
 | `P4 las opciones de cambio responden al operador` | operador: `GET /api/bookings/A/opciones` | `200` |
 | `P4 el operador cambia el consultorio de una cita sin chat` | operador: `PATCH A { action: "reassign", salaId: C2, aviso: "ninguno" }` | `200`; `sala_id` = C2 |
-| `P4 el operador mueve una cita sin chat de su sede` | operador: `PATCH A { action: "reschedule", … }` a `LUN` 15:00 (por comprobar el nombre del campo de la hora: `grep -n "reschedule" -B 3 -A 12 "src/app/api/bookings/[id]/route.ts"`) | `200` |
+| `P4 el operador mueve una cita sin chat de su sede` | operador: `PATCH A { action: "reschedule", startUtc: utcDe(LUN, "15:00"), aviso: "ninguno" }` | `200`; `cita(A).scheduled_at` es esa hora |
 | `P4 el operador cancela una cita sin chat de su sede` | operador: `PATCH A { action: "cancel", aviso: "ninguno" }` | `200`; `status` = `cancelada` |
-| `P4 el operador no gestiona una cita sin chat de otra sede` | operador: `PATCH B { action: "cancel" }` | `403`; `B` sigue `agendada` |
-| `P4 el operador no gestiona una cita con chat que no lleva` | operador: `PATCH C { action: "cancel" }` | `403`; `C` sigue `agendada` `// [ya pasa]` |
-| `P4 la cuenta del doctor no gana nada` | `ruiz080`: `PATCH A { action: "cancel" }` (antes de cancelarla; usa otra cita igual) | `403` o `404`, nunca `2xx` `// [ya pasa]` |
+| `P4 el operador no gestiona una cita sin chat de otra sede` | operador: `PATCH B { action: "cancel", aviso: "ninguno" }` | `403`; `B` sigue `agendada` |
+| `P4 el operador no gestiona una cita con chat que no lleva` | operador: `PATCH C { action: "cancel", aviso: "ninguno" }` | `403`; `C` sigue `agendada` `// [ya pasa]` |
+| `P4 la cuenta del doctor no gana nada` | `ruiz080`: `PATCH A2 { action: "cancel", aviso: "ninguno" }` | `403` o `404`, nunca `2xx`; `A2` sigue `agendada` `// [ya pasa]` |
 
 **`hueco`** — operador.
 
@@ -239,10 +274,10 @@ de `M3` rehecha aquí: una persona con chat, agendada por el supervisor
 | `H2 cada hora de la disponibilidad trae su consultorio` | `GET /api/calendar/availability?from=LUN&to=SAB&servicioId=<Valoración>&cualquiera=1` | más de 0 horas; todas con `sala.id` y `sala.nombre` |
 | `H6 con salaId solo salen horas de ese consultorio` | `&salaId=<C2>` | más de 0; todas con `sala.id` = C2 |
 | `H6 con profesionalId solo salen horas de ese doctor` | `&profesionalId=<Gómez>` | todas con Gómez `// [ya pasa]` |
-| `R6 la disponibilidad del cerebro no gana llaves` | `cerebro("/api/bot/availability?…")` con los mismos parámetros que usa `scripts/e2e-profesionales-cerebro.mjs` | el texto de la respuesta no contiene `"sala"` ni `"salaId"` |
+| `R6 la disponibilidad del cerebro no gana llaves` | `h` = `pacienteNuevo(3)` (esa ruta exige `conversationId`); `cerebro("/api/bot/availability?conversationId=" + h.conversationId + "&servicioId=<Valoración>&date=" + LUN)`, como `scripts/e2e-profesionales-cerebro.mjs` | `200`; el texto de la respuesta no contiene `"sala"` ni `"salaId"` |
 
 **`apagado`** — `PUT /api/calendar/settings { agendarPorProfesional: false }`;
-el `finally` llama a `encenderModo()`. `q` = `personaSinChat(8)`.
+el `finally` llama a `encenderModo()`. `q` = `personaSinChat(11)`.
 
 | Etiqueta | Cómo | Esperado |
 |---|---|---|
@@ -281,8 +316,9 @@ Ruiz `MAR` 10:00 Diseño de sonrisa C1 (`Persona …-2`).
 | `X5 con el vocabulario General el riel dice Profesionales y salas` | `PUT /api/settings/vocabulario` con «General»; el `finally` vuelve a «Clínica» | la navegación se llama «Profesionales y salas» |
 
 **`franjas`** — operador. Por API (propietario): `A` = Ruiz `LUN` 10:00
-Valoración C1 (persona de Poblado); `Z` = Ruiz `LUN` 15:00 Valoración C1 para
-una persona creada por `laureles080` (el operador **no** la lee).
+Valoración C1 (`personaSinChat(4)`, de Poblado); `Z` = Ruiz `LUN` 15:00
+Valoración C1 para `personaSinChat(5, laureles080)` (el operador **no** la
+lee: la persona es de Laureles).
 
 | Etiqueta | Cómo | Esperado |
 |---|---|---|
@@ -296,8 +332,10 @@ una persona creada por `laureles080` (el operador **no** la lee).
 | `L4 una hora pasada no abre el panel` | sin foco; `?fecha=` de ayer; clic en la columna de ayer a las 10:00 | `getByRole("status")` con «Esa hora ya pasó. Elige una desde ahora.»; ningún diálogo |
 | `R8 si la ocupación falla la semana sigue` | `page.route("**/api/agenda/ocupacion*", (r) => r.abort())`; abrir la Semana y poner foco; después `unroute` | `[data-cita="A"]` visible; se ve «No se pudieron calcular las horas libres.» y «Reintentar»; ningún `[data-libre]` |
 
-**`panel`** — operador. Por API: `Persona …-3` (sin chat); `c` =
-`pacienteNuevo(2)`; `Z` como en `franjas`. El panel se abre con foco en Ruiz
+**`panel`** — operador. Por API: `Persona …-3` = `personaSinChat(3)` (sin
+chat); `c` = `pacienteNuevo(2)`; `Z` como en `franjas` (la misma persona,
+`personaSinChat(5, laureles080)`; la cita se vuelve a crear porque
+`limpiarEstado()` la canceló). El panel se abre con foco en Ruiz
 y clic en la franja `LUN|14:00|15:00`, salvo donde dice.
 
 | Etiqueta | Cómo | Esperado |
@@ -305,7 +343,7 @@ y clic en la franja `LUN|14:00|15:00`, salvo donde dice.
 | `G1 el panel ocupa el lugar del riel y la rejilla no se mueve` | `boundingBox()` de `[data-semana-recursos]` antes y después de abrir | misma `x` y mismo `width` (±1); la navegación del riel no se ve |
 | `M1 el panel dice que agendar no envía mensajes` | — | se ve «Agendar aquí no le envía ningún mensaje a la persona.» |
 | `G2 buscar encuentra a la persona por nombre` | escribir «Persona ${CORRIDA}-3» en «Persona» | sale la opción; al elegirla, el panel muestra su nombre y «Cambiar» |
-| `G2 buscar encuentra por teléfono` | «Cambiar»; escribir los últimos 7 dígitos | la misma opción |
+| `G2 buscar encuentra por teléfono` | «Cambiar»; escribir los últimos 8 dígitos del teléfono (`1${CORRIDA}3`; con 7 saldría también `pacienteNuevo(3)` si existiera, que termina igual) | la misma opción |
 | `M2 con una persona sin chat el panel avisa que no le llegará nada` | con `Persona …-3` elegida | `getByRole("status")` con «Todavía no hay chat con Persona …-3: no le van a llegar recordatorios ni avisos de esta cita. Avísale tú.» |
 | `M2 con una persona con chat no dice nada de recordatorios` | «Cambiar»; elegir a `c` | no se ve «no le van a llegar» |
 | `G3 crear a una persona nueva desde el panel` | «Cambiar»; escribir `Nueva ${CORRIDA}`; «Crear a “Nueva …”»; «Teléfono con indicativo» = `57302${CORRIDA}7`; «Crear y elegir» | `POST /api/contacts` `201`; queda elegida; sale el aviso de «Todavía no hay chat…» sin esperar |
@@ -336,31 +374,39 @@ y clic en la franja `LUN|14:00|15:00`, salvo donde dice.
 | `H5 Buscar en la semana siguiente avanza la semana` | clic | la URL tiene `fecha=` de `LUN` + 7 |
 | `H6 con foco en un doctor solo salen sus horas` | cerrar; foco en «Dr. Gómez»; «Buscar hueco»; Valoración | todas las filas dicen «Dr. Gómez» |
 
-**`accesible`** — operador. Una cita de Ruiz `LUN` 10:00.
+**`accesible`** — operador. Una cita de Ruiz `LUN` 10:00 (Valoración,
+Consultorio 1, `personaSinChat(6)`), creada por el propietario.
 
 | Etiqueta | Cómo | Esperado |
 |---|---|---|
 | `X1 el riel se usa con teclado` | `focus()` en «Dra. Ruiz» + `Enter` | `aria-pressed="true"` |
-| `X2 cada franja tiene su nombre accesible` | la primera `[data-libre]` de `LUN` | `aria-label` cumple `/^Agendar con Dra\. Ruiz, lunes .+, libre de 08:00 a 10:00$/` |
+| `X2 cada franja tiene su nombre accesible` | la primera `[data-libre]` de `LUN` | `aria-label` cumple `/^Agendar con Dra\. Ruiz, lunes, \d{1,2} de \p{L}+, libre de 08:00 a 10:00$/u` (el día largo es el de `longDayLabel`: «lunes, 4 de enero», con coma tras el día de la semana) |
 | `X1 una franja abre el panel con Enter y el cursor queda en Persona` | `focus()` + `Enter` | diálogo visible; `document.activeElement` es el campo «Persona» |
 | `X1 las flechas cambian de consultorio saltando los que no se pueden` | `focus()` en el consultorio marcado; `ArrowDown` | queda marcado el siguiente que `puede` |
 | `X2 el problema de la hora es una alerta` | «Hora» = `12:00` (Ruiz no atiende; Gómez sí: elegir Ortodoncia para que nadie pueda) | `getByRole("alert")` no está vacío |
 | `X1 Esc cierra primero el panel y después quita el foco` | `Escape`; `Escape` | tras el primero: sin diálogo y Ruiz sigue con `aria-pressed="true"`; tras el segundo: `false` |
-| `X3 en tema oscuro la semana tiene todo y no se desborda` | tema oscuro (por comprobar cómo lo pone `scripts/e2e-apariencia.mjs`); foco en Ruiz | riel, `[data-libre]`, `[data-sombra]` y `[data-cita]` visibles; `ancho(page)` |
+| `X3 en tema oscuro la semana tiene todo y no se desborda` | `temaOscuro()` (§ 2) y recargar; foco en Ruiz; el `finally` llama a `temaDeAntes()` | `document.documentElement.getAttribute("data-theme") === "dark"`; riel, `[data-libre]`, `[data-sombra]` y `[data-cita]` visibles; `ancho(page)` |
 | `X4 la semana cabe en 390 px` | `setViewportSize({ width: 390, height: 844 })` | `ancho(page)`; se ve «Ver la semana de» |
 | `X4 el panel cabe en 390 px` | elegir «Dra. Ruiz» en el selector; tocar una franja | diálogo visible; `ancho(page)`; su `boundingBox()` cabe en la ventana |
 | `X4 Buscar hueco cabe en 390 px` | «Buscar hueco» | `ancho(page)` |
 
 ### 4.3 La bandera apagada
 
-Se añaden a `scripts/e2e-profesionales-sin-bandera.mjs` (por comprobar su
-estructura de secciones: leer su cabecera) estas comprobaciones, en una
-sección nueva `semana`:
+Se añaden a `scripts/e2e-profesionales-sin-bandera.mjs` estas
+comprobaciones, en una sección nueva `semana` (la sexta: hoy tiene
+`rutas`, `llaves`, `pantallas`, `citas` y `equipo`). Ese guion corre en dos
+modos —`MODO=bandera`, con la app en `PROFESIONALES=off`, y
+`MODO=interruptor`, con las banderas encendidas y el interruptor apagado— y
+las tres filas valen en los dos. No llama a `limpiarEstado()` (sus rutas dan
+`404` con la bandera apagada) y necesita lo que deja una corrida **entera**
+de `scripts/e2e-profesionales-gestion.mjs` en la misma base. Su sección
+`rutas` recorre el disco: las dos rutas nuevas entran solas en la lista de
+«`401` sin sesión, `404` con ella».
 
 | Etiqueta | Cómo | Esperado |
 |---|---|---|
 | `P5 sin la bandera las dos rutas nuevas son 404` | propietario: `GET /api/agenda/ocupacion?…` y `GET /api/agenda/opciones-de-hora?…` | `404` y `404` |
-| `P5 sin la bandera salaId se ignora` | `POST /api/bookings` con `salaId` inventado, a un contacto sin chat | `201` (como hoy); `sala_id` nulo |
+| `P5 sin la bandera salaId se ignora` | propietario: crea un contacto (`POST /api/contacts`, teléfono `57303${CORRIDA}0`) y le agenda con `POST /api/bookings { kind: "session", contactId, startUtc, salaId: "sala_inventada" }` a una hora libre de `GET /api/calendar/availability` (el guion ya tiene `horaLibre(dia, n)`); el `finally` cancela la cita | `201` (como hoy); `sala_id` nulo |
 | `V7 sin la bandera la Semana es la de hoy` | Playwright, `/bookings?vista=semana` | ningún `[data-semana-recursos]`, ninguna navegación de riel, ningún botón «Buscar hueco» |
 
 ### 4.4 Regresión
@@ -371,12 +417,12 @@ la Q01):
 | Guion | Protege |
 |---|---|
 | `scripts/e2e-calendario.mjs` | La Semana y el resto de Citas con el modo apagado (V7, AO2). |
-| `scripts/e2e-profesionales-pantallas.mjs` | Día por doctor y por consultorio, el detalle, el diálogo del chat (P6). **Una fila cambia a propósito**: la que afirma el filtro por doctor en Semana (T05 la corrige). |
+| `scripts/e2e-profesionales-pantallas.mjs` | Día por doctor y por consultorio, el detalle, el diálogo del chat (P6). **Dos filas cambian a propósito** (T06 las corrige): `V2 el filtro de doctor vale en Semana, Mes y Lista` pasa a llamarse `V2 el filtro de doctor vale en Mes y Lista`, y `V1 Citas cabe en 390 px` deja de esperar el selector «Doctor» en Semana (espera «Ver la semana de»). |
 | `scripts/e2e-profesionales.mjs`, `-gestion.mjs`, `-cuenta.mjs` | Motor, permisos de la 075 y la cuenta del doctor (incluida la tabla de rutas). |
 | `scripts/e2e-profesionales-cerebro.mjs` | R6: el cerebro no se entera. |
 | `scripts/e2e-recordatorios.mjs` | La 070 sigue igual. |
 | Los guiones de la 078 (`scripts/e2e-disponibilidad*.mjs`, en este mismo entorno) | Fechas sueltas, reservas de consultorio y festivos siguen igual después de tocar `calcularHuecos`, `ventanasDelDia` y `cargarEntrada`. Nombres exactos: T00, fila N13. |
-| Los guiones de la 079 | Corren en su propio entorno (`.env.e2e-079`, `:3290`). La Q05 los corre si ese entorno existe; si no, lo anota. |
+| Los guiones de la 079 (`scripts/e2e-tipos-de-cita*.mjs`) | Corren en su propio entorno (`.env.e2e-079`, app en `:3290`, base `vocero_079_e2e`). La Q06 (paso 9) los corre si ese entorno existe; si no, lo anota. |
 
 ### 4.5 Lo que ningún guion afirma
 

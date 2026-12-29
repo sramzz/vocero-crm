@@ -15,7 +15,8 @@ Modelo a copiar: `scripts/e2e-profesionales.mjs` (API y cerebro),
 
 Valen **las doce reglas** de
 [e2e.md § 1 de la 075](../075-agenda-por-profesional/e2e.md#1-reglas-de-todos-los-guiones),
-sin excepción. Las que más se olvidan:
+con los nombres del entorno cambiados como dice la tabla de abajo. Las que
+más se olvidan:
 
 1. Cada comprobación es `ok("<ID> <frase>", cond, extra)`. `<ID>` es un
    criterio de la [spec](spec.md) (`ES1`…`AN5`). Las etiquetas no se repiten
@@ -40,6 +41,36 @@ Lo que cambia respecto a la 075:
 | Puerto de la app | 3260 | **3290** |
 | Ayudantes | `scratch/*-075.sh` | `scratch/*-079.sh` (Q01) |
 
+**Por qué un entorno propio y no el de la 075** (como hacen la 077 y la 078).
+Lo único que ata los guiones a una base es una expresión de `guardias`
+(`scripts/lib/profesionales-e2e.mjs`), que hoy exige que `DATABASE_URL`
+termine en `/vocero_075_e2e`; la T01 la abre a `/vocero_<NNN>_e2e` sin quitar
+las otras guardas (base local, mocks encendidos, una sola organización).
+Todo lo demás ya es por variable: la dirección de la app sale de
+`APP_BASE_URL` y el archivo de entorno deriva del puerto las direcciones de
+los mocks. Con base y puerto propios, la 079 puede correr mientras otra spec
+usa el entorno de la 075, y los tipos `079 …` de § 3 no quedan en la base de
+las demás (la 080 cuenta con eso). La 077 y la 078 siguen usando el de la
+075: la expresión nueva también acepta su base.
+
+Lo que **no** cambia y hay que recordar al escribir un guion:
+
+- Una instancia = una organización, y la primera cuenta que se registra la
+  crea. Los guiones que usan `prepararBase()` de la biblioteca (los
+  `e2e-profesionales*`, los de la 078 y los de la 079) entran todos con la
+  misma cuenta (`PROPIETARIO`: inicia sesión y, si no existe, se registra),
+  así que **pueden compartir base**; es lo que hacen las Q04–Q07. Un guion de
+  otra familia (`e2e-calendario`) registra su propia cuenta: necesita una
+  base **recién migrada y sin organización** para él solo (por eso
+  `vocero_079_r_calendario`). La regresión da además una base nueva a cada
+  guion para que sus `FAIL` no dependan del guion anterior.
+- La organización de control se inserta por SQL con el prefijo `org_otra_`,
+  que `guardias` no cuenta.
+- No existe una conversación de prueba «a mano»: `is_test` solo lo ponen las
+  corridas del Laboratorio. La cita de prueba de `RG4` se inserta por SQL.
+- El estado de los mocks (lo que «envió» WhatsApp) vive en la memoria de la
+  app: reiniciarla lo borra. Ninguna comprobación de la 079 lo lee.
+
 Un cambio de texto en pantalla obliga a cambiar la tabla de aquí y la de
 [plan § 7](plan.md#7-pantallas).
 
@@ -47,12 +78,15 @@ Un cambio de texto en pantalla obliga a cambiar la tabla de aquí y la de
 
 - **`scripts/lib/profesionales-e2e.mjs`** (de la 075), sin copiar nada: `ok`,
   `omitir`, `until`, `resumen`, `secciones`, `guardias`, `sql`, `navegador`,
-  `nuevaSesion`, `api`, `cerebro`, `pacienteNuevo`, `asumir`,
-  `cuentaDeEquipo`, `DATOS`, `C`, `CORRIDA`, `prepararBase`,
-  `prepararCatalogo`, `prepararHorarios`, `encenderModo`, `limpiarEstado`.
-  `guardias` acepta la base de la 079 desde la T01.
+  `nuevaSesion`, `sesionDelPropietario`, `api`, `cerebro`, `pacienteNuevo`,
+  `asumir`, `cuentaDeEquipo`, `conReintento`, `BASE`, `DATOS`, `C`,
+  `CORRIDA`, `prepararBase`, `prepararCatalogo`, `prepararHorarios`,
+  `encenderModo`, `limpiarEstado`. `guardias` acepta la base de la 079 desde
+  la T01.
 - **`scripts/lib/profesionales-fechas.mjs`**: `semana()` (`LUN`…`SAB`: la
-  semana que empieza el próximo lunes) y `utcDe(dia, "HH:mm")`.
+  semana que empieza el próximo lunes) y `utcDe(dia, "HH:mm")`. Este archivo
+  ya exporta un `horaDe(iso)` (la hora local de un instante): por eso el
+  ayudante nuevo de abajo se llama `horaEn`, no `horaDe`.
 - **`scripts/lib/tipos-de-cita-e2e.mjs`** (nueva, T04), que exporta:
 
   | Nombre | Qué hace |
@@ -63,7 +97,7 @@ Un cambio de texto en pantalla obliga a cambiar la tabla de aquí y la de
   | `limpiarEstado079()` | `limpiarEstado()` de la 075; después, **solo** en `C.organizationId`: `DELETE FROM profesional_servicio_excluido`; `UPDATE profesional_especialidad pe SET orden = p.orden, peso = 1 FROM profesional p WHERE …`; `encenderModo()` (deja la regla en `orden`); `PUT /api/calendar/settings` con `slotMinutes: 30`; `prepararCatalogo079()`. Antes de la T03 las tablas no existen: comprueba `to_regclass('profesional_servicio_excluido')` y sáltalo. |
   | `pacienteExtra(n)` | Como `pacienteNuevo(n)` pero con teléfono `57301${CORRIDA}${n}` y `waMessageId` `wamid.e2e.079.<teléfono>`: diez pacientes más por corrida. |
   | `horasDe(q)` | `GET /api/calendar/availability?<q>` como propietario → `{ status, slots, opciones, preferido, motivoVacio }`. |
-  | `horaDe(slots, dia, hhmm)` | La hora que empieza en ese instante (`utcDe`), o `null`. |
+  | `horaEn(slots, dia, hhmm)` | El elemento de `slots` cuyo `startUtc` es `utcDe(dia, hhmm)`, o `null`. |
   | `agendar(paciente, startUtc, extra)` | `POST /api/bookings` con `kind: "session"`, el contacto y la conversación. |
   | `filaDeCita(id)` | `SELECT profesional_id, sala_id, servicio_id, duration_minutes FROM booking`. |
 
@@ -108,7 +142,7 @@ Secciones (`SECCIONES=`): `grupos`, `exclusiones`, `detalles`, `salas`,
 
 En las tablas, `horas(X)` es `horasDe("from=LUN&to=LUN&servicioId=X&contactId=…")`
 de un paciente nuevo de esa sección, salvo que se diga otro día; «a las 09:00»
-es `horaDe(slots, LUN, "09:00")`.
+es `horaEn(slots, LUN, "09:00")`.
 
 #### `grupos` (fase 1)
 
@@ -185,7 +219,7 @@ Paciente `A` con conversación (para el cerebro).
 | `AN1 el contexto no nombra precios ni sesiones` | `JSON.stringify` de la respuesta | no contiene `precio`, `sesiones`, `salaIds`, `180000000` ni `450000000` |
 | `AN2 pedir horas del tipo oculto responde servicio_invalido` | `cerebro("/api/bot/availability?conversationId=<A>&servicioId=<porcelana>")` | `slots` vacío; `query.motivoVacio === "servicio_invalido"` |
 | `TC4 ocultar fuerza que lo agende el personal` | `PATCH …/{resina}` `{ ocultoAlAgente: true }` | 200; `agendablePorAgente === false`. `finally`: `{ ocultoAlAgente: false, agendablePorAgente: true }` |
-| `AN2 el agente no reserva un tipo que se ocultó después de ofrecerlo` | pide horas de `resina` por el cerebro (hay); oculta `resina`; `cerebro("/api/bot/bookings", POST { conversationId, startUtc })` | `422`; por SQL, el contacto no tiene cita nueva |
+| `AN2 el agente no reserva un tipo que se ocultó después de ofrecerlo` | pide horas de `resina` por el cerebro (hay); oculta `resina`; `cerebro("/api/bot/bookings", POST { conversationId, startUtc })` | `422`; por SQL, el contacto no tiene cita nueva. `finally`: `PATCH …/{resina}` `{ ocultoAlAgente: false, agendablePorAgente: true }` |
 | `TC4 el tipo por defecto no se puede ocultar` | `PATCH …/{C.srv.valoracion}` `{ ocultoAlAgente: true }` | `409 oculto_predeterminado` |
 | `TC4 un tipo oculto no puede ser el de por defecto` | `PATCH …/{porcelana}` `{ predeterminado: true }` | `409 oculto_predeterminado` |
 | `TC4 mostrar al agente un tipo oculto exige quitarle lo oculto` | `PATCH …/{porcelana}` `{ agendablePorAgente: true }` | `409 oculto_al_agente` |
@@ -227,7 +261,7 @@ Pacientes `A`…`D` (`pacienteNuevo(0…3)`). `horasMIE(X, p)` es
 | `PF2 agendaHabitual del contexto sigue vacío` | `cerebro` context de A | `booking.agendaHabitual === null` |
 | `PF1 el doctor pedido gana al anterior` | `horasDe` de A con `profesionalId=ruiz` | `preferido` es Ruiz, `motivo: "pedido"`, `origen: null` |
 | `PF2 una cita cancelada deja de contar` | `PATCH /api/bookings/{id}` `{ action: "cancel" }`; `horasMIE(resina, A)` | `preferido === null` |
-| `RG4 una cita de prueba no cuenta` | inserta por SQL una cita `is_test = true`, `agendada`, con Gómez, del contacto B; `horasMIE(resina, B)` | `preferido === null` |
+| `RG4 una cita de prueba no cuenta` | inserta por SQL una cita `is_test = true`, `agendada`, con Gómez, del contacto B (columnas: `id` = `bk_079_<CORRIDA>`, `organization_id`, `kind` = `'session'`, `status` = `'agendada'`, `contact_id`, `scheduled_at` = `LUN` 16:00, `duration_minutes` = 60, `profesional_id`, `servicio_id` = resina, `is_test` = `true`; las demás tienen valor por defecto o admiten nulo. Gómez no atiende el lunes por la tarde: esa fila no le quita ninguna hora a otra sección); `horasMIE(resina, B)` | `preferido === null` |
 | `PF2 el habitual guardado gana a una cita más reciente` | por SQL, `contact.profesional_habitual_id = ruiz` en C; `agendar(C, LUN 11:00, { servicioId: resina, profesionalId: gomez })`; `horasMIE(resina, C)` | `preferido` es Ruiz, `origen: "asistio"` |
 | `PF2 un anterior que no atiende ese tipo no cuenta` | por SQL, habitual de D = Pérez; `horasMIE(resina, D)` | `preferido === null` |
 | `PF2 con un habitual que no atiende el tipo vale la última cita` | `agendar(D, LUN 09:00, { servicioId: resina, profesionalId: gomez })`; `horasMIE(resina, D)` | `preferido` es Gómez, `origen: "ultima_cita"` |
@@ -246,16 +280,19 @@ Pacientes `P0`…`P2` (`pacienteExtra(0…2)`). En un `finally`: regla `orden` y
 | `PF5 todos los pesos en 0 responde 422` | `PUT` con los dos en 0 | `422 invalid_body` |
 | `PF4 la misma persona ve lo mismo al preguntar dos veces` | regla `azar`; `horas(resina)` de P0 dos veces | las dos listas de (`startUtc`, `profesional.id`) son iguales y no están vacías |
 | `PF4 el motivo es azar` | lo mismo | a las 09:00, `motivo === "azar"` |
-| `PF4 el cerebro ofrece al mismo doctor que recepción` | `cerebro` availability de `resina` con `date=LUN` para P0 | el `agenda.id` de la hora de las 09:00 es el `profesional.id` que vio recepción |
+| `PF4 el cerebro ofrece al mismo doctor que recepción` | `cerebro` availability de `resina` con `date=LUN` para P0; se toma **la primera hora que devuelve** (el cerebro recibe una muestra repartida de las horas, no todas: no cuentes con que traiga las 09:00) | su `agenda.id` es el `profesional.id` de la hora con el mismo `startUtc` en la lista que vio recepción |
 | `AN5 la cita del agente queda con el doctor ofrecido` | `cerebro("/api/bot/bookings", POST { conversationId: P0, startUtc: <esa hora> })`; `filaDeCita` | 201; `profesional_id` es el ofrecido |
 | `AN5 la cita de recepción queda con el doctor de la hora` | `horas(resina)` de P1; `agendar(P1, <una hora>, { servicioId: resina, profesionalId: <el de la hora> })`; `filaDeCita` | 201; `profesional_id` es el de la hora |
 | `PF4 sin persona se usa el orden` | `horasDe("from=LUN&to=LUN&servicioId=<resina>")` sin `contactId` | a las 09:00, Ruiz, `motivo === "orden"` |
 
 ### 4.2 `scripts/e2e-tipos-de-cita-pantallas.mjs`
 
-Playwright, con la sesión del propietario. Copia `visitar` y
-`abrirDialogoAgendar` de `scripts/e2e-profesionales-pantallas.mjs`. Misma
-preparación que § 4.1; cada sección empieza con `limpiarEstado079()`.
+Playwright, con la sesión del propietario. Copia `visitar(page, ruta)` y
+`abrirDialogoAgendar(page, contactId)` de
+`scripts/e2e-profesionales-pantallas.mjs` (son funciones locales de ese
+guion; `visitar` usa `conReintento`, `until` y `BASE`, que sí exporta la
+biblioteca). Misma preparación que § 4.1; cada sección empieza con
+`limpiarEstado079()`.
 Secciones: `tipos`, `ficha`, `horario`, `agendar`, `preferencia`.
 
 `grupo(id)` es `[data-testid="grupo-especialidad"][data-especialidad="<id>"]`;
@@ -290,7 +327,13 @@ Tipo de cita).
 | Etiqueta | Cómo | Esperado |
 |---|---|---|
 | `ES4 la ficha lista los tipos de cada especialidad marcada` | `/settings/profesionales`, «Editar» en la Dra. Ruiz | se ve la casilla «Diseño de sonrisa: 079 Sonrisa en resina», marcada (fase 1: el texto «Atiende: … 079 Sonrisa en resina …») |
-| `ES4 al marcar otra especialidad aparecen sus tipos` | marca «Ortodoncia» | aparece «Ortodoncia: Ortodoncia»; al desmarcarla, desaparece |
+| `ES4 al marcar otra especialidad aparecen sus tipos` | marca la especialidad «Ortodoncia» | aparece la casilla «Ortodoncia: Ortodoncia» (fase 1: el texto «Atiende: Ortodoncia»); al desmarcar la especialidad, desaparece |
+
+Las dos filas `ES4` se escriben en la T11b con la forma de la fase 1 (texto)
+y **se reescriben en la T17b** con la de la fase 2 (casillas): la T16
+sustituye el texto por las casillas, así que la forma de la fase 1 deja de
+existir. La etiqueta no cambia.
+
 | `ES5 desmarcar un tipo y guardar lo excluye` | desmarca «Diseño de sonrisa: 079 Sonrisa en resina»; «Guardar» | por SQL, hay fila en `profesional_servicio_excluido` de Ruiz y la resina |
 | `ES5 al volver a abrir sigue desmarcado` | «Editar» otra vez | la casilla está desmarcada |
 | `ES5 los tipos sin especialidad también tienen casilla` | — | se ve «Sin especialidad: 079 Limpieza», marcada |
@@ -306,10 +349,17 @@ Tipo de cita).
 
 Pacientes `A = pacienteNuevo(0)`, `B = pacienteNuevo(1)`.
 
+`agendar-servicio` y `agendar-profesional` son los **`id`** de los dos
+`<select>` del diálogo (`#agendar-servicio`, `#agendar-profesional`), no
+`data-testid`. El tipo se elige **por valor** (`selectOption(<id del tipo>)`):
+el texto de cada opción es «{nombre} · {n} min», no el nombre a secas. El
+doctor, también por valor (su id); la primera opción, «El que toque», vale
+`""`. `agendar-detalle` y `agendar-motivo` sí son `data-testid` (nuevos).
+
 | Etiqueta | Cómo | Esperado |
 |---|---|---|
-| `ES7 el selector de doctor lista solo a quien hace ese tipo` | `abrirDialogoAgendar(A)`; `agendar-servicio` = «Ortodoncia» | las opciones de `agendar-profesional`, sin la primera, son solo «Dra. Pérez» |
-| `ES7 al cambiar de tipo vuelve a Cualquiera si el doctor no lo hace` | `agendar-servicio` = resina; `agendar-profesional` = «Dr. Gómez»; `agendar-servicio` = «Ortodoncia» | `agendar-profesional` vale `""` |
+| `ES7 el selector de doctor lista solo a quien hace ese tipo` | `abrirDialogoAgendar(page, A.contactId)`; `agendar-servicio` = `C.srv.ortodoncia` | las opciones de `agendar-profesional`, sin la primera, son solo «Dra. Pérez» |
+| `ES7 al cambiar de tipo vuelve a El que toque si el doctor no lo hace` | `agendar-servicio` = resina; `agendar-profesional` = Gómez; `agendar-servicio` = `C.srv.ortodoncia` | `agendar-profesional` vale `""` |
 | `TC1 al agendar se ve el precio y las sesiones` (fase 3) | `agendar-servicio` = resina | `agendar-detalle` coincide con `/Precio: .*1[.,]800[.,]000.* · 2 sesiones/` |
 | `TC1 un tipo sin precio no muestra la línea` | `agendar-servicio` = «079 Limpieza» | `agendar-detalle` no existe |
 | `PF6 al elegir una hora se dice por qué ese doctor` (fase 4) | resina; elige la primera hora del `LUN` | `agendar-motivo` dice «Se ofrece a Dra. Ruiz porque va primero en el orden.» |
@@ -327,7 +377,7 @@ En un `finally`: regla `orden` por API y `limpiarEstado079()`.
 | `PF3 con un solo doctor no hay botones` | — | `bloque(ortodoncia)` contiene «Solo Dra. Pérez la atiende.» y ningún botón «Subir…» |
 | `PF5 los pesos no se ven con la regla del orden` | — | no hay ningún campo «Peso de …» |
 | `PF3 bajar al primero y guardar cambia el orden` | «Bajar a Dra. Ruiz en Diseño de sonrisa»; «Guardar orden» (espera el `PUT` 200); recarga | los `li` empiezan por «Dr. Gómez» y «Dra. Ruiz»; por SQL, `orden` 1 y 2 |
-| `PF7 el selector tiene las cuatro reglas` | `/settings/agenda`, selector «Cuando varios pueden atender» | sus opciones son «Seguir el orden de la lista», «Quien tenga menos citas ese día», «Repartir al azar», «Repartir por porcentaje» |
+| `PF7 el selector tiene las cuatro reglas` | `/settings/calendar` (Ajustes → Agenda; `/settings/agenda` no existe), selector «Cuando varios pueden atender» (`#regla-profesional`) | sus opciones son «Seguir el orden de la lista», «Quien tenga menos citas ese día», «Repartir al azar», «Repartir por porcentaje» |
 | `PF7 elegir el reparto se guarda` | elige «Repartir por porcentaje» (espera el `PUT` 200) | por SQL, `regla_profesional = 'reparto'` |
 | `PF5 con el reparto aparecen los pesos y su porcentaje` | `/settings/profesionales`; «Peso de Dr. Gómez en Diseño de sonrisa» = 70; «Peso de Dra. Ruiz en Diseño de sonrisa» = 30 | `bloque(sonrisa)` contiene «≈ 70 %» y «≈ 30 %» |
 | `PF5 guardar los pesos los deja en la base` | «Guardar orden» (espera el `PUT` 200) | por SQL, `peso` 70 y 30 |
@@ -406,9 +456,14 @@ base **nueva**: `e2e-profesionales`, `e2e-profesionales-cerebro`,
 `e2e-profesionales-cuenta`, `e2e-profesionales-pantallas`,
 `e2e-profesionales-gestion` y, sobre la base que deja este último,
 `e2e-profesionales-sin-bandera` dos veces (con la app en `PROFESIONALES=off`,
-y con `MODO=interruptor`); y `e2e-calendario` (la agenda clásica) en
-`vocero_079_r_calendario`. La **Q02** lo corre antes de tocar el código y la
-**Q08** al final: los `FAIL` de las dos deben ser los mismos.
+y con `MODO=interruptor`); los tres guiones de la 078, que se construyó antes
+y cuyas funciones del motor (`elegirSala`, `quienesPueden`) esta spec vuelve
+a tocar: `e2e-disponibilidad` y `e2e-disponibilidad-pantallas` (base nueva
+cada uno) y `e2e-disponibilidad-sin-bandera` (base nueva, app en
+`PROFESIONALES=off`); y `e2e-calendario` (la agenda clásica) en
+`vocero_079_r_calendario`. Son **once** corridas. La **Q02** lo corre antes
+de tocar el código y la **Q08** al final: los `FAIL` de las dos deben ser los
+mismos.
 
 El guion de la bandera apagada lee las rutas del disco, así que cubre la ruta
 nueva sin tocarlo (RG3): una ruta bajo `/api/agenda/` sin la guarda de la

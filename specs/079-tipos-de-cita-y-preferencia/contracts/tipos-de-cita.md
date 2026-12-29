@@ -91,30 +91,52 @@ Permiso para escribir: `puedeConfigurarCatalogo(session)`
 }
 ```
 
+La lista **incluye los tipos ocultos al agente** (es la del personal; lo
+oculto solo se filtra hacia `/api/bot/*`, § 4).
+
 Las tres listas se calculan sobre los tipos que la respuesta trae (los
 activos; con `?todos=1`, también los inactivos, como hoy):
 
 - `sinProfesional`: tipos que **ningún** doctor activo atiende
   (`atiendeServicio`). Antes solo miraba la especialidad; ahora también las
-  exclusiones, y vale para los tipos sin especialidad.
-- `sinSala`: tipos para los que **ninguna** sala activa sirve
-  (`salaAdmiteServicio`).
+  exclusiones, y vale para los tipos sin especialidad. **Cambio visible**:
+  hoy un tipo sin especialidad nunca sale en esta lista; ahora sale si no hay
+  ningún doctor activo (o todos lo tienen desmarcado).
+- `sinSala`: solo se miran los tipos que **restringen** el consultorio
+  (`equipamientoRequerido !== null` o `salaIds !== null`); de esos, los que
+  **ninguna** sala activa admite (`salaAdmiteServicio`). Un tipo sin
+  equipamiento y sin lista **nunca** sale en `sinSala`, haya o no salas: es
+  la regla de hoy (`avisosDeServicios`,
+  `src/server/agenda/profesionales/servicios.ts`) y la protegen las pruebas de
+  `tests/unit/profesionales-servicios.test.ts`.
 - `sinEspecialidad` (nuevo): tipos con `especialidad: null`.
+
+Las tres van en el **nivel superior** de la respuesta (la ruta hace
+`{ servicios, ...avisosDeServicios(...) }`); no hay un objeto `avisos`.
 
 **`POST /api/agenda/servicios`** y **`PATCH /api/agenda/servicios/{id}`** —
 el cuerpo de hoy más:
 
 ```ts
-// servicioCrearSchema gana (servicioEditarSchema los hereda con .partial()):
+// servicioCrearSchema gana estos cuatro (servicioEditarSchema los hereda: es
+// servicioCrearSchema.partial().extend({ activo })):
 precioCentavos: z.number().int().min(0).max(LIMITES_079.precioCentavos.max).nullable().optional(),
 sesiones: z.number().int().min(LIMITES_079.sesiones.min).max(LIMITES_079.sesiones.max).nullable().optional(),
 salaIds: z.array(z.string().min(1)).max(LIMITES_075.porCatalogo)
   .refine((ids) => new Set(ids).size === ids.length, "salaIds: sin repetidos")
   .nullable().optional(),            // [] se guarda como null
 ocultoAlAgente: z.boolean().optional(),
-// solo al crear:
-copiarExclusionesDe: z.string().min(1).optional(),
+
+// Solo al crear. NO va en servicioCrearSchema (lo heredaría el PATCH): es un
+// esquema aparte, el que pasa a usar el POST de
+// src/app/api/agenda/servicios/route.ts en lugar de servicioCrearSchema.
+export const servicioCrearConCopiaSchema = servicioCrearSchema.extend({
+  copiarExclusionesDe: z.string().min(1).optional(),
+});
 ```
+
+Ninguno de estos esquemas es estricto: Zod descarta las llaves que no conoce.
+Un `PATCH` que mande `copiarExclusionesDe` lo ignora sin error.
 
 Reglas:
 
@@ -190,6 +212,16 @@ const ordenDeEspecialidadSchema = z.object({
   esa especialidad. Si falta o sobra alguno → `409 lista_desactualizada`
   («La lista cambió: vuelve a cargarla»). Los inactivos no se tocan.
 - Todo en una transacción.
+- Orden de las comprobaciones de la ruta, como en
+  `src/app/api/agenda/especialidades/[id]/route.ts`: bandera (404) → sesión
+  (401, `withAuth`) → permiso (403) → cuerpo (422). El permiso va **antes**
+  de `parseBody`: `scripts/e2e-profesionales-cuenta.mjs` llama a cada
+  mutación clasificada `"403"` con el cuerpo `{}` y espera 403, no 422.
+- La ruta se **clasifica** en `scripts/lib/profesionales-rutas.mjs`
+  (`MUTACIONES_ROL_PROFESIONAL`):
+  `"PUT /api/agenda/especialidades/[id]/orden": "403"`. Sin esa línea falla
+  `tests/unit/profesionales-rutas-rol.test.ts`, que recorre `src/app/api` y
+  exige que toda mutación esté clasificada.
 
 | Respuesta | Cuándo |
 |---|---|
@@ -242,6 +274,31 @@ desde la ficha del doctor).
 - La lista incluye los tipos ocultos al agente: recepción los agenda.
 - `profesionalIds` sale de `atiendeServicio`, ordenado por el orden de la
   especialidad del tipo (o el general si no tiene) y luego por id.
+- Con el interruptor apagado `opciones` queda **exactamente** como hoy
+  (`modoProfesional: false`, `servicios: []`, `profesionales: []`, sin
+  `moneda`); con la bandera apagada, sin ninguna de esas llaves.
+- **El cliente tiene que declarar los campos nuevos.** Las pantallas leen esta
+  respuesta con dos esquemas Zod cerrados de
+  `src/components/bookings/selector-horario.tsx` (`opcionesAgenda` y
+  `disponibilidad`); Zod descarta lo que el esquema no nombra, así que sin
+  ampliarlos `moneda`, `especialidad`, `profesionalIds`, `precioCentavos`,
+  `sesiones` y `preferido.origen` **no llegan** a «Agendar». Se amplían así
+  (todo opcional, para que el modo apagado siga leyendo igual):
+
+  ```ts
+  // opcionesAgenda
+  moneda: z.string().optional(),
+  // cada elemento de opcionesAgenda.servicios, además de lo de hoy
+  especialidad: z.object({ id: z.string(), nombre: z.string() }).nullish(),
+  profesionalIds: z.array(z.string()).optional(),
+  precioCentavos: z.number().nullish(),
+  sesiones: z.number().nullish(),
+  // disponibilidad.preferido, además de id, nombre y motivo
+  origen: z.string().nullish(),
+  ```
+
+  y el tipo `LecturaProfesional.preferido` del mismo archivo gana
+  `origen?: string | null`.
 
 Cada hora de `slots` ya trae `motivo`; ahora puede valer también `"azar"` o
 `"reparto"`.
@@ -258,7 +315,9 @@ con `motivo: "pedido"`.
 ### 3.2 `PUT /api/calendar/settings`
 
 `reglaProfesional: z.enum(["orden", "menos_citas", "azar", "reparto"])`.
-Permiso sin cambio (solo el propietario). `GET` devuelve el valor guardado.
+Permiso sin cambio: `session.politica["negocio.configurar"] === "organizacion"`
+(el propietario; un supervisor recibe `403`), en el `GET` y en el `PUT`. `GET`
+devuelve el valor guardado.
 
 ### 3.3 Reservar y mover (`POST /api/bookings`, `PATCH /api/bookings/{id}`)
 
@@ -300,12 +359,16 @@ Solo cambian descripciones (texto), no esquemas:
   servicios que el negocio ocultó al agente.»
 - El parámetro `servicioId` de `GET /api/bot/availability`: añade «Un
   servicio oculto al agente responde `motivoVacio: "servicio_invalido"`.»
-- `agendaPreferida.motivo`: «`habitual`: quien le atendió la última vez o,
-  si no hay registro, el de su última cita no cancelada.»
+- `agendaPreferida` (su `description`; la propiedad `motivo` de dentro solo
+  tiene `enum: ["pedido", "habitual"]` y no se toca): añade «`habitual`: quien
+  le atendió la última vez o, si no hay registro, el de su última cita no
+  cancelada.»
 
 `tests/unit/openapi.test.ts` y la comprobación de llaves de
 `tests/unit/profesionales-contexto.test.ts` deben seguir en verde **sin
-tocarlas** (prueba de que el esquema no cambió).
+tocar sus afirmaciones** (prueba de que el esquema no cambió). A la segunda
+solo se le añaden los campos nuevos a los `ServicioDto` y `ProfesionalDto`
+que arma a mano, para que compile ([tasks.md, regla 12](../tasks.md#reglas-para-todas-las-tareas)).
 
 ## 5. Nea: ningún cambio
 
@@ -347,15 +410,22 @@ Una función pura en `src/lib/agenda-profesionales.ts`:
 
 ```ts
 export function textoDelMotivo(
-  hora: { motivo: MotivoOferta; profesional: { nombre: string } },
-  origen: OrigenAnterior | null,
-): string;
+  hora: { motivo?: string; profesional?: { nombre: string } },
+  origen: string | null | undefined,
+): string | null;
 ```
+
+La firma es así de abierta a propósito: la pantalla le pasa la hora elegida,
+que es un `DaySlot` (`src/lib/time/calendar.ts`: `motivo?: string`,
+`profesional?` opcional), y `preferido.origen` tal como llega de la red. Es la
+misma convención de `textoHabitual`, que recibe `motivo: string`. Devuelve
+`null` —y la pantalla no dibuja la línea— si la hora no trae doctor o si
+`motivo` no es uno de los siete de `MotivoOferta`.
 
 | `motivo` | `origen` | Texto |
 |---|---|---|
 | `pedido` | — | «Se ofrece a {nombre} porque lo elegiste.» |
-| `habitual` | `asistio` o `null` | «Se ofrece a {nombre} porque le atendió la última vez.» |
+| `habitual` | `asistio`, `null` o cualquier otro valor | «Se ofrece a {nombre} porque le atendió la última vez.» |
 | `habitual` | `ultima_cita` | «Se ofrece a {nombre} porque tuvo con esa persona su última cita.» |
 | `unico` | — | «Se ofrece a {nombre} porque nadie más lo atiende.» |
 | `orden` | — | «Se ofrece a {nombre} porque va primero en el orden.» |
@@ -364,6 +434,8 @@ export function textoDelMotivo(
 | `reparto` | — | «Se ofrece a {nombre} porque le tocó en el reparto.» |
 
 `textoHabitual` (la línea que ya existe sobre la lista de horas) gana el
-origen: con `origen: "ultima_cita"` dice «Se ofrece primero a {nombre}, con
+origen: su primer parámetro pasa a
+`{ id: string; nombre: string; motivo: string; origen?: string | null } | null | undefined`
+(el segundo, `cualquiera`, no cambia). Con `origen: "ultima_cita"` dice «Se ofrece primero a {nombre}, con
 quien tuvo su última cita.»; con `asistio` o sin origen, el texto de hoy sin
 tocar («Se ofrece primero a {nombre}, que le atendió la última vez.»).

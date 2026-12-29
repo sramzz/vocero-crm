@@ -105,6 +105,10 @@ type OcupacionSemana = {
 - Solo aparecen los doctores y consultorios que el actor recibe en
   `recursos` de `GET /api/bookings` (los de sus sedes). Un id de otro no sale
   ni como llave vacía.
+- De un doctor visible, en `ventanas` solo salen los tramos de las sedes que
+  el actor ve: el mismo filtro que `recursos.franjas` ya aplica hoy
+  (`armarRecursos`, `src/server/agenda/profesionales/contexto.ts`). Quien
+  lee toda la organización los recibe todos.
 - Las citas de prueba (`is_test`) y las canceladas o «no asistió» no ocupan
   (igual que el motor: `ESTADOS_QUE_OCUPAN` en `carga.ts`).
 - `Cache-Control: no-store`.
@@ -312,7 +316,7 @@ sigue en `false`.
 
 | Ruta | Para qué | Lo que el panel lee |
 |---|---|---|
-| `GET /api/contacts?q=` | Buscar a la persona (nombre sin acentos, o teléfono por dígitos) | `id`, `name`, `phone` de cada contacto (por comprobar la llave de la lista: `grep -n "Response.json" src/app/api/contacts/route.ts`) |
+| `GET /api/contacts?q=` | Buscar a la persona (nombre sin acentos, o teléfono por dígitos) | `{ contacts }`: de cada uno, `id`, `name`, `phone`. Solo los que el actor ve (`contactoVisible`), sin los archivados, como mucho 200; el teléfono se busca por dígitos seguidos, con 3 o más |
 | `POST /api/contacts` | Crearla | Cuerpo `{ name, phone }` (teléfono de 7 a 15 dígitos, con indicativo). `201 { contact, lead }` · `409 duplicate` «Ya existe un contacto con ese teléfono» · `403 forbidden` «Necesitas una sede para crear contactos» · `422` |
 | `GET /api/agenda/servicios` | Tipos de cita activos | `servicios[]`: `id`, `nombre`, `duracionMinutos`, `predeterminado`, `especialidad` |
 

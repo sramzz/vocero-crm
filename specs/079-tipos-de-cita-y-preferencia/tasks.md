@@ -79,7 +79,9 @@
    buscan los guiones: si cambias uno, cambia [e2e.md](e2e.md).
 9. **No toques** `src/server/agenda/availability.ts`,
    `src/server/recordatorios/` ni el clon de Nea. En `motor.ts` no toques
-   `ventanasDelDia`, `iniciosAlineados` ni `estaLibre` (son de la 078).
+   `ventanasDelDia`, `iniciosAlineados` ni `estaLibre`. La 078 cambió antes
+   `ventanasDelDia`, `elegirSala`, `calcularHuecos` y `quienesPueden`: lo que
+   ella dejó **se conserva**; esta spec solo añade.
 10. **Nombres de pruebas**: `tests/unit/tipos-de-cita-<tema>.test.ts`.
 11. **Secretos**: nunca imprimas valores de `.env` ni de `.env.e2e-079`.
     `.env*`, `scratch/` y `.dev-media/` están en `.gitignore`: nunca los
@@ -91,8 +93,13 @@
     `profesionales-bot-availability.test.ts` y
     `profesionales-contexto.test.ts`. Cuando un tipo gana un campo
     obligatorio (T15a, T18a), añade el campo a esos datos (`[]`, `null`,
-    `false`, `orden: 0`, `peso: 1`). **Ninguna afirmación de esas pruebas
-    cambia**: si una deja de pasar, el error está en tu código.
+    `false`, `orden: 0`, `peso: 1`). Eso son **datos**, no afirmaciones.
+    Las **afirmaciones** de la 075 que sí cambian son las de la tabla de
+    [plan § 8.1](plan.md#81-pruebas-de-la-075-cuyas-afirmaciones-cambian)
+    —trece filas, cada una con su tarea— y **ninguna más**: si otra prueba de
+    la 075 deja de pasar, el error está en tu código (o, si de verdad afirma
+    una forma exacta que esta spec amplía, ajústala igual y anótalo en tu
+    entrega).
 13. **Sin nombres de personas reales** en código, pruebas, guiones ni
     commits: el repositorio es público. Los de prueba son los de la 075.
 
@@ -107,8 +114,9 @@
 - El `.env` con permiso para crear roles vive en la copia principal del
   repositorio. Q01 lo usa **solo en memoria** para crear el rol y la base.
 - Chromium de Playwright ya descargado:
-  `PLAYWRIGHT_CHROMIUM_EXECUTABLE=$HOME/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell`.
-  **Por comprobar** que la carpeta sigue ahí: `ls "$PLAYWRIGHT_CHROMIUM_EXECUTABLE"`.
+  `PLAYWRIGHT_CHROMIUM_EXECUTABLE=$HOME/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell`
+  (el archivo existe en esta máquina, comprobado el 29 de diciembre de 2026;
+  la Q01 lo vuelve a mirar).
 - **Corriente.** Las corridas largas se quedan paradas con el portátil en
   batería: `pmset -g batt | head -1` debe decir `AC Power`. Si no, no
   empieces una `Q` larga.
@@ -118,19 +126,21 @@
 
 ```text
 Q01 ─ T01 ─ Q02 ─ T02 ─ T03 ─ T04 ─ Q03
-Q03 ─┬─ T05 [P] ─┬─ T07 ─ T08 ─┐
-     ├─ T06 [P] ─┤             ├─ T11 ─ Q04                    (H1)
-     ├─ T09 ─────┤             │
-     └─ T10 ─────┴─────────────┘
+Q03 ─ T05 ─┬─ T06 [P] ─ T07 ─ T08 ─┐
+           ├─ T09 [P] ─────────────┼─ T11 ─ Q04                (H1)
+           └─ T10 [P] ─────────────┘
 Q04 ─ T12 ─ T13 ─ T14 ─ T15 ─ T16 ─ T17 ─ Q05                  (H2)
-Q05 ─ T18 ─┬─ T19 ─┬─ T21 ─ T22 ─ T23 ─ Q06                    (H3)
-           └─ T20 ─┘
+Q05 ─ T18 ─ T19 ─ T20 ─ T21 ─ T22 ─ T23 ─ Q06                  (H3)
 Q06 ─ T24 [P] ─ T25 ─ T26 ─┬─ T28 ─ T29 ─ T30 ─ Q07            (H4)
       T27 [P] ─────────────┘
 Q07 ─ T31 ─ Q08                                                (H5)
 Q08 ─ O01 ─ O02 ─ O03                                          (H6)
 ```
 
+- En la fase 1, la T05 va **primero y sola** (las otras tres usan sus
+  funciones); T06, T09 y T10 se pueden escribir a la vez: no comparten
+  ningún archivo. En la fase 3, T19 y T20 tocan las dos `reserva.ts`: van
+  una detrás de otra.
 - **Solo unitarias, sin app ni base**: todas las `T` de código.
 - **Necesitan Postgres pero no la app**: T03 (genera la migración) y Q03.
 - **Necesitan la app y la base, y van solas**: Q01, Q02, Q04–Q08.
@@ -156,6 +166,11 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
      (crea `scratch/` si falta; está ignorada).
   2. `ls drizzle/0049_*.sql | wc -l | tr -d ' '` → `1` (la migración de la
      078). Si sale `0`, la rama no sale de donde debe: **para** y avisa.
+     `ls scripts/e2e-disponibilidad.mjs scripts/e2e-disponibilidad-pantallas.mjs scripts/e2e-disponibilidad-sin-bandera.mjs | wc -l | tr -d ' '`
+     → `3` (los guiones de la 078, que la regresión del paso 7 corre). Si
+     falta alguno, la 078 no está entera en la rama: **para** y avisa.
+     `ls "$HOME/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell" | wc -l | tr -d ' '`
+     → `1`.
   3. `pmset -g batt | head -1` → contiene `AC Power`.
   4. `test -d node_modules || pnpm install --frozen-lockfile` → sale 0.
      `pg_isready -h 127.0.0.1 -p 5432` → `accepting connections`.
@@ -265,8 +280,9 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
      done
      ```
 
-     `scratch/regresion-079.sh` — los guiones de la 075 y el de la agenda
-     clásica, una vez cada uno. Arranca y para la app él mismo:
+     `scratch/regresion-079.sh` — los guiones de la 075, los de la 078 y el
+     de la agenda clásica, una vez cada uno (once corridas). Arranca y para
+     la app él mismo:
 
      ```bash
      #!/bin/sh
@@ -275,9 +291,10 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
      export PLAYWRIGHT_CHROMIUM_EXECUTABLE=$HOME/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell
      P="$1"
      uno() { # <guion> <nombre del log> [VAR=valor]
-       env $3 node --env-file=.env.e2e-079 scripts/e2e-$1.mjs > scratch/$P-$2.log 2>&1
-       echo "$2 exit=$? $(tail -1 scratch/$P-$2.log)"
-       grep "  FAIL" scratch/$P-$2.log | sort > scratch/$P-$2.fallos
+       env $3 node --env-file=.env.e2e-079 scripts/e2e-$1.mjs > scratch/$P-$2.log 2>&1; c=$?
+       echo "$2 exit=$c $(tail -1 scratch/$P-$2.log)"
+       # Los FAIL y el código de salida: un guion que revienta sin escribir FAIL también cuenta.
+       { grep "  FAIL" scratch/$P-$2.log | sort; echo "exit=$c"; } > scratch/$P-$2.fallos
      }
      parar() { sh scratch/parar-079.sh > /dev/null; sleep 2; }
      for G in profesionales profesionales-cerebro profesionales-cuenta profesionales-pantallas; do
@@ -291,12 +308,19 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
      uno profesionales-sin-bandera sin-bandera; parar
      sh scratch/app-079.sh scratch/app-$P-int.log > /dev/null
      uno profesionales-sin-bandera interruptor MODO=interruptor; parar
+     # Los guiones de la 078: la 079 vuelve a tocar elegirSala y quienesPueden.
+     for G in disponibilidad disponibilidad-pantallas; do
+       sh scratch/base-079.sh > /dev/null; sh scratch/app-079.sh scratch/app-$P-$G.log > /dev/null
+       uno $G $G; parar
+     done
+     sh scratch/base-079.sh > /dev/null; sh scratch/app-079.sh scratch/app-$P-dsin.log vocero_079_e2e PROFESIONALES=off > /dev/null
+     uno disponibilidad-sin-bandera disponibilidad-sin-bandera; parar
      # La agenda clásica, en su base.
      B=vocero_079_r_calendario
      sh scratch/base-079.sh $B > /dev/null; sh scratch/app-079.sh scratch/app-$P-calendario.log $B > /dev/null
-     DATABASE_URL=$(sh scratch/url-079.sh $B) node --env-file=.env.e2e-079 scripts/e2e-calendario.mjs > scratch/$P-calendario.log 2>&1
-     echo "calendario exit=$? $(tail -1 scratch/$P-calendario.log)"
-     grep "  FAIL" scratch/$P-calendario.log | sort > scratch/$P-calendario.fallos
+     DATABASE_URL=$(sh scratch/url-079.sh $B) node --env-file=.env.e2e-079 scripts/e2e-calendario.mjs > scratch/$P-calendario.log 2>&1; c=$?
+     echo "calendario exit=$c $(tail -1 scratch/$P-calendario.log)"
+     { grep "  FAIL" scratch/$P-calendario.log | sort; echo "exit=$c"; } > scratch/$P-calendario.fallos
      parar
      ```
 
@@ -329,7 +353,7 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
   11. `git status --short` → vacío.
 
 - [ ] **T01** · Los guiones aceptan la base de la 079. *Necesita: Q01*
-  - **Entrega** · archivo: `scripts/lib/profesionales-e2e.mjs` · commit `test(079): los guiones aceptan una base vocero_NNN_e2e`
+  - **Entrega** · archivos: `scripts/lib/profesionales-e2e.mjs`, `tests/e2e/us-profesionales.md` · commit `test(079): los guiones aceptan una base vocero_NNN_e2e`
   - **Antes**: `grep -n "vocero_" scripts/lib/profesionales-e2e.mjs`. Si la
     expresión de `guardias` ya admite otra base que no sea `vocero_075_e2e`
     (la 078 pudo cambiarla), comprueba que admite `vocero_079_e2e`; si es
@@ -338,6 +362,12 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
     `/\/vocero_075_e2e(\?.*)?$/` por `/\/vocero_\d{3}_e2e(\?.*)?$/` y el
     mensaje por `"DATABASE_URL debe ser local y terminar en /vocero_<NNN>_e2e"`.
     Nada más: sigue exigiendo base local, mocks y una sola organización.
+    En `tests/e2e/us-profesionales.md`, la frase del párrafo «**La base.**»
+    que dice que cada guion exige que `DATABASE_URL` termine en
+    `/vocero_075_e2e` pasa a decir `/vocero_<NNN>_e2e` (tres cifras: el
+    número de la spec que lo corre). Si la tarea se cierra sin commit porque
+    la 078 ya abrió la expresión, mira igual esa frase y corrígela con un
+    commit solo de ese archivo.
   - **Prueba**:
     `node -e 'const r=/\/vocero_\d{3}_e2e(\?.*)?$/; console.log(r.test("postgres://u@127.0.0.1/vocero_079_e2e"), r.test("postgres://u@127.0.0.1/vocero_075_e2e"), r.test("postgres://u@127.0.0.1/vocero"), r.test("postgres://u@127.0.0.1/vocero_079_e2e_x"))'`
     → `true true false false`. Y `grep -c 'vocero_\\d{3}_e2e' scripts/lib/profesionales-e2e.mjs` → `1`.
@@ -345,9 +375,9 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
 
 - [ ] **Q02** · Línea base de la 075, antes de tocar nada. *Necesita: T01*
   1. `sh scratch/commits-079.sh T01` → nada (o la nota de «sin commit»).
-  2. `sh scratch/regresion-079.sh q02` → ocho líneas `<guion> exit=… <resumen>`.
+  2. `sh scratch/regresion-079.sh q02` → once líneas `<guion> exit=… <resumen>`.
      No hace falta que estén en verde: la Q08 se compara con esto.
-  3. `ls scratch/q02-*.fallos | wc -l | tr -d ' '` → `8`.
+  3. `ls scratch/q02-*.fallos | wc -l | tr -d ' '` → `11`.
   4. `sh scratch/parar-079.sh` → `0`. `git status --short` → vacío.
 
 - [ ] **T02** · El esquema. *Necesita: Q02*
@@ -390,7 +420,10 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
       `ADD COLUMN` y los cinco `CHECK` por su nombre; contiene el `UPDATE`
       con `pe."orden" = 0`.
     - `079 AN3 …`: el texto no contiene `"especialidad_id" =`, ni
-      `regla_profesional`, ni `INSERT INTO`; y hay **un solo** `UPDATE`.
+      `regla_profesional`, ni `INSERT INTO`; y hay **una sola sentencia**
+      `UPDATE`: `sql.match(/^UPDATE "/gm)` tiene longitud 1. No cuentes la
+      palabra `UPDATE` a secas: las dos llaves foráneas generadas traen
+      `ON UPDATE no action`.
   - **Hecho cuando**: `sh scratch/base-079.sh` → `migrations applied successfully`.
 
 - [ ] **T04** [RG1, RG2, AN3] · Biblioteca de los guiones y guion de la migración. *Necesita: T03*
@@ -432,7 +465,7 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
 
 ## Fase 1 · Especialidades y tipos de cita a la vista [ES1–ES4, ES6, ES7] — hito H1
 
-- [ ] **T05** [P] [ES1–ES4, ES7] · Funciones puras de «quién atiende qué». *Necesita: Q03*
+- [ ] **T05** [ES1–ES4, ES7] · Funciones puras de «quién atiende qué». *Necesita: Q03*
   - **Entrega** · archivos: `src/lib/agenda-profesionales.ts`, `tests/unit/tipos-de-cita-atencion.test.ts` · commit `feat(079): funciones puras de quién atiende cada tipo de cita`
   - **Casos con nombre**: `079 ES1 los tipos se agrupan por especialidad y los sin especialidad van al final`;
     `079 ES2 una especialidad sin tipos sale como grupo vacío`;
@@ -481,7 +514,7 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
   - **Hecho cuando**: las funciones no importan nada del servidor.
 
 - [ ] **T06** [P] [ES3, ES8] · Avisos: tipo sin especialidad y tipo sin nadie. *Necesita: T05*
-  - **Entrega** · archivos: `src/server/agenda/profesionales/servicios.ts`, `src/app/api/agenda/servicios/route.ts`, `tests/unit/tipos-de-cita-servicios.test.ts` · commit `feat(079): avisos de tipos sin especialidad y sin nadie que los atienda`
+  - **Entrega** · archivos: `src/server/agenda/profesionales/servicios.ts`, `src/app/api/agenda/servicios/route.ts` (solo su comentario), `tests/unit/tipos-de-cita-servicios.test.ts`, `tests/unit/profesionales-servicios.test.ts` (tres casos) · commit `feat(079): avisos de tipos sin especialidad y sin nadie que los atienda`
   - **Casos con nombre**: `079 ES3 un tipo sin especialidad sale en sinEspecialidad`;
     `079 ES8 un tipo que todos excluyeron sale en sinProfesional`.
   - **Qué hacer**
@@ -492,13 +525,26 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
        (`{ activo: boolean; especialidades: { id: string }[]; serviciosExcluidos?: string[] }[]`),
        para que compile antes de la T15. **No** filtres los servicios por
        `activo`: hoy la función no lo hace (la ruta decide qué lista le
-       pasa) y así debe seguir.
-    2. La ruta `GET` no cambia de código si usa `...avisosDeServicios(...)`:
-       comprueba que la respuesta trae `sinEspecialidad`.
+       pasa) y así debe seguir. `sinSala` mira **solo** los servicios que
+       restringen la sala (`equipamientoRequerido !== null`, o `salaIds`
+       distinto de `null`/ausente): uno sin equipamiento y sin lista no sale
+       nunca, haya o no salas.
+    2. La ruta `GET` no cambia de código: ya hace
+       `{ servicios, ...avisosDeServicios(...) }`, así que `sinEspecialidad`
+       sale en el nivel superior de la respuesta. Actualiza solo su
+       comentario, que nombra dos avisos.
+    3. Tres casos de `tests/unit/profesionales-servicios.test.ts` cambian,
+       como dice [plan § 8.1](plan.md#81-pruebas-de-la-075-cuyas-afirmaciones-cambian)
+       (las tres primeras filas): un tipo sin especialidad con **ningún**
+       profesional activo ahora sale en `sinProfesional`, y la respuesta
+       gana `sinEspecialidad`. Nada más de ese archivo.
   - **Prueba**: los dos casos; y uno de equivalencia: con
-    `serviciosExcluidos` ausente y `salaIds` ausente, `sinProfesional` y
-    `sinSala` son los de los datos de `tests/unit/profesionales-servicios.test.ts`
-    (esa prueba sigue en verde sin tocarla).
+    `serviciosExcluidos` ausente, `salaIds` ausente y **al menos un
+    profesional activo**, `sinProfesional` y `sinSala` valen lo mismo que
+    con el código de antes (un tipo con especialidad que nadie tiene → en
+    `sinProfesional`; uno que exige un equipamiento que ninguna sala activa
+    tiene → en `sinSala`; uno sin especialidad ni equipamiento → en ninguna
+    de las dos, también con `salas: []`).
 
 - [ ] **T07** [ES1, ES2, ES3] · Pantalla de tipos de cita, por especialidad. *Necesita: T05, T06*
   - **Entrega**, en 2 commits (solo `src/components/agenda/servicios-client.tsx`):
@@ -530,9 +576,9 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
     hace.» entra en la T16). Sin casillas todavía.
   - **Prueba**: `pnpm typecheck && pnpm lint`; la sección `ficha` (T11b).
 
-- [ ] **T09** [ES6] · El horario solo deja elegir lo que el doctor hace. *Necesita: T05*
+- [ ] **T09** [P] [ES6] · El horario solo deja elegir lo que el doctor hace. *Necesita: T05*
   - **Entrega**, en 2 commits:
-    - [ ] **T09a** · `src/server/agenda/profesionales/atencion.ts`, `src/server/agenda/profesionales/horario-http.ts`, `src/app/api/agenda/profesionales/[id]/franjas/route.ts`, `tests/unit/tipos-de-cita-horario.test.ts` · commit `feat(079): el horario rechaza tipos de cita que el doctor no atiende`
+    - [ ] **T09a** · `src/server/agenda/profesionales/atencion.ts`, `src/server/agenda/profesionales/horario-http.ts`, `src/app/api/agenda/profesionales/[id]/franjas/route.ts`, `tests/unit/tipos-de-cita-horario.test.ts`, `tests/unit/profesionales-lecturas-organizacion.test.ts` (un caso), `tests/unit/profesionales-proponer.test.ts` (el ayudante `referencias`) · commit `feat(079): el horario rechaza tipos de cita que el doctor no atiende`
     - [ ] **T09b** · `src/components/agenda/horario-profesional.tsx` · commit `feat(079): «Solo algunos» lista solo lo que el doctor atiende`
   - **Casos con nombre**: `079 ES6 una franja con un tipo que el doctor no atiende se rechaza`;
     `079 ES6 el horario devuelve los tipos que el doctor atiende`.
@@ -541,10 +587,17 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
       completo: `leerAtencion` ya lee `profesionalServicioExcluido` (la
       tabla existe desde la T03, vacía).
       `referenciasInvalidas(organizationId, franjas, profesionalId)`:
-      después de sus dos comprobaciones de hoy, si algún id de `servicioIds`
-      no está en `serviciosAtendidosPor(...)`, devuelve «Uno de los tipos de
-      cita no lo atiende esta persona». La ruta `PUT` le pasa `id`; la ruta
-      `GET` añade `servicioIdsAtendidos` a su respuesta.
+      después de sus dos comprobaciones de hoy, y **solo si** alguna franja
+      trae `servicioIds`, si algún id no está en
+      `serviciosAtendidosPor(...)`, devuelve «Uno de los tipos de cita no lo
+      atiende esta persona». La ruta `PUT` le pasa `id`; la ruta `GET` añade
+      `servicioIdsAtendidos` a su respuesta. `serviciosAtendidosPor` no mira
+      si el doctor está activo (plan § 6.4).
+      Dos pruebas de la 075 llaman a esta función y hay que ponerlas al día
+      ([plan § 8.1](plan.md#81-pruebas-de-la-075-cuyas-afirmaciones-cambian),
+      filas de `profesionales-lecturas-organizacion.test.ts` —caso
+      «horario-http: referenciasInvalidas…»— y de
+      `profesionales-proponer.test.ts` —ayudante `referencias()`—).
     - T09b: en `cargar`, guarda `h.json.servicioIdsAtendidos` y filtra con
       él tanto la lista de «Solo algunos» como los `servicioIds` de cada
       franja (donde hoy filtra por `activos`). Si la respuesta no lo trae
@@ -554,10 +607,10 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
     Ortodoncia → la frase; con uno de Diseño de sonrisa → `null`; con uno sin
     especialidad → `null`.
 
-- [ ] **T10** [ES7] · «Agendar» lista solo a quien hace ese tipo. *Necesita: T05*
+- [ ] **T10** [P] [ES7] · «Agendar» lista solo a quien hace ese tipo. *Necesita: T05*
   - **Entrega**, en 2 commits:
-    - [ ] **T10a** · `src/app/api/calendar/availability/route.ts`, `tests/unit/tipos-de-cita-api-interna.test.ts` · commit `feat(079): la disponibilidad dice qué doctores atienden cada tipo de cita`
-    - [ ] **T10b** · `src/components/inbox/agendar-hilo.tsx` · commit `feat(079): el selector de doctor al agendar lista solo a quien hace ese tipo`
+    - [ ] **T10a** · `src/app/api/calendar/availability/route.ts`, `tests/unit/tipos-de-cita-api-interna.test.ts`, `tests/unit/profesionales-api-interna.test.ts` (un caso) · commit `feat(079): la disponibilidad dice qué doctores atienden cada tipo de cita`
+    - [ ] **T10b** · `src/components/inbox/agendar-hilo.tsx`, `src/components/bookings/selector-horario.tsx` (`opcionesAgenda`) · commit `feat(079): el selector de doctor al agendar lista solo a quien hace ese tipo`
   - **Casos con nombre**: `079 ES7 cada tipo lista solo a los doctores que lo atienden, en su orden`.
   - **Qué hacer**
     - T10a: en `opciones.servicios`, cada elemento gana `especialidad`
@@ -565,11 +618,23 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
       (`profesionalesDelServicio(s, profesionales)`). La ruta ya llama a
       `listarServicios` y `listarProfesionales` cuando el modo está
       encendido: léelos **una vez** y reutilízalos para las dos listas.
-      `opciones.profesionales` no cambia.
-    - T10b: el `<select>` `agendar-profesional` muestra solo los doctores
-      cuyo id está en `profesionalIds` del tipo elegido (si el tipo no trae
-      la lista, todos, como hoy). Al cambiar de tipo, si el doctor elegido no
-      está, vuelve a `""`.
+      `opciones.profesionales` no cambia. Con el interruptor apagado
+      `opciones.servicios` sigue siendo `[]`. El caso «opciones lleva
+      modoProfesional, los servicios y los profesionales activos» de
+      `tests/unit/profesionales-api-interna.test.ts` afirma con `toEqual` la
+      forma exacta: añade a cada servicio esperado su `especialidad` y su
+      `profesionalIds` (plan § 8.1).
+    - T10b: primero, en `src/components/bookings/selector-horario.tsx`, los
+      elementos de `opcionesAgenda.servicios` ganan
+      `especialidad: z.object({ id: z.string(), nombre: z.string() }).nullish()`
+      y `profesionalIds: z.array(z.string()).optional()`
+      ([contrato § 3.1](contracts/tipos-de-cita.md#31-get-apicalendaravailability)):
+      es un esquema Zod cerrado y, sin eso, `profesionalIds` no llega al
+      diálogo. Después, el `<select id="agendar-profesional">` muestra solo
+      los doctores cuyo id está en `profesionalIds` del tipo elegido (si el
+      tipo no trae la lista, todos, como hoy). Al cambiar de tipo, si el
+      doctor elegido no está, vuelve a `""` (la opción «El que toque», que no
+      cambia de nombre).
   - **Prueba**: T10a con el patrón de
     `tests/unit/profesionales-api-interna.test.ts`.
 
@@ -626,15 +691,20 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
     verde **sin tocarlas**.
 
 - [ ] **T13** [ES5, PF3] · La carga lleva al motor exclusiones, orden y peso. *Necesita: T12*
-  - **Entrega** · archivos: `src/server/agenda/profesionales/carga.ts`, `tests/unit/tipos-de-cita-carga.test.ts` · commit `feat(079): la carga del motor lee exclusiones y el orden por especialidad`
+  - **Entrega** · archivos: `src/server/agenda/profesionales/carga.ts`, `tests/unit/tipos-de-cita-carga.test.ts`, `tests/unit/profesionales-carga.test.ts` (un caso) · commit `feat(079): la carga del motor lee exclusiones y el orden por especialidad`
   - **Casos con nombre**: `079 PF3 el orden efectivo es el de la especialidad del tipo`;
     `079 ES5 las exclusiones de ese tipo llegan al motor`.
   - **Qué hacer**: [plan § 5.4](plan.md#54-cargats), puntos 2 a 4 (el 1 y el
     5, `salaIds`, son de la T19a). La consulta nueva va **al final** del
-    `Promise.all`: `tests/unit/profesionales-carga.test.ts` puede servir los
-    resultados en orden (míralo antes: `grep -n "conEnOrden\|\.con(" tests/unit/profesionales-carga.test.ts`);
-    si esa prueba necesita un resultado más, añádele `[]` al final y nada
-    más.
+    `Promise.all`. `tests/unit/profesionales-carga.test.ts` registra sus
+    filas **por tabla** (`falsa.con`), no en orden, y una tabla sin
+    registrar devuelve `[]`: la consulta nueva no le estorba. Lo que sí
+    cambia es **un caso** de esa prueba, «los profesionales salen con sus
+    especialidades y ordenados por orden», que afirma con `toEqual` cada
+    profesional: los dos esperados ganan `serviciosExcluidos: []` y
+    `peso: 1` (plan § 8.1). `armarProfesionalesMotor` devuelve los
+    profesionales **en el orden en que llegan** (`cargarEntrada` ya los
+    ordena con `porOrden`); no los reordena.
   - **Prueba**: `armarProfesionalesMotor`, pura:
     - servicio con `esp_a`; Ruiz (`orden` general 1; enlace `esp_a` orden 2,
       peso 30) y Gómez (general 2; enlace `esp_a` orden 1, peso 70) → Ruiz
@@ -659,8 +729,8 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
 
 - [ ] **T15** [ES5, PF3, RG2] · El catálogo guarda exclusiones y no pierde el orden. *Necesita: T13*
   - **Entrega**, en 2 commits:
-    - [ ] **T15a** · `src/lib/agenda-profesionales.ts`, `src/server/agenda/profesionales/validacion.ts`, `src/server/agenda/profesionales/errores.ts`, `src/server/agenda/profesionales/profesionales.ts` (`cargar`), las pruebas de la regla 12 · commit `feat(079): el doctor trae sus exclusiones y su lugar en cada especialidad`
-    - [ ] **T15b** · `src/server/agenda/profesionales/profesionales.ts` (`crearProfesional`, `editarProfesional`), `tests/unit/tipos-de-cita-profesionales.test.ts` · commit `feat(079): guardar exclusiones por doctor sin perder el orden de sus especialidades`
+    - [ ] **T15a** · `src/lib/agenda-profesionales.ts`, `src/server/agenda/profesionales/validacion.ts`, `src/server/agenda/profesionales/errores.ts`, `src/server/agenda/profesionales/profesionales.ts` (`cargar`), las pruebas de la regla 12, `tests/unit/profesionales-catalogo-api.test.ts` (un caso), `tests/unit/profesionales-lecturas-organizacion.test.ts` (un caso) · commit `feat(079): el doctor trae sus exclusiones y su lugar en cada especialidad`
+    - [ ] **T15b** · `src/server/agenda/profesionales/profesionales.ts` (`crearProfesional`, `editarProfesional`), `tests/unit/tipos-de-cita-profesionales.test.ts`, `tests/unit/profesionales-catalogo-api.test.ts` (un caso) · commit `feat(079): guardar exclusiones por doctor sin perder el orden de sus especialidades`
   - **Casos con nombre**: `079 ES5 serviciosExcluidos reemplaza el conjunto`;
     `079 PF3 editar especialidades conserva orden y peso`;
     `079 PF3 un enlace nuevo entra al final con peso 1`;
@@ -673,11 +743,25 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
       ([§ 6](contracts/tipos-de-cita.md#6-códigos-de-error-nuevos)) —los
       otros tres entran en la T18a—; `cargar()` lee `orden` y `peso` de cada
       enlace y los `serviciosExcluidos` (una consulta más, con `scoped()`),
-      y ordena `especialidades` por nombre como hoy.
+      y ordena `especialidades` por nombre como hoy. Dos casos de la 075
+      afirman la forma exacta de lo que `cargar()` lee y devuelve y se ponen
+      al día ([plan § 8.1](plan.md#81-pruebas-de-la-075-cuyas-afirmaciones-cambian)):
+      «cualquier sesión lee los activos, con sus especialidades y su cuenta»
+      (`profesionales-catalogo-api.test.ts`) y «profesionales: la lista lee…»
+      (`profesionales-lecturas-organizacion.test.ts`).
     - T15b: [plan § 6.2](plan.md#62-profesionalests). El `max + 1` de un
-      enlace nuevo se calcula dentro de la transacción, por especialidad.
+      enlace nuevo se calcula dentro de la transacción, por especialidad,
+      **en JavaScript**: una sola lectura de las filas de
+      `profesional_especialidad` de la organización; de ellas salen los
+      enlaces actuales del doctor (filtrando por `profesionalId`) y el mayor
+      `orden` de cada especialidad (filtrando por `especialidadId`; 0 si no
+      hay ninguna). La base falsa no interpreta `where` ni `max()`.
       Los ids de `serviciosExcluidos` se validan con una consulta a
-      `servicio` (`scoped()` + `inArray`): si falta alguno, `servicio_invalido`.
+      `servicio` (`scoped()` + `inArray`), **solo si vienen**: si falta
+      alguno, `servicio_invalido`. `ResultadoProfesional.error` ya admite
+      cualquier `CodigoCatalogo` menos `con_citas`: no hay que tocarlo. El
+      caso «edita el nombre, el orden y las especialidades (200)» de
+      `profesionales-catalogo-api.test.ts` cambia como dice plan § 8.1.
   - **Prueba**: con `db-falsa-075.ts` (`escrituras`):
     - `PATCH` con `especialidadIds: [a, b]` cuando ya tiene `a` (orden 4,
       peso 60) → **ningún** `delete` ni `update` sobre el enlace `a`; un
@@ -704,7 +788,7 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
 - [ ] **T17** [ES5, ES6, ES8, TC5, RG2] · Guiones de la fase 2. *Necesita: T12–T16*
   - **Entrega**, en 2 commits:
     - [ ] **T17a** · `scripts/e2e-tipos-de-cita.mjs` · sección `exclusiones` (sin la fila `TC5`, que entra en la T23a, y con la fila `RG2 … orden` en `omitir`) · commit `test(079): guion E2E, sección exclusiones`
-    - [ ] **T17b** · `scripts/e2e-tipos-de-cita-pantallas.mjs` · filas ES5 de `ficha`, segunda fila de `horario`, fila `ES8` de `tipos` · commit `test(079): guion E2E de pantallas, fase 2`
+    - [ ] **T17b** · `scripts/e2e-tipos-de-cita-pantallas.mjs` · filas ES5 de `ficha`, las dos filas `ES4` de `ficha` **reescritas** con casillas (la T16 quitó el texto «Atiende: …» que buscaban), segunda fila de `horario`, fila `ES8` de `tipos` · commit `test(079): guion E2E de pantallas, fase 2`
   - **Qué hacer**: [e2e.md § 4.1 `exclusiones`](e2e.md#exclusiones-fase-2) y
     las filas marcadas «fase 2» de § 4.2. La organización de control se
     inserta por SQL como dice [e2e.md § 3](e2e.md#3-datos).
@@ -721,7 +805,7 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
      (siguen igual con los enlaces sin reinsertar):
      `sh scratch/correr-079.sh e2e-profesionales q05-075 catalogo,motor` → dos
      líneas `exit=…` con el mismo número de `fallos` que
-     `grep -c "" scratch/q02-profesionales.fallos` o menos (en verde: `fallos=0`).
+     `grep -c "  FAIL" scratch/q02-profesionales.fallos` o menos (en verde: `fallos=0`).
   7. `sh scratch/correr-079.sh e2e-tipos-de-cita q05-api grupos,exclusiones` → dos líneas `exit=0 fallos=0`.
   8. `sh scratch/parar-079.sh` → `0`.
      `sh scratch/pantallas-079.sh q05-pantallas tipos,ficha,horario,agendar` → dos líneas `exit=0 fallos=0`.
@@ -733,7 +817,7 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
 
 - [ ] **T18** [TC1–TC5] · El tipo de cita guarda precio, sesiones, consultorios y «oculto». *Necesita: Q05*
   - **Entrega**, en 2 commits:
-    - [ ] **T18a** · `src/lib/agenda-profesionales.ts` (`ServicioDto`), `src/server/agenda/profesionales/validacion.ts`, `src/server/agenda/profesionales/errores.ts`, `src/server/agenda/profesionales/servicios.ts` (`columnas`, `FilaServicio`, `aDto`), las pruebas de la regla 12 · commit `feat(079): el tipo de cita trae precio, sesiones, consultorios y si está oculto`
+    - [ ] **T18a** · `src/lib/agenda-profesionales.ts` (`ServicioDto`), `src/server/agenda/profesionales/validacion.ts`, `src/server/agenda/profesionales/errores.ts`, `src/server/agenda/profesionales/servicios.ts` (`columnas`, `FilaServicio`, `aDto`, `CodigoServicio`), `src/app/api/agenda/servicios/route.ts` (`POST`), las pruebas de la regla 12 · commit `feat(079): el tipo de cita trae precio, sesiones, consultorios y si está oculto`
     - [ ] **T18b** · `src/server/agenda/profesionales/servicios.ts` (`crearServicio`, `editarServicio`), `tests/unit/tipos-de-cita-servicios.test.ts` · commit `feat(079): reglas al guardar un tipo de cita oculto, con consultorios o duplicado`
   - **Casos con nombre**: `079 TC1 el precio se guarda en centavos y vacío es null`;
     `079 TC2 las sesiones admiten de 1 a 99 o vacío`;
@@ -745,10 +829,16 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
     - T18a: `ServicioDto` y los campos de `servicioCrearSchema` del
       [contrato § 1 y § 2.1](contracts/tipos-de-cita.md#21-tipos-de-cita);
       los códigos `sala_invalida`, `oculto_predeterminado` y
-      `oculto_al_agente` en `ERRORES_CATALOGO` y en `CodigoServicio`.
-      `copiarExclusionesDe` va en un esquema aparte que extiende el de crear
-      (`servicioCrearSchema.extend({ copiarExclusionesDe: … })`) y lo usa
-      solo el `POST`; así `servicioEditarSchema` no lo hereda.
+      `oculto_al_agente` en `ERRORES_CATALOGO`; y esos tres **más
+      `servicio_invalido`** (que entró en `ERRORES_CATALOGO` en la T15a) en
+      `CodigoServicio`, que es un `Extract<CodigoCatalogo, …>` con una lista
+      cerrada: sin añadirlos, `crearServicio` no puede devolverlos.
+      `copiarExclusionesDe` va en un esquema aparte,
+      `servicioCrearConCopiaSchema = servicioCrearSchema.extend({ copiarExclusionesDe: z.string().min(1).optional() })`,
+      exportado de `validacion.ts`; así `servicioEditarSchema` no lo hereda.
+      El `POST` de `src/app/api/agenda/servicios/route.ts` pasa a validar
+      con él (hoy importa `servicioCrearSchema`), y el parámetro de
+      `crearServicio` pasa a ser `z.infer<typeof servicioCrearConCopiaSchema>`.
     - T18b: las reglas 1 a 5 del contrato § 2.1, **en este orden** dentro de
       la transacción: (a) calcula el estado final de `ocultoAlAgente`,
       `agendablePorAgente` y `predeterminado` (lo que viene sobre lo que
@@ -760,7 +850,10 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
       (`scoped()` + `inArray` + `activa`), o `sala_invalida`; (f) al crear
       con `copiarExclusionesDe`: comprueba que ese servicio existe en la
       organización (`servicio_invalido`) y copia sus filas de
-      `profesionalServicioExcluido` con el id nuevo. En el `catch`, si
+      `profesionalServicioExcluido` con el id nuevo: **lee** las filas del
+      original con un `select` y, si hay alguna, las escribe con **un**
+      `insert(...).values([...])`. No uses `insert().select()`: la base
+      falsa no lo tiene. En el `catch`, si
       `restriccionViolada(err) === "servicio_oculto_ck"` → `oculto_predeterminado`.
   - **Prueba**: con `db-falsa-075.ts`. Además de los seis casos:
     `precioCentavos: 2_500_000_000` pasa el esquema; `-1` y `1.5` no;
@@ -768,7 +861,8 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
     `editarServicio` con `{ ocultoAlAgente: false, agendablePorAgente: true }`
     sobre un oculto → los dos se guardan.
   - **Hecho cuando**: `tests/unit/profesionales-servicios.test.ts` sigue en
-    verde (solo con los campos nuevos en sus datos).
+    verde, con los campos nuevos en sus datos (regla 12) y los tres casos que
+    cambió la T06.
 
 - [ ] **T19** [TC3, TC6] · El motor respeta los consultorios del tipo. *Necesita: T18*
   - **Entrega**, en 2 commits:
@@ -780,14 +874,21 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
     `079 TC3 un tipo sin sala activa en su lista sale en sinSala`.
   - **Qué hacer**
     - T19a: [plan § 5.2.2](plan.md#52-funciones-que-cambian-motorts) y
-      [§ 5.4](plan.md#54-cargats) puntos 1 y 5. **Si la 078 ya cambió
-      `elegirSala`** (consultorio fijo o reservado), añade tu filtro a los
-      suyos sin quitar ninguno, y añade a la prueba el caso «sala fija fuera
-      de la lista → `null`» ([plan § 9](plan.md#9-convivencia-con-las-otras-specs)).
+      [§ 5.4](plan.md#54-cargats) puntos 1 y 5. La 078 va antes y ya cambió
+      `elegirSala`: recibe además `soloSalaId` (el consultorio fijo de una
+      fecha), `profesionalId` y `reservasSala` (no ofrece una sala
+      `reservadaParaOtro`). Añade tu filtro a los suyos **sin quitar
+      ninguno**, con el nombre `salaIds`, y añade a la prueba el caso «sala
+      fija (`soloSalaId`) fuera de la lista → `null`»
+      ([plan § 9](plan.md#9-convivencia-con-las-otras-specs)). Si
+      `grep -n "soloSalaId" src/server/agenda/profesionales/motor.ts` no
+      imprime nada, la 078 no está en la rama: **para** y avisa.
     - T19b: `leerServicio` devuelve `salaIds` (y `ocultoAlAgente`, que usa
       la T20) en sus dos ramas; `quienesPueden` filtra las salas con
-      `salaAdmiteServicio(s, entrada.servicio)`; `avisosDeServicios.sinSala`
-      ya usa `salaAdmiteServicio` desde la T06: aquí solo se añade su caso.
+      `salaAdmiteServicio(s, entrada.servicio)` en lugar de comparar solo el
+      equipamiento, **sin quitar** lo que la 078 le añadió (no ofrecer una
+      sala reservada para otro doctor); `avisosDeServicios.sinSala` ya usa
+      `salaAdmiteServicio` desde la T06: aquí solo se añade su caso.
   - **Prueba**
     - `elegirSala`: Consultorio 1 (orden 1) y 2 (orden 2) libres,
       `salaIds: [c2]` → el 2; `salaIds: [c2]` con el 2 ocupado → `null`
@@ -812,7 +913,10 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
     `079 TC4 el personal sí reserva un tipo oculto`.
   - **Qué hacer**: [plan § 6.5](plan.md#65-el-cerebro) y
     [§ 5.6.2](plan.md#56-reservats). Tres líneas de filtro; el `map` de
-    `catalogoParaCerebro` no se toca.
+    `catalogoParaCerebro` no se toca. En `resolverRecursos`, la guarda del
+    tipo oculto va **antes** de la de «Ese servicio lo agenda el personal.»:
+    un tipo oculto tiene siempre `agendablePorAgente = false`, así que
+    detrás de ella nunca se llegaría.
     **Si la 077 ya está en la rama** (`grep -rn "ofertaVigente" src/server | head -1`
     imprime algo): comprueba que su `especialidad` se escribe dentro de ese
     `map` (después de tu filtro) y que `ofertaVigente` sale `null` cuando el
@@ -840,22 +944,39 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
     - [ ] **T21a** · `src/components/agenda/servicios-client.tsx`, `src/app/(app)/settings/servicios/page.tsx` · formulario (Precio, Sesiones, Dónde se hace, Ocultar al agente) y fila · commit `feat(079): precio, sesiones, consultorios y «oculto al agente» en el tipo de cita`
     - [ ] **T21b** · `src/components/agenda/servicios-client.tsx` · «Duplicar» y los dos avisos nuevos · commit `feat(079): duplicar un tipo de cita`
   - **Qué hacer**: [plan § 7.1](plan.md#71-ajustes--tipos-de-cita-servicios-clienttsx),
-    lo que dejó fuera la T07. La página pasa `moneda` como prop: mira cómo
-    obtiene `getBranding` otra página del servidor
-    (`grep -rn "getBranding" "src/app/(app)" | head`) y haz lo mismo. El
-    precio se convierte con `parseMoneyToCents` y se muestra con
+    lo que dejó fuera la T07. La página pasa `moneda` como prop:
+    `const { currency } = await getBranding(session.organizationId);` (de
+    `@/server/branding`, como `src/app/(app)/layout.tsx`) y
+    `<ServiciosClient moneda={currency} />`; hoy `ServiciosClient` no recibe
+    props. El precio se convierte con `parseMoneyToCents` y se muestra con
     `formatMoneyCents` (`src/lib/money.ts`); no escribas otro formateador.
+    Orden en el formulario: vacío (tras `trim()`) → `null`; si no,
+    `parseMoneyToCents`; si da `null` **o un número negativo** → «Escribe un
+    precio o déjalo vacío.» y no se envía (`parseMoneyToCents("-5")` es
+    `-500`: el signo pasa).
   - **Prueba**: `pnpm typecheck && pnpm lint`; filas `TC…` de la sección
     `tipos` (T23b).
 
 - [ ] **T22** [TC1, TC2] · Recepción ve el precio y las sesiones al agendar. *Necesita: T18, T10*
-  - **Entrega** · archivos: `src/app/api/calendar/availability/route.ts`, `src/components/inbox/agendar-hilo.tsx`, `tests/unit/tipos-de-cita-api-interna.test.ts` · commit `feat(079): al agendar se ve el precio y las sesiones del tipo de cita`
+  - **Entrega** · archivos: `src/app/api/calendar/availability/route.ts`, `src/components/inbox/agendar-hilo.tsx`, `src/components/bookings/selector-horario.tsx` (`opcionesAgenda`), `tests/unit/tipos-de-cita-api-interna.test.ts`, `tests/unit/profesionales-api-interna.test.ts` (un `vi.mock` y un caso) · commit `feat(079): al agendar se ve el precio y las sesiones del tipo de cita`
   - **Casos con nombre**: `079 TC1 recepción recibe precio, sesiones y moneda`.
   - **Qué hacer**: `opciones.moneda` (la del negocio, con `getBranding`) y
     `precioCentavos` y `sesiones` en cada elemento de `opciones.servicios`
     ([contrato § 3.1](contracts/tipos-de-cita.md#31-get-apicalendaravailability)).
+    La ruta llama a `getBranding(session.organizationId)` **solo con el
+    modo encendido** (con él apagado `opciones` no lleva `moneda`).
+    En `src/components/bookings/selector-horario.tsx`, `opcionesAgenda` gana
+    `moneda: z.string().optional()` y cada servicio
+    `precioCentavos: z.number().nullish()` y `sesiones: z.number().nullish()`
+    (sin eso Zod los descarta y el diálogo no los ve).
     En el diálogo, la línea `data-testid="agendar-detalle"` de
     [plan § 7.5](plan.md#75-agendar-agendar-hilotsx).
+    `tests/unit/profesionales-api-interna.test.ts` no simula
+    `@/server/branding`: añádele
+    `vi.mock("@/server/branding", () => ({ getBranding: async () => ({ currency: "COP" }) }))`
+    y pon al día su caso «opciones lleva modoProfesional, los servicios y
+    los profesionales activos» (`moneda`, `precioCentavos`, `sesiones`;
+    plan § 8.1). Tu prueba nueva necesita el mismo `vi.mock`.
   - **Prueba**: el caso con nombre; y que la respuesta **del cerebro**
     (`/api/bot/availability`) no gana ninguna de esas llaves (afirma sobre
     la misma simulación que `079 AN1 …`).
@@ -879,7 +1000,7 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
   6. Primero, sobre la base recién creada, el guion del cerebro de la 075:
      `sh scratch/correr-079.sh e2e-profesionales-cerebro q06-075-cerebro` → dos
      líneas con el mismo número de `fallos` que
-     `grep -c "" scratch/q02-profesionales-cerebro.fallos` (en verde: `fallos=0`).
+     `grep -c "  FAIL" scratch/q02-profesionales-cerebro.fallos` (en verde: `fallos=0`).
   7. `sh scratch/correr-079.sh e2e-tipos-de-cita q06-api grupos,exclusiones,detalles,salas,oculto` → dos líneas `exit=0 fallos=0`.
   8. `grep -c "  OK  AN1 el contexto no nombra precios ni sesiones" scratch/q06-api-1.log` → `1`.
   9. `sh scratch/parar-079.sh` → `0`.
@@ -937,10 +1058,14 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
       **para**: el `enum` de una columna `text` no debería generar SQL.
     - T25b: [plan § 5.2.3 y § 5.2.4](plan.md#52-funciones-que-cambian-motorts).
   - **Prueba**
-    - T25a: `PUT` con `azar` y con `reparto` → 200 (patrón de la prueba de
-      ajustes que ya exista: `grep -ln "reglaProfesional" tests/unit/*.test.ts`);
-      una fila de la base con `regla_profesional = 'loteria'` se lee como
-      `orden`.
+    - T25a: `PUT` con `azar` y con `reparto` → 200 (patrón:
+      `tests/unit/profesionales-modo.test.ts`, que ya prueba el `PUT` de
+      `/api/calendar/settings` con `reglaProfesional: "menos_citas"`); una
+      fila de la base con `regla_profesional = 'loteria'` se lee como
+      `orden` (patrón: el caso de `tests/unit/bot-availability-date.test.ts`
+      que lee una fila con `reglaProfesional: "al_azar"`; ese valor sigue
+      siendo desconocido —la regla nueva se llama `azar`— y la prueba no
+      cambia).
     - T25b, sobre `calcularHuecos` con Ruiz y Gómez libres a las mismas
       horas:
       - regla `azar` con semilla `ct_1|esp_1` → todas las horas son del
@@ -967,7 +1092,7 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
 - [ ] **T26** [PF1, PF2, PF4, RG4] · El doctor anterior, con respaldo. *Necesita: T25*
   - **Entrega**, en 2 commits:
     - [ ] **T26a** · `src/server/agenda/profesionales/habitual.ts`, `tests/unit/tipos-de-cita-anterior.test.ts` · `doctorAnterior` y `leerCitasConDoctor` · commit `feat(079): el doctor anterior es el habitual o el de la última cita`
-    - [ ] **T26b** · `src/server/agenda/profesionales/disponibilidad.ts`, `src/app/api/calendar/availability/route.ts`, `tests/unit/tipos-de-cita-anterior.test.ts`, `tests/unit/tipos-de-cita-api-interna.test.ts` · commit `feat(079): la disponibilidad usa el doctor anterior y la semilla de la persona`
+    - [ ] **T26b** · `src/server/agenda/profesionales/disponibilidad.ts`, `tests/unit/tipos-de-cita-anterior.test.ts`, `tests/unit/tipos-de-cita-api-interna.test.ts`, `tests/unit/profesionales-disponibilidad.test.ts` (dos casos) · commit `feat(079): la disponibilidad usa el doctor anterior y la semilla de la persona`
   - **Casos con nombre**: `079 PF2 sin habitual vale el doctor de la última cita no cancelada que atienda el tipo`;
     `079 PF2 el habitual guardado gana a una cita más reciente`;
     `079 RG4 las citas de prueba no cuentan como última cita`;
@@ -975,13 +1100,19 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
     `079 PF4 huecosProfesional pasa al motor la semilla de la persona`;
     `079 PF2 la disponibilidad devuelve el origen del doctor anterior`.
   - **Qué hacer**: [plan § 5.5](plan.md#55-doctor-anterior-semilla-y-origen).
-    `resolverPreferido` y `buscarHueco` **no se tocan**. La ruta
-    `GET /api/calendar/availability` solo deja pasar `preferido.origen`
-    (hoy devuelve `preferido` tal como lo da `huecosProfesional`:
-    compruébalo). La ruta del cerebro **no** gana `origen`: escribe
-    `agendaPreferida` llave por llave (compruébalo en
-    `ofrecerPorProfesional`; si hace `...preferido`, cámbialo a
-    `{ id, name, motivo }`).
+    `resolverPreferido` y `buscarHueco` **no se tocan**. `leerHabitual` es
+    una función privada de `disponibilidad.ts` (no de `habitual.ts`) y sigue
+    ahí. La ruta `GET /api/calendar/availability` **no cambia**: ya devuelve
+    `preferido` tal como lo da `huecosProfesional`, así que `origen` pasa
+    solo (comprobado el 29 de diciembre de 2026). La ruta del cerebro **no**
+    gana `origen`: `ofrecerPorProfesional` ya escribe `agendaPreferida`
+    llave por llave (`{ id, name, motivo }`); no la toques. El tipo de
+    salida de `huecosProfesional` pasa a
+    `preferido: { id; nombre; motivo: "pedido" | "habitual"; origen: OrigenAnterior | null } | null`.
+    Dos casos de `tests/unit/profesionales-disponibilidad.test.ts` afirman
+    `preferido` con `toEqual` y ganan `origen` (`null` con `pedido`,
+    `"asistio"` con `habitual`;
+    [plan § 8.1](plan.md#81-pruebas-de-la-075-cuyas-afirmaciones-cambian)).
   - **Prueba**
     - `doctorAnterior`, pura: sin habitual y una cita `agendada` con Gómez →
       Gómez, `ultima_cita`; dos citas → la de `scheduledAt` más reciente
@@ -1000,7 +1131,7 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
       consultan las citas. Sin `contactId`, `semilla` es `null`.
 
 - [ ] **T27** [P] [PF3, PF5, RG3, RG7] · Guardar el orden y los pesos de una especialidad. *Necesita: T15*
-  - **Entrega** · archivos: `src/server/agenda/profesionales/especialidades.ts`, `src/server/agenda/profesionales/validacion.ts`, `src/app/api/agenda/especialidades/[id]/orden/route.ts`, `tests/unit/tipos-de-cita-orden-api.test.ts` · commit `feat(079): ruta para ordenar los doctores de una especialidad`
+  - **Entrega** · archivos: `src/server/agenda/profesionales/especialidades.ts`, `src/server/agenda/profesionales/validacion.ts`, `src/app/api/agenda/especialidades/[id]/orden/route.ts`, `scripts/lib/profesionales-rutas.mjs`, `tests/unit/tipos-de-cita-orden-api.test.ts` · commit `feat(079): ruta para ordenar los doctores de una especialidad`
   - **Casos con nombre**: `079 PF3 guardar el orden numera desde 1 y no toca a los inactivos`;
     `079 PF3 una lista que no coincide responde lista_desactualizada`;
     `079 PF5 todos los pesos en 0 se rechaza`;
@@ -1011,7 +1142,19 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
     `guardarOrdenDeEspecialidad` ([plan § 6.3](plan.md#63-especialidadests-guardarordendeespecialidad))
     y la ruta, copiando la forma de
     `src/app/api/agenda/especialidades/[id]/route.ts`: bandera en la primera
-    línea, `puedeConfigurarCatalogo`, `parseBody`, `respuestaDeError`.
+    línea, `puedeConfigurarCatalogo` (403 con `apiError`), **después**
+    `parseBody`, y los errores de `guardarOrdenDeEspecialidad` con
+    `respuestaDeError(resultado.error)` (`not_found` ya está en
+    `ERRORES_CATALOGO`; `lista_desactualizada` entró en la T15a). El permiso
+    va antes que el cuerpo: `scripts/e2e-profesionales-cuenta.mjs` llama a
+    cada mutación cerrada con `{}` como doctor y espera 403, no 422.
+    **Clasifica la ruta**: en `scripts/lib/profesionales-rutas.mjs`, añade a
+    `MUTACIONES_ROL_PROFESIONAL` la línea
+    `"PUT /api/agenda/especialidades/[id]/orden": "403",` junto a las otras
+    de `especialidades`. Sin ella falla
+    `tests/unit/profesionales-rutas-rol.test.ts` (recorre `src/app/api` y
+    exige que toda mutación esté clasificada). El guion de la cuenta ya sabe
+    resolver ese `[id]` (usa `C.esp.general`).
   - **Prueba**: con el patrón de
     `tests/unit/profesionales-especialidades-api.test.ts`. Tres enlaces (dos
     doctores activos, uno inactivo con `orden 7`): la lista de los dos
@@ -1027,13 +1170,16 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
     - [ ] **T28b** · `src/components/settings/agenda-client.tsx` · commit `feat(079): las reglas «al azar» y «por porcentaje» en Ajustes de la agenda`
   - **Qué hacer**: [plan § 7.2](plan.md#72-ajustes--doctores-profesionales-clienttsx)
     (la sección) y [§ 7.3](plan.md#73-ajustes--agenda-agenda-clienttsx).
+    El enlace «Ajustes → Agenda» va a `/settings/calendar`. La página
+    `settings/profesionales/page.tsx` pasa la regla:
+    `regla={(await getSettings(session.organizationId)).reglaProfesional}`.
     El orden se guarda en el estado local hasta «Guardar orden». Los botones
     son `<button type="button">` con su `aria-label`; el primero no tiene
     «Subir» habilitado ni el último «Bajar». Sin arrastrar.
   - **Prueba**: `pnpm typecheck && pnpm lint`; sección `preferencia` (T30c).
 
 - [ ] **T29** [PF2, PF6] · El motivo, a la vista al agendar. *Necesita: T26*
-  - **Entrega** · archivos: `src/lib/agenda-profesionales.ts` (`textoDelMotivo`, `textoHabitual`), `src/components/inbox/agendar-hilo.tsx`, `tests/unit/tipos-de-cita-textos.test.ts` · commit `feat(079): al agendar se dice por qué se ofrece ese doctor`
+  - **Entrega** · archivos: `src/lib/agenda-profesionales.ts` (`textoDelMotivo`, `textoHabitual`), `src/components/inbox/agendar-hilo.tsx`, `src/components/bookings/selector-horario.tsx` (`disponibilidad`, `LecturaProfesional`), `tests/unit/tipos-de-cita-textos.test.ts` · commit `feat(079): al agendar se dice por qué se ofrece ese doctor`
   - **Casos con nombre**: `079 PF6 cada motivo tiene su texto`;
     `079 PF2 la línea del habitual nombra la última cita`.
   - **Qué hacer**: los ocho textos y la variante de `textoHabitual` del
@@ -1041,14 +1187,21 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
     `textoHabitual` acepta un `preferido` con `origen` opcional y **no
     cambia** su texto cuando el origen falta o es `asistio`. En el diálogo,
     la línea `data-testid="agendar-motivo"` de
-    [plan § 7.5](plan.md#75-agendar-agendar-hilotsx). Comprueba que el
-    esquema con que el diálogo lee la respuesta
-    (`src/components/bookings/selector-horario.tsx`) deja pasar
-    `preferido.origen` y los motivos `azar` y `reparto`; si los valida con
-    una lista cerrada, amplíala (y entonces ese archivo entra en la entrega).
+    [plan § 7.5](plan.md#75-agendar-agendar-hilotsx). En
+    `src/components/bookings/selector-horario.tsx` el esquema
+    `disponibilidad` declara `preferido` como
+    `z.object({ id, nombre, motivo: z.string() }).nullish()`: es cerrado y
+    **descarta `origen`**. Añádele `origen: z.string().nullish()` y, al tipo
+    `LecturaProfesional.preferido` del mismo archivo, `origen?: string | null`.
+    Los motivos `azar` y `reparto` ya pasan: `motivo` es `z.string()` en la
+    hora y en `preferido`. `textoDelMotivo` recibe la hora elegida tal cual
+    (un `DaySlot`: `motivo?: string`, `profesional?` opcional) y devuelve
+    `null` si no trae doctor o el motivo no se conoce; entonces la línea no
+    se dibuja.
   - **Prueba**: una afirmación por fila de la tabla del contrato § 7;
-    `textoHabitual` con `origen: "ultima_cita"`, con `asistio`, sin origen, y
-    con `cualquiera: true` (→ `null`, como hoy).
+    `textoDelMotivo` sin `profesional` → `null`, y con un motivo desconocido
+    → `null`; `textoHabitual` con `origen: "ultima_cita"`, con `asistio`,
+    sin origen, y con `cualquiera: true` (→ `null`, como hoy).
 
 - [ ] **T30** [PF1–PF7, AN5, RG4, RG7] · Guiones de la fase 4. *Necesita: T25–T29*
   - **Entrega**, en 3 commits:
@@ -1088,9 +1241,10 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
     - T31a: las tres frases de
       [contrato § 4.1](contracts/tipos-de-cita.md#41-docsopenapijson).
       **Solo texto** de `description`: ningún `required`, `properties` ni
-      `enum` cambia. Si `docs/openapi.json` tiene una copia servida
-      (`src/app/api/bot/openapi.json/route.ts`), mira de dónde lee y no
-      dupliques el cambio a mano.
+      `enum` cambia. `src/app/api/bot/openapi.json/route.ts` importa
+      `docs/openapi.json` directamente: no hay copia que cambiar a mano. La
+      tercera frase va en la `description` de `agendaPreferida` (su
+      propiedad `motivo` solo tiene `enum`).
     - T31b:
       - `docs/agenda-profesionales.md`: una sección «Especialidades y tipos
         de cita» (cómo se enlazan, cómo desmarcar un tipo, qué significa
@@ -1102,17 +1256,24 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
         «**Tipos de cita y preferencia** (spec 079, …)» que diga lo que
         cambia **sin configurar nada**: (1) el doctor anterior ahora es
         también el de la última cita no cancelada; (2) un tipo sin
-        especialidad sale con aviso. Y, bajo «Para actualizar»: la migración
-        0050 es aditiva y no hay variables nuevas.
+        especialidad sale con aviso; (3) un tipo sin especialidad sale en
+        `sinProfesional` si no hay ningún doctor activo. Y, **dentro de la
+        misma entrada**, una frase final en negrita (como la de la entrada
+        de la 075, «**Si no enciendes la bandera…**»): «**Para actualizar
+        no hay que hacer nada**: la migración 0050 es aditiva y no hay
+        variables nuevas.» («Sin publicar» solo tiene los apartados «Nuevo»
+        y «Arreglado»; el «Actualizar desde…» se escribe al publicar una
+        versión, no ahora.)
       - Contrato de la 075, § 1.1: la enmienda de
         [spec § Enmiendas](spec.md#enmiendas-a-otras-specs), con una línea
         «(enmendado por la 079)».
-      - `AGENTS.md` y `CLAUDE.md`, fila «Doctores, consultorios y tipos de
-        cita» del mapa: añade «exclusiones por doctor, reparto» a la lista
-        de lo que vive en `src/server/agenda/profesionales/`. **Por
-        comprobar** si AGENTS.md pide subir la versión de `package.json` con
-        una feature: `grep -n "versión\|version" AGENTS.md | head`. Si lo
-        pide, hazlo como diga y anótalo aquí.
+      - `CLAUDE.md`, fila «Doctores, consultorios y tipos de cita (agenda
+        por profesional)» del mapa, y `AGENTS.md`, fila `agenda/profesionales/`
+        de su tabla de módulos (ahí la fila se llama así): añade
+        «exclusiones por doctor, reparto» a la lista de lo que vive en
+        `src/server/agenda/profesionales/`. **No** subas la versión de
+        `package.json`: AGENTS.md la sube al publicar una versión (su paso
+        «Versión y release»), no con cada feature.
   - **Hecho cuando**: `grep -c "079" CHANGELOG.md docs/agenda-profesionales.md` → los dos mayores que 0.
 
 - [ ] **Q08** · Cierre: todo verde dos veces, trazabilidad y regresión — hito H5. *Necesita: T31*
@@ -1165,9 +1326,15 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
      `node scratch/trazabilidad-079.mjs; echo "exit=$?"` →
      `33 criterios, 0 faltas` y `exit=0`.
   7. **Regresión**: `sh scratch/regresion-079.sh q08`, y
-     `for G in profesionales profesionales-cerebro profesionales-cuenta profesionales-pantallas profesionales-gestion sin-bandera interruptor calendario; do diff -q scratch/q02-$G.fallos scratch/q08-$G.fallos > /dev/null && echo "$G igual" || echo "$G DISTINTO"; done`
-     → ocho `igual`. Un `DISTINTO` se abre con `diff scratch/q02-$G.fallos scratch/q08-$G.fallos`:
-     una línea que solo está en `q08` es una regresión de la 079.
+     `for G in profesionales profesionales-cerebro profesionales-cuenta profesionales-pantallas profesionales-gestion sin-bandera interruptor disponibilidad disponibilidad-pantallas disponibilidad-sin-bandera calendario; do diff -q scratch/q02-$G.fallos scratch/q08-$G.fallos > /dev/null && echo "$G igual" || echo "$G DISTINTO"; done`
+     → once `igual`. Un `DISTINTO` se abre con `diff scratch/q02-$G.fallos scratch/q08-$G.fallos`:
+     una línea que solo está en `q08` es una regresión de la 079, **salvo**
+     el caso anotado en [plan § 10](plan.md#10-riesgos) (PF2: una persona
+     que ya tenía una cita no cancelada con otro doctor en esa sección ve
+     ahora a ese doctor); ese se corrige en el guion y se anota aquí.
+     Cada `.fallos` termina con la línea `exit=<código>` del guion: un guion
+     que en la Q02 salió con 0 y ahora revienta sin escribir ningún `FAIL`
+     también sale `DISTINTO`.
   8. RG3: `grep -c "profesionalesDisabledResponse" "src/app/api/agenda/especialidades/[id]/orden/route.ts"`
      → `2` o más (el `import` y la guarda). El guion de la bandera apagada
      saca las rutas del disco: con la ruta nueva en la rama,
@@ -1266,7 +1433,7 @@ comprobación E2E (142 etiquetas); ninguno sin al menos una de las dos.
 | ES4 | `atencion` · `079 ES4 un doctor atiende todos los tipos de sus especialidades` | `api` · `ES4 un tipo nuevo lo atienden los doctores de su especialidad`<br>`pantallas` · `ES4 la ficha lista los tipos de cada especialidad marcada`<br>`pantallas` · `ES4 al marcar otra especialidad aparecen sus tipos` | T05, T08 |
 | ES5 | `atencion` · `079 ES5 un tipo excluido no lo atiende aunque tenga la especialidad`<br>`motor` · `079 ES5 el motor no ofrece al doctor que lo tiene excluido`<br>`carga` · `079 ES5 las exclusiones de ese tipo llegan al motor`<br>`reserva` · `079 ES5 reservar con un doctor que lo tiene excluido se rechaza`<br>`profesionales` · `079 ES5 serviciosExcluidos reemplaza el conjunto` | `api` · `ES5 antes de excluir se ofrece a Ruiz`<br>`api` · `ES5 excluir un tipo responde 200 y se lee de vuelta`<br>`api` · `ES5 el doctor excluido deja de ofrecerse`<br>`api` · `ES5 pedirlo a él responde profesional_no_apto`<br>`api` · `ES5 reservar con él ese tipo responde 422`<br>`api` · `ES5 sus otros tipos siguen igual`<br>`api` · `ES5 el cerebro tampoco lo ofrece con ese doctor`<br>`api` · `ES5 una cita ya agendada se conserva`<br>`api` · `ES5 volver a incluirlo lo devuelve`<br>`api` · `ES5 un tipo sin especialidad también se puede excluir`<br>`pantallas` · `ES5 desmarcar un tipo y guardar lo excluye`<br>`pantallas` · `ES5 al volver a abrir sigue desmarcado`<br>`pantallas` · `ES5 los tipos sin especialidad también tienen casilla` | T05, T12–T17 |
 | ES6 | `horario` · `079 ES6 una franja con un tipo que el doctor no atiende se rechaza`<br>`horario` · `079 ES6 el horario devuelve los tipos que el doctor atiende` | `api` · `ES6 el horario dice qué atiende el doctor`<br>`api` · `ES6 una franja con un tipo que no atiende responde 422`<br>`pantallas` · `ES6 Solo algunos lista solo lo que el doctor atiende`<br>`pantallas` · `ES6 un tipo excluido deja de salir en el horario` | T09, T17 |
-| ES7 | `api-interna` · `079 ES7 cada tipo lista solo a los doctores que lo atienden, en su orden` | `api` · `ES7 cada tipo dice quién lo atiende, en orden`<br>`api` · `ES7 cada tipo trae su especialidad`<br>`api` · `ES7 la lista de quién atiende sigue el orden nuevo`<br>`pantallas` · `ES7 el selector de doctor lista solo a quien hace ese tipo`<br>`pantallas` · `ES7 al cambiar de tipo vuelve a Cualquiera si el doctor no lo hace` | T10, T11 |
+| ES7 | `api-interna` · `079 ES7 cada tipo lista solo a los doctores que lo atienden, en su orden` | `api` · `ES7 cada tipo dice quién lo atiende, en orden`<br>`api` · `ES7 cada tipo trae su especialidad`<br>`api` · `ES7 la lista de quién atiende sigue el orden nuevo`<br>`pantallas` · `ES7 el selector de doctor lista solo a quien hace ese tipo`<br>`pantallas` · `ES7 al cambiar de tipo vuelve a El que toque si el doctor no lo hace` | T10, T11 |
 | ES8 | `servicios` · `079 ES8 un tipo que todos excluyeron sale en sinProfesional` | `api` · `ES8 un tipo que todos excluyeron sale en sinProfesional`<br>`pantallas` · `ES8 un tipo que nadie atiende lo avisa` | T06, T17 |
 | TC1 | `servicios` · `079 TC1 el precio se guarda en centavos y vacío es null`<br>`api-interna` · `079 TC1 recepción recibe precio, sesiones y moneda` | `api` · `TC1 el precio se guarda en centavos`<br>`api` · `TC1 un precio de 25 millones cabe`<br>`api` · `TC1 un precio negativo responde 422`<br>`api` · `TC1 quitar el precio lo deja en null`<br>`api` · `TC1 recepción recibe precio, sesiones y moneda`<br>`pantallas` · `TC1 el precio se escribe y se ve en la fila`<br>`pantallas` · `TC1 un precio que no es un número no se envía`<br>`pantallas` · `TC1 al agendar se ve el precio y las sesiones`<br>`pantallas` · `TC1 un tipo sin precio no muestra la línea`<br>`migracion` · `TC1 la base guarda un precio de 2.500.000.000 centavos` | T18, T21, T22, T23 |
 | TC2 | `servicios` · `079 TC2 las sesiones admiten de 1 a 99 o vacío` | `api` · `TC2 las sesiones se guardan`<br>`api` · `TC2 cero sesiones responde 422`<br>`pantallas` · `TC2 las sesiones se ven en la fila`<br>`migracion` · `TC2 la base rechaza 0 sesiones` | T18, T21, T23 |

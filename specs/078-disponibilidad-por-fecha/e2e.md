@@ -45,10 +45,32 @@ una base, en serie; guardias; sin secretos en el log; secciones con
    Con eso, las horas de «Periodoncia 078» son solo las de «Dra. Fechas».
    Los ids quedan en `C.esp.periodoncia`, `C.prof.fechas` y
    `C.srv.periodoncia`.
-7. **La limpieza es de 10 minutos** en las secciones `sala` y `dia`
-   (`PUT /api/calendar/settings` con `bufferMinutes: 10`, devuelto al valor
-   anterior en un `finally`), para que las filas de K3 no dependan del valor
-   que deje `prepararBase()`.
+7. **La limpieza es de 10 minutos** en las secciones `sala` y `dia`.
+   `prepararBase()` ya deja `bufferMinutes: 10` (comprobado) y los
+   consultorios `c1` y `c2` no traen limpieza propia, así que valen esos 10.
+   Aun así, esas dos secciones lo fijan al empezar
+   (`PUT /api/calendar/settings` con `bufferMinutes: 10`), para que las filas
+   de K3 no dependan de lo que otra sección haya dejado.
+8. **Lo que la clínica de prueba ya trae** (`DATOS` y `prepararHorarios()` de
+   `scripts/lib/profesionales-e2e.mjs`; las filas de abajo cuentan con ello):
+   el negocio abre de lunes a sábado de 08:00 a 18:00, con paso de 30 min;
+   «Dra. Ruiz» atiende de lunes a viernes 08:00–12:00 y 14:00–18:00 en
+   Poblado; «Dr. Gómez», lunes, miércoles y viernes 08:00–13:00 en Poblado y
+   martes y jueves 09:00–17:00 en Laureles; «Dra. Pérez», sábados
+   08:00–12:00 en Poblado. «Valoración» dura 30 min y **no pide
+   especialidad**: la atiende cualquier doctor activo, también «Dra. Fechas»
+   (por eso las filas que agendan Valoración dicen con qué doctor, y mandan
+   su `profesionalId`). «Diseño de sonrisa» y «Ortodoncia» duran 60 min.
+9. **Lo que no se puede pedir por la API**: `POST /api/bookings` con
+   `kind: "session"` acepta `sedeId` y `profesionalId`, pero **no**
+   `salaId` (el consultorio lo elige el motor: el primero libre por orden,
+   `c1` antes que `c2`). Para que una cita caiga en `c2`, bloquea antes `c1`
+   a esa hora (`kind: "block"`, con `salaId`). Desactivar un doctor es
+   `PATCH /api/agenda/profesionales/{id}` con
+   `{ activo: false, confirmarConCitas: true }`; un consultorio,
+   `PATCH /api/agenda/salas/{id}` con `{ activa: false, confirmarConCitas: true }`
+   (**`activa`**, en femenino). Sin `confirmarConCitas`, con citas por venir
+   responden un error y no desactivan.
 
 ## 2. Biblioteca: lo que se añade
 
@@ -70,8 +92,12 @@ el martes 9 de marzo de 2027.
 
 `guardias({ profesionales: true })`, `prepararBase()`, `prepararCatalogo()`,
 `prepararFechas()`, `prepararHorarios()`, `encenderModo()`. Cuentas (con
-`cuentaDeEquipo`): un supervisor de Poblado, un supervisor de Laureles, un
-operador y una cuenta de doctor vinculada a «Dra. Fechas». Días:
+`cuentaDeEquipo(email, rol, sedeIds)`): un supervisor de Poblado, un
+supervisor de Laureles, un operador y una cuenta de rol `profesional`
+vinculada a «Dra. Fechas» con
+`PATCH /api/agenda/profesionales/{id}` y `{ memberId }` (como `vincularARuiz`
+en `scripts/e2e-profesionales-cuenta.mjs`; se repite tras cada
+`limpiarEstado()`). Días:
 `LEJ1 = diaLejano("tue", 70)`, `LEJ2 = sumarDias(LEJ1, 2)`, `LEJ3 = sumarDias(LEJ1, 7)`,
 `LEJ4 = sumarDias(LEJ1, 14)`.
 
@@ -124,18 +150,18 @@ En `LEJ1` (martes) «Dra. Ruiz» atiende en Poblado por su horario semanal.
 | `K3 con el otro ocupado, el reservado no se le da (409 slot_taken)` | con esa cita en `c2` (ocupado hasta las 09:40), **agendar** Valoración con «Dra. Ruiz» a las 09:30 → `409 slot_taken`. |
 | `K3 la limpieza de otro doctor no entra en la reserva` | en otro día lejano sin nada más (`LEJ4 = sumarDias(LEJ1, 14)`), reserva de `c1` 09:00–12:00; **agendar** Valoración con «Dra. Ruiz» a las 08:30 (terminaría a las 09:00 y limpiaría hasta las 09:10) → `sala_id = c2`. Sin la regla sería `c1`. |
 | `K3 cambiar consultorio no ofrece el reservado` | `GET /api/bookings/{id}/opciones` de la cita de las 09:00 → `salas` no trae `c1`. |
-| `K3 una reserva y una cita a la vez no quedan cruzadas` | 4 rondas en días lejanos distintos, con `c2` bloqueado: `Promise.all` de **guardar** con `salaId: c1` (14:00–16:00) y **agendar** con «Dra. Ruiz» a las 14:00. Después, por SQL: no existen a la vez la fila con `sala_id = c1` y la cita de Ruiz en `c1`. |
-| `K4 simular dice Libre N de M y el motivo` | cita de «Dra. Ruiz» en `c2` un día; **simular** dos días con `salaId: c2` → la entrada de `c2` en `salas` trae `libres: 1`, `de: 2` y un motivo. |
+| `K3 una reserva y una cita a la vez no quedan cruzadas` | 4 rondas en días lejanos distintos en que «Dra. Ruiz» atiende (los martes `sumarDias(LEJ1, 21)`, `28`, `35` y `42`: caen dentro de los 120 días), con `c2` bloqueado: `Promise.all` de **guardar** a «Dra. Fechas» con `salaId: c1` (14:00–16:00) y **agendar** Valoración con «Dra. Ruiz» a las 14:00. Después, por SQL: no existen a la vez la fila con `sala_id = c1` y la cita de Ruiz en `c1`. |
+| `K4 simular dice Libre N de M y el motivo` | un día, bloqueo de `c1` y, a esa hora, cita de Valoración con «Dra. Ruiz» (cae en `c2`: regla 9); **simular** a «Dra. Fechas» ese día y otro con `salaId: c2`, en horas que cruzan la cita → la entrada de `c2` en `salas` trae `libres: 1`, `de: 2` y un motivo. |
 | `K4 el día con el fijo ocupado se guarda como cualquiera libre` | **guardar** eso mismo → la fila de ese día tiene `sala_id` nulo y la del otro, `c2`; `dias[].sala` dice `"cualquiera"` y `"fija"`. |
-| `K6 un consultorio fijo desactivado deja la fecha como cualquiera libre` | desactiva `c2` (`PATCH /api/agenda/salas/{id}`); **horas** de Periodoncia de un día con `c2` fijo → más de 0. En `finally`, se reactiva. |
+| `K6 un consultorio fijo desactivado deja la fecha como cualquiera libre` | desactiva `c2` (`PATCH /api/agenda/salas/{id}` con `{ activa: false, confirmarConCitas: true }`); **horas** de Periodoncia de un día con `c2` fijo → más de 0. En `finally`, se reactiva (`{ activa: true }`). |
 | `AO1 ninguna cita de otro doctor quedó en un consultorio reservado` | SQL al final: 0 citas activas cuyo consultorio y horas (con limpieza) cruzan una `franja_fecha` con `sala_id` de **otro** doctor. |
 
 ### Sección `series` (horizonte 120)
 
 | Etiqueta | Cómo |
 |---|---|
-| `E1 cada martes y jueves hasta una fecha crea una fila por día` | **guardar** con `repetir: { dias: ["tue","thu"], desde: LEJ1, hasta: sumarDias(LEJ1, 20), omitirFestivos: true }` → 6 filas con el mismo `serie_id` y `repite = true` en `serie_fecha`. |
-| `E2 la serie omite los festivos y los lista` | festivo en `LEJ3` **antes** de guardar otra serie igual → `dias` trae `LEJ3` como `omitido` / `festivo` y no hay fila de `LEJ3`. |
+| `E1 cada martes y jueves hasta una fecha crea una fila por día` | **guardar** a «Dra. Fechas», 09:00–12:00 en Poblado, con `repetir: { dias: ["tue","thu"], desde: LEJ1, hasta: sumarDias(LEJ1, 20), omitirFestivos: true }` → 6 filas con el mismo `serie_id` y `repite = true` en `serie_fecha`. |
+| `E2 la serie omite los festivos y los lista` | festivo en `LEJ3`; después, **guardar** otra serie con la misma regla y **otras horas** que no se crucen con la de E1 (16:00–17:00: con las mismas horas todos los días darían `cruza_fecha` y la respuesta sería `422 sin_dias_validos`, sin `dias`) → 200; `dias` trae `LEJ3` como `omitido` / `festivo` y la serie nueva no tiene fila de `LEJ3` (tiene 5). |
 | `E3 solo este día saca el día de la serie` | **guardar** `LEJ2` 10:00–11:00 con `reemplaza: { alcance: "dia", ids }` → esa fila tiene `serie_id` nulo; las demás, intactas. |
 | `E3 toda la serie cambia los días por venir` | **guardar** con el mismo `repetir`, 14:00–16:00 y `reemplaza: { alcance: "serie", serieId }` → todas las filas de la serie tienen 14:00–16:00 y el mismo `serie_id`. |
 | `E3 quitar toda la serie borra sus días por venir` | **quitar** `{ alcance: "serie", serieId }` → 0 filas con ese `serie_id`. |
@@ -161,14 +187,14 @@ En `LEJ1` (martes) «Dra. Ruiz» atiende en Poblado por su horario semanal.
 | `Y2 las horas que se sueltan dejan de ofrecerse` | **horas** de Periodoncia en `LEJ1` → 0. |
 | `Y4 otra fecha del mismo doctor se puede cambiar con una solicitud abierta` | **guardar** `LEJ2` → 200. |
 | `Y4 el día en Pendientes no admite otro cambio (en_pendientes)` | **simular** `LEJ1` 14:00–15:00 → `motivo === "en_pendientes"`. |
-| `Y3 aprobar con la cita sin resolver responde que faltan citas` | aprobar la solicitud (la llamada y su respuesta, copiadas de la sección de solicitudes de `scripts/e2e-profesionales-gestion.mjs`). |
+| `Y3 aprobar con la cita sin resolver responde que faltan citas` | `PATCH /api/agenda/solicitudes/{id}` con `{ accion: "aprobar" }` → `409 citas_sin_resolver` (rechazar y retirar son la misma ruta con `accion: "rechazar"` / `"retirar"`; responden `200 { estado }`). |
 | `Y3 rechazar deja la fecha como estaba` | rechazar → la fila sigue y **horas** vuelve a traer `LEJ1`. |
 | `Y3 con la cita cancelada, aprobar aplica el cambio` | otra solicitud igual; cancelar la cita; aprobar → la fila ya no existe. |
 | `Y4 la regla de una solicitud de horario semanal no cambia (409 ya_hay_solicitud)` `// [ya pasa]` | dos `PUT …/franjas` de «Dra. Ruiz» que dejan citas fuera: el segundo, `409`. |
 | `Y5 un cambio del horario semanal no cuenta la cita de una fecha suelta` | «Dra. Pérez»: fecha `MIE` 14:00–16:00 con una cita de Ortodoncia a las 14:00; `PUT …/franjas?simular=1` con su sábado de 08:00 a 11:00 → `afectadas` no trae esa cita. |
 | `AO2 el horario semanal se guarda sin tocar la cita de la fecha suelta` | el mismo `PUT` sin simular → 200 `aplicado` y la cita sigue `agendada`. |
 | `Y6 un horario semanal que se cruza con una fecha suelta se rechaza (422 franjas_invalidas)` | `PUT …/franjas` de «Dra. Pérez» con miércoles 13:00–17:00. |
-| `Y7 desactivar al doctor retira todas sus solicitudes y sus pendientes` | dos solicitudes de fechas abiertas de «Dra. Fechas» (dos días, cada uno con cita); desactivarla (como en `scripts/e2e-profesionales-gestion.mjs`) → las dos `retirada` y 0 pendientes abiertos con esos `solicitud_id`. En `finally`, se reactiva. |
+| `Y7 desactivar al doctor retira todas sus solicitudes y sus pendientes` | dos solicitudes de fechas abiertas de «Dra. Fechas» (dos días, cada uno con cita); desactivarla (`PATCH /api/agenda/profesionales/{id}` con `{ activo: false, confirmarConCitas: true }`: tiene citas por venir, y sin `confirmarConCitas` la ruta no desactiva) → las dos `retirada` y 0 pendientes abiertos con esos `solicitud_id`. En `finally`, se reactiva (`{ activo: true }`). |
 
 ### Sección `recursos` (horizonte 120)
 
@@ -237,18 +263,18 @@ Los datos que una fila necesita se crean por la API antes de abrir la página.
 | `series` | `E4 en un grupo se elige Solo este día o Los N días` | clic en un día de un grupo de 2 → «Los 2 días». |
 | `noatiende` | `U1 No atiende todo el día se dibuja rayado` | «No atiende», «Todo el día», «Guardar» → `[data-clase="no-atiende"]`. |
 | `noatiende` | `U4 el editor semanal enlaza a la vista en No atiende` | en `/settings/profesionales/<id>`: se ve el título «No atiende», no hay botón «Guardar ausencia», y «Agregar ausencia» lleva a `/bookings/disponibilidad?profesional=<id>&accion=no-atiende` con el formulario «Nueva ausencia» abierto. |
-| `noatiende` | `U4 el diálogo Bloquear de Citas sigue igual` `// [ya pasa]` | en Citas, clic en una hora vacía → el diálogo trae «Aplica a». |
+| `noatiende` | `U4 el diálogo Bloquear de Citas sigue igual` `// [ya pasa]` | en Citas, clic en el botón «Bloquear horario» → el diálogo «Bloquear horario» trae el campo «Aplica a» (así lo abre la sección `citas` de `scripts/e2e-profesionales-pantallas.mjs`, `llenarBloqueo`). |
 | `copiar` | `X1 copiar el horario de otro doctor llena el editor sin guardar` | editor de «Dra. Fechas»: «Copiar horario de…» → «Dra. Ruiz» → aparecen sus franjas; la API sigue devolviendo `franjas: []` hasta «Guardar». |
 | `copiar` | `X2 copiar un día a otros días los reemplaza` | en el lunes, «Copiar a…» martes y miércoles → esos días muestran las franjas del lunes; tras «Guardar», la API las trae. |
 | `copiar` | `X3 copiar una fecha a otros días crea fechas nuevas` | «Copiar a otros días» de una fecha → elegir dos días → «Guardar 2 días» → la API trae 2 filas más con las mismas horas y el mismo consultorio. |
 | `dia` | `K5 la vista por consultorio dibuja la reserva` | Citas → Día en `LEJ1` → «Por consultorio»: la columna de `c2` tiene `[data-reserva]` con «Reservado» y «Dra. Fechas». |
-| `dia` | `AO3 la columna del doctor no sombrea las horas de su fecha suelta` | «Por doctor» en `LEJ1`: la columna de «Dra. Fechas» existe y su sombra no cubre de 09:00 a 12:00 (se compara la posición de la sombra con la de la fila de las 09:00, como hace la sección `citas` de `scripts/e2e-profesionales-pantallas.mjs` con el horario semanal). |
+| `dia` | `AO3 la columna del doctor no sombrea las horas de su fecha suelta` | «Por doctor» en `LEJ1`: la columna de «Dra. Fechas» existe (`[data-recurso="<su id>"]`) y ninguna de sus sombras (`[data-sombra]` dentro de la columna) cubre de 09:00 a 12:00. La columna mide 24 horas de alto: con `getBoundingClientRect()` de la columna y de cada sombra, ninguna sombra se cruza con la franja que va de `9/24` a `12/24` del alto de la columna (con 2 px de margen). Ningún guion de la 075 mide las sombras: esta comprobación es nueva. |
 | `ajustes` | `G1 se agrega y se quita un festivo en Ajustes` | Ajustes → Agenda → «Festivos»: agregar fecha y nombre → aparece y la API lo trae; «Quitar» → desaparece. |
 | `ajustes` | `H1 el campo Agenda abierta admite 120` | el campo `#ahead` tiene `max="120"`; escribir 120 y «Guardar» → la API trae 120. En `finally`, 14. |
 | `cuenta` | `L1 Mi disponibilidad abre la vista fija en el doctor` | la cuenta de «Dra. Fechas» en `/bookings/disponibilidad`: título «Disponibilidad», sin lista de otros doctores. |
 | `cuenta` | `L5 la cuenta del doctor edita su semana en su propia ruta` | «Editar horario semanal» lleva a `/bookings/disponibilidad/semana`, con el título «Horario de la semana». |
 | `movil` | `L9 en 390 px hay selector de doctor y hoja inferior` | contexto de 390×844: un `select` de doctor; al tocar un día, el formulario ocupa el ancho y está pegado abajo. |
-| `movil` | `L9 en tema oscuro la vista cambia con los tokens de la app` | con el tema oscuro puesto como lo hace la app (**por comprobar**: `grep -rn "theme" src/components/theme* src/app/layout.tsx`), el fondo calculado de la vista es distinto del claro y ningún elemento de la vista trae un color fijo en `style` (`[style*="#"]` → 0). |
+| `movil` | `L9 en tema oscuro la vista cambia con los tokens de la app` | con el tema oscuro puesto como lo hace la app: la cookie `vocero-theme=dark` en el contexto antes de abrir la página (`context.addCookies([{ name: "vocero-theme", value: "dark", url: BASE }])`; `src/server/apariencia.ts` pinta entonces la pareja oscura del tema del negocio y `<html>` trae `data-theme="dark"`, que la fila también afirma), el fondo calculado de la vista es distinto del claro y ningún elemento de la vista trae un color fijo en `style` (`[style*="#"]` → 0). |
 
 ## 5. `scripts/e2e-disponibilidad-sin-bandera.mjs`
 
@@ -265,16 +291,40 @@ App arrancada con `AGENDA=on PROFESIONALES=off`.
 
 ## 6. Regresión
 
-Los guiones `e2e-profesionales`, `-cerebro`, `-gestion`, `-pantallas`,
-`-cuenta`, `-sin-bandera`, `e2e-calendario`, `e2e-recordatorios` y
-`e2e-selftest` se corren antes (Q01) y después (Q09), y sus `FAIL` se
-comparan con `diff`. Dos filas de `e2e-profesionales-pantallas` cambian **a
-propósito** (U4 y LEJ1) y se reescriben en la tarea T29:
+Se corren antes (Q01) y después (Q05, Q07, Q09), y sus `FAIL` se comparan
+con `diff`:
 
-- la fila D3 («No atiende» crea una ausencia y «Quitar» la borra): la
-  ausencia se crea desde la vista nueva; «Quitar» sigue en el editor;
-- la sección `doctor`: el editor semanal de la cuenta se abre en
-  `/bookings/disponibilidad/semana`.
+- los cinco de `scratch/regresion-075.sh`: `e2e-calendario`,
+  `e2e-citas-meet`, `e2e-recordatorios`, `e2e-bajas` y `e2e-selftest`, cada
+  uno sobre su base;
+- los de la 075, con `scratch/regresion-api-078.sh` (lo crea la Q01):
+  `e2e-profesionales`, `-cerebro`, `-cuenta` y `-gestion`, **cada uno sobre
+  una base nueva y con la app recién arrancada**; `-sin-bandera`, sobre la
+  base que deja `-gestion` y con `PROFESIONALES=off` (no prepara nada: usa su
+  cita y sus cuentas); y `-pantallas`, sobre otra base nueva. Correrlos uno
+  tras otro sobre la misma base, o con la misma app, da fallos que no son de
+  la 078.
+
+Lo que cambia **a propósito** en los guiones de la 075:
+
+- `scripts/e2e-profesionales-sin-bandera.mjs`: `BOT_QUERY_DE_ANTES` gana
+  `windowStart` y `emptyUntil` (H6; tarea T04);
+- `scripts/e2e-profesionales-pantallas.mjs` (U4 y L1; tarea T29b):
+  - sección `horario`, las **tres** filas que usan «Guardar ausencia»:
+    `D3 No atiende crea una ausencia y Quitar la borra`,
+    `D3 una ausencia de varios días se guarda de una vez` y
+    `D3 una ausencia que pisa citas avisa cuántas caen`. La ausencia se crea
+    desde la vista nueva (enlace «Agregar ausencia»); «Quitar» sigue en el
+    editor. La de varios días pasa a esperar **una ausencia por día** (U1) en
+    vez de una sola de 72 horas, y la que pisa citas, el aviso del
+    formulario nuevo;
+  - sección `pendientes`: el paso que abre `/bookings/disponibilidad` para
+    «Retirar solicitud» abre `/bookings/disponibilidad/semana`;
+  - sección `doctor`: `P3 Mi disponibilidad es el editor de su horario` y la
+    fila `S2 …` que sigue en esa página usan
+    `/bookings/disponibilidad/semana` (ahí están el campo «Lunes, franja 2:
+    inicio» y el editor); `P3` comprueba además que «Mi disponibilidad» del
+    menú lleva a la vista.
 
 Sus etiquetas no cambian, así que la comparación con la línea base sigue
 valiendo.

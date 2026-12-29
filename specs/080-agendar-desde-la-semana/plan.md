@@ -3,11 +3,14 @@
 [Spec](spec.md) · [Contrato](contracts/agendar-desde-la-semana.md) · [Tareas](tasks.md) · [Guiones E2E](e2e.md)
 
 Todo lo que este plan cita del código se abrió el 29 de diciembre de 2026 en
-`codex/coolify-deploy` (commit `ad2088c`). Lo que no se pudo abrir, o depende
-de la 078 o la 079 (que todavía no estaban en el repositorio), está marcado
-**«por comprobar»** con la forma de comprobarlo; la tarea
-[T00](tasks.md#fase-0--entorno-y-preparación) las resuelve todas antes de
-escribir código.
+`codex/coolify-deploy` (commit `ad2088c`) y se volvió a contrastar con el
+código ese mismo día (commit `1ca1d53`, que solo añade documentos). Lo que
+depende de la 078 o la 079 (que todavía no estaban en el repositorio) queda
+señalado como pendiente de T00, con la forma de comprobarlo (son las dos
+frases que encuentra el `grep` de esa tarea: una en § 2.1 y otra en
+[e2e.md § 3](e2e.md#3-datos)); la tarea
+[T00](tasks.md#fase-0--entorno-y-preparación) las resuelve antes de escribir
+código.
 
 ## 1. Resumen técnico
 
@@ -87,10 +90,10 @@ Reglas de convivencia con la 078:
 - Los guiones de la 080 usan el mismo entorno que la 075 y la 078 (app en
   `:3260`, base `vocero_075_e2e`, `.env.e2e-075`). Los casos que tocan fechas
   sueltas las crean con la ruta de la 078 (N6) y las quitan en su `finally`;
-  el cuerpo está en [e2e.md § 3](e2e.md).
+  el cuerpo está en [e2e.md § 2](e2e.md#2-entorno-y-bibliotecas) (ayudante
+  `fechaSuelta`).
   Por comprobar en T00: que el cuerpo siga siendo el del contrato de la 078
-  § 2.3 (`grep -n "guardarSchema" -A 22 src/server/agenda/profesionales/validacion.ts`,
-  o el archivo donde la 078 lo haya puesto).
+  § 2.3 (`grep -rn "guardarSchema" -A 22 src/server/agenda/profesionales/ src/app/api/agenda/disponibilidad/`).
 
 ### 2.2 La 079 («tipos de cita y preferencia»)
 
@@ -302,9 +305,12 @@ const sala = elegirSala({
 });
 ```
 
-(`continue` o la forma que tenga el bucle de candidatos de la 078: por
-comprobar en T09 leyendo `calcularHuecos`.) Nada más cambia en el motor. Lo
-que sigue valiendo sin tocarlo, porque son los filtros de `elegirSala`:
+Hoy, antes de la 078, ese sitio es el bucle
+`for (const tramo of tramos) { … for (const t of inicios) { … const sala = elegirSala({ … }); if (sala === null) continue; … } }`
+de `calcularHuecos`: la variable del tramo se llama `tramo` y un inicio se
+descarta con `continue`. La 078 dice que conserva esa forma; T00 (fila N4b)
+lo confirma en el código que quede. Nada más cambia en el motor. Lo que
+sigue valiendo sin tocarlo, porque son los filtros de `elegirSala`:
 
 - un consultorio pedido de otra sede que el tramo: lo descarta el filtro de
   sede;
@@ -314,17 +320,26 @@ que sigue valiendo sin tocarlo, porque son los filtros de `elegirSala`:
 
 `disponibilidad.ts`: `ConsultaProfesional` gana `salaId?: string | null`;
 `huecosProfesional` lo copia a la entrada (`salaPedidaId`) en el mismo sitio
-donde hoy pone el preferido (por comprobar: es el objeto que se pasa a
-`calcularHuecos`, cerca de `const { entrada, nombres } = cargada;`).
+donde hoy pone el preferido: el objeto literal que pasa a
+`calcularHuecos({ ...entrada, preferidoId, motivoPreferido, soloPreferido, sedePreferidaId, sedePreferidaPorHora, duracionMinutos })`,
+unas líneas después de `const { entrada, nombres } = cargada;`.
+`huecosProfesional` no valida ese id: un `salaId` que no existe o está
+inactivo lo descarta la **ruta** `GET /api/calendar/availability` antes de
+llamar (contrato § 5, T16); en `resolverRecursos` es un error (abajo).
 `HuecoProfesional` gana `sala: { id: string; nombre: string }` y **conserva**
 `salaId`. `carga.ts`: `EntradaCargada.nombres` gana
-`sala: Record<string, string>` (las salas activas ya se leen ahí para
-`salasMotor`).
+`sala: Record<string, string>`. Las salas activas ya se leen ahí para
+`salasMotor`, pero ese `select` hoy no trae el nombre: se le añade
+`nombre: sala.nombre`. (`nombres` hoy es `{ profesional, sede }`.)
 
 `reserva.ts` — `resolverRecursos` gana `salaId?: string | null`:
 
 1. Si viene `salaId` y la sala no existe, no está activa o es de otra
-   organización: `BookingError("invalid", "Esa sala no existe.")`.
+   organización: `BookingError("invalid", "Esa sala no existe.")`
+   (`bookingErrorResponse` lo traduce a `422 invalid_body`). Se lee con
+   `obtenerSala(organizationId, salaId)` de
+   `src/server/agenda/profesionales/salas.ts`, que ya existe y va por
+   `scoped()`; la columna es `sala.activa`.
 2. Lo pasa a `buscarHueco` (`salaId`).
 3. Si no hay hueco **y** venía `salaId`: vuelve a llamar a `buscarHueco` sin
    él. Si ahora sí hay: `BookingError("slot_taken", "Esa sala no se puede usar a esa hora.")`.
@@ -376,7 +391,7 @@ entrada.servicio.duracionMinutos`; `fin` = `inicio + dur`; `dia` =
 |---|---|---|
 | 1 | `ya_paso` | `inicioMs < ahoraMs` |
 | 2 | `aviso_minimo` | `inicioMs < entrada.minInicioMs` (`horas` = `(minInicioMs − ahoraMs) / 3 600 000`) |
-| 3 | `muy_lejos` | `dia > entrada.hastaISO` |
+| 3 | `muy_lejos` | `dia > addDaysISO(dayIsoInTz(new Date(ahoraMs), entrada.timezone), maxDiasAdelante)` — el mismo día que `hastaDia` de la ocupación (§ 6.4); lleva `dias: maxDiasAdelante`. **No** se compara con `entrada.hastaISO`: `opcionesDeHora` carga la entrada solo de `dia − 1` a `dia + 1`, así que ese campo nunca queda por detrás de `dia` |
 | 4 | `fuera_de_paso` | los minutos de pared de `inicio` no son múltiplo de `entrada.pasoMinutos` |
 | 5 | `cerrado` | ningún intervalo del negocio ese día contiene `[inicio, fin]`. Un festivo de la 078 **no** cuenta: no cierra nada (su criterio G4) |
 | 6 | `cierre` | `!estaLibre(entrada.cierres, inicioMs, finMs)` |
@@ -408,8 +423,20 @@ son la red). La prueba R2 incluye un día con fecha suelta para que esa
 diferencia no pase.
 
 `sugerido`: entre los que `puede`, el que devuelve `elegirProfesional` con la
-regla, las citas del día y el preferido de `entrada` — la misma llamada del
-paso 6 de `calcularHuecos`.
+regla, las citas del día y el preferido de `entrada` — la misma llamada que
+hace `calcularHuecos` al agrupar por hora (hoy:
+`elegirProfesional({ candidatos, totalAptos, regla, citasDelDia, preferidoId, motivoPreferido })`).
+Con la 079 esa llamada gana argumentos (`rango`, de la regla de reparto, y
+el orden por tipo): se copian tal cual de `calcularHuecos`; si la 079 deja
+ese paso en una función aparte, se llama a esa función.
+
+Sobre el tope de días (`muy_lejos`): hoy el servidor **no** lo exige al
+confirmar. `normalizarVentana` (`src/lib/time/slots.ts`) solo usa
+`maxDaysAhead` cuando no llega `to`, y `buscarHueco` siempre lo manda. La
+080 no cambia eso: `muy_lejos` es un aviso del panel, y la garantía R2 se
+enuncia para horas sin problema (`hora.problema === null`). Si el servidor
+debe rechazarlo también, es decisión del dueño (spec, «Lo que queda por
+decidir», 5).
 
 *Cada consultorio* de `salaIdsVisibles` — se evalúa para el **doctor
 efectivo** `d`: el pedido si `puede`; si no vino ninguno, el sugerido; si no
@@ -441,11 +468,16 @@ ese instante. La prueba recorre un día entero de una entrada fija, de paso en
 paso.
 
 `opcionesDeHora` (con base de datos): lee los ajustes; `cargarEntrada` con
-`fromISO = toISO = dia` (un día antes y uno después, como `buscarHueco`), el
-preferido igual que `huecosProfesional` cuando viene `contactId` legible
-(`contactoLegible`); `salaIdsVisibles` = salas activas cuyas sedes están en
-`sedesDondeAgenda(actor)`; `mensajes` según § 9.3. Devuelve `null` si el tipo
-no existe o está inactivo (la ruta responde `422`).
+`fromISO = dia − 1` y `toISO = dia + 1` (como `buscarHueco`), el preferido
+igual que `huecosProfesional` cuando viene `contactId` legible
+(`contactoLegible`): `resolverPreferido` con el habitual del contacto (y,
+con la 079, lo que `huecosProfesional` haga en ese mismo paso);
+`maxDiasAdelante` = `settings.maxDaysAhead`; `salaIdsVisibles` = salas
+activas cuyas sedes están en `sedesDondeAgenda(actor)`; `mensajes` según
+§ 9.3. Un `profesionalId` que no está entre los profesionales que el actor
+recibe en `recursos`, o un `salaId` que no está en `salaIdsVisibles`, **se
+ignora** (se trata como si no hubiera venido: contrato § 3). Devuelve `null`
+si el tipo no existe o está inactivo (la ruta responde `422`).
 
 ### 6.4 Ocupación de la semana
 
@@ -459,9 +491,15 @@ export async function cargarAgenda(organizationId: string, opts: {
 }): Promise<{ agenda: Omit<EntradaMotor, "servicio" | "regla" | …>; nombres: … }>;
 ```
 
-(por comprobar en T14: qué campos exactos de `EntradaMotor` dependen del
-tipo; hoy solo `servicio`.) `cargarEntrada` pasa a ser «`cargarAgenda` más el
-tipo». Las pruebas de `tests/unit/profesionales-carga.test.ts` no cambian y
+Hoy, de `EntradaMotor`, solo `servicio` depende del tipo (lo demás
+—`profesionales`, `franjas`, `salas`, lo ocupado, `cierres`, horario, paso,
+ventana, `minInicioMs`, `regla`, `citasPorDia`— sale igual para cualquier
+tipo; `preferidoId`, `motivoPreferido`, `soloPreferido`, `sedePreferidaId` y
+`duracionMinutos` los pone quien llama, no `cargarEntrada`). Con la 079 el
+orden, el peso y las exclusiones de `profesionales` pasan a depender del
+tipo: T14 mira qué lee `cargarEntrada` **por tipo** en el código que quede y
+deja eso —y solo eso— fuera de `cargarAgenda`. `cargarEntrada` pasa a ser
+«`cargarAgenda` más el tipo». Las pruebas de `tests/unit/profesionales-carga.test.ts` no cambian y
 siguen verdes: es la red de este cambio.
 
 `src/server/agenda/profesionales/ocupacion-semana.ts`:
@@ -473,6 +511,8 @@ export function armarOcupacion(entrada: {
   fromISO: string; toISO: string;
   /** Lo que el actor ve en `recursos`: mismos ids. */
   profesionalIds: string[]; salaIds: string[];
+  /** Las sedes que el actor ve, como las calcula `recursosParaCalendario`. */
+  sedes: "todas" | string[];
   ahoraMs: number; maxDiasAdelante: number;
 }): OcupacionSemana;
 
@@ -489,15 +529,28 @@ export async function ocupacionDeLaSemana(
   `salaId` del tramo (N3: el consultorio fijo de una fecha suelta; `null` en
   el horario semanal). No hace falta mandar `reservasSala` aparte: una
   reserva **es** un tramo con `salaId`, y el cliente la lee de ahí (§ 8.1).
+  **Solo los tramos de una sede que el actor ve**: es el mismo filtro con
+  que `armarRecursos` (`contexto.ts`) recorta hoy `recursos.franjas`
+  (`veSede`), y el que la 078 aplica a `recursos.fechas`. Un operador de
+  Poblado ve a Dr. Gómez (atiende allí lunes, miércoles y viernes) pero no
+  recibe sus tramos de martes y jueves en Laureles: para él, esos días
+  Gómez «No atiende».
 - `ocupado.profesionales`, `ocupado.salas`, `ocupado.cierres`: los de la
   entrada del motor, recortados al rango y solo de los ids visibles. Los de
   sala ya traen la limpieza sumada (`repartirOcupacion`).
-- `desdeUtc` = `minInicioMs`; `hastaDia` = último día agendable.
+- `desdeUtc` = `minInicioMs` (ahora + aviso mínimo); `hastaDia` =
+  `addDaysISO(hoy, maxDiasAdelante)`, con `hoy` en la zona del negocio.
+- Lo que ocupa son las citas en estado `agendada` o `realizada` que no son
+  de prueba (`ESTADOS_QUE_OCUPAN`, constante **privada** de `carga.ts`:
+  `armarOcupacion` no la necesita, recibe lo ya repartido).
 - Nada más: ni ids de citas ni nombres.
 
 `ocupacionDeLaSemana` usa los mismos ids que `recursosParaCalendario`
 (`contexto.ts`) le daría al actor: reutiliza esa función para sacarlos, no
-duplica su regla de sedes.
+duplica su regla de sedes. Las `sedes` salen del mismo cálculo, que hoy es
+una constante local de `recursosParaCalendario` (`"todas"` para quien lee
+toda la organización; si no, `listarSedes(actor)`): T15 la saca a una
+función exportada, `sedesDelCalendario(actor)`, sin cambiar su resultado.
 
 ### 6.5 Unir la cita al chat
 
@@ -554,7 +607,9 @@ este orden:
 
 1. `modo` = `await modoProfesional(session.organizationId, settings)`. Si no
    hay modo, `salaId` se descarta y todo sigue como hoy.
-2. Con `salaId`: se lee la sala (`scoped`, activa). No existe →
+2. Con `salaId`: se lee la sala con `obtenerSala(organizationId, salaId)`
+   (`src/server/agenda/profesionales/salas.ts`; la rama `block` de esta
+   misma ruta ya la usa). No existe o `activa === false` →
    `422 invalid_body` «Esa sala no existe.». Su `sedeId` es la sede de la cita.
 3. Permiso: `puedeOperarContactoCita(session, contactId)` (la regla de hoy)
    **o**, solo con `salaId`, `puedeAgendarDesdeCitas(session, { contactId, sedeId })`.
@@ -581,10 +636,45 @@ Con las dos banderas encendidas y el interruptor encendido:
 | Agendar desde el chat | regla de hoy | regla de hoy | regla de hoy | regla de hoy | — |
 
 «Sus sedes» son las de `listarSedes(actor)` (lo que ya usa
-`sedesConCapacidad`). «Regla de hoy» para crear: llevar el chat de la
-persona, o —quien lee toda la organización— que la persona no tenga chat
-(`contactoOperable`, `src/server/trabajo/acceso.ts`). Para gestionar:
-`puedeOperarCita` o `puedeGestionarCita` (`src/app/api/bookings/[id]/route.ts`).
+`sedesConCapacidad`).
+
+**Lo que hay hoy, comprobado en el código** (`POST /api/bookings`,
+`src/app/api/bookings/route.ts`; `puedeOperarContactoCita`,
+`src/server/agenda/acceso.ts`; `contactoOperable`,
+`src/server/trabajo/acceso.ts`; `filtroCitasDelActor`,
+`src/server/agenda/acceso.ts`; catálogo en `src/lib/auth/capacidades.ts`):
+
+| Hoy | Propietario | Supervisor | Operador (`member`) | Admin | Doctor |
+|---|---|---|---|---|---|
+| Capacidades de agenda | `agenda.configurar` y `agenda.operar`: organización | las dos: sus sedes | ninguna | ninguna | ninguna (política vacía) |
+| Citas que **lee** | todas | las de las personas que ve **y** todas las de sus sedes | las de las personas que ve (su sede, o un chat que ve) | todas | las suyas |
+| **Crear** una cita a una persona **sin chat** | sí | **no**: `404` «Contacto no encontrado» | **no**: `404` | sí | no |
+| Crear una cita a una persona **con chat que lleva él** | sí | sí | sí | sí | no |
+| Crear una cita a una persona con chat que **lleva otro** (o nadie) | **no**: `404` | no: `404` | no: `404` | no: `404` | no |
+| Mover / cancelar / reasignar una cita **sin chat** | sí | sí, en sus sedes (`agenda.operar`) | **no**: `403` si la lee, `404` si no | sí (persona sin chat) | no |
+| Mover / cancelar / reasignar una cita **con chat** | sí (`agenda.operar`) | sí, en sus sedes | solo si lleva el chat | solo si lleva el chat | no (solo marca el resultado de las suyas) |
+
+La «regla de hoy» para crear es, pues: la persona es visible
+(`contactoVisible`) **y** quien agenda lleva su chat (`trabajoPropio` sobre
+una conversación real vigente), o —solo quien lee toda la organización:
+propietario y `admin`— la persona no tiene ninguna conversación real. El
+`404` es deliberado: no revela si la persona existe. Con `conversationId` en
+el cuerpo se comprueba además `puedeOperarConversacionCita` (`404`
+«Conversación no encontrada»).
+
+Para gestionar, con la bandera encendida: `puedeOperarCita` (misma regla,
+sobre el contacto y la conversación de la cita) **o** `puedeGestionarCita`
+(`agenda.operar` sobre la sede de la cita). Quien no puede y sí lee la cita
+recibe `403` «Para cambiar esta cita tienes que llevar la conversación del
+paciente…»; quien no la lee, `404`.
+
+**Lo que cambia con la 080**: solo las celdas en negrita de la primera
+tabla. En la práctica, lo nuevo es (1) crear con `salaId` a una persona
+visible en una sede propia, para propietario, supervisor y operador, lleve
+quien lleve el chat; y (2) gestionar una cita sin chat de una sede propia,
+que solo es nuevo para el operador (el supervisor ya podía por
+`agenda.operar` y el propietario por las dos vías). Nada cambia sin
+`salaId`, ni para el `admin`, ni para la cuenta del doctor.
 
 Qué citas **lee** cada rol no cambia (`filtroCitasDelActor`,
 `src/server/agenda/acceso.ts`): el operador lee las de las personas que puede
@@ -675,7 +765,8 @@ Reglas exactas:
 ### 8.2 `src/lib/agendar-semana.ts` (pura)
 
 ```ts
-export function textoDelMotivoProfesional(m: MotivoProfesional, v: Vocabulario, diaLargo: string): string;
+/** `diaDeLaSemana`: «lunes», en minúscula (para «No atiende el lunes.»). Quien llama lo saca de `longDayLabel(dia).split(",")[0]`. */
+export function textoDelMotivoProfesional(m: MotivoProfesional, v: Vocabulario, diaDeLaSemana: string): string;
 export function textoDelMotivoSala(m: MotivoSala, v: Vocabulario): string;
 export function textoDelProblema(p: ProblemaDeHora, v: Vocabulario): string;
 export function avisoDeMensajes(impedimento: string | null, nombre: string): string | null;
@@ -711,7 +802,7 @@ lunes a domingo), pero propia. Props:
   huecos: { startUtc: string; dia: string; inicioMin: number; minutos: number; etiqueta: string }[];
   huecoResaltado: string | null;
   selectedId: string | null;
-  onSelect(id: string): void;
+  onSelect(b: Booking): void;                    // la cita entera, como en `TimeGrid`: es lo que espera `select(b)` del cliente
   onAgendar(dia: string, minuto: number): void;  // franja libre o espacio vacío
   onHueco(startUtc: string): void;
 }
@@ -759,8 +850,10 @@ Paso 1: tipos de `GET /api/agenda/servicios`. Paso 2:
   citas); si falla, `ocupacion = null` y sale «No se pudieron calcular las
   horas libres.» con «Reintentar» (R8);
 - `CalendarToolbar` recibe `onBuscarHueco`;
-- el aviso de «Cita agendada» usa el estado `notice` que ya existe, dentro
-  de un `<p role="status">`, con el botón «Ver cita».
+- el aviso de «Cita agendada» usa el estado `notice` que ya existe (hoy se
+  pinta en un `<p className="text-sm text-text-2">` sin rol), que pasa a ser
+  un `<p role="status">`, con el botón «Ver cita» (busca la cita por id
+  entre las cargadas y llama a `select(b)`).
 
 Con `recursos === null` (modo apagado) no se ejecuta ni una línea nueva: la
 rama es la de hoy (`TimeGrid`, `openBlock`).
@@ -776,7 +869,8 @@ rama es la de hoy (`TimeGrid`, `openBlock`).
 | Un recordatorio se decide cuando llega su hora de envío. Si la cita no tiene conversación se anota **omitido** con `sin_conversacion`; lo ya anotado no se reintenta (solo se reintenta el estado `reintentar`). | `impedimentoDeCita` y `planificarRecordatorios`, `src/server/recordatorios/planificar.ts` |
 | Al enviar se vuelve a mirar: sin conversación, canal que no es WhatsApp o sin identidad → omitido. | `src/server/recordatorios/envio.ts` (`sin_conversacion`, `sin_whatsapp`, `sin_identidad`) |
 | El canal que se mira es el del **contacto**; la conversación, la de la **cita**. | `src/server/recordatorios/barrido.ts` (`canal: contact.channel`, `conversationId: booking.conversationId`) |
-| Los avisos de cancelar, mover y cambiar de doctor tampoco salen sin conversación. | `src/server/recordatorios/avisos.ts` (por comprobar el texto exacto: `grep -n "conversación" src/server/recordatorios/avisos.ts`) |
+| Los avisos de cancelar, mover y cambiar de doctor tampoco salen sin conversación: `disponibilidad()` responde `disponible: false` con el motivo «La cita no tiene conversación». **Orden**: primero mira si es de prueba, después si hay plantilla elegida y aprobada (si no, el motivo es el de la plantilla, p. ej. «Elige la plantilla en Ajustes → Agenda → Recordatorios»), y solo después la conversación y el canal. | `src/server/recordatorios/avisos.ts` |
+| El detalle de la cita deduce las filas de recordatorio **solo con los recordatorios del negocio encendidos**; entonces una cita sin conversación trae `estado: "no_se_enviara"`, `motivo: "sin_conversacion"`. Con ellos apagados dice «Los recordatorios están apagados». | `src/server/recordatorios/estado.ts`, `src/components/bookings/recordatorios-de-cita.tsx` |
 | Nada en `src/server` escribe `booking.conversation_id` después de crear la cita. | `grep -rn "conversationId" src/server/agenda/service.ts` |
 | Los textos «la cita no tiene conversación», «el paciente no está en WhatsApp» ya existen en el detalle. | `src/components/bookings/recordatorios-de-cita.tsx` |
 | Una plantilla sale aunque la ventana de 24 h esté cerrada: con conversación, el recordatorio sale. | 070 |
@@ -850,8 +944,11 @@ servidor: muestra `sin_conversacion` de inmediato.
 - **Alertas**: el problema de la hora, `role="alert"`; avisos de mensajes y
   «Cita agendada», `role="status"`.
 - **Movimiento**: el pulso de la cita nueva respeta
-  `prefers-reduced-motion` (por comprobar cómo lo hace hoy la app:
-  `grep -n "prefers-reduced-motion\|motion-reduce" -r src/app/globals.css src/components | head`).
+  `prefers-reduced-motion`. La app ya lo hace de forma global
+  (`src/app/globals.css`: con `prefers-reduced-motion: reduce`, toda
+  transición y animación dura 0,01 ms); donde haga falta quitar un
+  desplazamiento, las utilidades `motion-reduce:` que ya usa
+  `src/components/inbox/agendar-hilo.tsx`.
 - **Tamaño de toque**: botones del riel y opciones del panel, 40 px de alto
   o más.
 
@@ -865,9 +962,12 @@ servidor: muestra `sin_conversacion` de inmediato.
 - Estado de la cita (agendada, realizada, no asistió, cancelada):
   `bookingTone()` de `booking-look.ts`, sin tocarlo.
 - Franja libre: borde punteado y fondo de la marca muy suave
-  (`border-dashed border-brand/40 bg-brand-soft`; por comprobar que
-  `bg-brand-soft` existe como utilidad:
-  `grep -rn "bg-brand-soft" src/components | head -3`).
+  (`border border-dashed border-brand bg-brand-soft`). `bg-brand-soft`
+  existe (`brand.soft` = `var(--accent-soft)` en `tailwind.config.ts`, con
+  valor para claro y oscuro). **Sin modificador de opacidad**
+  (`border-brand/40` no genera ninguna clase: los colores `brand` son
+  variables CSS sin canal alfa, y en el repositorio no hay ni un uso de
+  `brand/NN`).
 - Fuentes: las de `src/app/layout.tsx`. Ningún `<link>` ni `@import`.
 - El guion de pantallas recorre la Semana en claro y en oscuro y afirma que
   los elementos clave existen y que nada se desborda; **no** juzga si se ve
