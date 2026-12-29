@@ -1,6 +1,6 @@
 /**
  * Self-test E2E de comportamiento — 077: las correcciones del piloto, contra la
- * app real y la base real. Diseño: specs/077-correcciones-piloto-oral10/plan.md § 11
+ * app real y la base real. Diseño: el plan de la spec 077, § 11
  *
  * Secciones (en este orden; `SECCIONES=a,b` corre solo esas):
  *   cerebro  — el tipo de cita: la especialidad de cada servicio, de qué servicio
@@ -330,12 +330,12 @@ async function seccionSesion() {
     // Se va a una página sin app: que ninguna petición del navegador la renueve entre medias.
     await page.goto("about:blank");
     await sql`UPDATE session SET expires_at = now() + interval '20 days' WHERE token = ${token}`;
-    const lectura = await page.request.get(`${BASE}/api/conversations`);
+    const lectura = await api("/api/conversations", {}, ctx);
     const trasLeer = await venceEnLaBase(token);
     ok(
       "S2 una lectura del servidor no alarga la sesión",
-      lectura.status() === 200 && aDias(trasLeer, 20),
-      `${lectura.status()} base=${enDias(trasLeer)}`
+      lectura.status === 200 && aDias(trasLeer, 20),
+      `${lectura.status} base=${enDias(trasLeer)}`
     );
     const esRenovacion = (r) => r.url().endsWith("/api/auth/get-session") && r.request().method() === "GET";
     const renovacion = page.waitForResponse(esRenovacion, { timeout: 60000 }).catch(() => null);
@@ -515,6 +515,8 @@ async function main() {
 main()
   .then(() => resumen())
   .catch((e) => {
-    console.error(e);
+    // El registro de llamadas de Playwright trae las cabeceras, cookie incluida: solo el mensaje y dónde fue.
+    const donde = String(e?.stack ?? "").split("\n").filter((l) => l.startsWith("    at "));
+    console.error([String(e?.message ?? e).split("Call log:")[0].trim(), ...donde].join("\n"));
     process.exit(1);
   });
