@@ -12,6 +12,7 @@ import {
   SESION_DURA_S,
   SESION_RENUEVA_CADA_S,
   SESION_REVISAR_CADA_S,
+  TEXTO_SESION_EXPIRADA,
   type AlmacenSesion,
 } from "@/lib/sesion";
 
@@ -89,6 +90,19 @@ describe("hubo una sesión en este navegador", () => {
     expect(huboSesionPrevia()).toBe(false);
     expect(() => marcarSesionPrevia()).not.toThrow();
     expect(() => olvidarSesionPrevia()).not.toThrow();
+  });
+});
+
+describe("la pantalla de inicio", () => {
+  it("077 S3 la pantalla de inicio muestra el aviso con lo que dice el servidor", () => {
+    const pagina = fuente("src/app/(auth)/login/page.tsx");
+    expect(pagina).toContain("getSessionOrNull()");
+    expect(pagina).toContain("haySesion=");
+    const formulario = fuente("src/app/(auth)/login/login-form.tsx");
+    for (const uso of ["debeAvisarExpirada(", "huboSesionPrevia()", "TEXTO_SESION_EXPIRADA", 'role="status"']) {
+      expect(formulario).toContain(uso);
+    }
+    expect(TEXTO_SESION_EXPIRADA).toBe("Tu sesión expiró, vuelve a iniciar sesión.");
   });
 });
 
