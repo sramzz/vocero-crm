@@ -46,6 +46,33 @@ export type CatalogoParaCerebro = {
   agendaHabitual: { id: string; name: string } | null;
 };
 
+/** 077 — De qué servicio son las horas que la conversación tiene ofrecidas. */
+export type OfertaVigente = {
+  servicio: { id: string; name: string; durationMinutes: number };
+};
+
+/**
+ * PURA (077 · A2): el servicio de la oferta vigente, o `null` si no hay nada que
+ * decir: no quedan horas por venir, la oferta no recuerda servicio (es de antes
+ * de encender el modo) o ese servicio ya no está entre los activos (el cerebro
+ * no debe volver a pedir uno que el CRM rechazaría).
+ *
+ * Todas las horas de una oferta son del mismo servicio: `replaceOffers`
+ * reemplaza el conjunto entero.
+ */
+export function ofertaVigenteDe(
+  ofertas: { startUtc: string; servicioId?: string | null }[],
+  servicios: ServicioEnContexto[],
+  ahora: Date
+): OfertaVigente | null {
+  const servicioId = ofertas.find(
+    (o) => o.servicioId && Date.parse(o.startUtc) > ahora.getTime()
+  )?.servicioId;
+  const servicio = servicioId ? servicios.find((s) => s.id === servicioId) : undefined;
+  if (!servicio) return null;
+  return { servicio: { id: servicio.id, name: servicio.name, durationMinutes: servicio.durationMinutes } };
+}
+
 /**
  * PURA: las especialidades por nombre, unidas con «, »; si hay sedes, « · » y
  * las sedes unidas con «, ». Sin nada, `""`. Sin especialidades pero con sedes,

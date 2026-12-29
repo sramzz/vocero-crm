@@ -126,7 +126,7 @@ export const GET = conErroresDelCerebro(async (req: Request) => {
         )
       )
       .limit(1),
-    citasParaContexto(organizationId, contact.id),
+    citasParaContexto(organizationId, contact.id, new Date(), conversation.id),
     anuncioDelContacto(organizationId, contact.id),
     conversation.isTest ? null : tramoVigente(organizationId, conversation.id),
   ]);
