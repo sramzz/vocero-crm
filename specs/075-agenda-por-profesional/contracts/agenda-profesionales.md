@@ -73,7 +73,9 @@ el CRM usa el servicio por defecto y elige al profesional.
 ### 1.1 `GET /api/bot/context` → `booking`
 
 Con el modo por profesional, `booking` gana tres llaves. Con el modo de hoy,
-**faltan** (ni `null` ni vacías).
+**faltan** (ni `null` ni vacías). Desde la 077, cada servicio trae además
+`especialidad` y `booking` trae `ofertaVigente`: ver
+[077 § 1](../../077-correcciones-piloto-oral10/contracts/correcciones-piloto.md).
 
 ```json
 {
@@ -183,9 +185,11 @@ sin `lugar`, y `query` sin las tres llaves nuevas.
 
 ### 1.3 `POST /api/bot/bookings` y `PATCH /api/bot/bookings`
 
-**La petición no cambia.** El cerebro manda `conversationId` y `startUtc`; el
-profesional, el servicio y la sede salen de la oferta guardada. Un
-`servicioId` o `agendaId` en el cuerpo se ignora.
+El cerebro manda `conversationId` y `startUtc`; el profesional, el servicio y
+la sede salen de la oferta guardada. Un `agendaId` en el cuerpo se ignora.
+Desde la 077, un `servicioId` en el `POST` se comprueba: si no es el de la
+oferta, `409 servicio_distinto` y no se reserva (en el `PATCH` se ignora); ver
+[077 § 2](../../077-correcciones-piloto-oral10/contracts/correcciones-piloto.md).
 
 La respuesta (`201` al crear, `200` al mover) gana tres llaves **cuando la
 cita tiene profesional**; si no, faltan:
