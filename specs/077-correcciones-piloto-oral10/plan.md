@@ -292,6 +292,17 @@ alargada, ninguna lectura posterior vuelve a intentarlo.
 
 ### 6.2 El cambio
 
+> **Se construyó el plan B de [§ 13](#13-riesgos-y-por-comprobar)** (29 de
+> diciembre de 2026). El guion mostró que el `POST /api/auth/get-session` del
+> cliente responde **415**: lo manda sin cuerpo ni `Content-Type`, y Next le
+> entrega a Better Auth un cuerpo vacío en vez de ninguno. Así que no hay
+> `deferSessionRefresh`: el navegador renueva con el `GET` de `useSession` y el
+> servidor lee siempre con `leerSesion()` (`src/lib/auth/session.ts`), que pasa
+> `query: { disableRefresh: true }`. `src/app/(app)/layout.tsx` leía la sesión
+> por su cuenta y también pasa por ahí: si no, cada carga alargaría la base sin
+> entregar la cookie, que es el fallo de § 6.1. Lo que sigue se conserva como se
+> diseñó; en lo que difiera, manda esta nota.
+
 `src/lib/sesion.ts` (nuevo, puro; solo importa `limpiarBorradores` de
 `@/lib/borradores`):
 
@@ -475,6 +486,13 @@ export function bandaVisible(c: { caidaDesde: number | null; enLinea: boolean; a
    `void estadoDelCanal().then((s) => { if (s === 401 && es === source) salirPorSesionVencida(); })`.
 
 `reabrirSiHaceFalta`, `alVolverAlFrente` y `sinRed` no cambian.
+
+7. (Añadido al verificar, 29 de diciembre de 2026.) El evento `online` marca
+   `hadError = true` antes de `reabrirSiHaceFalta()`. Con el punto 2, una señal
+   que llega **durante** el corte por la conexión que sobrevivió quita la marca
+   y pide la puesta al día en ese momento, sin red: fallaba, y al volver la red
+   nadie la repetía. Lo encontró `e2e-avisos-y-conexion` («y aparece lo que
+   llegó mientras tanto, sin recargar»).
 
 ### 7.4 La banda
 

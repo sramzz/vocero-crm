@@ -1,6 +1,7 @@
 # 077 — Correcciones del piloto de Oral 10
 
-**Estado**: diseño, antes de implementar (29 de diciembre de 2026)
+**Estado**: construido y verificado; falta la salida a Oral 10 (O01–O05)
+(29 de diciembre de 2026)
 · **Ciclo**: completo (spec → plan → tareas), porque toca el contrato `/api/bot/*`
 · **Rama**: `077-correcciones-piloto-oral10`, que sale de `codex/coolify-deploy`
 y vuelve a ella
@@ -303,9 +304,9 @@ Los de Nea (N1–N8) los prueba el proyecto Nea. La lista completa está en
   cambia.
 - **La sesión la renueva el navegador**, no el servidor: al cargar la app, al
   volver a la ventana y cada hora pregunta por la sesión (`useSession` de
-  Better Auth) y, si toca renovar, el propio cliente hace el
-  `POST /api/auth/get-session` que entrega la cookie nueva. Las lecturas del
-  servidor dejan de escribir en la base (`deferSessionRefresh`).
+  Better Auth, `GET /api/auth/get-session`) y, si toca renovar, esa misma
+  respuesta entrega la cookie nueva. Las lecturas del servidor dejan de
+  escribir en la base (`disableRefresh`, en `leerSesion`).
 - **El aviso de la pantalla de inicio no sale si la sesión sigue viva**: un
   navegador con sesión que abre `/login` no lo ve (lo decide el servidor al
   pintar la página).
