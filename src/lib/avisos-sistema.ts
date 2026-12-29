@@ -8,6 +8,11 @@ import { mediaLabel } from "@/components/inbox/helpers";
 export const AVISO_MAX_CARACTERES = 120;
 /** Un corte más corto que esto no pinta la banda (D5): no parpadea. */
 export const RETRASO_BANDA_MS = 4000;
+/** 077 — La banda se muestra por el estado del tiempo real, no por lo que diga el navegador. */
+export function bandaVisible(c: { caidaDesde: number | null; enLinea: boolean; ahora: number }): boolean {
+  if (c.caidaDesde === null) return false;
+  return !c.enLinea || c.ahora - c.caidaDesde >= RETRASO_BANDA_MS;
+}
 /** Tope de la espera entre reintentos del canal en tiempo real (D6). */
 export const ESPERA_MAX_MS = 30_000;
 

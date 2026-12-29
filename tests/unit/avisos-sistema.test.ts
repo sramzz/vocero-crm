@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AVISO_MAX_CARACTERES,
+  bandaVisible,
   cuerpoAviso,
   debeAvisarSistema,
   esperaReintento,
@@ -64,5 +65,18 @@ describe("056 — reintentos del tiempo real", () => {
     expect([0, 1, 2, 3, 4, 5, 6, 10].map(esperaReintento)).toEqual([
       1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000,
     ]);
+  });
+});
+
+describe("077 — cuándo se ve la banda «sin conexión»", () => {
+  it("077 X3 bandaVisible: sin caída no hay banda, diga lo que diga el navegador", () => {
+    expect(bandaVisible({ caidaDesde: null, enLinea: false, ahora: 10_000 })).toBe(false);
+    expect(bandaVisible({ caidaDesde: null, enLinea: true, ahora: 10_000 })).toBe(false);
+  });
+
+  it("077 X2 bandaVisible: sin red se ve ya; con red, a los 4 s", () => {
+    expect(bandaVisible({ caidaDesde: 1000, enLinea: false, ahora: 1000 })).toBe(true);
+    expect(bandaVisible({ caidaDesde: 1000, enLinea: true, ahora: 4999 })).toBe(false);
+    expect(bandaVisible({ caidaDesde: 1000, enLinea: true, ahora: 5000 })).toBe(true);
   });
 });
