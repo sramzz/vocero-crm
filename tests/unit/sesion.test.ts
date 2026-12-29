@@ -44,6 +44,17 @@ describe("cuánto dura y quién la renueva", () => {
     expect(auth).toContain("updateAge: SESION_RENUEVA_CADA_S");
     expect(auth).toContain("deferSessionRefresh: true");
   });
+
+  it("077 S2 el navegador pregunta por la sesión cada hora y al volver a la ventana", () => {
+    const cliente = fuente("src/lib/auth/client.ts");
+    expect(cliente).toContain("refetchInterval: SESION_REVISAR_CADA_S");
+    expect(cliente).toContain("refetchOnWindowFocus: true");
+    expect(fuente("src/components/app-shell.tsx")).toContain("<MantenerSesion />");
+    const mantener = fuente("src/components/mantener-sesion.tsx");
+    for (const uso of ["useSession()", "marcarSesionPrevia()", "salirPorSesionVencida()"]) {
+      expect(mantener).toContain(uso);
+    }
+  });
 });
 
 describe("hubo una sesión en este navegador", () => {

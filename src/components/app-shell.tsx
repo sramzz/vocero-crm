@@ -10,6 +10,7 @@ import { AppNav } from "@/components/app-nav";
 import { BrandLogo } from "@/components/brand-mark";
 import { cn } from "@/lib/utils";
 import { esSoloProfesional } from "@/lib/auth/roles";
+import { MantenerSesion } from "@/components/mantener-sesion";
 import { BandaSinConexion } from "@/components/banda-sin-conexion";
 import { TurnoPresencia } from "@/components/turno-presencia";
 import { AtajosGlobales } from "@/components/atajos-globales";
@@ -138,6 +139,8 @@ export function AppShell({
           </header>
 
           {aviso}
+          {/* 077 — La sesión se renueva con el uso, y si venció lleva a iniciar sesión. */}
+          <MantenerSesion />
           {/* 056 — El tiempo real caído se ve desde cualquier pantalla. */}
           <BandaSinConexion />
           {/* 055 — Ctrl+K y «?» desde cualquier pantalla. */}
