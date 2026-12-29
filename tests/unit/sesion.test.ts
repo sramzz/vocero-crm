@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CLAVE_SESION_PREVIA,
@@ -43,7 +43,16 @@ describe("cuánto dura y quién la renueva", () => {
     const auth = fuente("src/lib/auth/index.ts");
     expect(auth).toContain("expiresIn: SESION_DURA_S");
     expect(auth).toContain("updateAge: SESION_RENUEVA_CADA_S");
-    expect(auth).toContain("deferSessionRefresh: true");
+    // Con `deferSessionRefresh` el navegador renueva con un POST sin cuerpo, y en Next eso es un 415.
+    expect(auth).not.toContain("deferSessionRefresh");
+  });
+
+  it("077 S2 el servidor lee la sesión sin renovarla, y siempre por el mismo sitio", () => {
+    expect(fuente("src/lib/auth/session.ts")).toContain("query: { disableRefresh: true }");
+    const conLectura = (readdirSync("src", { recursive: true }) as string[]).filter(
+      (ruta) => /\.tsx?$/.test(ruta) && fuente(`src/${ruta}`).includes("api.getSession(")
+    );
+    expect(conLectura).toEqual(["lib/auth/session.ts"]);
   });
 
   it("077 S2 el navegador pregunta por la sesión cada hora y al volver a la ventana", () => {

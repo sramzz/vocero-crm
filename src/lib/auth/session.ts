@@ -20,12 +20,20 @@ export class UnauthorizedError extends Error {
 }
 
 /**
+ * 077 — La única lectura de la sesión desde el servidor. No la renueva: aquí la
+ * cookie nueva no llegaría a nadie, y con la base ya alargada el navegador
+ * tampoco volvería a pedirla (así se cerraban las sesiones en uso).
+ */
+export async function leerSesion() {
+  return getAuth().api.getSession({ headers: await headers(), query: { disableRefresh: true } });
+}
+
+/**
  * Sesión + organización activa para route handlers y server components.
  * Lanza UnauthorizedError si no hay sesión u organización.
  */
 export async function requireSession(): Promise<SessionContext> {
-  const auth = getAuth();
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await leerSesion();
   if (!session) throw new UnauthorizedError();
   // La sesión puede crearse antes de que la membresía exista (registro
   // inicial) — la membresía en BD es la fuente de verdad de org + rol.

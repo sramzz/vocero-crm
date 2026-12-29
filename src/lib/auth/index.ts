@@ -72,13 +72,9 @@ function createAuth(transaccionEquipo?: TransaccionEquipo) {
         });
       } : undefined,
     },
-    session: {
-      expiresIn: SESION_DURA_S,
-      updateAge: SESION_RENUEVA_CADA_S,
-      // 077 — Las lecturas del servidor no escriben: la renovación la hace el
-      // navegador, que es quien puede recibir la cookie nueva.
-      deferSessionRefresh: true,
-    },
+    // 077 — La renueva el navegador al preguntar por ella (`MantenerSesion`), que
+    // es quien puede recibir la cookie nueva. El servidor la lee con `leerSesion`.
+    session: { expiresIn: SESION_DURA_S, updateAge: SESION_RENUEVA_CADA_S },
     verification: { storeIdentifier: "hashed" },
     disabledPaths: recuperacion ? MUTACIONES_ORGANIZACION
       : [...MUTACIONES_ORGANIZACION, "/request-password-reset", "/reset-password", "/reset-password/:token"],
