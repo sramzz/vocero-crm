@@ -92,6 +92,12 @@ describe("hubo una sesión en este navegador", () => {
   });
 });
 
+describe("cerrar sesión no es que venza", () => {
+  it("077 S4 cerrar sesión olvida la marca", () => {
+    expect(fuente("src/components/app-nav.tsx")).toContain("olvidarSesionPrevia()");
+  });
+});
+
 describe("salir cuando la sesión venció", () => {
   beforeEach(() => {
     // «Una vez por página» vive en el módulo: cada caso estrena uno.
@@ -112,5 +118,9 @@ describe("salir cuando la sesión venció", () => {
     vi.stubGlobal("window", { location: { pathname: "/login", assign: enLogin } });
     (await import("@/lib/sesion")).salirPorSesionVencida();
     expect(enLogin).not.toHaveBeenCalled();
+  });
+
+  it("077 X5 un 401 de la bandeja sale a iniciar sesión", () => {
+    expect(fuente("src/components/inbox/inbox-client.tsx")).toContain("salirPorSesionVencida()");
   });
 });

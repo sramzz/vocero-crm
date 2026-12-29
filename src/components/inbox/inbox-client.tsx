@@ -29,6 +29,7 @@ import { citaDe } from "./helpers";
 import { marcarBandejaMontada, publicarLista, unaALaVez } from "@/lib/lista-compartida";
 import { ContactPanel } from "./contact-panel";
 import { guardarBorrador, limpiarBorradores } from "@/lib/borradores";
+import { salirPorSesionVencida } from "@/lib/sesion";
 import { MoverSede } from "./mover-sede";
 import { EsperasHilo } from "./esperas-hilo";
 import { TrabajoHilo } from "./trabajo-hilo";
@@ -146,6 +147,7 @@ export function InboxClient({
       setConversations([]);
       setPending([]);
       publicarLista([]);
+      salirPorSesionVencida();
     }
     if (!res?.ok) return;
     const data = (await res.json()) as { conversations: ConversationDto[] };
