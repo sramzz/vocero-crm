@@ -7,6 +7,7 @@
  *              es la oferta vigente, y que reservar no acepte otro (A1–A5).
  *   bandeja  — el texto que explica «Sin asignar» (B1).
  *   borrador — lo escrito a medias sobrevive a recargar la página (X6).
+ *   sesion   — 30 días, quién la renueva, y qué dice la pantalla de inicio (S1–S4, X5).
  *
  * Cada etiqueta es la del diseño, letra por letra. Se puede repetir sobre la
  * misma base: lo que crea lleva el sufijo de la corrida, y lo que cambia lo
@@ -21,6 +22,7 @@ import {
   C,
   CORRIDA,
   DATOS,
+  PROPIETARIO,
   api,
   asumir,
   cerebro,
@@ -28,6 +30,7 @@ import {
   guardias,
   limpiarEstado,
   navegador,
+  nuevaSesion,
   ok,
   pacienteNuevo,
   prepararBase,
@@ -35,11 +38,12 @@ import {
   resumen,
   secciones,
   sesionDelPropietario,
+  sleep,
   sql,
   until,
 } from "./lib/profesionales-e2e.mjs";
 
-const SECCIONES = ["cerebro", "bandeja", "borrador"];
+const SECCIONES = ["cerebro", "bandeja", "borrador", "sesion"];
 
 /** El código de error de una respuesta: `json.error.code`. */
 const codigo = (r) => r.json?.error?.code ?? null;
@@ -259,11 +263,146 @@ async function seccionBorrador() {
 }
 
 // ---------------------------------------------------------------------------
+// sesion
+// ---------------------------------------------------------------------------
+
+const TREINTA_DIAS_MS = 30 * 86_400_000;
+const UNA_HORA_MS = 3_600_000;
+
+/** Entra por el formulario, como una persona. */
+async function entrar(page) {
+  if (!page.url().includes("/login")) await visitar(page, "/login");
+  await page.getByLabel("Correo").waitFor({ timeout: 60000 });
+  // Antes de hidratar, «Entrar» recargaría la página con el formulario vacío: se repite hasta salir de /login.
+  const entro = await until(async () => {
+    if (!page.url().includes("/login")) return true;
+    await page.getByLabel("Correo").fill(PROPIETARIO.email, { timeout: 2000 });
+    await page.getByLabel("Contraseña").fill(PROPIETARIO.password, { timeout: 2000 });
+    await page.getByRole("button", { name: "Entrar", exact: true }).click({ timeout: 2000 });
+    return until(() => !page.url().includes("/login"), 30000);
+  }, 60000);
+  if (!entro) throw new Error("no se pudo entrar por el formulario");
+  await page.waitForLoadState("load");
+}
+
+/** La cookie de la sesión de ese navegador. Su valor nunca se imprime. */
+async function cookieDe(ctx) {
+  const cookie = (await ctx.cookies(BASE)).find((c) => c.name.endsWith("session_token"));
+  if (!cookie) throw new Error("el navegador no tiene cookie de sesión");
+  return cookie;
+}
+const tokenDe = async (ctx) => decodeURIComponent((await cookieDe(ctx)).value).split(".")[0];
+
+/** Cuándo vence en la base, en milisegundos; `null` si ya no existe. */
+async function venceEnLaBase(token) {
+  const [fila] = await sql`SELECT (extract(epoch FROM expires_at) * 1000)::float8 AS ms FROM session WHERE token = ${token}`;
+  return fila ? Number(fila.ms) : null;
+}
+const aDias = (ms, dias) => ms !== null && Math.abs(ms - (Date.now() + dias * 86_400_000)) < UNA_HORA_MS;
+const enDias = (ms) => (ms === null ? "sin sesión" : `${((ms - Date.now()) / 86_400_000).toFixed(2)} días`);
+
+async function seccionSesion() {
+  console.log("== sesion ==");
+  const ctx = await nuevaSesion(77);
+  try {
+    const page = await ctx.newPage();
+    const aviso = page.getByText("Tu sesión expiró, vuelve a iniciar sesión.", { exact: true });
+    const algunAviso = page.getByText("Tu sesión expiró");
+
+    await visitar(page, "/login");
+    await page.getByLabel("Correo").waitFor({ timeout: 60000 });
+    await sleep(1500); // el aviso se decide al hidratar: se le da tiempo de (no) salir
+    ok("S4 un navegador que nunca entró no ve el aviso", (await algunAviso.count()) === 0);
+
+    // -- 30 días (S1) -----------------------------------------------------------
+    await entrar(page);
+    const token = await tokenDe(ctx);
+    const deLaCookie = (await cookieDe(ctx)).expires * 1000;
+    const deLaBase = await venceEnLaBase(token);
+    ok(
+      "S1 la cookie y la sesión duran 30 días",
+      aDias(deLaCookie, 30) && aDias(deLaBase, 30),
+      `cookie=${enDias(deLaCookie)} base=${enDias(deLaBase)}`
+    );
+
+    // -- Quién la renueva (S2) --------------------------------------------------
+    // Se va a una página sin app: que ninguna petición del navegador la renueve entre medias.
+    await page.goto("about:blank");
+    await sql`UPDATE session SET expires_at = now() + interval '20 days' WHERE token = ${token}`;
+    const lectura = await page.request.get(`${BASE}/api/conversations`);
+    const trasLeer = await venceEnLaBase(token);
+    ok(
+      "S2 una lectura del servidor no alarga la sesión",
+      lectura.status() === 200 && aDias(trasLeer, 20),
+      `${lectura.status()} base=${enDias(trasLeer)}`
+    );
+    const esRenovacion = (r) => r.url().endsWith("/api/auth/get-session") && r.request().method() === "GET";
+    const renovacion = page.waitForResponse(esRenovacion, { timeout: 60000 }).catch(() => null);
+    await visitar(page, "/pipeline");
+    const r = await renovacion;
+    const galleta = r ? ((await r.allHeaders())["set-cookie"] ?? "") : "";
+    const trasCargar = await venceEnLaBase(token);
+    const enElNavegador = (await cookieDe(ctx)).expires * 1000;
+    ok(
+      "S2 al cargar la app el navegador renueva la sesión y recibe la cookie",
+      r?.status() === 200 && /session_token=/.test(galleta) && /Max-Age=2592000/i.test(galleta) &&
+        aDias(trasCargar, 30) && aDias(enElNavegador, 30),
+      `${r ? r.status() : "sin petición"} ${galleta ? "con set-cookie" : "sin set-cookie"} base=${enDias(trasCargar)} cookie=${enDias(enElNavegador)}`
+    );
+
+    // -- La sesión ya no vale (S3, X5) ------------------------------------------
+    await sql`DELETE FROM session WHERE token = ${token}`;
+    await page.reload({ waitUntil: "domcontentloaded" });
+    const fuera = await until(() => page.url().includes("/login"), 30000);
+    ok(
+      "S3 si la sesión ya no vale, la pantalla de inicio lo dice",
+      fuera && (await until(() => aviso.isVisible(), 10000)),
+      new URL(page.url()).pathname
+    );
+
+    await entrar(page);
+    await visitar(page, "/pipeline");
+    // La app tiene que haber abierto el tiempo real: es quien se entera.
+    await sql`DELETE FROM session WHERE token = ${await tokenDe(ctx)}`;
+    const t0 = Date.now();
+    const sola = await until(() => page.url().includes("/login"), 90000);
+    ok(
+      "X5 con la sesión vencida la página lleva sola a iniciar sesión (90 s)",
+      sola && (await until(() => aviso.isVisible(), 10000)),
+      `${new URL(page.url()).pathname} a los ${Math.round((Date.now() - t0) / 1000)} s`
+    );
+
+    // -- Cerrar sesión no es que venza (S4) -------------------------------------
+    await entrar(page);
+    const cuenta = page.getByRole("button", { name: "Tu cuenta" });
+    const cerrar = page.getByRole("button", { name: "Cerrar sesión" });
+    await cuenta.waitFor({ timeout: 60000 });
+    await until(async () => {
+      if (await cerrar.isVisible()) return true;
+      await cuenta.click({ timeout: 2000 });
+      return until(() => cerrar.isVisible(), 1000);
+    }, 20000);
+    await cerrar.click();
+    const salio = await until(() => page.url().includes("/login"), 30000);
+    await page.getByLabel("Correo").waitFor({ timeout: 30000 });
+    await sleep(1500);
+    ok(
+      "S4 después de «Cerrar sesión» no hay aviso",
+      salio && (await algunAviso.count()) === 0,
+      new URL(page.url()).pathname
+    );
+  } finally {
+    await ctx.close();
+  }
+}
+
+// ---------------------------------------------------------------------------
 
 const SECCION = {
   cerebro: seccionCerebro,
   bandeja: seccionBandeja,
   borrador: seccionBorrador,
+  sesion: seccionSesion,
 };
 
 async function main() {
