@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   AVISO_MAX_CARACTERES,
@@ -68,7 +69,7 @@ describe("056 — reintentos del tiempo real", () => {
   });
 });
 
-describe("077 — cuándo se ve la banda «sin conexión»", () => {
+describe("cuándo se ve la banda «sin conexión»", () => {
   it("077 X3 bandaVisible: sin caída no hay banda, diga lo que diga el navegador", () => {
     expect(bandaVisible({ caidaDesde: null, enLinea: false, ahora: 10_000 })).toBe(false);
     expect(bandaVisible({ caidaDesde: null, enLinea: true, ahora: 10_000 })).toBe(false);
@@ -78,5 +79,13 @@ describe("077 — cuándo se ve la banda «sin conexión»", () => {
     expect(bandaVisible({ caidaDesde: 1000, enLinea: false, ahora: 1000 })).toBe(true);
     expect(bandaVisible({ caidaDesde: 1000, enLinea: true, ahora: 4999 })).toBe(false);
     expect(bandaVisible({ caidaDesde: 1000, enLinea: true, ahora: 5000 })).toBe(true);
+  });
+
+  it("077 X2 la banda siempre trae «Reintentar ahora»", () => {
+    const banda = readFileSync("src/components/banda-sin-conexion.tsx", "utf8");
+    expect(banda).toContain("bandaVisible(");
+    expect(banda).toContain("Reintentar ahora");
+    expect(banda).not.toContain("{enLinea && (");
+    expect(banda).not.toContain("sinTiempoReal");
   });
 });

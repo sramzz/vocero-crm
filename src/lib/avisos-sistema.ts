@@ -13,6 +13,7 @@ export function bandaVisible(c: { caidaDesde: number | null; enLinea: boolean; a
   if (c.caidaDesde === null) return false;
   return !c.enLinea || c.ahora - c.caidaDesde >= RETRASO_BANDA_MS;
 }
+
 /** Tope de la espera entre reintentos del canal en tiempo real (D6). */
 export const ESPERA_MAX_MS = 30_000;
 
