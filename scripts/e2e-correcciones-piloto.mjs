@@ -8,6 +8,7 @@
  *   bandeja  — el texto que explica «Sin asignar» (B1).
  *   borrador — lo escrito a medias sobrevive a recargar la página (X6).
  *   sesion   — 30 días, quién la renueva, y qué dice la pantalla de inicio (S1–S4, X5).
+ *   conexion — el latido, la banda «sin conexión» y el vigilante de silencio (X2–X4).
  *
  * Cada etiqueta es la del diseño, letra por letra. Se puede repetir sobre la
  * misma base: lo que crea lleva el sufijo de la corrida, y lo que cambia lo
@@ -43,7 +44,7 @@ import {
   until,
 } from "./lib/profesionales-e2e.mjs";
 
-const SECCIONES = ["cerebro", "bandeja", "borrador", "sesion"];
+const SECCIONES = ["cerebro", "bandeja", "borrador", "sesion", "conexion"];
 
 /** El código de error de una respuesta: `json.error.code`. */
 const codigo = (r) => r.json?.error?.code ?? null;
@@ -397,13 +398,98 @@ async function seccionSesion() {
 }
 
 // ---------------------------------------------------------------------------
+// conexion
+// ---------------------------------------------------------------------------
+
+/** Se inyecta antes que la app: cada conexión del tiempo real queda a mano y sus latidos, contados. */
+function vigilarTiempoReal() {
+  window.__sse = [];
+  window.__pings = 0;
+  const Original = window.EventSource;
+  window.EventSource = class extends Original {
+    constructor(...a) {
+      super(...a);
+      window.__sse.push(this);
+      this.addEventListener("ping", () => window.__pings++);
+    }
+  };
+}
+
+/** El navegador dice que no hay red, sin cortarla: el tiempo real sigue vivo. */
+function decirSinRed() {
+  Object.defineProperty(navigator, "onLine", { get: () => false, configurable: true });
+  window.dispatchEvent(new Event("offline"));
+}
+
+async function seccionConexion() {
+  console.log("== conexion ==");
+  const ctx = await nuevaSesion(78, PROPIETARIO);
+  try {
+    await ctx.addInitScript(vigilarTiempoReal);
+    const page = await ctx.newPage();
+    await page.clock.install();
+    await visitar(page, "/inbox");
+    const banda = page.getByRole("status").filter({ hasText: /Sin internet|Sin conexión en tiempo real/ });
+    const reintentar = banda.getByRole("button", { name: "Reintentar ahora" });
+    const sinBanda = async () => (await banda.count()) === 0;
+
+    ok(
+      "X4 el latido llega a la página como evento ping (35 s)",
+      await until(() => page.evaluate(() => window.__pings >= 1), 35000),
+      `conexiones=${await page.evaluate(() => window.__sse.length)}`
+    );
+
+    // -- La banda con el navegador diciendo «sin red» (X2, X3) ------------------
+    await page.evaluate(decirSinRed);
+    const salio = await until(async () => (await banda.innerText()).startsWith("Sin internet"), 5000);
+    ok("X2 con «Sin internet» la banda trae «Reintentar ahora»", salio && (await reintentar.isVisible()));
+    await reintentar.click({ timeout: 5000 }).catch(() => {});
+    ok("X2 el botón quita la banda si el tiempo real funciona", salio && (await until(sinBanda, 5000)));
+
+    await page.evaluate(decirSinRed);
+    const otraVez = await until(async () => (await banda.count()) === 1, 5000);
+    const seFue = await until(sinBanda, 30000);
+    const sigueSinRed = await page.evaluate(() => navigator.onLine === false);
+    ok(
+      "X3 la banda se va sola aunque el navegador siga diciendo que no hay red (30 s)",
+      otraVez && seFue && sigueSinRed,
+      `apareció=${otraVez} se fue=${seFue} onLine=${!sigueSinRed}`
+    );
+
+    // -- El silencio (X4) -------------------------------------------------------
+    const antes = await page.evaluate(() => window.__sse.length);
+    const relectura = page
+      .waitForRequest((r) => r.method() === "GET" && new URL(r.url()).pathname === "/api/conversations", { timeout: 20000 })
+      .then(() => true, () => false);
+    await page.clock.fastForward(80_000);
+    const [otraConexion, releyo] = await Promise.all([
+      until(() => page.evaluate((n) => window.__sse.length > n, antes), 20000),
+      relectura,
+    ]);
+    ok(
+      "X4 tras 80 s sin señales la página abre otra conexión y relee la lista",
+      otraConexion && releyo,
+      `conexiones ${antes} → ${await page.evaluate(() => window.__sse.length)} releyó=${releyo}`
+    );
+    const viva = await until(() => page.evaluate(() => window.__sse.at(-1)?.readyState === 1), 20000);
+    ok("X4 la conexión nueva queda abierta y sin banda", viva && (await until(sinBanda, 10000)), `abierta=${viva}`);
+  } finally {
+    await ctx.close();
+  }
+}
+
+// ---------------------------------------------------------------------------
 
 const SECCION = {
   cerebro: seccionCerebro,
   bandeja: seccionBandeja,
   borrador: seccionBorrador,
   sesion: seccionSesion,
+  conexion: seccionConexion,
 };
+
+/** Las que esperan al servidor sin tocar datos compartidos: corren a la vez, al final. */
+const A_LA_VEZ = ["sesion", "conexion"];
 
 async function main() {
   await guardias({ profesionales: true });
@@ -415,7 +501,11 @@ async function main() {
   await prepararBase();
   await prepararCatalogo();
   try {
-    for (const nombre of corren) await SECCION[nombre]();
+    for (const nombre of corren.filter((n) => !A_LA_VEZ.includes(n))) await SECCION[nombre]();
+    // Casi todo su tiempo es esperar latidos de 25 s, y cada una usa su navegador y su sesión: van juntas.
+    const juntas = await Promise.allSettled(corren.filter((n) => A_LA_VEZ.includes(n)).map((n) => SECCION[n]()));
+    const caida = juntas.find((j) => j.status === "rejected");
+    if (caida) throw caida.reason;
   } finally {
     await (await navegador()).close();
     await sql.end();
