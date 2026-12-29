@@ -124,6 +124,22 @@ export function findOffered(
   return offers.find((o) => Date.parse(o.startUtc) === target) ?? null;
 }
 
+/** 077 — El `servicioId` del cuerpo: un texto con algo, o `null` (cuenta como ausente). */
+export function leerServicioEsperado(raw: unknown): string | null {
+  return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+}
+
+/**
+ * 077 — ¿La hora se ofreció para un servicio distinto del que el cerebro dice
+ * reservar? Sin nada que comparar (no lo dice, o la oferta no lo recuerda), no.
+ */
+export function esDeOtroServicio(
+  oferta: Pick<OfferedSlot, "servicioId">,
+  esperado: string | null
+): boolean {
+  return Boolean(esperado && oferta.servicioId && oferta.servicioId !== esperado);
+}
+
 /** Igualdad de instante, expuesta para tests. */
 export function sameInstant(a: string, b: string): boolean {
   const x = Date.parse(a);
