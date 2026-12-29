@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
   canalMudo,
@@ -40,5 +41,15 @@ describe("lo puro", () => {
       throw new TypeError("Failed to fetch");
     }) as unknown as typeof fetch;
     expect(await estadoDelCanal(sinRed)).toBeNull();
+  });
+});
+
+describe("el cableado", () => {
+  it("077 X3 X4 el servidor manda TRAMA_LATIDO", () => {
+    const canal = readFileSync("src/app/api/events/route.ts", "utf8");
+    expect(canal).toContain("send(TRAMA_LATIDO)");
+    expect(canal).toContain("LATIDO_MS");
+    expect(canal).not.toContain("HEARTBEAT_MS");
+    expect(canal).not.toContain("`: ping\\n\\n`");
   });
 });

@@ -1,15 +1,16 @@
 import { requireSession, UnauthorizedError } from "@/lib/auth/session";
+import { LATIDO_MS, TRAMA_LATIDO } from "@/lib/tiempo-real";
 import { subscribe } from "@/server/events/bus";
 import { actorActual, eventoVisible } from "@/server/events/visibilidad";
 
 /**
  * Canal SSE de la bandeja (contrato sse.md).
- * Headers exactos + heartbeat ~25s para sobrevivir detrás de Caddy/Traefik.
+ * Headers exactos + latido ~25s para sobrevivir detrás de Caddy/Traefik. El
+ * latido también es un evento (077): así la página sabe que el canal vive.
  * El servidor no garantiza replay: el cliente hace catch-up con `since=`.
  */
 export const dynamic = "force-dynamic";
 
-const HEARTBEAT_MS = 25_000;
 const encoder = new TextEncoder();
 
 export async function GET(req: Request) {
@@ -62,13 +63,13 @@ export async function GET(req: Request) {
       const heartbeat = setInterval(() => {
         void actorActual(session).then((actor) => {
           if (cerrada) return;
-          if (actor) send(`: ping\n\n`);
+          if (actor) send(TRAMA_LATIDO);
           else {
             send("event: access.changed\ndata: {}\n\n");
             cleanup?.();
           }
         }).catch(() => cleanup?.());
-      }, HEARTBEAT_MS);
+      }, LATIDO_MS);
 
       cleanup = () => {
         cerrada = true;
