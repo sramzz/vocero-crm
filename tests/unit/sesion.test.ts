@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CLAVE_SESION_PREVIA,
@@ -8,6 +9,9 @@ import {
   marcarSesionPrevia,
   olvidarEn,
   olvidarSesionPrevia,
+  SESION_DURA_S,
+  SESION_RENUEVA_CADA_S,
+  SESION_REVISAR_CADA_S,
   type AlmacenSesion,
 } from "@/lib/sesion";
 
@@ -25,6 +29,21 @@ function memoria(): AlmacenSesion & { datos: Map<string, string> } {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+/** Lo que solo se ve con un navegador y la base lo prueba el guion; aquí, que el cableado siga puesto. */
+const fuente = (ruta: string) => readFileSync(ruta, "utf8");
+
+describe("cuánto dura y quién la renueva", () => {
+  it("077 S1 la sesión dura 30 días y se renueva como mucho una vez al día", () => {
+    expect(SESION_DURA_S).toBe(2_592_000);
+    expect(SESION_RENUEVA_CADA_S).toBe(86_400);
+    expect(SESION_REVISAR_CADA_S).toBe(3_600);
+    const auth = fuente("src/lib/auth/index.ts");
+    expect(auth).toContain("expiresIn: SESION_DURA_S");
+    expect(auth).toContain("updateAge: SESION_RENUEVA_CADA_S");
+    expect(auth).toContain("deferSessionRefresh: true");
+  });
 });
 
 describe("hubo una sesión en este navegador", () => {

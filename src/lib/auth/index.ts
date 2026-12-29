@@ -6,6 +6,7 @@ import { after } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { getEnv } from "@/lib/env";
+import { SESION_DURA_S, SESION_RENUEVA_CADA_S } from "@/lib/sesion";
 import { AUTH_RATE_LIMIT, checkRateLimit, clientIp } from "@/lib/rate-limit";
 import {
   onUserCreated,
@@ -70,6 +71,13 @@ function createAuth(transaccionEquipo?: TransaccionEquipo) {
           }
         });
       } : undefined,
+    },
+    session: {
+      expiresIn: SESION_DURA_S,
+      updateAge: SESION_RENUEVA_CADA_S,
+      // 077 — Las lecturas del servidor no escriben: la renovación la hace el
+      // navegador, que es quien puede recibir la cookie nueva.
+      deferSessionRefresh: true,
     },
     verification: { storeIdentifier: "hashed" },
     disabledPaths: recuperacion ? MUTACIONES_ORGANIZACION
