@@ -1,0 +1,1208 @@
+# Tareas 080 — Agendar desde la semana
+
+[Spec](spec.md) · [Plan](plan.md) · [Contrato](contracts/agendar-desde-la-semana.md) · [Guiones E2E](e2e.md)
+
+34 tareas de código (`T00`–`T33`), 6 de verificación (`Q01`–`Q06`) y 2 de
+operación (`O01`, `O02`). Las hacen agentes; el dueño no prueba a mano. Cada
+criterio de la spec termina en una prueba unitaria con nombre o en una
+etiqueta de guion (casi siempre en las dos): [Trazabilidad](#trazabilidad).
+
+## Cómo leer esta lista
+
+Mismo formato que la 075
+([tasks.md de la 075](../075-agenda-por-profesional/tasks.md#cómo-leer-esta-lista)):
+
+- **`T`** la escribe un agente; **`Q`** la corre **otro** agente, que no
+  escribió esas `T`; **`O`** toca producción y la confirma el dueño.
+- **«Necesita»**: lo que debe estar hecho antes. No hay ciclos.
+- **[P]**: se puede escribir a la vez que las demás [P] de su fase; dos [P]
+  nunca tocan el mismo archivo. Ninguna tarea que corre la app o la base es
+  [P]: el puerto 3260 y la base son uno solo.
+- **Entre corchetes**, los criterios de la [spec](spec.md#historias-y-criterios).
+- **Dónde se trabaja**: en la rama `080-agendar-desde-la-semana`, que crea
+  quien orquesta **desde el commit que ya tiene la 078 y la 079** (el orden
+  previsto es 077 y 078, después 079, después 080: plan § 2.1). Antes que la
+  078 no se puede empezar; antes que la 079 sí, con lo que dice el plan
+  § 2.2. Sin ramas por tarea, sin PR, **sin `push`** (el `push` es de la O01).
+- **Cada `T` dice su «Entrega»**: archivos, prueba y mensaje del commit.
+- **Ritual de cada `T`**: (1) si es código puro, primero la prueba, y verla
+  fallar; (2) el código hasta que pase; (3)
+  `pnpm typecheck && pnpm lint && pnpm test` en verde; (4) **un commit** con
+  el mensaje exacto de la entrega y la línea `Co-Authored-By` de tu sesión,
+  solo con los archivos de la entrega (`git add <archivos>`, nunca
+  `git add -A`); (5) si no se pudo cerrar, sin commit: deja escrito qué
+  falló. Tamaño: unas 150 líneas cambiadas; si crece, pártela en letras
+  (`T22a`, `T22b`) y anótalo en la entrega.
+- **Ritual de cada `Q`**: los comandos, en orden. Cada uno dice qué debe
+  salir. Si sale otra cosa, la `Q` está en rojo: anota el comando y su
+  salida, y la `T` vuelve a quien la hizo. **Ninguna `Q` pide mirar una
+  pantalla.**
+- Un archivo de pruebas suelto: `pnpm test tests/unit/<archivo>.test.ts`,
+  **sin `--`**.
+- `pnpm build` se corre con la app parada (comparte `.next/` con `next dev`).
+- Un guion que falla al entrar con `429` chocó con el límite de inicios de
+  sesión (10 cada 10 minutos por IP, en memoria): reinicia la app y repite.
+- **Antes de una corrida larga de guiones**: `pmset -g batt`. Con batería, la
+  máquina se duerme y la corrida se cuelga: enchúfala.
+
+### Reglas para todas las tareas
+
+1. **No inventes firmas.** Nombres de funciones, tipos, rutas, textos y
+   códigos están en [plan.md](plan.md), el
+   [contrato](contracts/agendar-desde-la-semana.md) y [e2e.md](e2e.md). Los
+   textos de pantalla, en [e2e.md § 5](e2e.md#5-textos-de-pantalla).
+2. **Anclas, no números de línea.** Busca con `grep -n`.
+3. **Toda consulta pasa por `scoped()`** (`src/lib/db/tenant.ts`).
+4. **Las pruebas unitarias no usan Postgres**: `vi.mock` por alias. Patrones
+   para copiar: `tests/unit/profesionales-reserva.test.ts` (servicio),
+   `tests/unit/profesionales-api-interna.test.ts` (ruta),
+   `tests/unit/profesionales-motor.test.ts` (motor puro).
+5. **Las dos banderas se simulan** (`vi.mock("@/server/agenda/flag", …)` y
+   `vi.mock("@/server/agenda/profesionales/flag", …)`): cada prueba pasa
+   igual con `AGENDA=on PROFESIONALES=on pnpm test` y con `pnpm test`.
+6. **Nombres de casos.** Los que nombra la [Trazabilidad](#trazabilidad) se
+   llaman **exactamente** así (empiezan por `080 <criterio> `). El resto, libre.
+7. **Ruta nueva**: las cuatro líneas de
+   [plan § 7](plan.md#7-permisos), en ese orden, y **además** su fila en
+   `scripts/lib/profesionales-rutas.mjs` (si no,
+   `tests/unit/profesionales-rutas-rol.test.ts` falla).
+8. **`route.ts` solo exporta handlers.** La lógica vive en `src/server/`.
+9. **Textos**: español, de «tú», con `useVocabulario()` y `enFrase()`. Ni
+   «Doctor», ni «Consultorio», ni «Tipo de cita» escritos en el código.
+10. **No toques**: `src/components/bookings/time-grid.tsx`,
+    `recursos-grid.tsx`, `src/components/inbox/agendar-hilo.tsx`,
+    `src/server/agenda/availability.ts`, `src/app/api/bot/**`,
+    `docs/openapi.json`, `drizzle/**`, `src/lib/db/schema.ts`,
+    `src/server/recordatorios/**`. Si una tarea parece necesitarlo: para y avisa.
+11. **Sin migración.** Si crees que hace falta una columna: para y avisa. No
+    elijas número.
+12. **Nada del prototipo**: ni «Urgencia», ni el 1 de enero como festivo, ni
+    nombres de personas, ni `<link>` de fuentes, ni colores escritos a mano.
+13. **Secretos**: nunca imprimas valores de `.env` ni de `.env.e2e-075`, y
+    nunca copies uno a otro. `.env*` y `scratch/` están ignorados: no van a
+    ningún commit.
+14. **Pruebas**: `tests/unit/agendar-semana-<tema>.test.ts`.
+15. **Firmas que engañan** (además de las doce de la regla 12 de la 075):
+    - `ventanasDelDia`, `elegirSala`, `calcularHuecos` y `cargarEntrada` son
+      **las de la 078** (y `profesionalesAptos`, la de la 079): mira su firma
+      real en la tabla de T00 antes de usarlas.
+    - `soloSalaId` de `elegirSala` **ya existe** (lo trae la 078 para el
+      consultorio fijo de una fecha): la 080 no lo añade, lo reutiliza.
+    - Un festivo de la 078 **no cierra** el día: no lo trates como cerrado.
+    - `contactoVisible(actor, columna)` devuelve una condición SQL, no un
+      booleano; para un booleano, `contactoLegible(actor, id)`
+      (`src/server/agenda/acceso.ts`).
+    - `puedeOperarContactoCita` exige **llevar** el chat: no es «puede ver».
+    - `hhmm(minutos)` (`src/lib/time/calendar.ts`) da `"09:00"`, con cero.
+    - `HuecoProfesional` trae `salaId` (un id), no el nombre.
+    - El catálogo de capacidades: `tieneCapacidad` solo es `true` con
+      `"organizacion"`; para «en cualquier ámbito», `actor.politica[cap]`.
+
+## Entorno de pruebas
+
+El de la 075, sin cambios: app en `http://localhost:3260`, base
+`vocero_075_e2e` (la biblioteca de guiones lo exige), entorno
+`.env.e2e-075` con secretos nuevos, Postgres local en `127.0.0.1:5432`,
+Chromium ya descargado. Detalle en [e2e.md § 2](e2e.md#2-entorno-y-bibliotecas)
+y en «Entorno de pruebas» de la 075. La Q01 lo deja listo.
+
+## Orden y paralelismo
+
+```text
+Q01 ─ T00 ─┬─ T01 ─ T02 ─ T03 ─ T04 ─┬─ T06 ─ T07 ─ Q02                    (H1)
+           └─ T05 [P] ───────────────┘
+Q02 ─┬─ T08 [P] ─┬─ T11 ─ T18 ─┐
+     ├─ T09 [P] ─┼─ T10 ─ T16 ─┤
+     │           └─ T12 ─ T13 ─┼─ T19 ─ T20 ─ Q03
+     ├─ T14 ─ T15 ─────────────┤
+     └─ T17 (tras T08) ────────┘
+Q03 ─ T21 ─ T22 ─┬─ T26 ─ T27 ─ Q04                                        (H2)
+      T23 [P] ─ T24 ─ T25 ┘
+Q04 ─ T28 ─ T29 ─ T30 ─ Q05                                                (H3)
+Q05 ─ T31 ─ T32 ─ T33 ─ Q06                                                (H4)
+Q06 ─ O01 ─ O02                                                            (H5)
+```
+
+- **Solo unitarias, sin app ni base**: todas las `T` salvo las que escriben
+  guiones (T07, T19, T20, T27, T30, T31, T32), que se escriben sin la app y
+  las corre su `Q`.
+- **Necesitan la app y la base, y van solas**: todas las `Q`.
+
+## Hitos
+
+| Hito | Se puede enseñar |
+|---|---|
+| H1 | La semana dice doctor, consultorio y tipo; riel y foco. |
+| H2 | Franjas libres y el panel: se agenda desde la semana a cualquiera. |
+| H3 | Buscar hueco. |
+| H4 | Todo verde, con bandera y modo apagados, y documentado. |
+| H5 | En Oral 10. |
+
+## Fase 0 · Entorno y preparación
+
+- [ ] **Q01** · Entorno de verificación y línea base. *Necesita: la 078 fusionada en la rama*
+  1. `git branch --show-current` → `080-agendar-desde-la-semana`.
+     `git status --short` → vacío.
+  2. `ls drizzle | grep -c "^0049_"` → `1` (la migración de la 078 está).
+     `ls specs | grep -c "^078-"` → `1`. Si alguno da `0`, **para y avisa**.
+     `ls drizzle | grep -c "^0050_"` → `1` (la de la 079). Si da `0`, la 080
+     va por delante de la 079: no pares, anótalo en T00 (filas N8–N10 «no
+     existe») y avisa a quien orquesta.
+  3. `pmset -g batt | head -1` → contiene `AC Power`.
+  4. `test -d node_modules || pnpm install --frozen-lockfile` → sale 0.
+     `pg_isready -h 127.0.0.1 -p 5432` → `accepting connections`.
+  5. **Ayudantes.** `ls scratch/base-075.sh scratch/app-075.sh scratch/parar-075.sh scratch/url-075.sh scratch/correr-075.sh scratch/preparar-e2e-075.mjs 2>/dev/null | wc -l | tr -d ' '`
+     → si no da `6`, crea los que falten copiando su contenido **literal** de
+     la [Q01 de la 075](../075-agenda-por-profesional/tasks.md#fase-0--entorno-y-preparación),
+     pasos 4 y 6.
+  6. **Entorno.** `test -f .env.e2e-075 && echo ya-existe`. Si no imprime
+     nada:
+
+     ```bash
+     RAIZ=$(git worktree list --porcelain | head -1 | cut -d' ' -f2)
+     node --env-file="$RAIZ/.env" scratch/preparar-e2e-075.mjs
+     ```
+
+     → `listo: rol vocero_e2e_075, base vocero_075_e2e, .env.e2e-075 con 24 variables`.
+     `git check-ignore -q .env.e2e-075 && echo ignorado` → `ignorado`.
+     (El archivo se genera con secretos nuevos; no copia nada de `.env`.)
+  7. Crea `scratch/pantallas-080.sh` (el guion de pantallas de la 080, dos
+     corridas sobre la misma base, reiniciando la app entre una y otra):
+
+     ```bash
+     #!/bin/sh
+     # Uso: sh scratch/pantallas-080.sh <prefijo de log> [secciones]
+     cd "$(dirname "$0")/.." || exit 1
+     export PLAYWRIGHT_CHROMIUM_EXECUTABLE=$HOME/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell
+     P="$1"; S="$2"
+     for n in 1 2; do
+       [ "$(lsof -tiTCP:3260 -sTCP:LISTEN | wc -l | tr -d ' ')" = 0 ] || { sh scratch/parar-075.sh > /dev/null; sleep 2; }
+       sh scratch/app-075.sh scratch/app-$P-$n.log vocero_075_e2e > /dev/null
+       SECCIONES="$S" node --env-file=.env.e2e-075 scripts/e2e-agendar-semana-pantallas.mjs > scratch/$P-$n.log 2>&1
+       echo "$P corrida $n exit=$? fallos=$(grep -c '  FAIL' scratch/$P-$n.log)"
+       sh scratch/parar-075.sh > /dev/null; sleep 2
+     done
+     ```
+
+  8. Crea `scratch/regresion-080.sh` (cada guion de regresión sobre una base
+     nueva; los de la 075 usan `vocero_075_e2e`, los otros dos, la suya):
+
+     ```bash
+     #!/bin/sh
+     # Uso: sh scratch/regresion-080.sh <prefijo>   (q01, q06)
+     export PLAYWRIGHT_CHROMIUM_EXECUTABLE=$HOME/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell
+     for G in calendario recordatorios profesionales profesionales-gestion profesionales-cerebro profesionales-cuenta profesionales-pantallas; do
+       case $G in profesionales*) B=vocero_075_e2e;; *) B=vocero_075_r_$G;; esac
+       sh scratch/base-075.sh $B > /dev/null
+       sh scratch/app-075.sh scratch/app-$1-$G.log $B > /dev/null
+       DATABASE_URL=$(sh scratch/url-075.sh $B) node --env-file=.env.e2e-075 scripts/e2e-$G.mjs > scratch/$1-$G.log 2>&1
+       echo "$G exit=$? $(tail -1 scratch/$1-$G.log)"
+       grep "  FAIL" scratch/$1-$G.log | sort > scratch/$1-$G.fallos
+       sh scratch/parar-075.sh > /dev/null
+     done
+     ```
+
+     Los guiones de la 078 corren en este mismo entorno: añádelos a la lista
+     `for G` (T00, fila N13, dice sus nombres). Los de la 079 usan otro
+     (`.env.e2e-079`, puerto 3290): **no** van en esta lista.
+  9. `sh scratch/base-075.sh` → `base nueva vocero_075_e2e` y
+     `migrations applied successfully`.
+  10. Gate, con la app parada:
+      `pnpm typecheck && pnpm lint && pnpm test > scratch/q01-test.log 2>&1; echo "exit=$?"; grep -E "Test Files|Tests " scratch/q01-test.log`
+      → `exit=0`. `pnpm build > /dev/null 2>&1; echo "build=$?"` → `build=0`.
+  11. **Línea base**: `sh scratch/regresion-080.sh q01` → siete líneas
+      `<guion> exit=… <resumen>`. No hace falta que estén en verde: las `Q`
+      siguientes se comparan con esto.
+      `ls scratch/q01-*.fallos | wc -l | tr -d ' '` → `7`.
+  12. `sh scratch/parar-075.sh` → `0`. `git status --short` → vacío.
+
+- [ ] **T00** · Comprobar la 078 y la 079 y anotar sus nombres reales. *Necesita: Q01*
+  - **Entrega** · archivo: este (`specs/080-agendar-desde-la-semana/tasks.md`, la tabla de abajo) y, si cambian valores esperados, `specs/080-agendar-desde-la-semana/e2e.md` · prueba: la tabla no tiene ninguna celda «¿?» · commit `docs(080): nombres reales de la 078 y la 079`
+  - **Qué hacer**
+    1. Lee `specs/078-*/spec.md`, su plan y su contrato; y los de la 079 si
+       existen (`ls specs | grep "^079-"`).
+    2. Corre cada comando de la columna «Cómo» y escribe el resultado en
+       «Hoy es». Si algo **no existe**, escribe «no existe» y mira la columna
+       «Si no existe».
+    3. Recalcula con los datos reales de `DATOS`
+       (`scripts/lib/profesionales-e2e.mjs`) los valores esperados de
+       [e2e.md § 4](e2e.md#4-los-guiones-y-sus-comprobaciones) que dependan de
+       horarios, tipos o especialidades. Si alguno cambió, corrige la tabla
+       de e2e.md en este mismo commit.
+    4. Resuelve cada «por comprobar» de [plan.md](plan.md),
+       [e2e.md](e2e.md) y el [contrato](contracts/agendar-desde-la-semana.md)
+       (`grep -in "por comprobar" specs/080-agendar-desde-la-semana/plan.md specs/080-agendar-desde-la-semana/e2e.md specs/080-agendar-desde-la-semana/contracts/*.md`):
+       corre el comando que cada uno indica y sustituye la frase por el dato.
+
+    | # | Qué | Cómo | Hoy es | Si no existe |
+    |---|---|---|---|---|
+    | N1 | Función de tramos de un doctor **por fecha**. Se espera: `ventanasDelDia` devuelve `{ sedeId, desdeMs, hastaMs, salaId, deFecha }[]` | `grep -n "export function ventanasDelDia" -B 14 -A 6 src/server/agenda/profesionales/motor.ts` | ¿? | Para y avisa: la 080 no se puede hacer sin ella. |
+    | N2 | ¿Se puede llamar sin tipo de cita? Se espera: **no** (la 078 no cambia su entrada) | leer la firma de N1 | ¿? | T14 le añade `servicioId: string \| null`. |
+    | N3 | ¿El tramo dice su consultorio fijo? Se espera: `salaId: string \| null` | leer el tipo que devuelve N1 | ¿? | `ventanas[].salaId` va siempre `null`; no se emiten `fijada` ni `reservada`. |
+    | N4 | `elegirSala`: se espera que ya tenga `profesionalId`, `reservasSala` y `soloSalaId`, y que exista `reservadaParaOtro` | `grep -n "export function elegirSala" -A 14 src/server/agenda/profesionales/motor.ts` · `grep -n "export function reservadaParaOtro" -A 8 src/server/agenda/profesionales/motor.ts` | ¿? | **Para y avisa**: sin `soloSalaId` la T09 no se puede hacer como está escrita (habría que añadirlo, y eso es de la 078). |
+    | N4b | Cómo llama `calcularHuecos` a `elegirSala` (se espera `soloSalaId: tramo.salaId`) y cómo se llama la variable del tramo en ese bucle | `grep -n "elegirSala(" -B 6 -A 10 src/server/agenda/profesionales/motor.ts` | ¿? | Igual que N4. |
+    | N5 | `EntradaMotor`: campos nuevos de la 078 (se espera `reservasSala`) y de la 079 (`semilla`) | `grep -n "export type EntradaMotor" -A 50 src/server/agenda/profesionales/motor.ts` | ¿? | — |
+    | N6 | Rutas que guardan y quitan una fecha suelta. Se espera `POST /api/agenda/disponibilidad/fechas` y `…/fechas/quitar` | `ls src/app/api/agenda/disponibilidad/fechas/` y el contrato de la 078 § 2.3 y § 2.4 | ¿? | La fila `V5 una fecha suelta…` de e2e.md se quita (y de la Trazabilidad). |
+    | N6b | Festivos: se espera que **no** cierren el día (078, criterio G4) | `grep -rn "festivo" src/server/agenda/profesionales/motor.ts src/server/agenda/profesionales/carga.ts` → sin salida | ¿? | Si el motor **sí** los mira, para y avisa: cambia el paso 5 del plan § 6.3 y la fila `V5 un festivo no cierra el día`. |
+    | N7 | `maxDaysAhead` de `prepararBase()` | `grep -n "maxDaysAhead" scripts/lib/profesionales-e2e.mjs` | ¿? | — |
+    | N8 | Función «qué doctores atienden un tipo». Se espera: `profesionalesAptos` usa `atiendeServicio` (079) | `grep -n "export function profesionalesAptos" -A 8 src/server/agenda/profesionales/motor.ts` · `grep -n "export function atiendeServicio" src/lib/agenda-profesionales.ts` | ¿? | Se usa `profesionalesAptos` como esté. |
+    | N9 | Consultorios permitidos del tipo. Se espera: `ServicioMotor.salaIds`, `elegirSala({ salaIds })` y `salaAdmiteServicio` (079) | `grep -n "export type ServicioMotor" -A 8 src/server/agenda/profesionales/motor.ts` · `grep -n "export function salaAdmiteServicio" src/lib/agenda-profesionales.ts` | ¿? | No se emite `no_admite_el_tipo`. |
+    | N10 | ¿El personal recibe los tipos ocultos al agente? Se espera: sí, en `GET /api/agenda/servicios` y en `opciones.servicios` de `GET /api/calendar/availability` | leer `src/app/api/agenda/servicios/route.ts`; `grep -rn "ocultoAlAgente" src/server/agenda src/app/api` | ¿? | — |
+    | N11 | ¿Cambió `recursos` (`RecursosCalendario`)? | `grep -n "export type RecursosCalendario" -A 14 src/lib/agenda-profesionales.ts` | ¿? | — |
+    | N12 | ¿Cambió `DATOS` o `prepararHorarios()`? | `git log --oneline -5 -- scripts/lib/profesionales-e2e.mjs` | ¿? | — |
+    | N13 | Guiones nuevos de la 078 y la 079 | `ls scripts | grep -E "078|079|disponibilidad|tipos"` | ¿? | — |
+    | N14 | Pruebas que fijan el catálogo de capacidades | `grep -rln "politicaDelRol\|operacion" tests/unit` | ¿? | — |
+
+  - **Hecho cuando**: ninguna celda dice «¿?» y
+    `grep -ci "por comprobar" specs/080-agendar-desde-la-semana/plan.md specs/080-agendar-desde-la-semana/e2e.md specs/080-agendar-desde-la-semana/contracts/agendar-desde-la-semana.md`
+    → `0` en los tres.
+
+## Fase 1 · Ver la semana [V1–V7] — hito H1
+
+Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
+`sala`, `servicio` y `recursos`: `BookingListItem` en
+`src/server/agenda/queries.ts`, `RecursosCalendario` en
+`src/lib/agenda-profesionales.ts`).
+
+- [ ] **T01** · Reglas puras de un bloque. *Necesita: T00*
+  - **Entrega** · archivos: `src/lib/time/semana-recursos.ts` (nuevo), `tests/unit/agendar-semana-bloques.test.ts` · commit `feat(080): qué muestra cada cita de la semana`
+  - **Casos con nombre**: `080 V1 el consultorio nunca se oculta` · `080 V1 abreviarSala deja letra y número` · `080 V1 el nombre accesible lleva persona, tipo, doctor, consultorio y hora`
+  - **Qué hacer**
+    1. Crea el archivo con `abreviarSala`, `inicialesDe`, `contenidoDeCita` y
+       `nombreAccesibleDeCita`, con las firmas y las reglas de
+       [plan § 8.1](plan.md#81-srclibtimesemana-recursosts-pura). No importa
+       nada de `@/server` ni de React.
+    2. `abreviarSala(nombre)`: primera letra de la primera palabra en
+       mayúscula + el último número del nombre si lo hay («Consultorio 2» →
+       «C2», «Consultorio L1» → «C1»); sin número y con dos palabras o más,
+       las iniciales de las dos primeras («Sala azul» → «SA»); con una sola
+       palabra, sus tres primeras letras («Rayos» → «Ray»). Vacío → «—».
+    3. `inicialesDe(nombre)`: quita los tratamientos «Dr.», «Dra.», «Lic.»
+       solo si queda algo; iniciales de la primera y la última palabra en
+       mayúscula («Ana María Pérez» → «AP»); una sola palabra → sus dos
+       primeras letras («Dra. Ruiz» → «RU»).
+    4. `contenidoDeCita`: la tabla de plan § 8.1. El tipo de retorno no
+       admite `sala: "oculta"`.
+    5. `nombreAccesibleDeCita(cita, dia, timezone, v)`: el texto de
+       [e2e.md § 5](e2e.md#rejilla); usa `bookingSegments` y `hhmm` de
+       `src/lib/time/calendar.ts` para las horas y `longDayLabel` para el
+       día. Omite las partes que falten (un bloqueo no tiene persona).
+  - **Prueba**: los tres casos con nombre, más: `contenidoDeCita` en los
+    bordes 29, 30, 49 y 50 minutos con 1, 2 y 3 columnas (12 combinaciones,
+    en una tabla `it.each`); `abreviarSala` con los cinco ejemplos.
+  - **Hecho cuando**: `pnpm test tests/unit/agendar-semana-bloques.test.ts` verde.
+
+- [ ] **T02** · Reglas puras del foco y del riel. *Necesita: T01*
+  - **Entrega** · archivos: `src/lib/time/semana-recursos.ts`, `tests/unit/agendar-semana-foco.test.ts` · commit `feat(080): foco, tira y riel de la semana`
+  - **Casos con nombre**: `080 V2 filasDelRiel cuenta hoy y semana por doctor y por consultorio` · `080 V3 repartirPorFoco separa frente y tira` · `080 V3 la tira tiene una columna por consultorio` · `080 V4 textoDeContexto sin foco, con foco y en singular`
+  - **Qué hacer**
+    1. Añade `Foco`, `esDelFoco`, `repartirPorFoco`, `carrilesDeLaTira`,
+       `filasDelRiel` y `textoDeContexto` (plan § 8.1).
+    2. `filasDelRiel`: cuenta solo citas (`kind === "session"`) con estado
+       `agendada` o `realizada` y que no son de prueba. `dias[i]` de cada
+       doctor es `true` si tiene alguna franja de `recursos.franjas` ese día
+       de la semana (`weekdayKeyOfDate` de `src/lib/time/calendar.ts`).
+       `detalle` del doctor: `especialidades`; de la sala: `sedeNombre` solo
+       si `hayVariasSedes` (`src/lib/agenda-profesionales.ts`), si no `null`.
+    3. `carrilesDeLaTira`: una entrada por sala con citas, en el orden de
+       `recursos.salas`; las citas sin sala, al final, con
+       `salaId: null` y abreviatura «—».
+    4. `textoDeContexto`: los textos de [e2e.md § 5](e2e.md#riel-y-contexto).
+       Con `minutosLibres === null` (fase 1, o sin ocupación) usa «{Nombre}:
+       {n} citas esta semana.»
+  - **Prueba**: los cuatro casos, con una lista fija de 4 citas (dos del
+    foco, una de otro doctor en otra sala, un bloqueo).
+  - **Hecho cuando**: el archivo de pruebas, verde.
+
+- [ ] **T03** · `SemanaRecursos`: la rejilla y los bloques con etiquetas. *Necesita: T02*
+  - **Entrega** · archivo: `src/components/bookings/semana-recursos.tsx` (nuevo) · prueba: `pnpm typecheck && pnpm lint` (lo que se ve lo afirma T07) · commit `feat(080): la semana muestra doctor, consultorio y tipo`
+  - **Qué hacer**
+    1. Lee entero `src/components/bookings/time-grid.tsx` (318 líneas): la
+       estructura (columna de horas, cabecera fija, una columna por día,
+       `HOUR_PX = 48`, línea de «ahora») se **reproduce**, no se importa
+       (`DayColumn` y `EventBlock` son privados y ese archivo no se toca).
+    2. Props: las de [plan § 8.3](plan.md#83-componentes). En esta tarea
+       `foco`, `ocupacion`, `fantasma` y `huecos` se reciben y se ignoran.
+    3. Cada cita es un `<button data-cita={id}>` con `aria-label` y `title` =
+       `nombreAccesibleDeCita(…)`, y dentro lo que diga
+       `contenidoDeCita({ minutos, columnas })` (`columnas` = `cols` de
+       `layoutOverlaps`). La etiqueta de la sala es
+       `<span data-sala-chip>` con el nombre o `abreviarSala(nombre)`.
+       Color y estado: `bookingTone()` de `booking-look.ts`.
+    4. Lo no hábil se sombrea con `offHoursBands(weeklyHours, day)` y la
+       clase `cal-off`, como hoy. Cada sombra: `<div data-sombra="HH:mm|HH:mm">`.
+    5. La cabecera de cada día lleva `data-resumen-dia={dia}` con
+       «{n} citas» (plural y singular).
+    6. Marcas: `data-semana-recursos` en la raíz, `data-day={dia}` en cada
+       columna.
+    7. Una cita sin doctor (de antes de la 075) o un bloqueo se dibujan
+       igual que hoy, sin etiqueta de sala si no la tienen.
+  - **Hecho cuando**: `pnpm typecheck && pnpm lint` verdes y
+    `grep -cE "#[0-9a-fA-F]{3,8}\b|rgb\(|hsl\(" src/components/bookings/semana-recursos.tsx` → `0`.
+
+- [ ] **T04** · `SemanaRecursos`: primer plano y tira. *Necesita: T03*
+  - **Entrega** · archivo: `src/components/bookings/semana-recursos.tsx` · prueba: `pnpm typecheck && pnpm lint` · commit `feat(080): foco en un doctor o un consultorio`
+  - **Qué hacer**
+    1. Con `foco !== null`: por día, `repartirPorFoco(citasDelDia, foco)`.
+       Las de `frente` se dibujan como en T03, ocupando el ancho de la
+       columna **menos** la tira.
+    2. La tira: `<div data-tira>` pegada al borde derecho de la columna, con
+       una columna de 16 px por carril de `carrilesDeLaTira`. Cada cita de la
+       tira es un `<button data-cita={id}>` de 16 px de ancho con solo la
+       abreviatura de la sala, y con el mismo `aria-label` y `title`
+       completos. Sin citas en `tira` ese día, no hay tira.
+    3. La raíz lleva `data-foco="profesional:<id>"` o `"sala:<id>"` (sin
+       foco, no lleva el atributo).
+  - **Hecho cuando**: `pnpm typecheck && pnpm lint` verdes.
+
+- [ ] **T05** [P] · `RielRecursos`. *Necesita: T02*
+  - **Entrega** · archivo: `src/components/bookings/riel-recursos.tsx` (nuevo) · prueba: `pnpm typecheck && pnpm lint` · commit `feat(080): riel de doctores y consultorios`
+  - **Qué hacer**
+    1. Props `{ filas, foco, onFoco }` (plan § 8.3). `filas` es lo que
+       devuelve `filasDelRiel`.
+    2. En `lg` o más: `<nav aria-label={`${v.profesional.varios} y ${enFrase(v.sala.varios)}`} className="hidden lg:block …" data-riel>`
+       con el botón «Toda la semana» y dos grupos con su encabezado
+       (`kicker`). Cada fila, un `<button aria-pressed>`: nombre, `detalle`,
+       las siete letras de los días (solo doctores) y «{n} hoy · {n} sem.».
+       Tocar la fila que ya tiene el foco llama `onFoco(null)`.
+    3. En menos de `lg`: `<label>` «Ver la semana de» + `<select className="lg:hidden">`
+       con la opción «Toda la semana» y dos `<optgroup>` con las palabras del
+       vocabulario en plural. El valor de cada opción es
+       `"profesional:<id>"` o `"sala:<id>"`.
+    4. Textos: [e2e.md § 5](e2e.md#riel-y-contexto). Altura mínima de cada
+       botón: 40 px.
+  - **Hecho cuando**: `pnpm typecheck && pnpm lint` verdes; sin colores a mano (el `grep` de T03 sobre este archivo → `0`).
+
+- [ ] **T06** · Montarlo en Citas. *Necesita: T04, T05*
+  - **Entrega** · archivos: `src/components/bookings/bookings-client.tsx`, `scripts/e2e-profesionales-pantallas.mjs`, `specs/075-agenda-por-profesional/e2e.md` · prueba: `pnpm typecheck && pnpm lint && pnpm test` · commit `feat(080): la semana por doctor y consultorio en Citas`
+  - **Qué hacer**
+    1. En `BookingsClient`, estado nuevo `const [foco, setFoco] = useState<Foco | null>(null)`.
+       Se borra (`setFoco(null)`) si el foco deja de existir en `recursos`.
+    2. Busca dónde se monta `TimeGrid` (`grep -n "<TimeGrid" src/components/bookings/bookings-client.tsx`).
+       Con `view === "semana" && recursos !== null`, en su lugar: un
+       contenedor `flex` con una columna de 276 px (`lg:w-[276px]`) que monta
+       `RielRecursos`, y a su derecha la franja de contexto
+       (`<div data-contexto>` de alto fijo, con `textoDeContexto(…)` y, con
+       foco, el botón «Ver todo») sobre `SemanaRecursos`. En menos de `lg`,
+       el selector va encima de la franja de contexto.
+       **Con `recursos === null` o en la vista Día, la rama es la de hoy,
+       sin tocar.**
+    3. En Semana con `recursos`, `onAgendar` todavía no hace nada (llega en
+       T26) y `onSelect` es el de hoy.
+    4. El `<select>` de doctor que hoy sale en Semana, Mes y Lista
+       (`opcionesDelFiltro` / `filtrarPorProfesional`): deja de montarse
+       **solo** cuando `view === "semana" && recursos !== null`, y en ese
+       caso las citas no se filtran por él.
+    5. Tecla Esc: un `useEffect` con `keydown` en `window` que, con foco
+       puesto y sin diálogo abierto (`document.querySelector("dialog[open]") === null`),
+       llama `setFoco(null)`.
+    6. La fila del guion de la 075 que afirma el filtro por doctor **en
+       Semana** ya no vale: `grep -n "Semana" scripts/e2e-profesionales-pantallas.mjs`,
+       localiza la comprobación de la sección `citas`, déjala afirmando el
+       filtro en Mes y Lista, y corrige la misma fila en la tabla `citas` de
+       `specs/075-agenda-por-profesional/e2e.md` (misma etiqueta en los dos
+       sitios).
+  - **Hecho cuando**: gate verde y `git diff --stat` solo lista los tres archivos.
+
+- [ ] **T07** · Guion de pantallas: arnés y sección `ver`. *Necesita: T06*
+  - **Entrega** · archivo: `scripts/e2e-agendar-semana-pantallas.mjs` (nuevo) · prueba: lo corre la Q02 · commit `test(080): guion de pantallas, sección ver`
+  - **Qué hacer**
+    1. Copia de `scripts/e2e-profesionales-pantallas.mjs` la cabecera, los
+       `import`, `visitar`, `ancho`, `capturar` y el `main()` con
+       `secciones(…)`. Lista de secciones:
+       `["ver", "franjas", "panel", "hueco", "accesible"]`; las que aún no
+       existen se registran con `omitir("<sección>: llega en T27/T30/T31")`.
+    2. Antes de la primera sección: `guardias({ profesionales: true })`,
+       `prepararBase()`, `prepararCatalogo()`, `prepararHorarios()`,
+       `encenderModo()` y las cuentas de [e2e.md § 3](e2e.md#3-datos) con
+       `cuentaDeEquipo`.
+    3. Escribe los ayudantes de [e2e.md § 2](e2e.md#2-entorno-y-bibliotecas)
+       (`personaSinChat`, `agendar`, `cita`, `y`).
+    4. Sección `ver`: las 14 filas de [e2e.md § 4.2](e2e.md#42-scriptse2e-agendar-semana-pantallasmjs--playwright),
+       con esas etiquetas exactas.
+  - **Hecho cuando**: `node --check scripts/e2e-agendar-semana-pantallas.mjs` sale 0 y
+    `grep -c 'ok("V' scripts/e2e-agendar-semana-pantallas.mjs` ≥ `12`.
+
+- [ ] **Q02** · Hito H1: se ve. *Necesita: T01–T07*
+  1. `git status --short` → vacío. `git log --format=%s codex/coolify-deploy..HEAD | grep -c "(080)"` ≥ `8`.
+  2. `pnpm typecheck && pnpm lint && pnpm test > scratch/q02-test.log 2>&1; echo "exit=$?"` → `exit=0`.
+  3. `for c in "080 V1 el consultorio nunca se oculta" "080 V3 repartirPorFoco separa frente y tira" "080 V4 textoDeContexto sin foco, con foco y en singular"; do grep -rqF "$c" tests/unit && echo ok || echo "FALTA $c"; done` → tres `ok`.
+  4. `git diff --stat codex/coolify-deploy..HEAD -- src/components/bookings/time-grid.tsx src/components/bookings/recursos-grid.tsx src/app/api drizzle | wc -l | tr -d ' '` → `0` (la fase 1 no toca servidor).
+  5. `sh scratch/base-075.sh` → base nueva. `sh scratch/pantallas-080.sh q02 ver` →
+     `q02 corrida 1 exit=0 fallos=0` y `q02 corrida 2 exit=0 fallos=0`.
+  6. `grep -c "  OK  " scratch/q02-1.log` ≥ `14`.
+  7. Regresión del modo apagado:
+     `sh scratch/base-075.sh vocero_075_r_calendario > /dev/null; sh scratch/app-075.sh scratch/app-q02-cal.log vocero_075_r_calendario; DATABASE_URL=$(sh scratch/url-075.sh vocero_075_r_calendario) node --env-file=.env.e2e-075 scripts/e2e-calendario.mjs > scratch/q02-calendario.log 2>&1; grep "  FAIL" scratch/q02-calendario.log | sort | diff scratch/q01-calendario.fallos -; sh scratch/parar-075.sh`
+     → `health=200`, el `diff` no imprime nada, y `0`.
+  8. La sección `citas` de la 075 con su fila corregida:
+     `sh scratch/base-075.sh > /dev/null; sh scratch/app-075.sh scratch/app-q02-075.log; SECCIONES=citas node --env-file=.env.e2e-075 scripts/e2e-profesionales-pantallas.mjs > scratch/q02-citas.log 2>&1; echo "exit=$?"; sh scratch/parar-075.sh`
+     → `exit=0`.
+
+## Fase 2 · Agendar [L1–L4, G1–G10, M1–M5, P1–P6, R1–R8] — hito H2
+
+### Servidor
+
+- [ ] **T08** [P] · Capacidad `agenda.agendar` y sus preguntas. *Necesita: Q02*
+  - **Entrega** · archivos: `src/lib/auth/capacidades.ts`, `src/server/agenda/profesionales/acceso.ts`, `src/server/agenda/acceso.ts`, `tests/unit/agendar-semana-capacidad.test.ts` (y las pruebas de T00 fila N14 que fijen el catálogo) · commit `feat(080): capacidad agenda.agendar`
+  - **Casos con nombre**: `080 P1 owner, supervisor y member tienen agenda.agendar` · `080 P3 admin y profesional no tienen agenda.agendar` · `080 P4 gestionaCitaSinChat exige sin conversación y sede propia`
+  - **Qué hacer**
+    1. `capacidades.ts`: el cambio literal de [plan § 6.1](plan.md#61-capacidad-y-acceso)
+       (`Capacidad`, `operacion`, `owner`).
+    2. `profesionales/acceso.ts`: amplía `CapacidadDeAgenda`; añade
+       `sedesDondeAgenda` y `puedeAgendarEnSede` (reutilizan
+       `sedesConCapacidad` y `puedeGestionarCitaEn`, que ya están ahí).
+    3. `agenda/acceso.ts`: añade `puedeAgendarDesdeCitas` (la consulta del
+       contacto es la de `contactoLegible`, en ese mismo archivo) y la pura
+       `gestionaCitaSinChat`.
+    4. Si una prueba existente compara la política de `member` o
+       `supervisor` con un objeto exacto, añádele la llave nueva (es el
+       cambio esperado); ninguna otra prueba cambia.
+  - **Prueba**: los tres casos; `sedesDondeAgenda` da `[]` con la bandera
+    simulada apagada, `"todas"` al propietario y las sedes de `listarSedes`
+    (simulada) al operador; `puedeAgendarDesdeCitas` devuelve los tres
+    valores.
+  - **Hecho cuando**: gate verde.
+
+- [ ] **T09** [P] · El motor acepta un consultorio pedido. *Necesita: Q02*
+  - **Entrega** · archivos: `src/server/agenda/profesionales/motor.ts`, `tests/unit/agendar-semana-motor.test.ts` · commit `feat(080): el motor filtra por el consultorio pedido`
+  - **Casos con nombre**: `080 R1 soloSalaId filtra después de sede y equipamiento` · `080 R1 una sala pedida que no pasa los filtros no se asigna` · `080 R1 una sala pedida distinta de la fija del tramo no da hora` · `080 H6 salaPedidaId deja solo horas en esa sala`
+  - **Qué hacer**
+    1. **No toques `elegirSala`**: `soloSalaId` ya existe (T00, N4). Si no
+       existe, para y avisa.
+    2. `EntradaMotor`: añade `salaPedidaId?: string | null`.
+    3. En `calcularHuecos`, en la llamada a `elegirSala` que hoy pasa
+       `soloSalaId: tramo.salaId` (T00, N4b), haz lo del
+       [plan § 6.2](plan.md#62-el-consultorio-pedido-en-el-motor): si el tramo
+       fija un consultorio y el pedido es otro, ese candidato no da hora; si
+       no, `soloSalaId: tramo.salaId ?? e.salaPedidaId ?? null`. Nada más:
+       no cambies el orden de los filtros ni lo que ya le pasan la 078 y la
+       079.
+  - **Prueba**: copia la entrada base de
+    `tests/unit/profesionales-motor.test.ts`. Casos: (a) sin `salaPedidaId`,
+    la salida es idéntica a la de antes (`toEqual` con la misma llamada sin
+    el campo); (b) pedida la segunda sala por orden, todas las horas salen en
+    ella; (c) pedida una sala de otra sede que el tramo, cero horas; (d)
+    pedida una sala sin el equipamiento exigido, cero horas; (e) pedida una
+    sala ocupada a las 10:00, esa hora no sale y las demás sí; (f) el doctor
+    tiene una fecha suelta con consultorio fijo C1 (una franja con `fecha` y
+    `salaId`): pedida C2, cero horas ese día; pedida C1, las mismas horas que
+    sin pedir nada; (g) C1 está reservada para otro doctor de 09:00 a 12:00
+    (`reservasSala`): pedida C1 para este doctor, ninguna hora entre las
+    09:00 y las 12:00. Los casos (a)–(e) son de `080 R1 soloSalaId…`,
+    `080 R1 una sala pedida que no pasa…` y `080 H6…`; (f) y (g), de
+    `080 R1 una sala pedida distinta de la fija…`.
+  - **Hecho cuando**: `pnpm test tests/unit/agendar-semana-motor.test.ts tests/unit/profesionales-motor.test.ts` verde.
+
+- [ ] **T10** · El consultorio pedido, de la consulta a la reserva. *Necesita: T09*
+  - **Entrega** · archivos: `src/server/agenda/profesionales/carga.ts`, `disponibilidad.ts`, `reserva.ts`, `src/server/agenda/service.ts`, `tests/unit/agendar-semana-reserva.test.ts` · commit `feat(080): reservar en el consultorio pedido`
+  - **Casos con nombre**: `080 G8 resolverRecursos devuelve la sala pedida` · `080 G9 sin hueco en la sala pedida pero sí en otra: slot_taken con su mensaje` · `080 R5 una sala de otra organización no existe`
+  - **Qué hacer**
+    1. `carga.ts`: `EntradaCargada.nombres` gana `sala` (de las salas activas
+       que ya lee para `salasMotor`).
+    2. `disponibilidad.ts`: `ConsultaProfesional.salaId`; en
+       `huecosProfesional`, pásalo a la entrada como `salaPedidaId`; cada
+       `HuecoProfesional` gana `sala: { id, nombre }` (de `nombres.sala`) y
+       conserva `salaId`.
+    3. `reserva.ts`, `resolverRecursos`: los tres pasos de
+       [plan § 6.2](plan.md#62-el-consultorio-pedido-en-el-motor). La lectura
+       de la sala usa `scoped(sala.organizationId, …)` y exige `activo`.
+    4. `service.ts`, `createSessionBooking`: añade `salaId?: string | null`
+       al tipo de entrada y pásalo a `resolverRecursos`.
+  - **Prueba**: copia el arranque de `tests/unit/profesionales-reserva.test.ts`.
+    Los tres casos; más: sin `salaId`, `buscarHueco` se llama una vez y sin
+    el campo (nada cambia para quien no lo manda); sin hueco ni con sala ni
+    sin ella, el mensaje es «Ese horario acaba de ocuparse.».
+  - **Hecho cuando**: gate verde;
+    `pnpm test tests/unit/profesionales-reserva.test.ts tests/unit/profesionales-disponibilidad.test.ts tests/unit/profesionales-carga.test.ts` verde sin tocar esos archivos (salvo añadir `sala` a un `toEqual` de nombres, si lo hay).
+
+- [ ] **T11** · `POST /api/bookings` desde la semana. *Necesita: T08, T10*
+  - **Entrega** · archivos: `src/app/api/bookings/route.ts`, `src/server/agenda/unir-chat.ts` (nuevo, solo `conversacionRealDe`), `tests/unit/agendar-semana-rutas.test.ts` · commit `feat(080): agendar desde Citas a cualquiera, en el consultorio elegido`
+  - **Casos con nombre**: `080 P1 con salaId agenda quien ve a la persona y tiene la sede` · `080 P2 sede ajena es 403 y persona invisible es 404` · `080 P5 con el modo apagado salaId se ignora` · `080 P6 sin salaId el permiso es el de hoy` · `080 M3 sin conversationId la cita se une a la conversación real del contacto`
+  - **Qué hacer**
+    1. `unir-chat.ts`: `conversacionRealDe` (firma en
+       [plan § 6.5](plan.md#65-unir-la-cita-al-chat)): una consulta `scoped`
+       a `conversation` por `contactId` e `isTest = false`, `limit(1)`.
+    2. En `postSchema`, rama `session`: `salaId: z.string().min(1).nullish()`.
+    3. En el handler, rama `session`: los cinco pasos de
+       [plan § 6.6](plan.md#66-rutas), en ese orden. La lectura de la sala es
+       una función pequeña en `src/server/agenda/profesionales/salas.ts` si
+       no existe ya una que sirva (`grep -n "export async function" src/server/agenda/profesionales/salas.ts`).
+    4. No cambies la rama `block` ni el `GET`.
+  - **Prueba**: copia el arranque de una prueba de ruta de la 075
+    (regla 4). Los cinco casos; más: `salaId` que no existe → `422`
+    `invalid_body`; con `conversationId` en el cuerpo se sigue llamando a
+    `puedeOperarConversacionCita` y **no** a `conversacionRealDe`.
+  - **Hecho cuando**: gate verde.
+
+- [ ] **T12** · `opcionesDelInstante` (pura). *Necesita: T09*
+  - **Entrega** · archivos: `src/server/agenda/profesionales/opciones-hora.ts` (nuevo), `tests/unit/agendar-semana-opciones.test.ts` · commit `feat(080): quién y dónde puede a una hora, con el motivo`
+  - **Casos con nombre**: `080 G5 cada motivo de doctor sale en su orden` · `080 G5 el sugerido es el que elegirProfesional daría` · `080 G6 cada motivo de consultorio sale en su orden` · `080 G6 la sugerida es la de elegirSala` · `080 G7 cada problema de la hora sale en su orden` · `080 R2 puede coincide con calcularHuecos en todo el día`
+  - **Qué hacer**
+    1. Tipos `OpcionesDeHora`, `ProblemaDeHora`, `MotivoProfesional`,
+       `MotivoSala`: copia los del
+       [contrato § 3](contracts/agendar-desde-la-semana.md#3-get-apiagendaopciones-de-hora-nueva)
+       (sin `mensajes`, que lo añade T13).
+    2. `opcionesDelInstante`: el algoritmo de
+       [plan § 6.3](plan.md#63-opciones-de-una-hora), tabla por tabla, en ese
+       orden. Usa **las funciones del motor** (`profesionalesAptos`,
+       `ventanasDelDia`, `estaLibre`, `elegirSala`, `elegirProfesional`); no
+       copies sus reglas. Las horas de los motivos, con `timeInTz` de
+       `src/lib/time/slots.ts`.
+    3. `fijada` sale de `tramo.salaId` (N3); `reservada`, de
+       `reservadaParaOtro` con el mismo `finMs` que `elegirSala` (N4);
+       `no_admite_el_tipo`, de `servicio.salaIds` o `salaAdmiteServicio`
+       (N9). Emite cada uno solo si T00 dice que su fila existe. Si no, no lo
+       emitas y deja un caso `it.skip` con su nombre y el motivo.
+  - **Prueba**: una entrada fija (dos doctores, dos salas en una sede y una
+    en otra, un tipo con equipamiento; y, si T00 dice que N3 y N4 existen,
+    una fecha suelta de un doctor con consultorio fijo, que es también una
+    reserva para el otro). Un `it` por código de cada tabla.
+    **R2**: para cada inicio del día de paso en paso, cada doctor `p` y cada
+    sala `s`: `opcionesDelInstante({ profesionalId: p, salaId: s })` da
+    `p.puede && s.puede` exactamente cuando
+    `calcularHuecos({ …entrada, preferidoId: p, soloPreferido: true, salaPedidaId: s })`
+    contiene ese inicio.
+  - **Hecho cuando**: el archivo de pruebas, verde.
+
+- [ ] **T13** · `GET /api/agenda/opciones-de-hora`. *Necesita: T08, T12*
+  - **Entrega** · archivos: `src/server/agenda/profesionales/opciones-hora.ts`, `src/app/api/agenda/opciones-de-hora/route.ts` (nuevo), `scripts/lib/profesionales-rutas.mjs`, `tests/unit/agendar-semana-rutas.test.ts` · commit `feat(080): ruta de las opciones de una hora`
+  - **Casos con nombre**: `080 M2 opciones-de-hora calcula el impedimento con impedimentoDeCita` · `080 P3 el rol profesional recibe 403` · `080 P5 con la bandera apagada las rutas nuevas son 404`
+  - **Qué hacer**
+    1. `opcionesDeHora` (con base): lo que dice el último párrafo de
+       [plan § 6.3](plan.md#63-opciones-de-una-hora). `mensajes`: con
+       `contactId` legible, lee `contact.channel` y
+       `contact.sinRecordatorios` (`scoped`), llama a `conversacionRealDe` y
+       a `impedimentoDeCita` (`src/server/recordatorios/planificar.ts`, se
+       **importa**, no se toca).
+    2. La ruta: las cuatro líneas de [plan § 7](plan.md#7-permisos), la
+       consulta con el esquema Zod del contrato § 3 (los parámetros vienen
+       en la URL: valida un objeto armado desde `searchParams`) y
+       `Response.json`. `null` de `opcionesDeHora` → `422 invalid_body`.
+    3. `profesionales-rutas.mjs`: `"/api/agenda/opciones-de-hora": "403"`.
+  - **Prueba**: los tres casos; más: sin `agenda.agendar` (rol `admin`
+    simulado) → `403`; interruptor apagado → `404`; `startUtc` que no es un
+    instante → `422`; `contactId` no legible → `mensajes: null`.
+  - **Hecho cuando**: gate verde (incluida `tests/unit/profesionales-rutas-rol.test.ts`).
+
+- [ ] **T14** · `cargarAgenda` y `armarOcupacion`. *Necesita: T00*
+  - **Entrega** · archivos: `src/server/agenda/profesionales/carga.ts`, `src/server/agenda/profesionales/ocupacion-semana.ts` (nuevo), y `motor.ts` solo si T00 fila N2 lo pide · `tests/unit/agendar-semana-ocupacion.test.ts` · commit `feat(080): ocupación anónima de la semana`
+  - **Casos con nombre**: `080 V5 armarOcupacion resuelve las ventanas por fecha` · `080 L2 armarOcupacion no lleva ids de citas ni nombres` · `080 L2 solo salen los recursos visibles`
+  - **Qué hacer**
+    1. `carga.ts`: parte `cargarEntrada` en `cargarAgenda` + el tipo
+       ([plan § 6.4](plan.md#64-ocupación-de-la-semana)). **Sin cambiar** lo
+       que `cargarEntrada` devuelve.
+    2. Si N2 dice que la función de tramos exige el tipo: acepta
+       `servicioId: string | null` (`null` = no filtrar por tipo). Con un
+       id, se comporta exactamente como antes.
+    3. `armarOcupacion`: lo que dice plan § 6.4. Tipo `OcupacionSemana`: el
+       del [contrato § 2](contracts/agendar-desde-la-semana.md#2-get-apiagendaocupacion-nueva).
+  - **Prueba**: los tres casos. Para «no lleva ids»: la entrada de prueba
+    tiene citas con `id: "bk_secreto"`; `JSON.stringify(salida)` no contiene
+    `bk_secreto`. Para «por fecha»: una franja con `fecha` (fecha suelta de
+    la 078, N1) abre una ventana ese día y no los demás, y su `salaId` sale
+    en la ventana (N3); el horario semanal sale con `salaId: null`.
+  - **Hecho cuando**: gate verde; `pnpm test tests/unit/profesionales-carga.test.ts` verde **sin tocar ese archivo**.
+
+- [ ] **T15** · `GET /api/agenda/ocupacion` y `recursos.puedoAgendar`. *Necesita: T08, T14*
+  - **Entrega** · archivos: `src/server/agenda/profesionales/ocupacion-semana.ts`, `src/app/api/agenda/ocupacion/route.ts` (nuevo), `src/lib/agenda-profesionales.ts`, `src/server/agenda/profesionales/contexto.ts`, `scripts/lib/profesionales-rutas.mjs`, `tests/unit/agendar-semana-rutas.test.ts`, `tests/unit/profesionales-recursos-calendario.test.ts` · commit `feat(080): ruta de la ocupación de la semana`
+  - **Casos con nombre**: `080 L2 la ruta de ocupación responde solo con agenda.agendar y el modo encendido`
+  - **Qué hacer**
+    1. `ocupacionDeLaSemana`: saca los ids visibles llamando a
+       `recursosParaCalendario` (`contexto.ts`); después `cargarAgenda` y
+       `armarOcupacion`.
+    2. La ruta: las cuatro líneas de plan § 7; valida `from`/`to` (contrato
+       § 2: formato, orden, 31 días como mucho); cabecera
+       `Cache-Control: no-store`.
+    3. `RecursosCalendario` gana `puedoAgendar: boolean`; `armarRecursos` lo
+       recibe en su entrada y lo copia; `recursosParaCalendario` lo calcula
+       con `actor.politica["agenda.agendar"] !== undefined` (y `false` para
+       el rol `profesional`).
+    4. `profesionales-rutas.mjs`: `"/api/agenda/ocupacion": "403"`.
+    5. En `tests/unit/profesionales-recursos-calendario.test.ts`, añade la
+       llave a los `toEqual` que comparen `recursos` entero.
+  - **Prueba**: el caso con nombre; `422` para cada error de fechas.
+  - **Hecho cuando**: gate verde.
+
+- [ ] **T16** · La disponibilidad dice el consultorio. *Necesita: T10*
+  - **Entrega** · archivos: `src/app/api/calendar/availability/route.ts`, `tests/unit/agendar-semana-rutas.test.ts`, `tests/unit/agendar-semana-cerebro.test.ts` (nuevo) · commit `feat(080): cada hora de la disponibilidad trae su consultorio`
+  - **Casos con nombre**: `080 H2 cada hora de la disponibilidad trae sala` · `080 H6 salaId llega al motor como salaPedidaId` · `080 R6 las respuestas del cerebro no ganan llaves`
+  - **Qué hacer**
+    1. En la rama del modo encendido: lee `salaId` con `leerId(url, "salaId")`
+       y pásalo a `huecosProfesional`; en el `map` de `slots`, añade
+       `sala: h.sala`.
+    2. No toques la rama del modo apagado.
+    3. `agendar-semana-cerebro.test.ts`: importa las rutas
+       `src/app/api/bot/availability/route.ts` y
+       `src/app/api/bot/bookings/route.ts` con `huecosProfesional` simulado
+       devolviendo huecos **con** `sala`, y comprueba que el JSON de la
+       respuesta no tiene la llave `sala` ni `salaId` en ningún nivel. Copia
+       el arranque de `tests/unit/profesionales-bot-availability.test.ts`.
+  - **Hecho cuando**: gate verde; `git diff --stat -- src/app/api/bot docs/openapi.json | wc -l | tr -d ' '` → `0`.
+
+- [ ] **T17** · Una cita sin chat la gestiona la sede. *Necesita: T08*
+  - **Entrega** · archivos: `src/app/api/bookings/[id]/route.ts`, `src/app/api/bookings/[id]/opciones/route.ts`, `src/server/agenda/queries.ts`, `tests/unit/agendar-semana-rutas.test.ts` · commit `feat(080): quien agenda en la sede gestiona sus citas sin chat`
+  - **Casos con nombre**: `080 P4 PATCH acepta la tercera vía` · `080 P4 puedoGestionar es verdadero en la cita sin chat de mi sede`
+  - **Qué hacer**
+    1. `[id]/route.ts`: localiza la condición de permiso de `cancel`,
+       `reschedule` y `reassign` (`grep -n "puedeGestionarCita" "src/app/api/bookings/[id]/route.ts"`).
+       Añade la tercera vía con `gestionaCitaSinChat(await sedesDondeAgenda(session), { conversationId, sedeId })`.
+       `status` y `send_link` no cambian.
+    2. `[id]/opciones/route.ts`: la misma tercera vía en `puede`.
+    3. `queries.ts`: donde hoy pone
+       `puedoGestionar: puedeGestionarCitaEn(gestionables, r.booking.sedeId)`,
+       suma `|| gestionaCitaSinChat(dondeAgenda, { conversationId: r.booking.conversationId, sedeId: r.booking.sedeId })`.
+       `dondeAgenda` se lee **una vez** por consulta, junto a `gestionables`
+       (`grep -n "sedesGestionables" src/server/agenda/queries.ts`). La
+       versión para el rol `profesional` (`citaParaElRol`) sigue en `false`.
+  - **Prueba**: los dos casos; más: cita **con** conversación y sin llevar
+    el chat → `403` como hoy; bandera apagada → la tercera vía no existe.
+  - **Hecho cuando**: gate verde; `pnpm test tests/unit/profesionales-patch-cita.test.ts` verde sin tocarlo.
+
+- [ ] **T18** · Unir las citas al chat cuando aparece. *Necesita: T11*
+  - **Entrega** · archivos: `src/server/agenda/unir-chat.ts`, `src/server/inbox/ingest.ts`, `tests/unit/agendar-semana-unir-chat.test.ts` · commit `feat(080): las citas sin chat se unen a la conversación cuando se crea`
+  - **Casos con nombre**: `080 M4 getOrCreateConversation une las citas solo cuando crea la conversación` · `080 M4 una cita unida antes de la hora del recordatorio se envía` · `080 M4 un recordatorio ya omitido no se recupera` · `080 R8 un fallo al unir no se propaga`
+  - **Qué hacer**
+    1. `unirCitasSinChat` (firma y condiciones en
+       [plan § 6.5](plan.md#65-unir-la-cita-al-chat)): un `update(booking)`
+       `scoped`, dentro de `try/catch`; en el `catch`, `console.error` con un
+       prefijo `[agenda]` y sin datos de la persona, y devuelve `0`.
+    2. `ingest.ts`, `getOrCreateConversation`: el cambio literal de plan
+       § 6.5. Importa `agendaEnabled` de `@/server/agenda/flag`.
+  - **Prueba**: (a) con el `insert` simulado devolviendo una fila, se llama a
+    `unirCitasSinChat` una vez; devolviendo vacío (la conversación ya
+    existía), ninguna; (b) con `unirCitasSinChat` simulada lanzando… no puede
+    lanzar: prueba la función real con `getDb` simulado que lanza → devuelve
+    `0`; (c) los dos casos de recordatorios, sobre la función pura
+    `planificarRecordatorios` (`src/server/recordatorios/planificar.ts`):
+    una cita con `conversationId` puesto y un recordatorio cuya hora ya
+    llegó y sin envío previo → decisión `enviar`; la misma con un envío
+    previo en estado `omitido` → ninguna decisión.
+  - **Hecho cuando**: gate verde; `git diff --stat -- src/server/recordatorios | wc -l | tr -d ' '` → `0`.
+
+- [ ] **T19** · Guion de API: `permisos`, `sala`, `gestion`, `apagado`. *Necesita: T11, T17*
+  - **Entrega** · archivo: `scripts/e2e-agendar-semana.mjs` (nuevo) · prueba: lo corre la Q03 · commit `test(080): guion de API, permisos y consultorio pedido`
+  - **Qué hacer**
+    1. Arnés: copia la estructura de `scripts/e2e-profesionales-gestion.mjs`
+       (cabecera, `import`, `main()` con `secciones`). Secciones, en este
+       orden: `permisos`, `sala`, `opciones`, `ocupacion`, `mensajes`,
+       `gestion`, `hueco`, `apagado`; las de T20, con `omitir(…)`.
+    2. Preparación y ayudantes: como en T07 (pasos 2 y 3), más `opciones` y
+       `ocupacion`.
+    3. Las filas de las cuatro secciones de
+       [e2e.md § 4.1](e2e.md#41-scriptse2e-agendar-semanamjs--api), con esas
+       etiquetas exactas.
+  - **Hecho cuando**: `node --check scripts/e2e-agendar-semana.mjs` sale 0.
+
+- [ ] **T20** · Guion de API: `opciones`, `ocupacion`, `mensajes`, `hueco`. *Necesita: T13, T15, T16, T18, T19*
+  - **Entrega** · archivo: `scripts/e2e-agendar-semana.mjs` · prueba: lo corre la Q03 · commit `test(080): guion de API, opciones, ocupación y mensajes`
+  - **Qué hacer**: las filas de esas cuatro secciones de e2e.md § 4.1. Quita
+    sus `omitir`. Las filas que T00 marcó como «se quitan» no se escriben (y
+    ya no están en e2e.md).
+  - **Hecho cuando**: `node --check` sale 0 y `grep -c "omitir(" scripts/e2e-agendar-semana.mjs` → `0`.
+
+- [ ] **Q03** · El servidor de la fase 2. *Necesita: T08–T20*
+  1. `git status --short` → vacío.
+  2. `pnpm typecheck && pnpm lint && pnpm test > scratch/q03-test.log 2>&1; echo "exit=$?"` → `exit=0`.
+     Con las banderas: `AGENDA=on PROFESIONALES=on pnpm test > scratch/q03-test-on.log 2>&1; echo "exit=$?"` → `exit=0`.
+  3. `git diff --stat codex/coolify-deploy..HEAD -- drizzle src/lib/db/schema.ts src/app/api/bot docs/openapi.json src/server/recordatorios | wc -l | tr -d ' '` → `0`.
+  4. `sh scratch/base-075.sh` → base nueva. `sh scratch/app-075.sh scratch/app-q03.log` → `health=200`.
+  5. `sh scratch/correr-075.sh e2e-agendar-semana q03` →
+     `q03 corrida 1 exit=0 fallos=0` y `q03 corrida 2 exit=0 fallos=0`.
+  6. `grep -c "  SKIP" scratch/q03-1.log` → `0`.
+  7. Cada etiqueta de e2e.md § 4.1 está en el log:
+     `awk '/^### 4.1/,/^### 4.2/' specs/080-agendar-desde-la-semana/e2e.md | grep -o '^| `[A-Z]*[0-9]* [^`]*`' | sed 's/^| `//; s/`$//' | while read -r e; do grep -qF "  OK  $e" scratch/q03-1.log || echo "FALTA $e"; done`
+     → no imprime nada.
+  8. El cerebro no se entera:
+     `sh scratch/correr-075.sh e2e-profesionales-cerebro q03-cerebro` → las dos corridas con el mismo número de fallos que `wc -l < scratch/q01-profesionales-cerebro.fallos`.
+  9. `sh scratch/parar-075.sh` → `0`.
+
+### Cliente
+
+- [ ] **T21** · Reglas puras de sombras y franjas. *Necesita: Q03*
+  - **Entrega** · archivos: `src/lib/time/semana-recursos.ts`, `src/lib/time/rejilla-recursos.ts` (solo `export` delante de `function fueraDe`), `tests/unit/agendar-semana-franjas.test.ts` · commit `feat(080): sombras y franjas libres del foco`
+  - **Casos con nombre**: `080 V5 sombrasDelFoco es lo que queda fuera de las ventanas` · `080 V5 resumenDelDia dice No atiende, Sin espacio, libres y citas` · `080 L1 franjasLibres de un doctor: horario menos ocupado y con sala libre` · `080 L1 franjasLibres de un consultorio exige un doctor libre` · `080 L1 no hay franjas antes de desdeUtc ni más cortas que el paso` · `080 L1 un consultorio fijado a otro doctor no cuenta` · `080 L2 ocupadoAnonimo es lo ocupado que ninguna cita visible explica` · `080 L3 toda hora del motor cae dentro de una franja de su doctor y de su consultorio` · `080 L4 bajarAlPaso baja al múltiplo del paso`
+  - **Qué hacer**
+    1. Añade `OcupacionSemana` (tipo del contrato § 2; aquí se **redeclara**
+       para no importar de `@/server` en una biblioteca de cliente, y un caso
+       de prueba comprueba con `satisfies` que una salida de `armarOcupacion`
+       cabe en él), `ventanasDelFoco`, `sombrasDelFoco`, `franjasLibres`,
+       `ocupadoAnonimo`, `textoDeTiempo`, `resumenDelDia`, `bajarAlPaso`.
+    2. Las reglas exactas: [plan § 8.1](plan.md#81-srclibtimesemana-recursosts-pura).
+       Los instantes UTC se pasan a minutos del día con `wallClock` de
+       `src/lib/time/calendar.ts`; un tramo que cruza la medianoche se
+       recorta al día.
+    3. Escribe una función interna `restar(bandas, ocupadas)` y otra
+       `cruzar(a, b)` sobre `Banda[]` ordenadas; pruébalas aparte (casos
+       libres).
+  - **Prueba**: los nueve casos. **L3**: con la entrada del motor de
+    `tests/unit/profesionales-motor.test.ts`, calcula `calcularHuecos` para
+    un tipo, arma la ocupación con `armarOcupacion` y comprueba que cada
+    hueco `[inicio, fin]` está dentro de una banda de
+    `franjasLibres({ foco: su doctor })` y de una de
+    `franjasLibres({ foco: su sala })`.
+  - **Hecho cuando**: el archivo de pruebas, verde; `pnpm test tests/unit/profesionales-rejilla.test.ts` verde sin tocarlo.
+
+- [ ] **T22** · `SemanaRecursos`: sombras, franjas, «Ocupado», cabeceras, fantasma y clics. *Necesita: T21*
+  - **Entrega** · archivos: `src/components/bookings/semana-recursos.tsx`, `src/components/bookings/bookings-client.tsx` · prueba: `pnpm typecheck && pnpm lint` · commit `feat(080): horas libres del foco en la semana`
+  - **Qué hacer**
+    1. `BookingsClient`: estado `ocupacion: OcupacionSemana | null` y
+       `fallaOcupacion: boolean`. Se pide
+       `GET /api/agenda/ocupacion?from=&to=` (el rango de `visibleRange`)
+       cuando `view === "semana" && recursos?.puedoAgendar`, al cambiar el
+       rango y cuando llega `booking.updated` (mismo sitio donde hoy se
+       recargan las citas: `grep -n "useEvents" -A 12 src/components/bookings/bookings-client.tsx`).
+       La respuesta se valida con Zod; si no valida o falla, `ocupacion = null`
+       y `fallaOcupacion = true`, y bajo la franja de contexto sale
+       «No se pudieron calcular las horas libres.» con «Reintentar».
+    2. `SemanaRecursos`, con `foco` y `ocupacion`:
+       - sombras: `sombrasDelFoco(…)` en vez de `offHoursBands`;
+       - cabecera: `resumenDelDia(…)`;
+       - franjas: un `<button data-libre="<dia>|<HH:mm>|<HH:mm>">` por banda
+         de `franjasLibres(…)`, con el texto y el `aria-label` de
+         [e2e.md § 5](e2e.md#rejilla), detrás de las citas (`z-index` menor).
+         Clic: `onAgendar(dia, bajarAlPaso(minutoDelClic, pasoMinutos))`;
+         con teclado, el inicio de la banda;
+       - `ocupadoAnonimo(…)`: `<div data-ocupado class="booking-hatch">` con «Ocupado».
+    3. Sin foco: clic en un espacio vacío de la columna →
+       `onAgendar(dia, bajarAlPaso(minuto, pasoMinutos ?? 30))`.
+    4. `fantasma`: `<div data-fantasma data-valido="true|false">` con título
+       y detalle, sin capturar clics (`pointer-events-none`).
+    5. `huecos`: cada uno, `<button data-hueco={startUtc}>` con su etiqueta;
+       el resaltado, con `huecoResaltado`.
+    6. La franja de contexto usa `minutosLibres` (suma de las franjas de la
+       semana) cuando hay ocupación.
+  - **Hecho cuando**: `pnpm typecheck && pnpm lint` verdes; el `grep` de colores de T03 → `0`.
+
+- [ ] **T23** [P] · Reglas puras del panel. *Necesita: Q03*
+  - **Entrega** · archivos: `src/lib/agendar-semana.ts` (nuevo), `tests/unit/agendar-semana-panel.test.ts` · commit `feat(080): textos y reglas del panel Agendar cita`
+  - **Casos con nombre**: `080 G2 no se busca con menos de dos caracteres` · `080 G3 un teléfono válido son de 7 a 15 dígitos` · `080 G4 horasDelDia va de paso en paso dentro del horario` · `080 G4 diasParaAgendar quita los pasados y los que pasan de hastaDia` · `080 G5 textoDelMotivoProfesional de cada código` · `080 G6 textoDelMotivoSala de cada código` · `080 G7 textoDelProblema de cada código` · `080 G8 cuerpoDeAgendar manda persona, hora, tipo, doctor y consultorio` · `080 G10 consultaDeOpciones cambia cuando cambia cualquier campo` · `080 M2 avisoDeMensajes de cada impedimento y nada sin impedimento` · `080 R4 ningún texto nuevo promete un mensaje` · `080 X5 los textos usan el vocabulario que reciben`
+  - **Qué hacer**
+    1. Las funciones de [plan § 8.2](plan.md#82-srclibagendar-semanats-pura)
+       (menos `huecosDeLaLista` y `textoSinHuecos`, que son de T28), más
+       `consultaDePersonas(texto): string | null` (recorta; `null` con menos
+       de 2 caracteres) y `telefonoValido(texto): boolean` (`/^\d{7,15}$/`
+       tras quitar espacios, `+` y guiones: la misma regla de
+       `createSchema` en `src/app/api/contacts/route.ts`).
+    2. `EstadoDelPanel`:
+       `{ contactId: string | null; dia: string; hora: string; servicioId: string | null; profesionalId: string | null; salaId: string | null }`.
+    3. `cuerpoDeAgendar`: `{ kind: "session", contactId, startUtc, servicioId, profesionalId, salaId }`
+       con `startUtc` = `blockStartUtc(dia, hora, timezone)` de
+       `src/lib/time/calendar.ts`; `null` si falta persona, tipo, doctor o
+       consultorio, o si la hora no se puede convertir.
+    4. Los textos, de [e2e.md § 5](e2e.md#panel), palabra por palabra.
+  - **Prueba**: los doce casos. **R4**: recorre la salida de todas las
+    funciones de texto con todos sus códigos y comprueba que ninguna cumple
+    `/le (va a |van a )?llegar|se le (envía|enviará)|recibirá/i` salvo las
+    que contienen «no le van a llegar».
+  - **Hecho cuando**: el archivo de pruebas, verde.
+
+- [ ] **T24** · `AgendarPanel`: la persona. *Necesita: T23*
+  - **Entrega** · archivo: `src/components/bookings/agendar-panel.tsx` (nuevo) · prueba: `pnpm typecheck && pnpm lint` · commit `feat(080): panel Agendar cita, buscar o crear a la persona`
+  - **Qué hacer**
+    1. Lee `src/components/inbox/agendar-hilo.tsx` entero: de ahí sale el
+       patrón del `<dialog>`, de los estados de carga y de cómo se muestran
+       los errores. No lo modifiques.
+    2. El `<dialog aria-label="Agendar cita" data-panel="agendar">` y su modo
+       (`show()` / `showModal()`) según
+       [plan § 8.3](plan.md#83-componentes). Props:
+       `{ abierto, borrador, onBorrador, recursos, ocupacion, timezone, weeklyHours, dias, hoy, desdeHuecos, onVolverAHuecos, onCerrar, onAgendada }`.
+       El estado del formulario (`EstadoDelPanel` más la persona elegida
+       `{ id, nombre }`) vive en el padre (`borrador`), para que la rejilla
+       pinte el fantasma.
+    3. «Persona»: `<Input>` con su `<Label>`; con
+       `consultaDePersonas(texto) !== null` y 250 ms sin teclear,
+       `GET /api/contacts?q=`; la lista (validada con Zod: solo `id`, `name`,
+       `phone`) sale debajo como botones; al elegir, se muestra el nombre con
+       «Cambiar». Cada búsqueda aborta la anterior (`AbortController`).
+    4. Debajo de la lista, siempre que haya texto: «Crear a “{texto}”» →
+       campos «Nombre» (con el texto) y «Teléfono con indicativo», botón
+       «Crear y elegir» (deshabilitado si `!telefonoValido`).
+       `POST /api/contacts { name, phone }`:
+       - `201` → persona elegida;
+       - `409` con `error.code === "duplicate"` → `GET /api/contacts?q=<teléfono>`;
+         si sale uno con ese teléfono, se elige; si no, el texto de «otra
+         sede» de e2e.md § 5;
+       - otro error → su `error.message` bajo el campo.
+    5. Todo `fetch` trata como fallo una respuesta que no valida.
+  - **Hecho cuando**: `pnpm typecheck && pnpm lint` verdes.
+
+- [ ] **T25** · `AgendarPanel`: cuándo, tipo, doctor, consultorio y guardar. *Necesita: T24*
+  - **Entrega** · archivo: `src/components/bookings/agendar-panel.tsx` · prueba: `pnpm typecheck && pnpm lint` · commit `feat(080): panel Agendar cita, opciones con motivo y guardar`
+  - **Qué hacer**
+    1. «Día»: `<select>` con `diasParaAgendar(…)`; «Hora»: `<select>` con
+       `horasDelDia(…)` (el paso, de `ocupacion.pasoMinutos`).
+    2. Tipo: `GET /api/agenda/servicios` al abrir (Zod: `id`, `nombre`,
+       `duracionMinutos`, `predeterminado`); `<select>` con
+       «{nombre} · {n} min»; elegido el `predeterminado` si el borrador no
+       trae uno. Debajo, «Termina a las {hora}.» con `hora.termina` de las
+       opciones.
+    3. Opciones: cada vez que cambia `consultaDeOpciones(borrador, timezone)`
+       y no es `null`, `GET /api/agenda/opciones-de-hora?…` (Zod con los
+       tipos del contrato § 3; aborta la anterior).
+    4. Dos `role="radiogroup"` (nombre: la palabra del vocabulario). Cada
+       opción: `role="radio"`, `aria-checked`, `aria-disabled={!puede}`, el
+       motivo (`textoDelMotivo…`) en un `<span id>` enlazado con
+       `aria-describedby`, y la marca «Sugerencia» / «Libre». Flechas arriba
+       y abajo: a la siguiente con `puede`. Una sola opción es tabulable
+       (`tabIndex` 0 la marcada, −1 las demás).
+    5. Preselección tras cada respuesta: si el doctor del borrador ya no
+       `puede` (o no hay), el `sugerido`; si la sala del borrador ya no
+       `puede` (o no hay), la `sugerida`. Si el borrador venía con doctor o
+       sala fijados por el foco y no pueden, **no** se cambian: se muestra
+       su motivo.
+    6. Problema de la hora: `<p role="alert">` con `textoDelProblema(…)`.
+       Mensajes: `<p role="status">` con `avisoDeMensajes(…)` (para una
+       persona recién creada, `sin_conversacion` sin esperar). Siempre, la
+       línea de M1.
+    7. «Agendar cita»: deshabilitado si `cuerpoDeAgendar(…) === null`, hay
+       problema, el doctor o la sala elegidos no `puede`, o está guardando.
+       `POST /api/bookings` con ese cuerpo:
+       - `201` → `onAgendada({ bookingId, texto: textoDeCitaAgendada(…) })`;
+       - `409` → alerta con `error.message` y se vuelven a pedir opciones (y
+         el padre vuelve a pedir la ocupación);
+       - `403`, `404`, `422` → alerta con el texto de
+         [plan § 10](plan.md#10-casos-de-error).
+    8. Falla la lectura de opciones: «No se pudieron leer las opciones.» +
+       «Reintentar».
+  - **Hecho cuando**: `pnpm typecheck && pnpm lint` verdes; el `grep` de colores → `0`.
+
+- [ ] **T26** · Abrir, cerrar, fantasma y aviso. *Necesita: T22, T25*
+  - **Entrega** · archivo: `src/components/bookings/bookings-client.tsx` · prueba: gate · commit `feat(080): agendar desde la semana, de punta a punta`
+  - **Qué hacer**
+    1. Estado `lateral: "riel" | "panel" | "huecos"` y `borrador`.
+    2. `onAgendar(dia, minuto)` de `SemanaRecursos`:
+       - si `recursos.puedoAgendar` es falso, nada;
+       - si el instante ya pasó (comparado con `ocupacion.desdeUtc`; sin
+         ocupación, con `nowMinutes` y `today`): `setNotice("Esa hora ya pasó. Elige una desde ahora.")`
+         y no abre;
+       - si no: guarda `document.activeElement`, arma el borrador (día,
+         hora, y el doctor o la sala del foco) y `lateral = "panel"`.
+       Con el panel abierto, tocar otra franja solo cambia día y hora.
+    3. El `fantasma` que recibe `SemanaRecursos` sale del borrador y de la
+       última respuesta de opciones (el panel se la pasa al padre con
+       `onBorrador`): `valido` = no hay problema y lo elegido `puede`.
+    4. Elegir un doctor en el panel: si el foco no es una sala,
+       `setFoco({ tipo: "profesional", id })`.
+    5. `onAgendada`: cierra el panel, recarga citas y ocupación,
+       `setNotice(texto)` y guarda el id para el botón «Ver cita» (que llama
+       al mismo `onSelect` que un clic en la cita). El `<p>` del aviso lleva
+       `role="status"`.
+    6. Cerrar (botón o Esc): `lateral = "riel"`, borra el borrador y
+       devuelve el foco del teclado al elemento guardado. El `keydown` de
+       T06 no quita el foco de la rejilla en esa misma pulsación.
+  - **Hecho cuando**: gate verde.
+
+- [ ] **T27** · Guion de pantallas: `franjas` y `panel`. *Necesita: T26*
+  - **Entrega** · archivo: `scripts/e2e-agendar-semana-pantallas.mjs` · prueba: lo corre la Q04 · commit `test(080): guion de pantallas, franjas y panel`
+  - **Qué hacer**: las filas de esas dos secciones de
+    [e2e.md § 4.2](e2e.md#42-scriptse2e-agendar-semana-pantallasmjs--playwright),
+    con sus etiquetas exactas. Quita sus `omitir`.
+  - **Hecho cuando**: `node --check` sale 0.
+
+- [ ] **Q04** · Hito H2: se agenda desde la semana. *Necesita: T21–T27*
+  1. `git status --short` → vacío. Gate:
+     `pnpm typecheck && pnpm lint && pnpm test > scratch/q04-test.log 2>&1; echo "exit=$?"` → `exit=0`.
+     `pnpm build > /dev/null 2>&1; echo "build=$?"` → `build=0` (app parada).
+  2. `sh scratch/base-075.sh` → base nueva.
+     `sh scratch/pantallas-080.sh q04 ver,franjas,panel` → dos líneas con `exit=0 fallos=0`.
+  3. `grep -c "  OK  " scratch/q04-1.log` ≥ `42` (14 de `ver`, 9 de `franjas`, 19 de `panel`).
+  4. Lo esencial, por nombre:
+     `for e in "G8 Agendar cita crea la cita en el consultorio elegido" "M2 con una persona sin chat el panel avisa que no le llegará nada" "G9 si alguien ocupa la hora, el panel lo dice y no crea nada" "L2 lo que el operador no puede leer sale como Ocupado"; do grep -qF "  OK  $e" scratch/q04-1.log && echo ok || echo "FALTA $e"; done`
+     → cuatro `ok`.
+  5. La API sigue verde tras el cliente:
+     `sh scratch/base-075.sh > /dev/null; sh scratch/app-075.sh scratch/app-q04.log; sh scratch/correr-075.sh e2e-agendar-semana q04-api; sh scratch/parar-075.sh`
+     → `health=200`, dos líneas con `exit=0 fallos=0`, y `0`.
+
+## Fase 3 · Buscar hueco [H1–H6] — hito H3
+
+- [ ] **T28** · Reglas puras de «Buscar hueco». *Necesita: Q04*
+  - **Entrega** · archivos: `src/lib/agendar-semana.ts`, `tests/unit/agendar-semana-panel.test.ts` · commit `feat(080): reglas de Buscar hueco`
+  - **Casos con nombre**: `080 H2 huecosDeLaLista da como mucho 8 y solo de mis sedes` · `080 H3 la jornada parte en las 12:00` · `080 H5 textoSinHuecos de cada jornada`
+  - **Qué hacer**: `huecosDeLaLista` (orden por `startUtc`; filtra por
+    `sede.id ∈ sedeIds`; jornada por `time < "12:00"` / `>= "12:00"`; corta
+    en `max`) y `textoSinHuecos` (textos de
+    [e2e.md § 5](e2e.md#buscar-hueco)).
+  - **Hecho cuando**: el archivo de pruebas, verde.
+
+- [ ] **T29** · `BuscarHueco`, el botón de la barra y los huecos en la rejilla. *Necesita: T28*
+  - **Entrega** · archivos: `src/components/bookings/buscar-hueco.tsx` (nuevo), `src/components/bookings/calendar-toolbar.tsx`, `src/components/bookings/bookings-client.tsx` · prueba: gate · commit `feat(080): Buscar hueco desde la semana`
+  - **Qué hacer**
+    1. `CalendarToolbar`: prop opcional `onBuscarHueco?: () => void`. Con
+       ella, un `<Button size="sm" variant="outline">` «Buscar hueco» antes
+       de «Pendientes». Sin ella, la barra es la de hoy.
+    2. `BookingsClient` pasa `onBuscarHueco` solo con
+       `view === "semana" && recursos?.puedoAgendar`; al tocar,
+       `lateral = "huecos"`.
+    3. `BuscarHueco` (mismo `<dialog>` de dos modos que el panel): paso 1,
+       tipos de `GET /api/agenda/servicios`; paso 2,
+       `GET /api/calendar/availability?from=&to=&servicioId=&cualquiera=1`
+       más `profesionalId` o `salaId` según el foco (`from` = el mayor entre
+       hoy y el primer día visible; `to` = el último día visible). Valida con
+       Zod (`startUtc`, `endUtc`, `dayIso`, `time`, `profesional`, `sede`,
+       `sala`). La lista: `huecosDeLaLista(slots, { jornada, sedeIds: sedes de recursos.salas, max: 8 })`,
+       agrupada con `groupSlotsByDay` (`src/lib/time/calendar.ts`). Cada
+       fila: `<button data-hueco-fila={startUtc}>`.
+    4. «Jornada»: tres botones `aria-pressed`; cambian el filtro sin volver a
+       pedir.
+    5. El padre recibe la lista filtrada y la pasa a `SemanaRecursos` como
+       `huecos`; pasar el ratón o el foco por una fila pone
+       `huecoResaltado`, y por un hueco de la rejilla resalta la fila.
+    6. Tocar una fila o un hueco: borrador con día, hora, tipo, doctor y
+       sala; `lateral = "panel"` con `desdeHuecos = true` («Volver a los
+       huecos» regresa a `lateral = "huecos"` conservando tipo y jornada).
+    7. Sin horas: `textoSinHuecos(…)` y «Buscar en la semana siguiente»
+       (llama al mismo desplazamiento que el botón ‹siguiente› de la barra y
+       repite la consulta).
+  - **Hecho cuando**: gate verde; el `grep` de colores sobre `buscar-hueco.tsx` → `0`.
+
+- [ ] **T30** · Guion de pantallas: `hueco`. *Necesita: T29*
+  - **Entrega** · archivo: `scripts/e2e-agendar-semana-pantallas.mjs` · prueba: lo corre la Q05 · commit `test(080): guion de pantallas, Buscar hueco`
+  - **Qué hacer**: las 9 filas de la sección `hueco` de e2e.md § 4.2. Quita su `omitir`.
+  - **Hecho cuando**: `node --check` sale 0.
+
+- [ ] **Q05** · Hito H3: Buscar hueco. *Necesita: T28–T30*
+  1. `git status --short` → vacío. Gate → `exit=0` (como Q04, paso 1, sin el `build`).
+  2. `sh scratch/base-075.sh` → base nueva.
+     `sh scratch/pantallas-080.sh q05 hueco` → dos líneas con `exit=0 fallos=0`.
+  3. `grep -c "  OK  H" scratch/q05-1.log` ≥ `9`.
+  4. La barra del modo apagado no cambió:
+     como Q02, paso 7, con el prefijo `q05` → el `diff` no imprime nada.
+
+## Fase 4 · Cierre — hito H4
+
+- [ ] **T31** · Guion de pantallas: `accesible`, y lo que haga falta arreglar. *Necesita: Q05*
+  - **Entrega** · archivos: `scripts/e2e-agendar-semana-pantallas.mjs` y los componentes de la 080 que la sección obligue a corregir · prueba: la sección en verde (la corre quien la escribe, con `sh scratch/pantallas-080.sh t31 accesible`) · commit `test(080): teclado, nombres accesibles, tema oscuro y 390 px`
+  - **Qué hacer**: las 10 filas de la sección `accesible` de e2e.md § 4.2.
+    Si una falla, se corrige **la pantalla**, no la etiqueta. Quita el
+    último `omitir`.
+  - **Hecho cuando**: `grep -c "omitir(" scripts/e2e-agendar-semana-pantallas.mjs` → `0`.
+
+- [ ] **T32** · La bandera apagada. *Necesita: Q05*
+  - **Entrega** · archivo: `scripts/e2e-profesionales-sin-bandera.mjs` · prueba: lo corre la Q06 · commit `test(080): con la bandera apagada no existe nada de la semana`
+  - **Qué hacer**: lee la cabecera del guion para ver cómo declara sus
+    secciones y sus guardias (`guardias({ profesionales: false })`). Añade la
+    sección `semana` con las 3 filas de
+    [e2e.md § 4.3](e2e.md#43-la-bandera-apagada).
+  - **Hecho cuando**: `node --check` sale 0.
+
+- [ ] **T33** · Documentos. *Necesita: Q05*
+  - **Entrega** · archivos: `docs/agenda-profesionales.md`, `tests/e2e/us-agendar-semana.md` (nuevo), `CLAUDE.md`, `AGENTS.md`, `package.json` · commit `docs(080): agendar desde la semana`
+  - **Qué hacer**
+    1. `docs/agenda-profesionales.md`: una sección «Agendar desde la
+       semana»: qué se ve, quién puede (la tabla de
+       [plan § 7](plan.md#7-permisos)), qué pasa con los mensajes
+       ([plan § 9](plan.md#9-mensajes-qué-sale-y-qué-no)) y las dos rutas
+       nuevas, con enlace a esta carpeta.
+    2. `tests/e2e/us-agendar-semana.md`: el guion en prosa (una historia por
+       letra de la spec), con el comando de cada guion.
+    3. `CLAUDE.md`: en la fila «Doctores, consultorios y tipos de cita» del
+       mapa, añade «la semana por doctor y consultorio y el panel Agendar
+       cita (`src/components/bookings/semana-recursos.tsx`,
+       `agendar-panel.tsx`; reglas puras en `src/lib/time/semana-recursos.ts`
+       y `src/lib/agendar-semana.ts`)». `AGENTS.md`: la misma mención donde
+       lista la agenda por profesional.
+    4. `package.json`: dos scripts, con la misma forma que los
+       `test:e2e:*` que ya hay (`grep -n "test:e2e" package.json`):
+       `test:e2e:agendar-semana` y `test:e2e:agendar-semana-pantallas`.
+    5. No añadas la spec a `specs/README.md` (lo hace quien orquesta).
+  - **Hecho cuando**: `pnpm lint` verde.
+
+- [ ] **Q06** · Definición de Hecho — hito H4. *Necesita: T31–T33*
+  1. `git status --short` → vacío. `pmset -g batt | head -1` → `AC Power`.
+  2. Gate completo, app parada:
+     `pnpm typecheck && pnpm lint && pnpm build && pnpm test > scratch/q06-test.log 2>&1; echo "exit=$?"` → `exit=0`.
+     `AGENDA=on PROFESIONALES=on pnpm test > scratch/q06-test-on.log 2>&1; echo "exit=$?"` → `exit=0`.
+  3. **Trazabilidad.** Crea `scratch/trazabilidad-080.mjs`:
+
+     ```js
+     // 080 · Q06 — cada caso y cada etiqueta de la tabla de Trazabilidad existe.
+     import { readFileSync, readdirSync } from "node:fs";
+     // Por encabezado de línea: este mismo bloque nombra los dos títulos.
+     const tabla = readFileSync("specs/080-agendar-desde-la-semana/tasks.md", "utf8")
+       .split(/^## Trazabilidad$/m)[1].split(/^## Lo que queda para el dueño$/m)[0];
+     const unit = readdirSync("tests/unit").filter((f) => f.startsWith("agendar-semana-"))
+       .map((f) => readFileSync(`tests/unit/${f}`, "utf8")).join("\n");
+     const e2e = ["scripts/e2e-agendar-semana.mjs", "scripts/e2e-agendar-semana-pantallas.mjs", "scripts/e2e-profesionales-sin-bandera.mjs"]
+       .map((f) => readFileSync(f, "utf8")).join("\n");
+     let faltan = 0;
+     for (const [, texto] of tabla.matchAll(/`([^`]+)`/g)) {
+       if (/^080 /.test(texto)) { if (!unit.includes(texto)) { console.log("FALTA caso:", texto); faltan++; } }
+       else if (/^(V|L|G|M|H|P|X|R|AO)\d+ /.test(texto)) { if (!e2e.includes(texto)) { console.log("FALTA etiqueta:", texto); faltan++; } }
+     }
+     console.log(faltan ? `faltan ${faltan}` : "trazabilidad completa");
+     process.exit(faltan ? 1 : 0);
+     ```
+
+     `node scratch/trazabilidad-080.mjs` → `trazabilidad completa`.
+  4. **Lo que no se debía tocar**:
+     `git diff --stat codex/coolify-deploy..HEAD -- drizzle src/lib/db/schema.ts src/app/api/bot docs/openapi.json src/server/recordatorios src/components/bookings/time-grid.tsx src/components/bookings/recursos-grid.tsx src/components/inbox/agendar-hilo.tsx src/server/agenda/availability.ts | wc -l | tr -d ' '`
+     → `0` (R6, R7, AO2).
+  5. **Nada del prototipo ni colores a mano** (X3, AO4):
+     `grep -nE "#[0-9a-fA-F]{3,8}\b|rgb\(|hsl\(|fonts\.googleapis|Urbanist|Urgencia" src/components/bookings/semana-recursos.tsx src/components/bookings/riel-recursos.tsx src/components/bookings/agendar-panel.tsx src/components/bookings/buscar-hueco.tsx src/lib/time/semana-recursos.ts src/lib/agendar-semana.ts | wc -l | tr -d ' '`
+     → `0`.
+     `grep -nE "\"(Doctor|Doctores|Consultorio|Consultorios|Tipo de cita)\"|>(Doctor|Consultorio)<" src/components/bookings/semana-recursos.tsx src/components/bookings/riel-recursos.tsx src/components/bookings/agendar-panel.tsx src/components/bookings/buscar-hueco.tsx | wc -l | tr -d ' '`
+     → `0` (X5).
+  6. **Guiones de la 080, dos veces cada uno sobre base nueva**:
+     `sh scratch/base-075.sh > /dev/null; sh scratch/app-075.sh scratch/app-q06.log; sh scratch/correr-075.sh e2e-agendar-semana q06-api; sh scratch/parar-075.sh`
+     → `health=200`, dos líneas `exit=0 fallos=0`, `0`.
+     `sh scratch/base-075.sh > /dev/null; sh scratch/pantallas-080.sh q06` → dos líneas `exit=0 fallos=0`.
+     `grep -c "  SKIP" scratch/q06-api-1.log scratch/q06-1.log` → `0` en los dos.
+  7. **Cada etiqueta de e2e.md está en los logs**:
+     `grep -o '^| `[A-Z]*[0-9]* [^`]*`' specs/080-agendar-desde-la-semana/e2e.md | sed 's/^| `//; s/`$//' | sort -u > scratch/q06-etiquetas.txt; wc -l < scratch/q06-etiquetas.txt`
+     → un número mayor que `100`. (La sección `semana` del guion sin bandera
+     se comprueba en el paso 8.)
+     `while read -r e; do grep -qhF "  OK  $e" scratch/q06-api-1.log scratch/q06-1.log scratch/q06-sin-bandera.log 2>/dev/null || echo "FALTA $e"; done < scratch/q06-etiquetas.txt`
+     → tras el paso 8, no imprime nada.
+  8. **Bandera apagada**:
+     `sh scratch/base-075.sh > /dev/null; sh scratch/app-075.sh scratch/app-q06-sb.log vocero_075_e2e PROFESIONALES=; node --env-file=.env.e2e-075 scripts/e2e-profesionales-sin-bandera.mjs > scratch/q06-sin-bandera.log 2>&1; echo "exit=$?"; sh scratch/parar-075.sh`
+     → `health=200`, `exit=0`, `0`. Repite ahora el segundo comando del paso 7.
+  9. **Regresión**: `sh scratch/regresion-080.sh q06` → siete líneas; y
+     `for G in calendario recordatorios profesionales profesionales-gestion profesionales-cerebro profesionales-cuenta profesionales-pantallas; do diff scratch/q01-$G.fallos scratch/q06-$G.fallos > /dev/null && echo "$G igual" || echo "$G DISTINTO"; done`
+     → siete `igual`. Única diferencia admitida: en
+     `profesionales-pantallas`, la fila corregida en T06 (si en la línea base
+     no fallaba, no aparece en ninguno de los dos archivos).
+  10. `sh scratch/parar-075.sh` → `0`. `git status --short` → vacío.
+  - **Evidencia**: las salidas de los pasos 2, 3, 6, 8 y 9.
+
+## Fase 5 · Salida a Oral 10 — hito H5
+
+Cada paso que toca producción lo **confirma el dueño** antes de hacerse.
+
+- [ ] **O01** · Respaldo y despliegue. *Necesita: Q06*
+  1. Respaldo de la base de Oral 10 desde Coolify (y de los archivos, uno
+     tras otro); anota las dos horas en UTC.
+  2. Fusiona `080-agendar-desde-la-semana` en `codex/coolify-deploy` y haz
+     `push` a los dos remotos (`vocero` y `origin`). Nunca con `--force`.
+     Antes, a mano: `git branch --show-current` y `git remote -v`.
+  3. Despliega en Coolify (el despliegue es manual). No hay variable nueva
+     ni migración.
+  4. `GET /api/health` → `ok: true`, `features.profesionales: true` y el
+     commit de la fusión.
+  5. Con sesión de propietario:
+     `GET /api/agenda/ocupacion?from=<lunes>&to=<domingo>` → `200`, con
+     `ventanas` de los doctores «Prueba».
+  - **Evidencia**: horas de los respaldos, commit desplegado, salida de
+    `health` y el número de ventanas.
+  - **Vuelta atrás**: `git revert -m 1 <commit de la fusión>`, `push` y
+    redesplegar. No hay datos que deshacer.
+
+- [ ] **O02** · Prueba en vivo y limpieza. *Necesita: O01*
+  1. En Citas → Semana: riel con los doctores y consultorios «Prueba»; foco
+     en uno; franjas libres.
+  2. Agenda desde una franja a un contacto **de prueba, creado ahí** con un
+     teléfono de prueba. El panel debe decir que no hay chat. Comprueba por
+     la API que la cita quedó en el consultorio elegido y con
+     `conversationId` nulo, y que **no** salió ningún mensaje.
+  3. Con una cuenta de operador: lo mismo, y cancelar esa cita.
+  4. Cancela las citas de prueba y borra el contacto de prueba.
+  5. Recordatorio: los doctores «Prueba» y el álbum de imágenes siguen en
+     producción hasta la salida en vivo; esta tarea no los quita.
+  - **Evidencia**: ids de las citas de prueba (ya canceladas) y la respuesta
+    de `GET /api/bookings/{id}` de una de ellas.
+
+## Trazabilidad
+
+Una fila por criterio: los 43 de las [historias](spec.md#historias-y-criterios),
+las ocho [reglas](spec.md#reglas-y-garantías) y los cinco
+[anti-objetivos](spec.md#fuera-de-alcance): 56 en total. «API» es
+`scripts/e2e-agendar-semana.mjs`; «Pantallas»,
+`scripts/e2e-agendar-semana-pantallas.mjs`. La Q06 comprueba **cada** caso y
+**cada** etiqueta de esta tabla con `scratch/trazabilidad-080.mjs`.
+
+| Criterio | Prueba unitaria (archivo `agendar-semana-…` · caso) | Guion E2E (guion · etiqueta) | Tareas |
+|---|---|---|---|
+| V1 | `bloques` · `080 V1 el consultorio nunca se oculta` | Pantallas · `V1 la cita dice persona, tipo, doctor y consultorio` | T01, T03 |
+| V2 | `foco` · `080 V2 filasDelRiel cuenta hoy y semana por doctor y por consultorio` | Pantallas · `V2 el riel lista doctores y consultorios` | T02, T05 |
+| V3 | `foco` · `080 V3 repartirPorFoco separa frente y tira` | Pantallas · `V3 tocar un doctor pone el foco y manda lo demás a la tira` | T02, T04, T06 |
+| V4 | `foco` · `080 V4 textoDeContexto sin foco, con foco y en singular` | Pantallas · `V4 sin foco la franja de contexto cuenta las citas` | T02, T06 |
+| V5 | `franjas` · `080 V5 sombrasDelFoco es lo que queda fuera de las ventanas` | API · `V5 una fecha suelta abre una ventana fuera del horario semanal`, `V5 un festivo no cierra el día`; Pantallas · `V5 con foco se sombrea fuera del horario del doctor` | T14, T20, T21, T22 |
+| V6 | — | Pantallas · `V6 en 800 px el riel es el selector Ver la semana de` | T05 |
+| V7 | — | Pantallas · `V7 en Semana ya no sale el filtro por doctor y en Mes sí`; sin bandera · `V7 sin la bandera la Semana es la de hoy`; regresión `e2e-calendario` | T06, T32 |
+| L1 | `franjas` · `080 L1 franjasLibres de un doctor: horario menos ocupado y con sala libre` | Pantallas · `L1 las franjas libres del doctor rodean sus citas` | T21, T22 |
+| L2 | `ocupacion` · `080 L2 armarOcupacion no lleva ids de citas ni nombres` | API · `L2 la ocupación no lleva datos de nadie`; Pantallas · `L2 lo que el operador no puede leer sale como Ocupado` | T14, T15, T21 |
+| L3 | `franjas` · `080 L3 toda hora del motor cae dentro de una franja de su doctor y de su consultorio` | — | T21 |
+| L4 | `franjas` · `080 L4 bajarAlPaso baja al múltiplo del paso` | Pantallas · `L4 tocar una franja abre el panel en esa hora` | T21, T26 |
+| G1 | — | Pantallas · `G1 el panel ocupa el lugar del riel y la rejilla no se mueve` | T24, T26 |
+| G2 | `panel` · `080 G2 no se busca con menos de dos caracteres` | Pantallas · `G2 buscar encuentra a la persona por nombre` | T23, T24 |
+| G3 | `panel` · `080 G3 un teléfono válido son de 7 a 15 dígitos` | Pantallas · `G3 crear a una persona nueva desde el panel` | T23, T24 |
+| G4 | `panel` · `080 G4 horasDelDia va de paso en paso dentro del horario` | Pantallas · `G4 el tipo llega con el de por defecto y dice cuándo termina` | T23, T25 |
+| G5 | `opciones` · `080 G5 cada motivo de doctor sale en su orden` | API · `G5 el doctor ocupado trae de cuándo a cuándo`; Pantallas · `G5 el doctor que no puede sale deshabilitado con su motivo` | T12, T13, T25 |
+| G6 | `opciones` · `080 G6 cada motivo de consultorio sale en su orden` | API · `G6 el consultorio ocupado trae hasta cuándo, con la limpieza`, `G6 el consultorio fijo de una fecha suelta manda`, `G6 un consultorio con reserva no sirve para otro doctor`; Pantallas · `G6 el consultorio sugerido llega elegido` | T12, T20, T25 |
+| G7 | `opciones` · `080 G7 cada problema de la hora sale en su orden` | Pantallas · `G7 una hora que nadie puede lo dice y marca el fantasma` | T12, T22, T26 |
+| G8 | `reserva` · `080 G8 resolverRecursos devuelve la sala pedida` | API · `G8 la cita queda en el consultorio pedido y no en el sugerido`; Pantallas · `G8 Agendar cita crea la cita en el consultorio elegido` | T10, T11, T25 |
+| G9 | `reserva` · `080 G9 sin hueco en la sala pedida pero sí en otra: slot_taken con su mensaje` | Pantallas · `G9 si alguien ocupa la hora, el panel lo dice y no crea nada` | T10, T25 |
+| G10 | `panel` · `080 G10 consultaDeOpciones cambia cuando cambia cualquier campo` | Pantallas · `G10 elegir un doctor en el panel mueve el foco` | T23, T26 |
+| M1 | — | Pantallas · `M1 el panel dice que agendar no envía mensajes` | T25 |
+| M2 | `panel` · `080 M2 avisoDeMensajes de cada impedimento y nada sin impedimento` | API · `M2 las opciones dicen sin_conversacion para una persona sin chat`; Pantallas · `M2 con una persona sin chat el panel avisa que no le llegará nada` | T13, T23, T25 |
+| M3 | `rutas` · `080 M3 sin conversationId la cita se une a la conversación real del contacto` | API · `M3 la cita de una persona con chat queda unida a su chat` | T11 |
+| M4 | `unir-chat` · `080 M4 getOrCreateConversation une las citas solo cuando crea la conversación` | API · `M4 cuando la persona escribe, su cita futura se une al chat` | T18 |
+| M5 | — | API · `M5 el detalle de una cita sin chat dice que no hay conversación` | — (ya pasa) |
+| H1 | — | Pantallas · `H1 Buscar hueco lista los tipos de cita` | T29 |
+| H2 | `panel` · `080 H2 huecosDeLaLista da como mucho 8 y solo de mis sedes` | API · `H2 cada hora de la disponibilidad trae su consultorio`; Pantallas · `H2 salen como mucho 8 horas con doctor y consultorio` | T16, T28, T29 |
+| H3 | `panel` · `080 H3 la jornada parte en las 12:00` | Pantallas · `H3 Tarde deja solo horas desde las 12:00 sin volver a consultar` | T28, T29 |
+| H4 | — | Pantallas · `H4 tocar una hora abre el panel con todo puesto` | T29 |
+| H5 | `panel` · `080 H5 textoSinHuecos de cada jornada` | Pantallas · `H5 sin horas lo dice y ofrece la semana siguiente` | T28, T29 |
+| H6 | `motor` · `080 H6 salaPedidaId deja solo horas en esa sala` | API · `H6 con salaId solo salen horas de ese consultorio`; Pantallas · `H6 con foco en un doctor solo salen sus horas` | T09, T16, T29 |
+| P1 | `capacidad` · `080 P1 owner, supervisor y member tienen agenda.agendar` | API · `P1 el operador agenda a una persona sin chat en un consultorio de su sede` | T08, T11 |
+| P2 | `rutas` · `080 P2 sede ajena es 403 y persona invisible es 404` | API · `P2 el operador no agenda en un consultorio de otra sede` | T11 |
+| P3 | `capacidad` · `080 P3 admin y profesional no tienen agenda.agendar` | API · `P3 la cuenta del doctor recibe 403 en las dos rutas nuevas` | T08, T13, T15 |
+| P4 | `capacidad` · `080 P4 gestionaCitaSinChat exige sin conversación y sede propia` | API · `P4 el operador cancela una cita sin chat de su sede` | T08, T17 |
+| P5 | `rutas` · `080 P5 con la bandera apagada las rutas nuevas son 404` | API · `P5 con el interruptor apagado las dos rutas nuevas son 404`; sin bandera · `P5 sin la bandera las dos rutas nuevas son 404` | T11, T13, T15, T32 |
+| P6 | `rutas` · `080 P6 sin salaId el permiso es el de hoy` | API · `P6 agendar desde el chat responde como antes` | T11 |
+| X1 | — | Pantallas · `X1 una franja abre el panel con Enter y el cursor queda en Persona` | T25, T26, T31 |
+| X2 | — | Pantallas · `X2 cada franja tiene su nombre accesible` | T22, T31 |
+| X3 | — | Pantallas · `X3 en tema oscuro la semana tiene todo y no se desborda`; Q06 paso 5 | T31 |
+| X4 | — | Pantallas · `X4 la semana cabe en 390 px` | T31 |
+| X5 | `panel` · `080 X5 los textos usan el vocabulario que reciben` | Pantallas · `X5 con el vocabulario General el riel dice Profesionales y salas`; Q06 paso 5 | T23, T05 |
+| R1 | `motor` · `080 R1 soloSalaId filtra después de sede y equipamiento`, `080 R1 una sala pedida distinta de la fija del tramo no da hora` | API · `R1 un consultorio ocupado no se asigna`, `R1 pedir otro consultorio que el fijo no se asigna` | T09, T10, T20 |
+| R2 | `opciones` · `080 R2 puede coincide con calcularHuecos en todo el día` | API · `R2 lo que las opciones dan por posible se confirma` | T12 |
+| R3 | — | API · `R3 dos reservas a la vez del mismo consultorio dejan una` | T11 |
+| R4 | `panel` · `080 R4 ningún texto nuevo promete un mensaje` | Pantallas · `M2 con una persona con chat no dice nada de recordatorios` | T23 |
+| R5 | `reserva` · `080 R5 una sala de otra organización no existe` | — | T10 |
+| R6 | `cerebro` · `080 R6 las respuestas del cerebro no ganan llaves` | API · `R6 la disponibilidad del cerebro no gana llaves`; Q06 paso 4 | T16 |
+| R7 | — | Q03 paso 3 y Q06 paso 4 (`drizzle` y `schema.ts` sin cambios) | — |
+| R8 | `unir-chat` · `080 R8 un fallo al unir no se propaga` | Pantallas · `R8 si la ocupación falla la semana sigue` | T18, T22 |
+| AO1 | — | Pantallas · `AO1 Citas sigue abriendo en Día con el modo encendido` | — (ya pasa) |
+| AO2 | — | regresión `e2e-calendario` (Q02 paso 7, Q06 paso 9); Q06 paso 4 | T06 |
+| AO3 | — | API · `AO3 agendar desde la semana no envía nada en 3 s` | T11 |
+| AO4 | — | Q06 paso 5 | — |
+| AO5 | `opciones` · `080 R2 puede coincide con calcularHuecos en todo el día` | — | T12 |
+
+Resumen: 56 criterios; 39 con prueba unitaria con nombre; 53 con etiqueta de
+guion o comprobación de `Q`; ninguno sin al menos una de las dos. Los que no
+tienen prueba unitaria son de pantalla (lo que se ve), de carrera (R3) o de
+«no se tocó» (R7, AO2, AO4).
+
+## Lo que queda para el dueño
+
+Todo lo de las fases 0–4 lo construyen y lo verifican agentes. Al dueño le
+quedan **solo**:
+
+**Antes de construir**
+
+1. Confirmar o corregir las tres decisiones marcadas con ★ en la
+   [spec](spec.md#decidido-por-claude-corregibles): la capacidad
+   `agenda.agendar` (D1), que una cita sin chat la gestione la sede (D2) y
+   que la cita se una sola al chat de la persona (D3).
+2. Las dos preguntas de
+   [«Lo que queda por decidir»](spec.md#lo-que-queda-por-decidir): si el
+   operador debe leer todas las citas de su sede, y qué hace el rol `admin`.
+
+**Al salir**
+
+3. **O01** — aprobar la fusión, el `push` y el despliegue (con respaldo antes).
+4. **O02** — mirar la prueba en vivo.
+
+**Lo que ningún guion comprueba**
+
+1. **Si se ve bien**: contraste en oscuro, si la tira se lee, si las franjas
+   punteadas molestan. Con `CAPTURAS_DIR=<carpeta>`, el guion de pantallas
+   deja una captura por sección.
+2. **Si los textos suenan bien** para la clínica (los de
+   [e2e.md § 5](e2e.md#5-textos-de-pantalla)).
+3. **WhatsApp real**: que un recordatorio llegue de verdad después de que la
+   persona escriba (los guiones prueban que la cita se une; el envío lo
+   cubre una prueba unitaria sobre el planificador de la 070).
+4. **Volumen**: la lectura de ocupación con meses de citas reales.
+5. **Los motivos que dependen de la 078 y la 079** con datos reales de la
+   clínica (consultorio fijo por fecha, tipos por especialidad).
