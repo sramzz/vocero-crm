@@ -52,4 +52,18 @@ describe("el cableado", () => {
     expect(canal).not.toContain("HEARTBEAT_MS");
     expect(canal).not.toContain("`: ping\\n\\n`");
   });
+
+  it("077 X4 X5 useEvents vigila el silencio y sondea el 401", () => {
+    const gancho = readFileSync("src/components/use-events.ts", "utf8");
+    for (const uso of [
+      "canalMudo(",
+      "estadoDelCanal(",
+      "salirPorSesionVencida(",
+      'addEventListener("ping"',
+      "REVISAR_CADA_MS",
+      "clearInterval(vigia)",
+    ]) {
+      expect(gancho).toContain(uso);
+    }
+  });
 });
