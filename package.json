@@ -32,6 +32,7 @@
     "test:e2e:panel-contacto": "node --env-file=.env scripts/e2e-panel-contacto.mjs",
     "test:e2e:disponibilidad": "node --env-file=.env scripts/e2e-disponibilidad.mjs",
     "test:e2e:disponibilidad-pantallas": "node --env-file=.env scripts/e2e-disponibilidad-pantallas.mjs",
+    "test:e2e:disponibilidad-sin-bandera": "node --env-file=.env scripts/e2e-disponibilidad-sin-bandera.mjs",
     "test:e2e:profesionales-migracion": "node --env-file=.env scripts/e2e-profesionales-migracion.mjs",
     "test:e2e:profesionales": "node --env-file=.env scripts/e2e-profesionales.mjs",
     "test:e2e:profesionales-cerebro": "node --env-file=.env scripts/e2e-profesionales-cerebro.mjs",
