@@ -25,6 +25,8 @@
 export const RUTAS_ROL_PROFESIONAL = {
   // El catálogo de la agenda: lo lee quien agenda, sin datos de pacientes.
   "/api/agenda/especialidades": "libre",
+  // 078 — los festivos del negocio: fecha y nombre.
+  "/api/agenda/festivos": "libre",
   // Quién es la cuenta como profesional: solo `id` y `nombre`, o `null` sin vincular.
   "/api/agenda/mi-perfil": "libre",
   "/api/agenda/profesionales": "libre",
@@ -138,6 +140,8 @@ export const MUTACIONES_ROL_PROFESIONAL = {
   "POST /api/agenda/especialidades": "403",
   "DELETE /api/agenda/especialidades/[id]": "403",
   "PATCH /api/agenda/especialidades/[id]": "403",
+  // 078 — los festivos son del negocio: el permiso va antes de leer el cuerpo.
+  "PUT /api/agenda/festivos": "403",
   "PATCH /api/agenda/pendientes/[id]": "403",
   "POST /api/agenda/profesionales": "403",
   "PATCH /api/agenda/profesionales/[id]": "403",
