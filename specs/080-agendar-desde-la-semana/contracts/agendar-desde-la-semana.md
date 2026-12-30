@@ -47,10 +47,23 @@ No es una ruta: es la llave nueva del catálogo
 «Las sedes del actor» = `"todas"` con alcance `organizacion`; con `sedes`,
 las de `listarSedes(actor)`. Con la bandera `PROFESIONALES` apagada, ninguna.
 
+Lo que abre, todo con la bandera encendida: agendar desde Citas (§ 4),
+gestionar las citas sin chat de esas sedes (§ 6) y **leer todas las citas de
+esas sedes** (§ 7.1). No abre ningún contacto ni ningún chat.
+
 ## 2. `GET /api/agenda/ocupacion` (nueva)
 
 El horario por fecha y los tramos ocupados de una semana, **sin datos de
 nadie**: ni nombres, ni teléfonos, ni ids de citas, ni tipos de cita.
+
+Sigue siendo anónima aunque el operador ya lea todas las citas de sus sedes
+(§ 7.1): `ocupado.profesionales` puede traer tiempo de la cita de un doctor
+compartido en una sede que el actor **no** ve. Y sigue haciendo falta porque
+las citas no dicen qué está libre: aquí van además los tramos resueltos por
+fecha, las ausencias pedidas sin aprobar, la limpieza de cada consultorio y
+el aviso mínimo ([plan § 6.4](../plan.md#64-ocupación-de-la-semana)). La
+pantalla no dibuja este tiempo como bloque: solo lo resta de las franjas
+libres.
 
 **Consulta** (Zod):
 
@@ -158,6 +171,16 @@ type OpcionesDeHora = {
     sugerido: boolean;
     motivo: MotivoProfesional | null;       // null si puede, o si el problema es de la hora
   }[];
+  /**
+   * Por qué el motor ofrecería al doctor `sugerido`; null si no hay sugerido.
+   * `motivo` es el `MotivoOferta` que devuelve `elegirProfesional`: hoy
+   * "habitual" | "unico" | "orden" | "menos_citas", y con la 079 también
+   * "azar" | "reparto". Nunca "pedido": el `profesionalId` de la consulta no
+   * es una petición al motor.
+   * `origen` solo con "habitual" y con la 079: "asistio" | "ultima_cita"
+   * (lo mismo que `preferido.origen` de su contrato § 3.1); null en los demás.
+   */
+  sugerencia: { motivo: string; origen: string | null } | null;
   salas: {
     id: string; nombre: string; sedeId: string;
     puede: boolean;
@@ -200,6 +223,11 @@ type MotivoSala =
 - `salas`: las activas de las sedes del actor (§ 1), en el orden del motor.
 - El orden en que se decide cada motivo está en
   [plan § 6.3](../plan.md#63-opciones-de-una-hora).
+- `sugerencia` es para una sola línea del panel: la frase de la 079
+  (`textoDelMotivo`, su contrato § 7) cuando el doctor elegido es el
+  sugerido. `motivo` viaja como texto abierto, igual que `slots[].motivo`
+  de `GET /api/calendar/availability`: la pantalla no dibuja la línea si no
+  lo conoce.
 - `mensajes.impedimento` sale de `impedimentoDeCita`
   (`src/server/recordatorios/planificar.ts`): es el mismo motivo con que la
   070 anotaría omitido un recordatorio de esa persona.
@@ -291,8 +319,29 @@ bandera `PROFESIONALES` encendida — se añade una tercera vía:
    sede de la cita es una de las sedes donde el actor agenda (§ 1).
 
 `status` (marcar realizada o no asistió) y `send_link` no cambian. Las
-respuestas y los demás errores no cambian. Con la bandera apagada, la
+respuestas y los códigos de error no cambian. Con la bandera apagada, la
 tercera vía no existe.
+
+Mover o cancelar una cita **con** conversación sin llevarla sigue siendo
+solo de las vías 1 y 2: el operador no la gana (decisión del dueño del
+30-dic-2026).
+
+**El mensaje del `403`** (`error.code` sigue siendo `forbidden`). Lo recibe
+quien **lee** la cita y no la puede cambiar; quien no la lee recibe `404`
+«Cita no encontrada», como hoy. Con la bandera encendida y un actor que
+tiene `agenda.agendar` (§ 1), el texto depende del caso:
+
+| `action` | La cita | `error.message` |
+|---|---|---|
+| `cancel`, `reschedule`, `reassign` | con conversación | «Para cambiar esta cita tienes que llevar la conversación de esta persona. Tómala con «Tomar conversación» o pídele el cambio a un supervisor de la sede de la cita.» |
+| `cancel`, `reschedule`, `reassign` | sin conversación | «Esta cita no tiene chat y no es de una de tus sedes. Pídele el cambio a un supervisor de la sede de la cita o al propietario.» |
+| `status` | sin conversación | «Esta cita no tiene chat: su resultado lo marca el propietario o el profesional de la cita desde su cuenta.» |
+| cualquier otro caso (`status` de una cita con conversación; `send_link`, `retry_link`, `retry_sync`) | — | el de hoy: «Para cambiar esta cita tienes que llevar la conversación del paciente. Ábrela y pulsa «Tomar conversación», o pídele el cambio a quien la lleva.» |
+
+Para un actor sin `agenda.agendar` (`admin`, cuenta del doctor) y con la
+bandera apagada, el mensaje es **siempre** el de hoy.
+`GET /api/bookings/{id}/opciones` conserva su `403` «No puedes reasignar
+esta cita.».
 
 ## 7. `GET /api/bookings` (cambia)
 
@@ -312,16 +361,48 @@ hueco».
 Para el rol `profesional`, `puedoAgendar` es `false` y `puedoGestionar`
 sigue en `false`.
 
+### 7.1 Qué citas devuelve (cambia para el operador)
+
+Enmienda a la regla de lectura de la 068. Vale para `GET /api/bookings`
+(con y sin rango), `GET /api/bookings/{id}`, el `404`/`403` de
+`PATCH /api/bookings/{id}` y de `GET /api/bookings/{id}/opciones`, el
+parámetro `excludeBookingId` de `GET /api/calendar/availability` y el
+evento `booking.updated` de `GET /api/events`: todos leen con
+`filtroCitasDelActor` (`src/server/agenda/acceso.ts`).
+
+| Rol | Hoy | Con la 080 (bandera `PROFESIONALES` encendida) |
+|---|---|---|
+| `owner`, `admin` | todas | igual |
+| `supervisor` | las de las personas que ve **y** todas las de sus sedes (075) | igual |
+| `member` (operador) | las de las personas que ve | las de las personas que ve **y todas las de sus sedes**, y las ausencias de los doctores con horario en esas sedes (cuando la consulta pide bloqueos largos), como el supervisor |
+| `profesional` | las suyas | igual |
+
+- La forma de cada cita no cambia: es la misma `BookingListItem` de hoy
+  (`contact: { id, name }`, sin teléfono; `conversationId`; notas; tipo;
+  doctor; consultorio; sede).
+- **Leer una cita no abre nada más.** Para una persona que el operador no
+  ve: `GET /api/contacts/{id}` sigue en `404`; `GET /api/contacts?q=` no la
+  devuelve; `POST /api/bookings` con su `contactId` sigue en `404`
+  «Contacto no encontrado»; `contactId` en `GET /api/agenda/opciones-de-hora`
+  se sigue ignorando (`mensajes: null`); la bandeja no le muestra su chat.
+- Con la bandera apagada, la lectura es la de hoy para todos.
+
 ## 8. Rutas que el panel usa sin cambiarlas
 
 | Ruta | Para qué | Lo que el panel lee |
 |---|---|---|
 | `GET /api/contacts?q=` | Buscar a la persona (nombre sin acentos, o teléfono por dígitos) | `{ contacts }`: de cada uno, `id`, `name`, `phone`. Solo los que el actor ve (`contactoVisible`), sin los archivados, como mucho 200; el teléfono se busca por dígitos seguidos, con 3 o más |
 | `POST /api/contacts` | Crearla | Cuerpo `{ name, phone }` (teléfono de 7 a 15 dígitos, con indicativo). `201 { contact, lead }` · `409 duplicate` «Ya existe un contacto con ese teléfono» · `403 forbidden` «Necesitas una sede para crear contactos» · `422` |
-| `GET /api/agenda/servicios` | Tipos de cita activos | `servicios[]`: `id`, `nombre`, `duracionMinutos`, `predeterminado`, `especialidad` |
+| `GET /api/agenda/servicios` | Tipos de cita activos | `servicios[]`: `id`, `nombre`, `duracionMinutos`, `predeterminado`, `especialidad`; y, desde la 079, `precioCentavos: number \| null` y `sesiones: number \| null` (su contrato § 1), para la línea «Precio: {precio} · {n} sesiones» del panel |
 
 `POST /api/contacts` da al contacto la sede por defecto del actor: por eso
 quien lo crea lo ve y le puede agendar en esa sede.
+
+La **moneda** del precio no viaja por ninguna de estas rutas: la página de
+Citas se la pasa a la pantalla como prop (`Branding.currency` del negocio,
+leída en el servidor con `getBranding`), igual que la 079 hace en Ajustes →
+Tipos de cita. El precio y las sesiones **no** salen por ninguna ruta de
+`/api/bot/*` (079, AN1): la 080 no cambia eso.
 
 ## 9. Clasificación para la cuenta del doctor
 

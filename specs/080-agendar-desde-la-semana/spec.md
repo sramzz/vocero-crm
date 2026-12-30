@@ -1,6 +1,6 @@
 # Spec 080 — Agendar desde la semana
 
-**Estado**: borrador para aprobar · **Fecha**: 29 de diciembre de 2026
+**Estado**: borrador para aprobar · **Fecha**: 29 de diciembre de 2026 · con las decisiones del dueño del 30 de diciembre de 2026
 [Plan](plan.md) · [Contrato](contracts/agendar-desde-la-semana.md) · [Tareas](tasks.md) · [Guiones E2E](e2e.md)
 
 Se construye **encima de la 078** («disponibilidad por fecha») y, en el orden
@@ -27,9 +27,14 @@ Esta spec hace tres cosas, en este orden:
 3. **Buscar hueco.** Se elige un tipo de cita y salen las próximas horas
    libres de la semana; tocar una abre el panel con todo puesto.
 
+Para que la semana se pueda leer entera, **recepción ve todas las citas de sus
+sedes**, con el nombre de la persona, como hoy las ve el supervisor (decisión
+del dueño del 30 de diciembre; es una [enmienda a la 068](#enmiendas-a-otras-specs)).
+
 Todo vive detrás de las banderas `AGENDA` y `PROFESIONALES` y del interruptor
-«Agendar por doctor» del negocio. Con cualquiera de los tres apagado, Citas
-es exactamente la de hoy.
+«Agendar por doctor» del negocio. Con cualquiera de los tres apagado, la
+pantalla de Citas es exactamente la de hoy. Los permisos (quién lee y quién
+gestiona una cita) dependen solo de las banderas, como los de la 075: ver D15.
 
 Esta spec **levanta una exclusión de la 075**: su «Fuera de alcance» decía
 «agendar desde Citas a alguien sin chat (limitación que ya existe: la cita se
@@ -90,7 +95,7 @@ doctor o un consultorio y tocar ahí para agendar.
 | ID | Criterio |
 |---|---|
 | **L1** | Con foco en un doctor, cada tramo en que atiende, no tiene cita ni ausencia y hay al menos un consultorio libre que él pueda usar se dibuja como un botón «Libre {hora}–{hora}». Con foco en un consultorio, cada tramo en que está libre (contando la limpieza de la cita anterior) y hay al menos un doctor que atiende en esa sede y está libre. No se dibuja nada antes de «ahora más el aviso mínimo» ni tramos más cortos que el paso. |
-| **L2** | Las franjas se calculan con lo que responde el servidor sobre la semana (horario por fecha y tramos ocupados **sin datos de nadie**), no con las citas que el actor alcanza a ver: una cita que el actor no puede leer igual ocupa. Con foco, ese tiempo ocupado que no corresponde a ninguna cita visible se dibuja como «Ocupado». |
+| **L2** | Las franjas se calculan con lo que responde el servidor sobre la semana (horario por fecha y tramos ocupados **sin datos de nadie**), no con las citas que el actor tiene en pantalla: también ocupa lo que no es una cita suya (la cita de un doctor compartido en una sede que el actor no ve, una ausencia pedida que todavía no se aprueba, la limpieza de un consultorio). Ese tiempo no se dibuja como un bloque: no es franja libre, y si se elige esa hora el panel dice el motivo (G5, G6). |
 | **L3** | Toda hora que el motor ofrece para un tipo de cita cae dentro de una franja libre de su doctor y de una de su consultorio (la franja nunca esconde una hora que sí existe). Al revés no se promete: dentro de una franja puede no caber un tipo largo; eso lo dice el panel. |
 | **L4** | Tocar una franja libre abre el panel con el día y la hora del punto tocado, bajada al paso («09:40» con paso de 30 → «09:30»), y con el doctor o el consultorio del foco ya elegido. Sin foco, tocar un espacio vacío abre el panel en esa hora sin nada elegido. Una hora que ya pasó no abre el panel: sale el aviso «Esa hora ya pasó. Elige una desde ahora.» |
 
@@ -111,6 +116,8 @@ semana y sin tener que abrir un chat.
 | **G8** | «Agendar cita» crea la cita con la persona, la hora, el tipo, el doctor y **el consultorio elegidos**. El panel se cierra, la cita aparece en la rejilla y sale el aviso «Cita agendada: {persona}, {día} a las {hora}, con {doctor} en {consultorio}.» |
 | **G9** | Si entre abrir el panel y guardar alguien ocupó ese doctor o ese consultorio, no se crea nada, el panel dice «Ese horario acaba de ocuparse.» o «Esa sala no se puede usar a esa hora.» (los mensajes del servidor usan las palabras genéricas, como los de la 075) y vuelve a leer las opciones. |
 | **G10** | Cambiar el día, la hora, el tipo, el doctor o el consultorio vuelve a pedir las opciones y actualiza motivos, sugerencia y bloque fantasma. Elegir un doctor en el panel mueve el foco de la rejilla a ese doctor (salvo que el foco esté en un consultorio). |
+| **G11** | Debajo de «Tipo de cita», entre el selector y «Termina a las {hora}», una línea dice lo que el negocio cargó para el tipo elegido: «Precio: {precio}» y «{n} sesiones», separados por « · ». Sale la parte que exista; si el tipo no tiene precio ni sesiones, la línea **no se dibuja**. El precio va en la moneda del negocio (Ajustes → Marca). Es la misma línea, con los mismos datos y el mismo formato, que la 079 pone en el «Agendar» del chat. Solo la ve el personal: ni el precio ni las sesiones viajan a la persona ni al agente. |
+| **G12** | Cuando el doctor elegido es el que el motor ofrecería a esa hora, debajo de «Doctor» sale por qué, con las frases de la 079: «Se ofrece a {nombre} porque va primero en el orden.», «…porque le atendió la última vez.», «…porque tuvo con esa persona su última cita.», «…porque nadie más lo atiende.», «…porque tiene menos citas ese día.», «…porque le tocó al azar.», «…porque le tocó en el reparto.» Al elegir a otro doctor la línea desaparece. Si a esa hora no hay a quién ofrecer, no hay línea. |
 
 ### M · Mensajes a la persona
 
@@ -154,9 +161,12 @@ elegir el tipo de cita y ver las próximas horas libres.
 | **P1** | Propietario, supervisor y operador agendan desde la semana, a cualquier persona que puedan ver, en los consultorios de sus sedes (el propietario, en todos). No hace falta llevar el chat de la persona. |
 | **P2** | Un consultorio de una sede que no es del actor responde `403` («No puedes agendar en esa sede.») y no crea nada. Una persona que el actor no puede ver responde `404`, como hoy. |
 | **P3** | La cuenta del doctor (rol `profesional`) no gana nada: las rutas nuevas le responden `403` y su pantalla «Mis citas» no cambia. |
-| **P4** | Una cita sin chat la puede mover, cambiar de doctor o de consultorio y cancelar cualquiera que pueda agendar en la sede de esa cita. Una cita con chat sigue con la regla de hoy (quien lleva el chat, o quien gestiona la sede). |
+| **P4** | Mover, cambiar de doctor o de consultorio y cancelar una cita **sin llevar el chat de la persona** es cosa del propietario (todas) y del supervisor (las de sus sedes): la regla de hoy. Recepción (el operador) lo hace en dos casos: la cita **no tiene chat** y es de una de sus sedes, o él **lleva el chat** de esa persona. En cualquier otro caso recibe `403`, la cita no cambia y el mensaje le dice qué hacer (P9). |
 | **P5** | Con la bandera `PROFESIONALES` apagada, las rutas nuevas responden `404` y los campos nuevos se ignoran. Con el interruptor apagado, las rutas que necesitan el modo responden `404`. |
 | **P6** | Agendar desde el chat no cambia: mismo diálogo, mismos permisos, mismas respuestas. |
+| **P7** | Con la bandera `PROFESIONALES` encendida, el operador **lee todas las citas de sus sedes** con todos sus datos (persona, tipo, doctor, consultorio, hora, notas y estado de los recordatorios), igual que el supervisor hoy, y las ausencias de los doctores que atienden en esas sedes. Vale en todas las vistas de Citas, en el detalle de la cita y en la actualización en vivo. Las citas de otras sedes siguen como hoy: solo las de las personas que puede ver. Con la bandera apagada, la lectura es la de hoy. |
+| **P8** | Leer una cita **no abre nada más**. De una persona que el operador no podía ver antes de la 080 sigue sin poder: abrir el contacto (`404`), leer su chat (el botón «Abrir conversación» del detalle lleva a la bandeja, que no abre un chat que no es de los suyos), encontrarla en Contactos o en «Persona» del panel (G2), ni agendarle (`404`, P2). Qué contactos y qué chats ve cada rol no cambia. |
+| **P9** | El `403` de quien lee una cita y no la puede cambiar dice qué hacer, según el caso. Cita **con chat** que no lleva: «Para cambiar esta cita tienes que llevar la conversación de esta persona. Tómala con «Tomar conversación» o pídele el cambio a un supervisor de la sede de la cita.» Cita **sin chat** de una sede que no es suya: «Esta cita no tiene chat y no es de una de tus sedes. Pídele el cambio a un supervisor de la sede de la cita o al propietario.» Marcar el resultado («Realizada», «No asistió») de una cita **sin chat**: «Esta cita no tiene chat: su resultado lo marca el propietario o el profesional de la cita desde su cuenta.» Ninguno de los tres dice «toma la conversación» cuando no hay conversación que tomar. |
 
 ### X · Teclado, lector de pantalla y temas
 
@@ -199,8 +209,11 @@ elegir el tipo de cita y ver las próximas horas libres.
 - Marcar los festivos en la semana. La 078 los guarda (Ajustes → Agenda) y
   los marca en su propia pantalla de disponibilidad; aquí no cambian nada
   porque no cierran la agenda.
-- Que el operador lea todas las citas de su sede (ver
-  [lo que queda por decidir](#lo-que-queda-por-decidir)).
+- Que el operador mueva o cancele las citas con chat de su sede sin llevar
+  ese chat (decidido por el dueño: eso es del supervisor y del propietario).
+- Ocultar «Abrir conversación» en el detalle cuando el chat no es visible
+  para quien mira (hoy ya le pasa al supervisor: la bandeja abre sin
+  seleccionar nada).
 
 **Anti-objetivos** (no se hacen nunca dentro de esta spec):
 
@@ -227,6 +240,10 @@ elegir el tipo de cita y ver las próximas horas libres.
 | 29-dic-2026 | El diseño es la opción C (híbrido). |
 | 29-dic-2026 | Desde la semana agendan **todos**: supervisor y recepción. |
 | 29-dic-2026 | Desde el panel se le agenda a **cualquiera**: se busca un contacto o se crea ahí con nombre y teléfono. El panel dice claro cuándo no puede salir ningún mensaje de WhatsApp porque todavía no hay chat con esa persona. |
+| 30-dic-2026 | **Quién agenda desde la semana**: el propietario, los supervisores y recepción (operadores), cada uno en sus sedes, lleve quien lleve el chat de la persona. Quedan **confirmadas como están escritas** D1 (capacidad `agenda.agendar`), D2 (una cita sin chat la gestiona su sede) y D3 (la cita se une sola al chat de la persona). La cuenta del doctor y el rol `admin` no ganan nada. |
+| 30-dic-2026 | **Mover o cancelar una cita sin llevar el chat de la persona**: solo el propietario y el supervisor. Recepción sigue con la regla de hoy: gestiona las citas sin chat de su sede y las de los chats que lleva; para las demás, toma el chat o se lo pide a un supervisor. El mensaje del `403` se lo dice así, con un texto para cada caso (P4, P9). |
+| 30-dic-2026 | **Qué ve recepción: todo el detalle.** El operador lee todas las citas de sus sedes con el nombre de la persona, como el supervisor. Sustituye a la lectura anónima «Ocupado» que traía el borrador (P7, P8; [enmienda a la 068](#enmiendas-a-otras-specs)). |
+| 30-dic-2026 | **El panel muestra el precio y las sesiones** del tipo de cita elegido (solo para el personal), en una línea bajo el tipo, vacía si el tipo no los tiene cargados (G11). Los doctores que no atienden el tipo siguen **listados y deshabilitados**, con el motivo (G5). La línea «por qué se ofrece este doctor» de la 079 sale para el doctor sugerido (G12). |
 
 ## Supuestos
 
@@ -242,100 +259,51 @@ quieres, se cambia antes de construir.
 ## Decidido por Claude (corregibles)
 
 Decisiones que hubo que tomar para que la spec cerrara. Cada una se puede
-cambiar sin rehacer el resto; las marcadas con ★ tocan permisos o mensajes y
-conviene que el dueño las mire.
+cambiar sin rehacer el resto. Las marcadas con ★ tocan permisos o mensajes:
+D1, D2 y D3 las **confirmó el dueño el 30 de diciembre de 2026** (tabla de
+arriba); D12 a D17 son de esa misma fecha y siguen siendo corregibles.
 
 | # | Decisión | Por qué |
 |---|---|---|
-| D1 ★ | **Capacidad nueva `agenda.agendar`** (propietario: toda la organización; supervisor y operador: sus sedes). Con ella se agenda desde la semana a una persona visible, en un consultorio de la sede, sin llevar su chat. | Hoy `POST /api/bookings` exige que la persona sea visible **y** que quien agenda lleve su chat; la única excepción es una persona **sin** chat, y solo para quien lee toda la organización (propietario y `admin`). Con esa regla, recepción y supervisor reciben `404` «Contacto no encontrado» para toda persona sin chat y para toda persona cuyo chat lleva otro —y el propietario también, si la persona tiene chat y no lo lleva él—: lo contrario de lo que pidió el dueño. El rol `admin` no recibe la capacidad (no la pidió nadie). Detalle de lo que hay hoy y de lo que cambia: [plan § 7](plan.md#7-permisos). |
-| D2 ★ | **Una cita sin chat la gestiona la sede** (P4). | Sin chat no hay «responsable actual» (068). Si no, el operador que agendó por teléfono no podría corregir su propia cita. |
-| D3 ★ | **La cita se une sola al chat de la persona**, al crearla (M3) y cuando el chat aparece después (M4). | Es la única forma de que los recordatorios funcionen igual que desde el chat. No se envía nada al unir. |
+| D1 ★ (confirmada) | **Capacidad nueva `agenda.agendar`** (propietario: toda la organización; supervisor y operador: sus sedes). Con ella se agenda desde la semana a una persona visible, en un consultorio de la sede, sin llevar su chat. | Hoy `POST /api/bookings` exige que la persona sea visible **y** que quien agenda lleve su chat; la única excepción es una persona **sin** chat, y solo para quien lee toda la organización (propietario y `admin`). Con esa regla, recepción y supervisor reciben `404` «Contacto no encontrado» para toda persona sin chat y para toda persona cuyo chat lleva otro —y el propietario también, si la persona tiene chat y no lo lleva él—: lo contrario de lo que pidió el dueño. El rol `admin` no recibe la capacidad (no la pidió nadie). Detalle de lo que hay hoy y de lo que cambia: [plan § 7](plan.md#7-permisos). |
+| D2 ★ (confirmada) | **Una cita sin chat la gestiona la sede** (P4): quien agenda en la sede de la cita la mueve, la cambia de doctor o de consultorio y la cancela. | Sin chat no hay «responsable actual» (068). Si no, el operador que agendó por teléfono no podría corregir su propia cita. |
+| D3 ★ (confirmada) | **La cita se une sola al chat de la persona**, al crearla (M3) y cuando el chat aparece después (M4). | Es la única forma de que los recordatorios funcionen igual que desde el chat. No se envía nada al unir. |
 | D4 | El permiso nuevo solo se evalúa cuando la petición trae el consultorio (`salaId`). | El consultorio fija la sede sin ambigüedad. Sin él la sede es una preferencia del motor y la cita podría caer en otra. |
-| D5 | Las franjas libres salen de una lectura nueva del servidor con tramos ocupados **anónimos** (L2), no de las citas visibles. | Un operador no lee las citas de personas que no ve; con las citas visibles las franjas mentirían. La lectura no lleva nombres ni ids de citas. |
+| D5 | Las franjas libres salen de una lectura nueva del servidor con tramos ocupados **anónimos** (L2), no de las citas que hay en pantalla. | Desde el 30-dic el operador ya lee todas las citas de sus sedes (P7), pero con las citas solas no se sabe qué está libre: hacen falta el horario resuelto por fecha (fechas sueltas de la 078), las ausencias pedidas que todavía no se aprueban, la limpieza de cada consultorio, el aviso mínimo, y las citas de un doctor compartido en una sede que el actor **no** ve. Por esto último la lectura sigue sin llevar nombres ni ids de citas. Lo que se quitó con la decisión del 30-dic es el bloque «Ocupado» que tapaba las citas que el operador no leía: ya las lee. |
 | D6 | «Buscar hueco» busca en la semana visible y ofrece «Buscar en la semana siguiente» (H5). | Así cada hora de la lista se puede dibujar en la rejilla. |
 | D7 | «Buscar hueco» muestra una hora por instante, con el doctor que le toca según la regla del negocio; para ver las de otro doctor se pone el foco en él (H6). | Es lo que el motor ya calcula y lo mismo que ofrece el agente. |
 | D8 | El aviso de «Cita agendada» lleva «Ver cita» en vez de «Deshacer». | Ver No-objetivos. |
 | D9 | En la Semana con el modo encendido, tocar un espacio vacío abre el panel y ya no «Bloquear horario» (que sigue en su botón de la barra). | Agendar es lo frecuente. Con el modo apagado no cambia. |
 | D10 | El foco no se guarda en la URL ni entre visitas. | Simple; se puede añadir después. |
 | D11 | Las horas del panel van de paso en paso y respetan el aviso mínimo también para el personal. | Es lo que el motor hace hoy al confirmar; cambiarlo sería otra spec. |
+| D12 ★ | **El rol `admin` no agenda desde la semana.** Ve la Semana con riel y foco, pero no las franjas, ni el panel, ni «Buscar hueco»; las dos rutas nuevas le responden `403`. Lo que ya podía (agendar y gestionar por la regla de la 068) no cambia. | No tiene ninguna capacidad de la agenda por profesional (ni `agenda.configurar` ni `agenda.operar`): configura la cuenta, no la agenda, y ningún negocio lo usa para recepción. Si hiciera falta, es una línea en `capacidades.ts`. |
+| D13 | **El tope de «días adelante» (`maxDaysAhead`) es una regla de pantalla en la 080.** El panel dice «Solo se agenda hasta {n} días adelante.» y «Buscar hueco» no pasa de ese día, pero el servidor **no** lo rechaza al confirmar. | Hoy tampoco lo rechaza desde el chat ni para el agente: ese tope solo acota la ventana por defecto de las horas que se ofrecen (`normalizarVentana`). Rechazarlo en el servidor cambia `resolverRecursos` para todos (chat, agente y semana): es otra spec. |
+| D14 | **De un doctor que atiende en varias sedes, cada quien recibe solo los tramos de las sedes que ve.** Para un operador de Poblado, un doctor que martes y jueves atiende en Laureles sale esos días como «No atiende». | Es el filtro que ya aplican `recursos.franjas` (075) y `recursos.fechas` (078). Sin él, el operador vería franjas libres en una sede donde no puede agendar. |
+| D15 ★ | **La lectura por sede del operador (P7) la da la capacidad `agenda.agendar` y depende de la bandera `PROFESIONALES`, no del interruptor.** No se crea una capacidad aparte para leer. | Así funciona ya la del supervisor (`agenda.operar`, 075): `filtroCitasDelActor` mira la bandera y la capacidad. Quien agenda en una sede necesita ver qué hay en ella; una capacidad «solo leer» no la pidió nadie. **Consecuencia**: en una instancia con la bandera encendida y el interruptor apagado, el operador también lee las citas de sus sedes (las citas llevan sede aunque el interruptor esté apagado: `resolverSedeDeCita`), igual que ya le pasa al supervisor; la pantalla de Citas no gana ningún elemento. Atarlo al interruptor obligaría a leer los ajustes del negocio en cada consulta de citas y en cada evento en vivo. |
+| D16 | **La línea de precio y sesiones (G11) sigue la regla de la 079 al pie de la letra**: sale la parte que exista (un tipo con sesiones y sin precio dice solo «{n} sesiones») y usa su mismo formato de dinero. | Que el panel y el «Agendar» del chat digan lo mismo del mismo tipo. El dueño pidió «vacía si el tipo no tiene precio cargado»: se cumple cuando no hay ninguno de los dos datos; si solo quiere el precio, se quita la segunda parte. |
+| D17 ★ | **Los textos nuevos del `403` (P9) solo los recibe quien agenda desde Citas** (propietario, supervisor y operador), con la bandera encendida. El `admin`, la cuenta del doctor, cualquier otra acción (marcar el resultado o mandar el enlace de una cita **con** chat) y toda la instancia con la bandera apagada siguen recibiendo el texto de hoy. | Los textos de hoy los fijan pruebas de la 075 y el guion sin bandera; cambiarlos solo donde la 080 cambia algo deja esas pruebas como están. El tercer texto (resultado de una cita sin chat) **no cambia quién puede marcarlo**: solo deja de decir «toma la conversación» donde no la hay (ver [lo que queda por decidir](#lo-que-queda-por-decidir)). |
 
 ## Lo que queda por decidir
 
-No bloquea construir, pero es del dueño:
+Las seis preguntas del borrador se respondieron el 30 de diciembre de 2026
+(arriba: [dueño](#decidido-por-el-dueño) y [D12 a D17](#decidido-por-claude-corregibles)).
+Al aplicarlas apareció una que no estaba en la lista. No bloquea construir:
 
-1. **D1, D2 y D3** (arriba): confirmar o corregir. Para cada una, las
-   opciones son (a) como está escrita o (b) no hacerla: sin D1, recepción y
-   supervisor siguen sin poder agendar a quien no tiene chat o no llevan;
-   sin D2, una cita sin chat solo la corrigen el supervisor de la sede, el
-   propietario y el `admin`; sin D3, una cita agendada desde la semana nunca recibe
-   recordatorios aunque la persona tenga chat. Recomendación: (a) en las
-   tres.
-2. **¿El operador debe leer todas las citas de su sede?** Hoy lee las de las
-   personas que puede ver (las de su sede y las de los chats que ve). En un
-   negocio de una sola sede eso es todo. Con varias sedes, una cita en su
-   sede de una persona de otra sede no le sale como bloque; con foco la verá
-   como «Ocupado» (L2). El supervisor sí las lee todas (`agenda.operar`).
-   - (a) Dejarlo así (lo que se construye): el operador ve «Ocupado».
-   - (b) Que el operador lea todas las citas de sus sedes, como el
-     supervisor: es ampliar la lectura de la 068
-     (`filtroCitasDelActor`, `src/server/agenda/acceso.ts`).
-   Recomendación: (a): no amplía lo que cada rol lee; se revisa si
-   recepción lo pide tras usarlo.
-3. **El rol `admin`**: hoy no tiene ninguna capacidad de la agenda por
-   profesional (ni `agenda.configurar` ni `agenda.operar`), pero lee todas
-   las citas y, por la regla de la 068, puede crear y gestionar la cita de
-   una persona sin chat o de un chat que él lleve. Con la 080 ve la Semana
-   con riel y foco, pero **no** las franjas, ni el panel, ni «Buscar hueco»
-   (no tiene `agenda.agendar`). ¿Debe agendar desde la semana?
-   - (a) No (lo que se construye): el `admin` configura la cuenta, no la
-     agenda.
-   - (b) Sí, en toda la organización, como el propietario: una línea en
-     `capacidades.ts`.
-   Recomendación: (a) mientras ningún negocio use ese rol para recepción.
-4. **Corregir una cita de alguien con chat.** Si la persona tiene chat, la
-   cita agendada desde la semana nace unida a ese chat (M3). Desde ese
-   momento vale la regla de hoy: la mueve o la cancela quien **lleva** el
-   chat, el supervisor de la sede o el propietario. Un operador que la
-   agendó sin llevar el chat **no** puede corregirla después (recibe `403`),
-   y lo mismo le pasa con una cita sin chat cuando la persona escribe y la
-   cita se une (M4).
-   - (a) Dejarlo así (lo que se construye): es la regla de la 068.
-   - (b) Que quien agenda en la sede gestione **todas** las citas de la
-     sede, con o sin chat (equivale a dar `agenda.operar` al operador).
-   - (c) Que el operador gestione solo las citas que agendó él (hace falta
-     guardar quién la creó: columna nueva, otra spec).
-   Recomendación: (a) para el piloto, y mirar en la primera semana si
-   recepción se queda atascada; si pasa, (b) es un cambio de una línea.
-5. **El tope de «días adelante» al confirmar.** Hoy ese tope
-   (`maxDaysAhead`) solo acota la ventana por defecto de las horas que se
-   ofrecen; ni `GET /api/calendar/availability` con fechas ni
-   `POST /api/bookings` rechazan una hora más lejana. La 080 lo respeta en
-   pantalla (el panel dice «Solo se agenda hasta {n} días adelante.» y
-   «Buscar hueco» no pasa de ese día), pero una llamada directa a la API lo
-   puede saltar, igual que hoy desde el chat.
-   - (a) Dejarlo así (lo que se construye): no cambia nada de lo que ya
-     funciona desde el chat ni para el agente.
-   - (b) Que el servidor también lo rechace al confirmar: cambia
-     `resolverRecursos` para todos (chat, agente y semana); es otra spec.
-   Recomendación: (a).
-6. **Lo que la 079 espera del panel.** El plan de la 079 (§ 7.5 y § 9) dice
-   que el panel de la 080 «debe reutilizar» tres piezas de su «Agendar» del
-   chat: listar solo los doctores que atienden el tipo elegido, la línea
-   «Precio: … · {n} sesiones» del tipo, y la línea que explica por qué se
-   ofrece ese doctor. El panel de esta spec hace otra cosa en la primera
-   (lista a **todos** los doctores visibles y deshabilita al que no atiende
-   el tipo, con su motivo: G5) y no trae las otras dos. El servidor rechaza
-   igual lo que no cumple, así que no hay riesgo de datos; la diferencia es
-   de pantalla.
-   - (a) Dejar el panel como está escrito aquí (lo que se construye) y
-     corregir esa frase en la 079.
-   - (b) Añadir al panel la línea de precio y sesiones (un criterio nuevo en
-     G4 y una fila de guion; los datos ya llegan en `GET /api/agenda/servicios`
-     cuando la 079 esté).
-   - (c) Además, ocultar en vez de deshabilitar a los doctores que no
-     atienden el tipo (cambia G5).
-   Recomendación: (b) si recepción cotiza al agendar; si no, (a). No (c):
-   ver por qué un doctor no sale evita llamadas a soporte.
+1. **Marcar «Realizada» o «No asistió» en una cita sin chat.** Hoy el
+   resultado de una cita lo marca quien **lleva el chat** de la persona o el
+   doctor de la cita desde su cuenta; gestionar la sede no lo abre, tampoco
+   para el supervisor (075). Con la 080 las citas sin chat pasan a ser
+   frecuentes (recepción agenda a quien llama por teléfono) y su resultado
+   solo lo pueden marcar el propietario, el `admin` y el doctor. Recepción y
+   el supervisor ven los botones en el detalle y reciben `403` con el tercer
+   texto de P9.
+   - (a) Dejarlo así (lo que se construye): el resultado de esas citas lo
+     marca el doctor desde su cuenta, o el propietario.
+   - (b) Que quien gestiona una cita sin chat (P4) marque también su
+     resultado: una condición más en `PATCH /api/bookings/{id}` y el tercer
+     texto de P9 deja de hacer falta.
+   Recomendación: (b) si los doctores no usan su cuenta a diario; si no,
+   las citas agendadas por teléfono se quedan en «Agendada» para siempre.
 
 ## Enmiendas a otras specs
 
@@ -344,7 +312,9 @@ No bloquea construir, pero es del dueño:
 | 075 · Fuera de alcance | Se levanta «agendar desde Citas a alguien sin chat». |
 | 075 · Contrato § 3.1, § 3.2, § 3.5 | `GET /api/calendar/availability` acepta `salaId` y cada hora trae `sala`; `POST /api/bookings` acepta `salaId` en una cita; `puedoGestionar` también es verdadero en las citas sin chat de las sedes donde el actor agenda. Detalle en el [contrato](contracts/agendar-desde-la-semana.md). |
 | 075 · «No modifiques `time-grid.tsx`» | Se cumple: la Semana con el modo encendido es un componente nuevo; `time-grid.tsx` no se toca. |
-| 068 · Matriz de permisos | Fila nueva «Agendar desde Citas»: organización / sus sedes / sus sedes. La fila «Cancelar o mover una cita» gana la excepción de las citas sin chat (P4). |
+| 068 · Matriz de permisos | Fila nueva «Agendar desde Citas»: organización / sus sedes / sus sedes. La fila «Cancelar o mover una cita» queda: propietario, organización; supervisor, las de sus sedes (075) o como responsable actual; operador, **como responsable actual, o la cita no tiene chat y es de una de sus sedes** (P4). |
+| 068 · Lectura de citas | **Enmienda a la regla de lectura.** La matriz de la 068 no tiene fila para leer citas: la regla vive en su código (`filtroLecturaCitas`, `src/server/agenda/acceso.ts`) y la 075 la amplió para el supervisor (`filtroCitasDelActor`). Queda así, y se añade como fila «Leer citas» a la matriz. **Antes**: el operador lee las citas de las personas que puede ver (las de su sede y las de los chats que ve). **Desde la 080, con la bandera `PROFESIONALES` encendida**: el operador lee, además, **toda cita cuya sede es una de las suyas**, con todos sus datos, y las ausencias de los doctores que atienden en esas sedes: lo mismo que el supervisor desde la 075. Propietario y `admin` (leen todo), supervisor y cuenta del doctor no cambian. **Lo que no cambia**: qué contactos y qué conversaciones ve cada rol (`contactoVisible`, `conversacionVisible`); leer una cita no da acceso al contacto ni al chat (P8). Con la bandera apagada, la regla es la de antes. Función que cambia: `filtroCitasDelActor`; la usan sin cambiar `listBookings`, `getBookingById` y `listBookingsInRange` (`src/server/agenda/queries.ts`) y `eventoVisible` (`src/server/events/visibilidad.ts`). Detalle en [plan § 7.1](plan.md#71-qué-citas-lee-cada-rol). |
+| 075 · Texto del `403` al cambiar una cita | Con la bandera encendida y para quien agenda desde Citas, el texto depende del caso (P9). Con la bandera apagada es el de siempre. |
 | 070 · Recordatorios | No cambia ninguna regla de envío. Cambia cuándo una cita tiene conversación (M3, M4). |
 
 ## Para el constructor

@@ -654,7 +654,10 @@ ningún tipo: «No atiende ningún {tipo de cita} todavía.»
   `textoDelMotivo(seleccion, lectura.preferido?.origen)`. Si devuelve `null`
   (la hora no trae doctor o el motivo no se conoce), la línea no se dibuja.
 - La línea del habitual que ya existe usa `textoHabitual` con el origen.
-- El panel de la 080 debe reutilizar estas tres piezas (§ 9).
+- El panel de la 080 reutiliza dos de estas tres piezas tal cual —la línea
+  de precio y sesiones y la de `textoDelMotivo`, esta solo para el doctor
+  que sugiere— y resuelve distinta la primera: lista a **todos** los
+  doctores y deshabilita, con el motivo, al que no atiende el tipo (§ 9).
 
 ## 8. Pruebas
 
@@ -743,7 +746,7 @@ y para).
 | 078 | `maxDaysAhead` a 120 | Ninguno. `leerCitasConDoctor` no depende de la ventana. |
 | 078 | Fechas sueltas con «Solo algunos» | No las tiene: una fecha suelta de la 078 atiende todo (`servicioIds: null`; su tabla no tiene `servicio_ids`, [078 data-model](../078-disponibilidad-por-fecha/data-model.md)). Hoy `referenciasInvalidas` solo la llama el `PUT` de `…/franjas` (y la prueba `tests/unit/profesionales-lecturas-organizacion.test.ts`). Al rebasar, `grep -rn "referenciasInvalidas(" src tests` dice si la 078 añadió otra llamada: toda llamada debe pasar el id del doctor. |
 | **077** (correcciones del piloto) | `GET /api/bot/context`: añade `servicios[].especialidad` y `booking.ofertaVigente`; `POST /api/bot/bookings`: `servicioId` opcional | No se duplican sus tareas. La 079 solo exige: (a) su `especialidad` se escribe dentro del `map` de `catalogoParaCerebro`, **después** del filtro de ocultos; (b) `ofertaVigente` es `null` si el tipo de la oferta está oculto. La T20 añade esos dos casos a `tipos-de-cita-cerebro.test.ts` **si la 077 ya está en la rama** (`grep -n "ofertaVigente" src/server -r`); si no, quedan anotados en la Q06. |
-| **080** (agendar desde la semana) | Su panel elige doctor y consultorio a mano | Debe listar doctores con `opciones.servicios[].profesionalIds` y consultorios con `salaAdmiteServicio`; el servidor ya rechaza lo que no cumpla (`resolverRecursos`, `atiendeServicio`). La 079 no escribe ese panel. |
+| **080** (agendar desde la semana) | Su panel elige doctor y consultorio a mano | Lista a **todos** los doctores y consultorios y deshabilita, con el motivo a la vista, a los que no sirven para el tipo (no los quita de la lista): lo decide su ruta `GET /api/agenda/opciones-de-hora` con las mismas reglas de aquí (`atiendeServicio` vía `profesionalesAptos`, `salaAdmiteServicio`). Muestra la línea de precio y sesiones (`precioCentavos`, `sesiones`, con `formatMoneyCents`) y, para el doctor que sugiere, la frase de `textoDelMotivo` ([080 spec, G5, G11 y G12](../080-agendar-desde-la-semana/spec.md#g--el-panel-agendar-cita)). El servidor ya rechaza lo que no cumpla (`resolverRecursos`, `atiendeServicio`). La 079 no escribe ese panel. |
 | **075** | Contrato § 1.1, regla M2, sus guiones | Enmiendas en la fase 5. Sus guiones deben seguir verdes (Q08). |
 
 ## 10. Riesgos
