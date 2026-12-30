@@ -36,7 +36,8 @@ export type OpcionesAgenda = z.infer<typeof opcionesAgenda>;
 
 /** 075 — a quién se ofrece primero y por qué no hay horas (solo con el modo encendido). */
 export type LecturaProfesional = {
-  preferido: { id: string; nombre: string; motivo: string } | null;
+  /** 079 — `origen`: si asistió con él o es el de su última cita. */
+  preferido: { id: string; nombre: string; motivo: string; origen?: string | null } | null;
   motivoVacio: string | null;
 };
 
@@ -52,7 +53,7 @@ const disponibilidad = z.object({
       motivo: z.string().optional(),
     })
   ),
-  preferido: z.object({ id: z.string(), nombre: z.string(), motivo: z.string() }).nullish(),
+  preferido: z.object({ id: z.string(), nombre: z.string(), motivo: z.string(), origen: z.string().nullish() }).nullish(),
   motivoVacio: z.string().nullish(),
 });
 

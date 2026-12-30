@@ -16,6 +16,7 @@ import {
   mensajeDeAgendar,
   recursosDelPost,
   textoDelDetalleDelTipo,
+  textoDelMotivo,
   textoHabitual,
   textoServicioDeLista,
   textoSinHoras,
@@ -86,6 +87,8 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
         cualquiera,
       })
     : undefined;
+  // 079: por qué se ofrece a ese profesional en la hora elegida.
+  const motivo = seleccion ? textoDelMotivo(seleccion, lectura.preferido?.origen) : null;
   const habitual = !profesionalElegido ? textoHabitual(lectura.preferido, cualquiera) : null;
 
   function recibirOpciones(recibidas: OpcionesAgenda, leida: LecturaProfesional) {
@@ -227,6 +230,9 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
               : "No hay horarios disponibles."}
             elegido={seleccion?.startUtc ?? ""} busy={ocupado} onDayChange={() => setSeleccion(null)} onPick={setSeleccion}
             onOpciones={recibirOpciones} consulta={consulta} />
+        )}
+        {abierto && !cita && motivo && (
+          <p data-testid="agendar-motivo" className="border-b px-4 py-2 text-sm text-text-2">{motivo}</p>
         )}
         {abierto && !cita && sedes.length > 0 && (
           <div className="space-y-1.5 border-b p-4">

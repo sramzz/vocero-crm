@@ -478,14 +478,44 @@ export function textoDelDetalleDelTipo(
 /**
  * La línea de «habitual primero» (T35c): solo con motivo `habitual` y mientras
  * no se haya pedido ver con cualquiera (el profesional elegido a mano ya la
- * calla porque el servidor deja de mandar `preferido`).
+ * calla porque el servidor deja de mandar `preferido`). 079: si nunca se marcó
+ * que asistió, es el de su última cita y se dice así.
  */
 export function textoHabitual(
-  preferido: { id: string; nombre: string; motivo: string } | null | undefined,
+  preferido: { id: string; nombre: string; motivo: string; origen?: string | null } | null | undefined,
   cualquiera: boolean
 ): string | null {
   if (!preferido || preferido.motivo !== "habitual" || cualquiera) return null;
-  return `Se ofrece primero a ${preferido.nombre}, que le atendió la última vez.`;
+  return preferido.origen === "ultima_cita"
+    ? `Se ofrece primero a ${preferido.nombre}, con quien tuvo su última cita.`
+    : `Se ofrece primero a ${preferido.nombre}, que le atendió la última vez.`;
+}
+
+const PORQUE: Record<MotivoOferta, string> = {
+  pedido: "lo elegiste",
+  habitual: "le atendió la última vez",
+  unico: "nadie más lo atiende",
+  orden: "va primero en el orden",
+  menos_citas: "tiene menos citas ese día",
+  azar: "le tocó al azar",
+  reparto: "le tocó en el reparto",
+};
+
+/**
+ * 079 (PF6) — Por qué se ofrece ese profesional a esa hora. `origen` es el de
+ * `preferido` (contrato § 7). `null` ⇒ no hay nada que decir: la hora no trae
+ * profesional o el motivo no se conoce.
+ */
+export function textoDelMotivo(
+  hora: { motivo?: string; profesional?: { nombre: string } },
+  origen: string | null | undefined
+): string | null {
+  const { motivo, profesional } = hora;
+  if (!profesional || !motivo || !Object.hasOwn(PORQUE, motivo)) return null;
+  const porque = motivo === "habitual" && origen === "ultima_cita"
+    ? "tuvo con esa persona su última cita"
+    : PORQUE[motivo as MotivoOferta];
+  return `Se ofrece a ${profesional.nombre} porque ${porque}.`;
 }
 
 /**
