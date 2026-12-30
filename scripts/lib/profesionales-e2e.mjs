@@ -682,7 +682,8 @@ export async function encenderModo() {
  * Deja el estado de cada sección como al empezar, por SQL y **solo** en la
  * organización del propietario: solicitudes `pendiente` → `retirada`,
  * pendientes abiertos → `resuelto`, citas y bloqueos que aún no terminan
- * `agendada` → `cancelada`, `contact.profesional_habitual_id` → `null`; después
+ * `agendada` → `cancelada`, `contact.profesional_habitual_id` → `null`; borra
+ * las fechas sueltas, sus series y los festivos (078); después
  * `prepararCatalogo()` (vuelve a activar lo desactivado) y, si existe la ruta,
  * `prepararHorarios()`.
  */
@@ -699,6 +700,11 @@ export async function limpiarEstado() {
       AND scheduled_at + make_interval(mins => duration_minutes) > now()`;
   await sql`UPDATE contact SET profesional_habitual_id = NULL
     WHERE organization_id = ${org} AND profesional_habitual_id IS NOT NULL`;
+  // 078 — Antes que los horarios: uno semanal que se cruza con una fecha suelta se rechaza.
+  await sql`DELETE FROM franja_fecha WHERE organization_id = ${org}`;
+  await sql`UPDATE booking SET serie_fecha_id = NULL WHERE organization_id = ${org} AND serie_fecha_id IS NOT NULL`;
+  await sql`DELETE FROM serie_fecha WHERE organization_id = ${org}`;
+  await sql`DELETE FROM festivo WHERE organization_id = ${org}`;
   await prepararCatalogo();
   if ((await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`)).status === 200) await prepararHorarios();
 }
