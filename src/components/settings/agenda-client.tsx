@@ -711,7 +711,9 @@ export function AgendaClient({
       )}
 
       {profesionales && <PalabrasCard />}
-      {profesionales && <FestivosCard />}
+      {/* 078 — Los festivos solo sirven con el modo encendido; con el interruptor
+          apagado esta pantalla no pide ninguna ruta de /api/agenda/ (075 R3). */}
+      {profesionales && settings.agendarPorProfesional === true && <FestivosCard />}
     </div>
   );
 }
