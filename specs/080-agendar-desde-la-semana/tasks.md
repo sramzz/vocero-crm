@@ -1423,7 +1423,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
   - **Hecho cuando**: `node --check scripts/e2e-profesionales-sin-bandera.mjs`
     sale 0 y `grep -c '"semana"' scripts/e2e-profesionales-sin-bandera.mjs` ≥ `1`.
 
-- [ ] **T33** · Documentos. *Necesita: Q05*
+- [x] **T33** · Documentos. *Necesita: Q05*
   - **Entrega** · archivos: `docs/agenda-profesionales.md`, `tests/e2e/us-agendar-semana.md` (nuevo), `CLAUDE.md`, `AGENTS.md`, `package.json` · commit `docs(080): agendar desde la semana`
   - **Qué hacer**
     1. `docs/agenda-profesionales.md`: una sección «Agendar desde la

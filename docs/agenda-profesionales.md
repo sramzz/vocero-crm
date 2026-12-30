@@ -269,6 +269,45 @@ dejó «Usar el valor de la agenda».
 la agenda» (solo el propietario) o un consultorio concreto, para un
 mantenimiento.
 
+## Agendar desde la semana
+
+Con el interruptor encendido, la vista **Semana** de Citas muestra de cada cita la
+persona, el tipo, el doctor y el consultorio, y deja agendar ahí mismo, también a
+alguien que nunca ha escrito.
+
+**Mirar a uno solo.** A la izquierda hay una lista de doctores y consultorios. Al
+tocar uno, sus citas quedan al frente, las demás se apartan a una tira angosta al
+borde de cada día y aparecen sus **horas libres**. «Ver todo» o la tecla Esc
+vuelven a la semana completa. En el teléfono la lista es un selector, «Ver la
+semana de».
+
+**Agendar.** Se toca una hora libre (o cualquier espacio vacío) y se abre «Agendar
+cita» con ese día, esa hora y ese doctor o consultorio puestos. Falta la persona:
+se busca por nombre o teléfono y, si no está, se crea ahí con su nombre y su
+teléfono. El panel dice cuándo termina, a quién se sugiere y por qué, y un doctor o
+un consultorio que no se puede usar a esa hora sale igual, apagado y **con el
+motivo**. Una franja libre es «atiende y no tiene nada»: si el tipo de cita es más
+largo que la franja, el panel lo dice. La cita queda en el consultorio que se ve
+elegido.
+
+**Buscar hueco.** Se elige el tipo de cita y salen las próximas ocho horas libres
+de la semana (en la mañana, en la tarde o todo el día); si no queda ninguna, se
+busca en la semana siguiente. Con un doctor o un consultorio elegido, solo busca
+en ese.
+
+**Mensajes.** Agendar no le envía nada a la persona, y el panel lo recuerda. Si ya
+tiene un chat, la cita queda unida a él, aunque lo lleve otro, y los recordatorios
+y avisos salen como siempre. Si no lo tiene, no le llega nada: el panel lo dice
+para que le avises tú. Cuando esa persona escriba, o le abras un chat con una
+plantilla desde Contactos, sus citas por venir se unen al chat y desde ahí recibe
+los recordatorios que todavía no hayan vencido.
+
+**Qué usa por dentro.** `GET /api/agenda/ocupacion` (en qué horas atiende cada
+quien y qué está ocupado, sin datos de nadie) y `GET /api/agenda/opciones-de-hora`
+(quién y dónde puede a una hora, con el motivo cuando no). Son de la pantalla: el
+agente no las usa ni recibe nada nuevo. El diseño y el contrato están en
+[`specs/080-agendar-desde-la-semana`](../specs/080-agendar-desde-la-semana/spec.md).
+
 ## Fechas sueltas, consultorio reservado y festivos
 
 **Dónde.** Citas → «Disponibilidad» (el doctor la abre en «Mi disponibilidad»).
@@ -420,14 +459,30 @@ agenda.»
 
 ## Quién puede qué (con la bandera encendida)
 
-- **Propietario**: todo, en todas las sedes.
+- **Propietario**: todo, en todas las sedes. Agenda desde la semana en cualquiera.
 - **Supervisor**: configura consultorios y horarios, y opera las citas de **sus
   sedes** (mover, cancelar, cambiar doctor o consultorio) **sin necesidad de
   llevar el chat** del paciente. Con la bandera apagada, en cambio, un supervisor
   opera una cita solo si lleva la conversación de ese paciente, como siempre.
-- **Operador**: opera citas de los chats que lleva. No ve solicitudes de cambio
-  de horario.
+  Agenda desde la semana en sus sedes, y marca «Realizada» o «No asistió» en las
+  citas **sin chat** de esas sedes (en las citas con chat, lo marca quien lleva el
+  chat o el doctor).
+- **Operador** (recepción): **ve** todas las citas de sus sedes con el nombre de la
+  persona; ver una cita no le abre el contacto ni el chat. **Agenda** desde la
+  semana en sus sedes, a las personas que ya podía ver. **Mueve o cancela** las
+  citas de los chats que lleva y las citas sin chat de sus sedes; para las demás
+  tiene que llevar el chat o pedírselo a un supervisor. **Marca «Realizada» o «No
+  asistió»** en las citas sin chat de sus sedes (en las citas con chat, lo marca
+  quien lleva el chat o el doctor). No ve solicitudes de cambio de horario.
+- **Administrador** (rol `admin`): lee todas las citas, y opera como siempre las de
+  los chats que lleva. No agenda desde la semana.
 - **Doctor**: lo de arriba.
+
+Cuando alguien ve una cita y no la puede cambiar, el mensaje le dice a quién
+acudir: en una cita con chat, llevar esa conversación o pedírselo a un supervisor
+de la sede; en una sin chat de otra sede, a un supervisor de esa sede o al
+propietario; y para el resultado de una de esas, a la recepción o el supervisor de
+la sede, al propietario o al doctor desde su cuenta.
 
 ## Dar de baja a un doctor
 
@@ -545,3 +600,6 @@ fechas sueltas, el consultorio reservado y los festivos, en
 y [`tests/e2e/us-disponibilidad.md`](../tests/e2e/us-disponibilidad.md). Los de
 las exclusiones, los detalles del tipo de cita y la preferencia entre doctores, en
 [`specs/079-tipos-de-cita-y-preferencia`](../specs/079-tipos-de-cita-y-preferencia/spec.md).
+Y los de la semana, en
+[`specs/080-agendar-desde-la-semana`](../specs/080-agendar-desde-la-semana/spec.md)
+y [`tests/e2e/us-agendar-semana.md`](../tests/e2e/us-agendar-semana.md).
