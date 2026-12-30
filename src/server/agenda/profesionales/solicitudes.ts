@@ -667,6 +667,29 @@ export async function solicitudPendienteDe(
 }
 
 /**
+ * 078 — Las solicitudes de fechas pendientes de un profesional, con sus días.
+ * Puede haber varias, siempre que no compartan ninguno (Y4): un día que está en
+ * una de ellas no admite otro cambio.
+ */
+export async function solicitudesDeFechasDe(
+  organizationId: string,
+  profesionalId: string
+): Promise<{ id: string; dias: string[] }[]> {
+  const { solicitudCambio } = schema;
+  const filas = await getDb()
+    .select({ id: solicitudCambio.id, propuesta: solicitudCambio.propuesta })
+    .from(solicitudCambio)
+    .where(scoped(solicitudCambio.organizationId, organizationId,
+      eq(solicitudCambio.profesionalId, profesionalId), eq(solicitudCambio.tipo, "fechas"),
+      eq(solicitudCambio.estado, "pendiente")))
+    .orderBy(asc(solicitudCambio.createdAt), asc(solicitudCambio.id));
+  return filas.map((f) => {
+    const propuesta = f.propuesta as PropuestaCambio;
+    return { id: f.id, dias: propuesta.tipo === "fechas" ? propuesta.dias : [] };
+  });
+}
+
+/**
  * Una solicitud por su id (de cualquier estado), con lo que el actor puede
  * hacer con ella. `null` si no existe o si el actor no puede verla.
  */

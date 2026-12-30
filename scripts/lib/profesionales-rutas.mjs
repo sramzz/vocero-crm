@@ -23,6 +23,10 @@
  *   Lo cubre la sección `sse` del guion.
  */
 export const RUTAS_ROL_PROFESIONAL = {
+  // 078 — la disponibilidad por fecha. Sin `profesionalId` (como la pide el guion) es 422, sin
+  // datos de nadie; la de otro doctor es 403. El panel solo trae su propio perfil.
+  "/api/agenda/disponibilidad": "sin-datos",
+  "/api/agenda/disponibilidad/profesionales": "libre",
   // El catálogo de la agenda: lo lee quien agenda, sin datos de pacientes.
   "/api/agenda/especialidades": "libre",
   // 078 — los festivos del negocio: fecha y nombre.
