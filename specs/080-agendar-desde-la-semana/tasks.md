@@ -781,7 +781,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     instante → `422`; `contactId` no legible → `mensajes: null`.
   - **Hecho cuando**: gate verde (incluida `tests/unit/profesionales-rutas-rol.test.ts`).
 
-- [ ] **T14** · `cargarAgenda` y `armarOcupacion`. *Necesita: T00*
+- [x] **T14** · `cargarAgenda` y `armarOcupacion`. *Necesita: T00*
   - **Entrega** · archivos: `src/server/agenda/profesionales/carga.ts`, `src/server/agenda/profesionales/ocupacion-semana.ts` (nuevo), y `motor.ts` solo si T00 fila N2 lo pide · `tests/unit/agendar-semana-ocupacion.test.ts` · commit `feat(080): ocupación anónima de la semana`
   - **Casos con nombre**: `080 V5 armarOcupacion resuelve las ventanas por fecha` · `080 L2 armarOcupacion no lleva ids de citas ni nombres` · `080 L2 solo salen los recursos visibles`
   - **Qué hacer**
