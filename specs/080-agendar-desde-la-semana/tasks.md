@@ -637,7 +637,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     `grep -c '"080 P[78] ' tests/unit/profesionales-lectura.test.ts` → `6`;
     `git diff --stat HEAD~1 -- src/server/inbox/acceso-tramos.ts src/server/events/visibilidad.ts src/server/agenda/queries.ts | wc -l | tr -d ' '` → `0`.
 
-- [ ] **T09** [P] · El motor acepta un consultorio pedido. *Necesita: Q02*
+- [x] **T09** [P] · El motor acepta un consultorio pedido. *Necesita: Q02*
   - **Entrega** · archivos: `src/server/agenda/profesionales/motor.ts`, `tests/unit/agendar-semana-motor.test.ts` · commit `feat(080): el motor filtra por el consultorio pedido`
   - **Casos con nombre**: `080 R1 soloSalaId filtra después de sede y equipamiento` · `080 R1 una sala pedida que no pasa los filtros no se asigna` · `080 R1 una sala pedida distinta de la fija del tramo no da hora` · `080 H6 salaPedidaId deja solo horas en esa sala`
   - **Qué hacer**

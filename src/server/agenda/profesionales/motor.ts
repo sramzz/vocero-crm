@@ -96,6 +96,8 @@ export type EntradaMotor = {
   duracionMinutos?: number;
   /** 079 — Persona + especialidad, para las reglas `azar` y `reparto`. Ausente o null = sin sorteo. */
   semilla?: string | null;
+  /** 080 — Solo valen horas en ESTE consultorio. Un filtro más: no salta ninguna regla. */
+  salaPedidaId?: string | null;
 };
 
 export type HuecoMotor = IntervaloUtc & {
@@ -409,6 +411,7 @@ export function calcularHuecos(e: EntradaMotor): HuecoMotor[] {
   const duracion = e.duracionMinutos ?? e.servicio.duracionMinutos;
   if (!(duracion > 0)) return [];
   const duracionMs = duracion * MS_POR_MINUTO;
+  const salaPedida = e.salaPedidaId ?? null;
 
   const franjasDe = new Map<string, FranjaMotor[]>();
   for (const franja of e.franjas) {
@@ -430,6 +433,8 @@ export function calcularHuecos(e: EntradaMotor): HuecoMotor[] {
       });
       const deFecha = tramos.filter((tramo) => tramo.deFecha);
       for (const tramo of tramos) {
+        // 080 — El tramo fija un consultorio y se pidió otro: ahí no hay hora.
+        if (salaPedida && tramo.salaId && tramo.salaId !== salaPedida) continue;
         const inicios = iniciosAlineados({
           desdeMs: tramo.desdeMs, hastaMs: tramo.hastaMs, medianocheMs,
           pasoMinutos: e.pasoMinutos, duracionMinutos: duracion,
@@ -445,7 +450,7 @@ export function calcularHuecos(e: EntradaMotor): HuecoMotor[] {
           const sala = elegirSala({
             salas: e.salas, sedeId: tramo.sedeId, equipamientoRequerido: e.servicio.equipamientoRequerido,
             ocupadoSala: e.ocupadoSala, inicioMs: t, duracionMinutos: duracion,
-            profesionalId: profesional.id, reservasSala: e.reservasSala, soloSalaId: tramo.salaId,
+            profesionalId: profesional.id, reservasSala: e.reservasSala, soloSalaId: tramo.salaId ?? salaPedida,
             salaIds: e.servicio.salaIds,
           });
           if (sala === null) continue;
