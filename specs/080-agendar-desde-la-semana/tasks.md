@@ -714,7 +714,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     `puedeOperarConversacionCita` y **no** a `conversacionRealDe`.
   - **Hecho cuando**: gate verde.
 
-- [ ] **T12** · `opcionesDelInstante` (pura). *Necesita: T09*
+- [x] **T12** · `opcionesDelInstante` (pura). *Necesita: T09*
   - **Entrega** · archivos: `src/server/agenda/profesionales/opciones-hora.ts` (nuevo), `tests/unit/agendar-semana-opciones.test.ts` · commit `feat(080): quién y dónde puede a una hora, con el motivo`
   - **Casos con nombre**: `080 G5 cada motivo de doctor sale en su orden` · `080 G5 el sugerido es el que elegirProfesional daría` · `080 G6 cada motivo de consultorio sale en su orden` · `080 G6 la sugerida es la de elegirSala` · `080 G7 cada problema de la hora sale en su orden` · `080 G12 la sugerencia lleva el motivo de elegirProfesional y el origen solo del habitual` · `080 R2 puede coincide con calcularHuecos en todo el día`
   - **Qué hacer**

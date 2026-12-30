@@ -112,7 +112,7 @@ export function profesionalesAptos(servicio: ServicioMotor, profesionales: Profe
 }
 
 /** Un tramo atendible de un día, con el consultorio fijo si la fecha suelta lo trae. */
-type Tramo = { sedeId: string; desdeMs: number; hastaMs: number; salaId: string | null; deFecha: boolean };
+export type Tramo = { sedeId: string; desdeMs: number; hastaMs: number; salaId: string | null; deFecha: boolean };
 
 /**
  * Tramos de un día en que el profesional puede atender ESE servicio:
@@ -125,7 +125,9 @@ type Tramo = { sedeId: string; desdeMs: number; hastaMs: number; salaId: string 
  * una hora que no se puede convertir.
  */
 export function ventanasDelDia(input: {
-  diaISO: string; timezone: string; servicioId: string;
+  diaISO: string; timezone: string;
+  /** 080 — `null` = sin mirar el servicio (también las franjas «solo algunos»). */
+  servicioId: string | null;
   franjas: FranjaMotor[];          // las de UN profesional
   horarioNegocio: WeeklyHours;
 }): Tramo[] {
@@ -139,7 +141,7 @@ export function ventanasDelDia(input: {
   for (const franja of franjas) {
     const deFecha = franja.fecha != null;
     if (deFecha ? franja.fecha !== diaISO : franja.dia !== dia) continue;
-    if (franja.servicioIds !== null && !franja.servicioIds.includes(servicioId)) continue;
+    if (servicioId !== null && franja.servicioIds !== null && !franja.servicioIds.includes(servicioId)) continue;
     for (const intervalo of abierto) {
       const inicio = franja.inicio > intervalo.start ? franja.inicio : intervalo.start;
       const fin = franja.fin < intervalo.end ? franja.fin : intervalo.end;
@@ -154,6 +156,15 @@ export function ventanasDelDia(input: {
     }
   }
   return tramos;
+}
+
+/**
+ * 078 — Los datos no deben traer una franja semanal cruzada con una fecha
+ * suelta del mismo doctor (F3, Y6); si la traen, manda la fecha: ese rato del
+ * tramo semanal no se ofrece. `tramosDelDia` son los del mismo profesional.
+ */
+export function mandaLaFechaSuelta(tramo: Tramo, tramosDelDia: Tramo[], inicioMs: number, finMs: number): boolean {
+  return !tramo.deFecha && tramosDelDia.some((f) => f.deFecha && inicioMs < f.hastaMs && finMs > f.desdeMs);
 }
 
 /**
@@ -382,6 +393,19 @@ export function elegirProfesional(input: {
   return { profesional: porOrden[0]!, motivo: "orden" };
 }
 
+/**
+ * 079 — El puesto de cada uno para ESTA persona: una vez y sobre todos los
+ * aptos, para que sea el mismo a todas las horas. `null` si la regla no reparte
+ * o no se sabe quién es la persona.
+ */
+export function rangoDeLaEntrada(
+  e: Pick<EntradaMotor, "regla" | "semilla">,
+  aptos: ProfesionalMotor[]
+): Record<string, number> | null {
+  if ((e.regla !== "azar" && e.regla !== "reparto") || !e.semilla) return null;
+  return rangoPorReparto({ profesionales: aptos.map((p) => ({ id: p.id, peso: p.peso ?? 1 })), semilla: e.semilla, regla: e.regla });
+}
+
 type Candidato = {
   t: number;
   /** Día local en que cae el inicio (para contar las citas de ese día). */
@@ -442,9 +466,7 @@ export function calcularHuecos(e: EntradaMotor): HuecoMotor[] {
         });
         for (const t of inicios) {
           if (t < e.minInicioMs) continue;
-          // 078 — Los datos no deben traer una franja semanal cruzada con una
-          // fecha suelta del mismo doctor (F3, Y6); si la traen, manda la fecha.
-          if (!tramo.deFecha && deFecha.some((f) => t < f.hastaMs && t + duracionMs > f.desdeMs)) continue;
+          if (mandaLaFechaSuelta(tramo, deFecha, t, t + duracionMs)) continue;
           if (!estaLibre(e.ocupadoProfesional[profesional.id] ?? [], t, t + duracionMs)) continue;
           if (!estaLibre(e.cierres, t, t + duracionMs)) continue;
           const sala = elegirSala({
@@ -488,11 +510,7 @@ export function calcularHuecos(e: EntradaMotor): HuecoMotor[] {
     }
   }
 
-  // 079 — El puesto de cada uno para ESTA persona: una vez y sobre todos los
-  // aptos, para que sea el mismo a todas las horas.
-  const rango = (e.regla === "azar" || e.regla === "reparto") && e.semilla
-    ? rangoPorReparto({ profesionales: aptos.map((p) => ({ id: p.id, peso: p.peso ?? 1 })), semilla: e.semilla, regla: e.regla })
-    : null;
+  const rango = rangoDeLaEntrada(e, aptos);
 
   // 6. Un profesional por hora.
   const porHora = new Map<number, Candidato[]>();
