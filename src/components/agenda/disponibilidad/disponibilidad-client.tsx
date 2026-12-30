@@ -80,6 +80,8 @@ export function DisponibilidadClient({
   const veces = useRef(0);
   const porAbrir = useRef(abrirNoAtiende);
   const seq = useRef(0);
+  /** Los días que cubre `datos`: al pasar de mes, los nuevos aparecen antes que lo que tienen. */
+  const leido = useRef({ from: "", to: "" });
   const rango = useMemo(() => rangoDeMeses(mes, MESES), [mes]);
 
   const cargarLista = useCallback(async () => {
@@ -105,6 +107,7 @@ export function DisponibilidadClient({
     setCargando(false);
     if (!r.ok) return setError(r.message);
     setError(null);
+    leido.current = rango;
     setDatos(r.json);
   }, [elegido, rango]);
 
@@ -220,6 +223,9 @@ export function DisponibilidadClient({
   );
   const alGesto = useCallback((gesto: GestoDelCalendario) => {
     if (!datos || (gesto.tipo !== "arrastre" && !elegibles.includes(gesto.fecha))) return;
+    // De un día sin leer no se sabe qué tiene: abrirlo como vacío llevaría a cargarlo encima.
+    const { from, to } = leido.current;
+    if (gesto.tipo !== "arrastre" && (gesto.fecha < from || gesto.fecha > to)) return;
     const siguiente = seleccionar(seleccion, gesto, elegibles);
     setSeleccion(siguiente);
     // Un día abre su formulario; con varios, primero se terminan de elegir («Seguir»).
