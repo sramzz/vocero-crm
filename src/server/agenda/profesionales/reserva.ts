@@ -9,8 +9,9 @@
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { claveEquipamiento } from "@/lib/agenda-profesionales";
+import { atiendeServicio, claveEquipamiento } from "@/lib/agenda-profesionales";
 import { dayIsoInTz } from "@/lib/time/slots";
+import { leerAtencion } from "@/server/agenda/profesionales/atencion";
 import { cargarEntrada } from "@/server/agenda/profesionales/carga";
 import { tomarTurnoDeAgenda } from "@/server/agenda/profesionales/turno";
 import {
@@ -83,29 +84,14 @@ async function leerServicio(
   return fila;
 }
 
-/** ¿El profesional existe, está activo y hace ese servicio? */
+/** ¿El profesional existe, está activo y atiende ese servicio? (079: también mira lo que tiene excluido.) */
 async function profesionalHaceElServicio(
   organizationId: string,
   profesionalId: string,
   servicio: ServicioLeido
 ): Promise<boolean> {
-  const { profesional, profesionalEspecialidad } = schema;
-  const db = getDb();
-  const [fila] = await db
-    .select({ id: profesional.id, nombre: profesional.nombre, orden: profesional.orden, activo: profesional.activo })
-    .from(profesional)
-    .where(scoped(profesional.organizationId, organizationId, eq(profesional.id, profesionalId)))
-    .limit(1);
-  if (!fila || !fila.activo) return false;
-  const especialidades = await db
-    .select({ especialidadId: profesionalEspecialidad.especialidadId })
-    .from(profesionalEspecialidad)
-    .where(scoped(profesionalEspecialidad.organizationId, organizationId, eq(profesionalEspecialidad.profesionalId, profesionalId)));
-  return (
-    profesionalesAptos(servicio, [
-      { id: fila.id, nombre: fila.nombre, orden: fila.orden, especialidadIds: especialidades.map((e) => e.especialidadId) },
-    ]).length > 0
-  );
+  const atencion = await leerAtencion(organizationId, profesionalId);
+  return atencion !== null && atiendeServicio(atencion, servicio);
 }
 
 /**
