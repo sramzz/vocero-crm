@@ -6,9 +6,9 @@
 import { and, asc, count, eq, ne } from "drizzle-orm";
 import type { z } from "zod";
 import {
-  claveEquipamiento,
+  atiendeServicio,
   LIMITES_075,
-  type ProfesionalDto,
+  salaAdmiteServicio,
   type SalaDto,
   type ServicioDto,
 } from "@/lib/agenda-profesionales";
@@ -39,30 +39,34 @@ type Db = Pick<ReturnType<typeof getDb>, "select">;
 const falla = (error: CodigoServicio): ResultadoServicio => ({ ok: false, error });
 
 /**
- * Los avisos de la pantalla (contrato § 2.6), calculados sin base:
- * - `sinProfesional`: servicios con especialidad que ningún profesional activo tiene.
- * - `sinSala`: servicios que exigen equipamiento que ninguna sala activa tiene
- *   (se compara con `claveEquipamiento`).
+ * Los avisos de la pantalla (075 § 2.6, 079 § 2.1), calculados sin base sobre
+ * los servicios que se le pasan (también los inactivos, si vienen):
+ * - `sinProfesional`: los que ningún profesional activo atiende, por
+ *   especialidad o porque todos los tienen excluidos (`atiendeServicio`).
+ * - `sinSala`: de los que restringen la sala (equipamiento o lista), los que
+ *   ninguna sala activa admite. Uno sin restricción no sale nunca.
+ * - `sinEspecialidad`: los que no tienen especialidad.
  */
 export function avisosDeServicios(entrada: {
-  servicios: ServicioDto[];
-  profesionales: ProfesionalDto[];
+  servicios: (ServicioDto & { salaIds?: string[] | null })[];
+  profesionales: { activo: boolean; especialidades: { id: string }[]; serviciosExcluidos?: string[] }[];
   salas: SalaDto[];
-}): { sinProfesional: string[]; sinSala: string[] } {
-  const especialidadesAtendidas = new Set(
-    entrada.profesionales.filter((p) => p.activo).flatMap((p) => p.especialidades.map((e) => e.id))
-  );
-  const equipamientoDisponible = new Set(
-    entrada.salas.filter((s) => s.activa).flatMap((s) => s.equipamiento.map(claveEquipamiento))
-  );
+}): { sinProfesional: string[]; sinSala: string[]; sinEspecialidad: string[] } {
+  const activos = entrada.profesionales.filter((p) => p.activo).map((p) => ({
+    especialidadIds: p.especialidades.map((e) => e.id),
+    serviciosExcluidos: p.serviciosExcluidos,
+  }));
+  const salasActivas = entrada.salas.filter((s) => s.activa);
+  const ids = (servicios: ServicioDto[]) => servicios.map((s) => s.id);
   return {
-    sinProfesional: entrada.servicios
-      .filter((s) => s.especialidad !== null && !especialidadesAtendidas.has(s.especialidad.id))
-      .map((s) => s.id),
-    sinSala: entrada.servicios
-      .filter((s) => s.equipamientoRequerido !== null
-        && !equipamientoDisponible.has(claveEquipamiento(s.equipamientoRequerido)))
-      .map((s) => s.id),
+    sinProfesional: ids(entrada.servicios.filter(
+      (s) => !activos.some((p) => atiendeServicio(p, { id: s.id, especialidadId: s.especialidad?.id ?? null }))
+    )),
+    sinSala: ids(entrada.servicios.filter(
+      (s) => (s.equipamientoRequerido !== null || (s.salaIds ?? null) !== null)
+        && !salasActivas.some((sala) => salaAdmiteServicio(sala, s))
+    )),
+    sinEspecialidad: ids(entrada.servicios.filter((s) => s.especialidad === null)),
   };
 }
 

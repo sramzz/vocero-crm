@@ -78,10 +78,10 @@ describe("avisosDeServicios", () => {
   it("un servicio que exige «rayos x» con una sala «Rayos X» → no avisa", () => {
     const r = avisosDeServicios({
       servicios: [servicio("srv_rx", { equipamientoRequerido: "rayos x" })],
-      profesionales: [],
+      profesionales: [doctor("prof_1", [])],
       salas: [sala("sala_1", ["  Rayos   X "])],
     });
-    expect(r).toEqual({ sinProfesional: [], sinSala: [] });
+    expect(r).toEqual({ sinProfesional: [], sinSala: [], sinEspecialidad: ["srv_rx"] });
   });
 
   it("sin ninguna sala (o solo inactivas) → sinSala", () => {
@@ -93,8 +93,8 @@ describe("avisosDeServicios", () => {
   });
 
   it("un servicio sin especialidad ni equipamiento nunca avisa", () => {
-    expect(avisosDeServicios({ servicios: [servicio("srv_1")], profesionales: [], salas: [] }))
-      .toEqual({ sinProfesional: [], sinSala: [] });
+    expect(avisosDeServicios({ servicios: [servicio("srv_1")], profesionales: [doctor("prof_1", [])], salas: [] }))
+      .toEqual({ sinProfesional: [], sinSala: [], sinEspecialidad: ["srv_1"] });
   });
 });
 
@@ -140,8 +140,9 @@ describe("GET /api/agenda/servicios", () => {
       id: "srv_orto", especialidad: { id: "esp_orto", nombre: "Ortodoncia" }, duracionMinutos: 30,
     });
     expect(cuerpo.servicios[1].especialidad).toBeNull();
-    expect(cuerpo.sinProfesional).toEqual(["srv_orto"]);
+    expect(cuerpo.sinProfesional).toEqual(["srv_orto", "srv_rx"]);
     expect(cuerpo.sinSala).toEqual(["srv_rx"]);
+    expect(cuerpo.sinEspecialidad).toEqual(["srv_rx"]);
   });
 
   it("?todos=1 es solo de quien configura", async () => {

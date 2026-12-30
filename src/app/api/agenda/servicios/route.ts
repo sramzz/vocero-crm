@@ -17,9 +17,10 @@ import { servicioCrearSchema } from "@/server/agenda/profesionales/validacion";
 export const dynamic = "force-dynamic";
 
 /**
- * 075 § 2.6 — Los activos, por `orden`, con los avisos `sinProfesional` y
- * `sinSala`. Cualquier sesión los lee; `?todos=1` suma los inactivos y es de
- * quien configura.
+ * 075 § 2.6 — Los activos, por `orden`, con los avisos `sinProfesional`,
+ * `sinSala` y `sinEspecialidad` (079 § 2.1). Cualquier sesión los lee;
+ * `?todos=1` suma los inactivos y es de quien configura. La lista es la del
+ * personal: incluye los tipos ocultos al agente.
  */
 export const GET = withAuth(async (session, req: Request) => {
   if (!profesionalesEnabled()) return profesionalesDisabledResponse();
