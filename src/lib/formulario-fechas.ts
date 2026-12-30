@@ -11,6 +11,7 @@ import {
 } from "@/lib/calendario-disponibilidad";
 import {
   diaCorto,
+  diaLargo,
   diaYMes,
   enumerar,
   expandirSerie,
@@ -135,6 +136,16 @@ export function fraseDeFestivos(dias: readonly string[], festivos: readonly { fe
   return elegidos.length === 1
     ? `El ${diaYMes(uno!.fecha)} es festivo (${uno!.nombre}). Confirma que el negocio abre.`
     : `Hay ${elegidos.length} festivos: ${cuales}. Confirma que el negocio abre.`;
+}
+
+/** «Guardado: martes 9 de marzo.», «Se quitaron 3 días.»: lo que pasó de verdad. */
+export function fraseDeHecho(cambio: CambioAplicado, timezone: string): string {
+  const dias = (fechas: FranjaFechaDto[], ausencias: AusenciaDto[]) =>
+    [...new Set([...fechas.map((f) => f.fecha), ...ausencias.flatMap((a) => diasDeAusencia(a, timezone))])];
+  const puestos = dias(cambio.creadas, cambio.ausenciasCreadas);
+  if (puestos.length > 0) return `Guardado: ${puestos.length === 1 ? diaLargo(puestos[0]!) : `${puestos.length} días`}.`;
+  const quitados = dias(cambio.quitadas, cambio.ausenciasQuitadas);
+  return quitados.length === 1 ? `Se quitó lo del ${diaLargo(quitados[0]!)}.` : `Se quitaron ${quitados.length} días.`;
 }
 
 // ── deshacer (L8) ───────────────────────────────────────────────────────────

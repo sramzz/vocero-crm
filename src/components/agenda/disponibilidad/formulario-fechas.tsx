@@ -24,6 +24,7 @@ import {
   fraseDeFestivos,
   fraseDeOmitidos,
   fraseDeSalaOcupada,
+  type CambioAplicado,
   type CamposDeFechas,
   type CosaDelDia,
 } from "@/lib/formulario-fechas";
@@ -51,7 +52,12 @@ type Simulacion = {
   nota: string;
 };
 
-const RUTA = "/api/agenda/disponibilidad/fechas";
+/** Cómo terminó: aplicado (se puede deshacer) o en Pendientes. `notas`: lo que no entró o cambió. */
+export type Hecho =
+  | { estado: "aplicado"; cambio: CambioAplicado; notas: string[] }
+  | { estado: "pendiente" };
+
+export const RUTA = "/api/agenda/disponibilidad/fechas";
 const ESPERA_DE_SIMULACION_MS = 250;
 /** Hasta cuántas fichas de día se ven. */
 const FICHAS = 8;
@@ -89,6 +95,7 @@ export function FormularioFechas({
   dias,
   onDias,
   onCerrar,
+  onHecho,
 }: {
   datos: Disponibilidad;
   /** Los del negocio, también los que no están a la vista. */
@@ -97,6 +104,7 @@ export function FormularioFechas({
   dias: string[];
   onDias: (dias: string[]) => void;
   onCerrar: () => void;
+  onHecho: (hecho: Hecho) => void;
 }) {
   const { sala } = useVocabulario();
   const id = useId();
@@ -106,6 +114,9 @@ export function FormularioFechas({
   const [sedeId, setSedeId] = useState(campos.sedeId);
   const [salaId, setSalaId] = useState(campos.salaId);
   const [simulado, setSimulado] = useState<{ llave: string; resultado: Simulacion | null; error: string | null } | null>(null);
+
+  const [guardando, setGuardando] = useState(false);
+  const [errorGuardar, setErrorGuardar] = useState<string | null>(null);
 
   const raiz = useRef<HTMLElement>(null);
   useEffect(() => raiz.current?.focus(), []);
@@ -157,6 +168,22 @@ export function FormularioFechas({
     : [];
   const festivo = atiende ? fraseDeFestivos(dias, festivos) : null;
   const titulo = "Agregar horario";
+
+  async function guardar() {
+    if (!cuerpo) return;
+    setErrorGuardar(null);
+    setGuardando(true);
+    const r = await pedir<CambioAplicado & { dias: DiaEvaluado[] }>(RUTA, "POST", cuerpo, "No se pudo guardar");
+    setGuardando(false);
+    if (!r.ok) return setErrorGuardar(r.message);
+    if (r.status === 202) return onHecho({ estado: "pendiente" });
+    // Otra persona pudo ganar un día entre la última revisión y el guardado: se dice lo que pasó de verdad.
+    const notas = [
+      r.json.dias.length > 1 ? fraseDeOmitidos(r.json.dias) : null,
+      salaElegida ? fraseDeSalaOcupada(salaElegida.nombre, r.json.dias) : null,
+    ].filter((x) => x !== null);
+    onHecho({ estado: "aplicado", cambio: r.json, notas });
+  }
 
   return (
     <aside
@@ -273,12 +300,12 @@ export function FormularioFechas({
         {avisos.map((texto) => (
           <Aviso key={texto}>{texto}</Aviso>
         ))}
-        {error && <p role="alert" className="text-sm text-danger-text">{error}</p>}
+        {(errorGuardar ?? error) && <p role="alert" className="text-sm text-danger-text">{errorGuardar ?? error}</p>}
       </div>
 
       <footer className="flex flex-wrap items-center justify-end gap-2 border-t px-4 py-3">
-        <Button type="button" disabled={guardables === 0}>
-          {dias.length <= 1 ? "Guardar" : `Guardar ${guardables} ${guardables === 1 ? "día" : "días"}`}
+        <Button type="button" disabled={guardables === 0 || guardando} onClick={() => void guardar()}>
+          {guardando ? "Guardando…" : dias.length <= 1 ? "Guardar" : `Guardar ${guardables} ${guardables === 1 ? "día" : "días"}`}
         </Button>
       </footer>
     </aside>

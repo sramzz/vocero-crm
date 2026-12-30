@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import type { DiaEvaluado, FranjaFechaDto, SerieFechaDto } from "@/lib/disponibilidad-fechas";
 import {
-  cosasDelDia, fraseDeFestivos, fraseDeOmitidos, fraseDeSalaOcupada, pasosParaDeshacer, type CambioAplicado,
+  cosasDelDia, fraseDeFestivos, fraseDeHecho, fraseDeOmitidos, fraseDeSalaOcupada, pasosParaDeshacer, type CambioAplicado,
 } from "@/lib/formulario-fechas";
 
 const MAR9 = "2027-03-09";
@@ -84,6 +84,12 @@ describe("078 L8 deshacer", () => {
     ({ creadas: [], quitadas: [], ausenciasCreadas: [], ausenciasQuitadas: [], serieId: null, ...extra });
   const pasos = (c: CambioAplicado, series: SerieFechaDto[] = [], festivos: { fecha: string }[] = []) =>
     pasosParaDeshacer({ profesionalId: "pr_1", cambio: c, series, festivos, hoy: "2026-12-29", timezone: TZ });
+
+  it("el aviso dice lo que pasó de verdad", () => {
+    expect(fraseDeHecho(cambio({ creadas: [fecha("ff_1", MAR9), fecha("ff_2", MAR9)], quitadas: [fecha("ff_0", MAR9)] }), TZ)).toBe("Guardado: martes 9 de marzo.");
+    expect(fraseDeHecho(cambio({ quitadas: [fecha("ff_1", MAR9), fecha("ff_2", "2027-03-10")] }), TZ)).toBe("Se quitaron 2 días.");
+    expect(fraseDeHecho(cambio({ ausenciasQuitadas: [ausencia("bk_1", "2027-03-09T05:00:00Z", "2027-03-10T05:00:00Z")] }), TZ)).toBe("Se quitó lo del martes 9 de marzo.");
+  });
 
   it("lo creado se quita: por sus ids si es un día, por su serie si son varios", () => {
     expect(pasos(cambio({ creadas: [fecha("ff_1", MAR9)] })))

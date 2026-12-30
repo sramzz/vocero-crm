@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Plus, UserRound } from "lucide-react";
 import { pedir } from "@/components/agenda/catalogo-ui";
 import { CalendarioMeses, Leyenda, type GestoDelCalendario } from "@/components/agenda/disponibilidad/calendario-meses";
-import { camposNuevos, FormularioFechas, type Apertura } from "@/components/agenda/disponibilidad/formulario-fechas";
+import { camposNuevos, FormularioFechas, RUTA, type Apertura, type Hecho } from "@/components/agenda/disponibilidad/formulario-fechas";
 import { PanelProfesionales, type ProfesionalDeLaLista } from "@/components/agenda/disponibilidad/panel-profesionales";
 import { InterruptorDeCitas } from "@/components/bookings/calendar-toolbar";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,8 @@ import {
   tituloDeMeses,
   type DatosDelCalendario,
 } from "@/lib/calendario-disponibilidad";
-import { LIMITES_078, type FestivoDto } from "@/lib/disponibilidad-fechas";
+import { LIMITES_078, type DiaEvaluado, type FestivoDto } from "@/lib/disponibilidad-fechas";
+import { fraseDeHecho, fraseDeOmitidos, pasosParaDeshacer, type PasoInverso } from "@/lib/formulario-fechas";
 import { addMonths, coalesce, startOfMonth } from "@/lib/time/calendar";
 import { addDaysISO, eachDateInRange } from "@/lib/time/slots";
 import { enFrase } from "@/lib/vocabulario";
@@ -28,6 +29,10 @@ import { enFrase } from "@/lib/vocabulario";
 const MESES = 3;
 /** Una ráfaga de eventos se paga con una sola lectura, como en Citas. */
 const ESPERA_SSE_MS = 400;
+/** Cuánto se ofrece «Deshacer» (L8). */
+const DESHACER_MS = 8000;
+
+type AvisoDeCambio = { texto: string; notas: string[]; deshacer: PasoInverso[] };
 
 /** `GET /api/agenda/disponibilidad` (contrato § 2.2). */
 export type Disponibilidad = DatosDelCalendario & {
@@ -63,6 +68,8 @@ export function DisponibilidadClient({
   /** El formulario abierto. `vez` lo monta de nuevo: cada apertura parte de sus propios campos. */
   const [formulario, setFormulario] = useState<(Apertura & { vez: number }) | null>(null);
   const [festivos, setFestivos] = useState<FestivoDto[]>([]);
+  const [aviso, setAviso] = useState<AvisoDeCambio | null>(null);
+  const [deshaciendo, setDeshaciendo] = useState(false);
   const veces = useRef(0);
   const seq = useRef(0);
   const rango = useMemo(() => rangoDeMeses(mes, MESES), [mes]);
@@ -116,7 +123,10 @@ export function DisponibilidadClient({
     onReconnect: alCambiar.trigger,
   });
 
-  const abrir = useCallback((apertura: Apertura) => setFormulario({ ...apertura, vez: ++veces.current }), []);
+  const abrir = useCallback((apertura: Apertura) => {
+    setAviso(null);
+    setFormulario({ ...apertura, vez: ++veces.current });
+  }, []);
   const cerrar = useCallback(() => {
     setFormulario(null);
     setSeleccion(SIN_SELECCION);
@@ -128,9 +138,48 @@ export function DisponibilidadClient({
     return () => window.removeEventListener("keydown", alTeclear);
   }, [cerrar]);
 
+  // «Deshacer» se ofrece un rato; lo que el aviso explica (días que no entraron) se queda.
+  useEffect(() => {
+    if (!aviso || aviso.deshacer.length === 0 || deshaciendo) return;
+    const espera = window.setTimeout(() => setAviso(aviso.notas.length > 0 ? { ...aviso, deshacer: [] } : null), DESHACER_MS);
+    return () => window.clearTimeout(espera);
+  }, [aviso, deshaciendo]);
+
+  function alTerminar(hecho: Hecho) {
+    cerrar();
+    void recargar();
+    if (!datos) return;
+    if (hecho.estado === "pendiente") {
+      const texto = datos.puedo === "directo"
+        ? "Quedó en Pendientes: resuelve las citas para aplicar el cambio."
+        : "Se envió al supervisor: el cambio se aplica cuando resuelva las citas.";
+      return setAviso({ texto, notas: [], deshacer: [] });
+    }
+    const { cambio, notas } = hecho;
+    const deshacer = pasosParaDeshacer({
+      profesionalId: datos.profesional.id, cambio, series: datos.series, festivos, hoy: datos.hoy, timezone: datos.timezone,
+    });
+    setAviso({ texto: fraseDeHecho(cambio, datos.timezone), notas, deshacer });
+  }
+
+  /** L8 — La operación inversa por las mismas rutas. Si algo no vuelve, se dice qué. */
+  async function deshacer(pasos: PasoInverso[]) {
+    setDeshaciendo(true);
+    let fallo: string | null = null;
+    for (const { tipo, cuerpo } of pasos) {
+      const r = await pedir<{ dias: DiaEvaluado[] }>(tipo === "quitar" ? `${RUTA}/quitar` : RUTA, "POST", cuerpo, "no hubo respuesta");
+      fallo = !r.ok ? r.message : r.status === 202 ? "Deja citas por fuera, así que quedó en Pendientes." : fraseDeOmitidos(r.json.dias);
+      if (fallo) break;
+    }
+    setDeshaciendo(false);
+    setAviso({ texto: fallo ? `No se pudo deshacer todo. ${fallo}` : "Listo: quedó como estaba.", notas: [], deshacer: [] });
+    void recargar();
+  }
+
   function elegir(id: string) {
     if (id === elegido) return;
     cerrar();
+    setAviso(null);
     setElegido(id);
     setDatos(null);
     // Recargar o compartir el enlace abre con el mismo profesional.
@@ -201,6 +250,30 @@ export function DisponibilidadClient({
         </p>
       )}
 
+      {aviso && (
+        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-brand-tint px-4 py-2 text-sm text-brand-text sm:px-6">
+          <p className="min-w-0">{[aviso.texto, ...aviso.notas].join(" ")}</p>
+          {aviso.deshacer.length > 0 && (
+            <button
+              type="button"
+              disabled={deshaciendo}
+              onClick={() => void deshacer(aviso.deshacer)}
+              className="font-semibold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            >
+              {deshaciendo ? "Deshaciendo…" : "Deshacer"}
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label="Cerrar aviso"
+            onClick={() => setAviso(null)}
+            className="ml-auto inline-flex size-6 items-center justify-center rounded-full text-lg hover:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
       {lista?.length === 0 ? (
         <EmptyState
           icon={UserRound}
@@ -245,6 +318,7 @@ export function DisponibilidadClient({
               dias={seleccion.dias}
               onDias={ponerDias}
               onCerrar={cerrar}
+              onHecho={alTerminar}
             />
           )}
         </div>
