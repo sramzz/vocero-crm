@@ -15,6 +15,7 @@ import {
   cuentasParaVincular,
   type EspecialidadDto,
   type ProfesionalDto,
+  type ServicioDto,
 } from "@/lib/agenda-profesionales";
 import type { MiembroEquipo } from "@/lib/equipo";
 import { enFrase } from "@/lib/vocabulario";
@@ -33,8 +34,10 @@ type BajaConCitas = { profesional: ProfesionalDto; citas: number };
 
 function FormularioProfesional({
   profesional,
+  servicio,
   existente,
   especialidades,
+  servicios,
   puedeVincular,
   cuentas,
   errorCuentas,
@@ -43,8 +46,11 @@ function FormularioProfesional({
   alCancelar,
 }: {
   profesional: { uno: string };
+  servicio: { varios: string };
   existente: ProfesionalDto | null;
   especialidades: EspecialidadDto[];
+  /** 079 — Los activos: debajo de cada especialidad marcada se ve lo que trae. */
+  servicios: ServicioDto[];
   /** Solo el propietario vincula la cuenta (el servidor lo exige: `equipo.editar`). */
   puedeVincular: boolean;
   /** Las cuentas de rol profesional que se pueden vincular a este. */
@@ -119,6 +125,11 @@ function FormularioProfesional({
     alGuardar();
   }
 
+  /** Lo que trae una especialidad, o lo que no tiene ninguna (`null`). */
+  const tiposDe = (especialidadId: string | null) =>
+    servicios.filter((s) => (s.especialidad?.id ?? null) === especialidadId);
+  const sinEspecialidad = tiposDe(null);
+
   return (
     <>
       <h3 className="mb-4 font-semibold">
@@ -139,6 +150,7 @@ function FormularioProfesional({
 
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">Especialidades</legend>
+          <p className="text-xs text-text-3">Atiende todo lo de sus especialidades.</p>
           {especialidades.length === 0 ? (
             <p className="text-sm text-text-3">Todavía no hay especialidades.</p>
           ) : (
@@ -155,9 +167,21 @@ function FormularioProfesional({
                     />
                     {e.nombre}
                   </label>
+                  {marcadas.has(e.id) && (
+                    <p className="ml-6 mt-0.5 text-xs text-text-3">
+                      {tiposDe(e.id).length
+                        ? `Atiende: ${tiposDe(e.id).map((s) => s.nombre).join(", ")}`
+                        : `Todavía no tiene ${enFrase(servicio.varios)}.`}
+                    </p>
+                  )}
                 </li>
               ))}
             </ul>
+          )}
+          {sinEspecialidad.length > 0 && (
+            <p className="text-xs text-text-3">
+              {`Sin especialidad: ${sinEspecialidad.map((s) => s.nombre).join(", ")}`}
+            </p>
           )}
           <div className="space-y-1.5 pt-1">
             <Label htmlFor="profesional-otra-especialidad">Otra especialidad</Label>
@@ -258,9 +282,10 @@ function FormularioProfesional({
 }
 
 export function ProfesionalesClient({ puedeVincular = false }: { puedeVincular?: boolean }) {
-  const { profesional } = useVocabulario();
+  const { profesional, servicio } = useVocabulario();
   const [lista, setLista] = useState<ProfesionalDto[] | null>(null);
   const [especialidades, setEspecialidades] = useState<EspecialidadDto[]>([]);
+  const [servicios, setServicios] = useState<ServicioDto[]>([]);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [formulario, setFormulario] = useState<Formulario>(null);
   const [errorAccion, setErrorAccion] = useState<string | null>(null);
@@ -273,15 +298,18 @@ export function ProfesionalesClient({ puedeVincular = false }: { puedeVincular?:
   const [errorCuentas, setErrorCuentas] = useState<string | null>(null);
 
   const cargar = useCallback(async () => {
-    const [profesionales, especialidadesR] = await Promise.all([
+    const [profesionales, especialidadesR, serviciosR] = await Promise.all([
       pedir<{ profesionales: ProfesionalDto[] }>("/api/agenda/profesionales?todos=1", "GET", undefined, `No se pudieron cargar los ${enFrase(profesional.varios)}`),
       pedir<{ especialidades: EspecialidadDto[] }>("/api/agenda/especialidades", "GET", undefined, "No se pudieron cargar las especialidades"),
+      pedir<{ servicios: ServicioDto[] }>("/api/agenda/servicios", "GET", undefined, `No se pudieron cargar los ${enFrase(servicio.varios)}`),
     ]);
     if (!profesionales.ok) return setErrorCarga(profesionales.message);
     if (!especialidadesR.ok) return setErrorCarga(especialidadesR.message);
+    if (!serviciosR.ok) return setErrorCarga(serviciosR.message);
     setErrorCarga(null);
     setLista(profesionales.json.profesionales);
     setEspecialidades(especialidadesR.json.especialidades);
+    setServicios(serviciosR.json.servicios);
     if (puedeVincular) {
       const equipo = await pedir<{ members: MiembroEquipo[] }>(
         "/api/settings/team", "GET", undefined, "No se pudieron cargar las cuentas del equipo"
@@ -289,7 +317,7 @@ export function ProfesionalesClient({ puedeVincular = false }: { puedeVincular?:
       setMiembros(equipo.ok ? equipo.json.members : []);
       setErrorCuentas(equipo.ok ? null : equipo.message);
     }
-  }, [profesional.varios, puedeVincular]);
+  }, [profesional.varios, servicio.varios, puedeVincular]);
 
   useEffect(() => {
     void cargar();
@@ -489,8 +517,10 @@ export function ProfesionalesClient({ puedeVincular = false }: { puedeVincular?:
           <FormularioProfesional
             key={formulario.modo === "editar" ? formulario.profesional.id : "nuevo"}
             profesional={profesional}
+            servicio={servicio}
             existente={formulario.modo === "editar" ? formulario.profesional : null}
             especialidades={especialidades}
+            servicios={servicios}
             puedeVincular={puedeVincular}
             cuentas={cuentasParaVincular({
               miembros,
