@@ -47,6 +47,8 @@ const DEFAULT_SCROLL_MIN = 8 * 60;
 /** Ancho de cada columna de la tira. */
 const CARRIL_PX = 16;
 
+/** Desde aquí las tres líneas de un bloque caben con aire; más abajo (50–70 min) van apretadas. */
+const TRES_LINEAS_PX = 60;
 const aPx = (minutos: number) => (minutos / 60) * HOUR_PX;
 /** «HH:mm» de un borde de banda: el final del día es 24:00, no 00:00. */
 const borde = (minutos: number) => (minutos === 1440 ? "24:00" : hhmm(minutos));
@@ -316,7 +318,9 @@ function Bloque({
         BLOQUE,
         "flex flex-col [container-type:inline-size]",
         cols > 1 ? "px-1" : "px-1.5",
-        contenido.lineas === 3 ? "gap-0.5 py-1 text-[11.5px] leading-tight" : "justify-center text-[10.5px] leading-none",
+        contenido.lineas < 3 ? "justify-center text-[10.5px] leading-none"
+          : alto >= TRES_LINEAS_PX ? "gap-0.5 py-1 text-[11.5px] leading-tight"
+          : "justify-center text-[11px] leading-[12px]",
         bookingTone(b).box,
         selected && ELEGIDO
       )}
@@ -400,7 +404,7 @@ function Sala({ nombre, corta }: { nombre: string; corta: boolean }) {
   return (
     <span
       data-sala-chip
-      className="shrink-0 rounded-[4px] border border-current px-1 font-mono text-[9.5px] font-semibold leading-[1.3] no-underline"
+      className="shrink-0 rounded-[4px] border border-current px-1 font-mono text-[9.5px] font-semibold leading-none no-underline"
     >
       {corta ? abreviada : (
         <>
