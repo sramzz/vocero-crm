@@ -7,7 +7,7 @@
  */
 import type { FranjaDto } from "@/lib/agenda-profesionales";
 import { weekdayKeyOfDate } from "@/lib/time/calendar";
-import { addDaysISO, eachDateInRange, type WeekdayKey } from "@/lib/time/slots";
+import { addDaysISO, eachDateInRange, WEEKDAYS, type WeekdayKey } from "@/lib/time/slots";
 import type { WeeklyHours } from "@/server/agenda/settings";
 
 export const LIMITES_078 = {
@@ -210,4 +210,58 @@ export function evaluarDia(input: {
     return omitir("ya_no_atiende", "ya está como No atiende");
   }
   return { fecha, estado: "ok", motivo: null, detalle: null };
+}
+
+// ── el consultorio y las frases del formulario ──────────────────────────────
+
+/** El motivo de una cita que ocupa un consultorio; varias se cuentan («2 citas»). */
+export const MOTIVO_CITA = "1 cita";
+
+/** En cuántos de los días pedidos está libre un consultorio, y por qué no en los demás. */
+export function estadoDeSala(input: {
+  salaId: string;
+  /** Los días «ok», con sus horas. */
+  dias: { fecha: string; rangos: Rango[] }[];
+  /** Lo que ocupa cada consultorio, en hora de pared, sin lo del propio profesional. */
+  ocupaciones: (TramoDeDia & { salaId: string; motivo: string })[];
+}): { libres: number; de: number; ocupados: string[]; motivos: string[] } {
+  const propias = input.ocupaciones.filter((o) => o.salaId === input.salaId);
+  const ocupados: string[] = [];
+  const motivos: string[] = [];
+  let citas = 0;
+  for (const dia of input.dias) {
+    const cruzan = propias.filter((o) => o.fecha === dia.fecha && dia.rangos.some((r) => seCruzan(r, o)));
+    if (cruzan.length > 0) ocupados.push(dia.fecha);
+    for (const o of cruzan) {
+      if (o.motivo === MOTIVO_CITA) citas++;
+      if (!motivos.includes(o.motivo)) motivos.push(o.motivo);
+    }
+  }
+  return {
+    libres: input.dias.length - ocupados.length,
+    de: input.dias.length,
+    ocupados,
+    motivos: motivos.map((m) => (m === MOTIVO_CITA && citas > 1 ? `${citas} citas` : m)),
+  };
+}
+
+/** «Cada martes y jueves, hasta el 31 de marzo.», y cuántos de sus días van aparte. */
+export function fraseDeSerie(serie: Pick<SerieFechaDto, "dias" | "hasta">, quitados: number): string {
+  const dias = enumerar(WEEKDAYS.filter((d) => serie.dias.includes(d)).map((d) => DIAS_EN_PALABRAS[d]));
+  const frase = `Cada ${dias}, hasta el ${diaYMes(serie.hasta)}.`;
+  if (quitados <= 0) return frase;
+  return quitados === 1
+    ? `${frase} Sin 1 día que se quitó o se cambió aparte.`
+    : `${frase} Sin ${quitados} días que se quitaron o se cambiaron aparte.`;
+}
+
+/** Cuándo ofrecerá el agente esos días (spec L7). */
+export function notaDelAgente(input: {
+  fechas: string[]; hoy: string; maxDaysAhead: number; clase: "atiende" | "no_atiende";
+}): string {
+  if (input.clase === "no_atiende") return "El agente no ofrecerá esos días.";
+  const horizonte = addDaysISO(input.hoy, input.maxDaysAhead);
+  return input.fechas.some((f) => f > horizonte)
+    ? `El agente los ofrecerá cuando falten ${input.maxDaysAhead} días.`
+    : "El agente ya puede ofrecer estos días.";
 }
