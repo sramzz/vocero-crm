@@ -843,8 +843,10 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
       la transacción: (a) calcula el estado final de `ocultoAlAgente`,
       `agendablePorAgente` y `predeterminado` (lo que viene sobre lo que
       hay); (b) oculto **y** por defecto → `oculto_predeterminado`; (c)
-      oculto **y** `agendablePorAgente: true` pedido en esta petición →
-      `oculto_al_agente`; (d) si queda oculto, escribe
+      **ya** oculto **y** `agendablePorAgente: true` pedido en esta petición,
+      sin mandar `ocultoAlAgente` → `oculto_al_agente` (si la petición trae
+      `ocultoAlAgente: true` gana la regla 1 del contrato: se fuerza a
+      `false`); (d) si queda oculto, escribe
       `agendablePorAgente = false`; (e) `salaIds`: `[]` → `null`; si no es
       `null`, todos deben estar entre las salas activas de la organización
       (`scoped()` + `inArray` + `activa`), o `sala_invalida`; (f) al crear
@@ -941,10 +943,12 @@ Q08 ─ O01 ─ O02 ─ O03                                          (H6)
 
 - [ ] **T21** [TC1–TC5, ES8] · Pantalla: campos nuevos y «Duplicar». *Necesita: T18, T07*
   - **Entrega**, en 2 commits:
-    - [ ] **T21a** · `src/components/agenda/servicios-client.tsx`, `src/app/(app)/settings/servicios/page.tsx` · formulario (Precio, Sesiones, Dónde se hace, Ocultar al agente) y fila · commit `feat(079): precio, sesiones, consultorios y «oculto al agente» en el tipo de cita`
+    - [ ] **T21a** · `src/lib/agenda-profesionales.ts` (`textoSesiones`, `textoDelDetalleDelTipo`), `src/components/agenda/servicios-client.tsx`, `src/app/(app)/settings/servicios/page.tsx`, `tests/unit/tipos-de-cita-textos.test.ts` · formulario (Precio, Sesiones, Dónde se hace, Ocultar al agente) y fila · commit `feat(079): precio, sesiones, consultorios y «oculto al agente» en el tipo de cita`
     - [ ] **T21b** · `src/components/agenda/servicios-client.tsx` · «Duplicar» y los dos avisos nuevos · commit `feat(079): duplicar un tipo de cita`
+  - **Casos con nombre**: `079 TC2 una sesión se dice en singular`.
   - **Qué hacer**: [plan § 7.1](plan.md#71-ajustes--tipos-de-cita-servicios-clienttsx),
-    lo que dejó fuera la T07. La página pasa `moneda` como prop:
+    lo que dejó fuera la T07. Las sesiones se escriben «1 sesión» cuando es una
+    y «{n} sesiones» en los demás casos, con un solo ayudante (`textoSesiones`). La página pasa `moneda` como prop:
     `const { currency } = await getBranding(session.organizationId);` (de
     `@/server/branding`, como `src/app/(app)/layout.tsx`) y
     `<ServiciosClient moneda={currency} />`; hoy `ServiciosClient` no recibe
@@ -1436,7 +1440,7 @@ comprobación E2E (142 etiquetas); ninguno sin al menos una de las dos.
 | ES7 | `api-interna` · `079 ES7 cada tipo lista solo a los doctores que lo atienden, en su orden` | `api` · `ES7 cada tipo dice quién lo atiende, en orden`<br>`api` · `ES7 cada tipo trae su especialidad`<br>`api` · `ES7 la lista de quién atiende sigue el orden nuevo`<br>`pantallas` · `ES7 el selector de doctor lista solo a quien hace ese tipo`<br>`pantallas` · `ES7 al cambiar de tipo vuelve a El que toque si el doctor no lo hace` | T10, T11 |
 | ES8 | `servicios` · `079 ES8 un tipo que todos excluyeron sale en sinProfesional` | `api` · `ES8 un tipo que todos excluyeron sale en sinProfesional`<br>`pantallas` · `ES8 un tipo que nadie atiende lo avisa` | T06, T17 |
 | TC1 | `servicios` · `079 TC1 el precio se guarda en centavos y vacío es null`<br>`api-interna` · `079 TC1 recepción recibe precio, sesiones y moneda` | `api` · `TC1 el precio se guarda en centavos`<br>`api` · `TC1 un precio de 25 millones cabe`<br>`api` · `TC1 un precio negativo responde 422`<br>`api` · `TC1 quitar el precio lo deja en null`<br>`api` · `TC1 recepción recibe precio, sesiones y moneda`<br>`pantallas` · `TC1 el precio se escribe y se ve en la fila`<br>`pantallas` · `TC1 un precio que no es un número no se envía`<br>`pantallas` · `TC1 al agendar se ve el precio y las sesiones`<br>`pantallas` · `TC1 un tipo sin precio no muestra la línea`<br>`migracion` · `TC1 la base guarda un precio de 2.500.000.000 centavos` | T18, T21, T22, T23 |
-| TC2 | `servicios` · `079 TC2 las sesiones admiten de 1 a 99 o vacío` | `api` · `TC2 las sesiones se guardan`<br>`api` · `TC2 cero sesiones responde 422`<br>`pantallas` · `TC2 las sesiones se ven en la fila`<br>`migracion` · `TC2 la base rechaza 0 sesiones` | T18, T21, T23 |
+| TC2 | `servicios` · `079 TC2 las sesiones admiten de 1 a 99 o vacío`<br>`textos` · `079 TC2 una sesión se dice en singular` | `api` · `TC2 las sesiones se guardan`<br>`api` · `TC2 cero sesiones responde 422`<br>`pantallas` · `TC2 las sesiones se ven en la fila`<br>`migracion` · `TC2 la base rechaza 0 sesiones` | T18, T21, T23 |
 | TC3 | `atencion` · `079 TC3 la sala debe cumplir lista y equipamiento`<br>`servicios` · `079 TC3 un consultorio inactivo o de otra organización se rechaza`<br>`servicios` · `079 TC3 un tipo sin sala activa en su lista sale en sinSala`<br>`motor` · `079 TC3 con lista de salas solo se elige una de la lista`<br>`reserva` · `079 TC3 al reasignar solo se ofrecen salas que sirven para el tipo` | `api` · `TC3 un consultorio que no existe responde 422`<br>`api` · `TC3 la lista vacía se guarda como cualquiera`<br>`api` · `TC3 sin consultorios activos en su lista sale en sinSala`<br>`api` · `TC3 la cita queda en un consultorio de la lista`<br>`api` · `TC3 con el consultorio de la lista ocupado esa hora no se ofrece`<br>`api` · `TC3 otro tipo sin lista sí se ofrece a esa hora`<br>`pantallas` · `TC3 se eligen los consultorios y la fila los nombra` | T05, T18, T19, T21, T23 |
 | TC4 | `servicios` · `079 TC4 ocultar al agente fuerza que lo agende el personal`<br>`servicios` · `079 TC4 el tipo por defecto no se puede ocultar`<br>`reserva` · `079 TC4 el personal sí reserva un tipo oculto` | `api` · `TC4 ocultar fuerza que lo agende el personal`<br>`api` · `TC4 el tipo por defecto no se puede ocultar`<br>`api` · `TC4 un tipo oculto no puede ser el de por defecto`<br>`api` · `TC4 mostrar al agente un tipo oculto exige quitarle lo oculto`<br>`api` · `TC4 recepción lo ve y lo agenda`<br>`pantallas` · `TC4 ocultar al agente apaga y bloquea que lo agende`<br>`pantallas` · `TC4 la fila dice que está oculto`<br>`pantallas` · `TC4 el de por defecto no se puede ocultar`<br>`migracion` · `TC4 la base rechaza un tipo oculto que el agente agenda`<br>`migracion` · `TC4 la base rechaza un tipo oculto por defecto` | T18, T20, T21, T23 |
 | TC5 | `servicios` · `079 TC5 duplicar copia las exclusiones del original` | `api` · `TC5 duplicar copia las exclusiones`<br>`pantallas` · `TC5 duplicar abre el formulario con la copia`<br>`pantallas` · `TC5 la copia queda en la misma especialidad` | T18, T21, T23 |
