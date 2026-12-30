@@ -164,6 +164,76 @@ async function seccionTipos() {
     await vacia.getByRole("button", { name: "Borrar", exact: true }).click();
     ok("ES2 se borra la vacía", await until(async () => (await suGrupo(`${nueva} b`).count()) === 0));
 
+    // -- El precio y las sesiones (TC1, TC2) ------------------------------------
+    const editar = (nombre) => abrir(page, fila(nombre).getByRole("button", { name: "Editar", exact: true }), `Editar ${nombre}`);
+    const guardar = (dialogo) => conRespuesta(page, "PATCH", `/api/agenda/servicios/${idResina}`, () =>
+      dialogo.getByRole("button", { name: "Guardar", exact: true }).click());
+    const enLaBase = async () => (await sql`SELECT precio_centavos::text AS precio, sala_ids FROM servicio WHERE id = ${idResina}`)[0];
+
+    let dialogo = await editar(resina.nombre);
+    await dialogo.getByLabel("Precio", { exact: true }).fill("1.950.000");
+    const conPrecio = await guardar(dialogo);
+    const seVe = await dice(fila(resina.nombre), (t) => /1[.,]950[.,]000/.test(t));
+    const guardado = (await enLaBase()).precio;
+    ok("TC1 el precio se escribe y se ve en la fila", conPrecio === 200 && seVe && guardado === "195000000", `PATCH=${conPrecio} fila=${seVe} base=${guardado}`);
+
+    dialogo = await editar(resina.nombre);
+    const enviados = [];
+    const anotar = (r) => { if (r.method() === "PATCH") enviados.push(r.url()); };
+    page.on("request", anotar);
+    await dialogo.getByLabel("Precio", { exact: true }).fill("abc");
+    await dialogo.getByRole("button", { name: "Guardar", exact: true }).click();
+    const loDice = await until(() => dialogo.getByText("Escribe un precio o déjalo vacío.", { exact: true }).isVisible());
+    page.off("request", anotar);
+    ok("TC1 un precio que no es un número no se envía", loDice && enviados.length === 0, `aviso=${loDice} enviados=${enviados.length}`);
+    await dialogo.getByRole("button", { name: "Cancelar", exact: true }).click();
+    ok("TC2 las sesiones se ven en la fila", (await textoDe(fila(resina.nombre))).includes("2 sesiones"), await textoDe(fila(resina.nombre)));
+
+    // -- Los consultorios (TC3) -------------------------------------------------
+    dialogo = await editar(resina.nombre);
+    await dialogo.getByLabel("Dónde se hace", { exact: true }).selectOption({ label: "Solo en algunos…" });
+    await dialogo.getByRole("checkbox", { name: "Consultorio 2 · Poblado", exact: true }).check();
+    const conSala = await guardar(dialogo);
+    const nombraSala = await dice(fila(resina.nombre), (t) => t.includes("Consultorio 2"));
+    const salas = (await enLaBase()).sala_ids;
+    ok(
+      "TC3 se eligen los consultorios y la fila los nombra",
+      conSala === 200 && nombraSala && JSON.stringify(salas) === JSON.stringify([C.salas.c2]),
+      `PATCH=${conSala} fila=${nombraSala} base=${JSON.stringify(salas)}`
+    );
+
+    // -- Ocultar al agente (TC4) ------------------------------------------------
+    dialogo = await editar(resina.nombre);
+    await dialogo.getByRole("switch", { name: "Ocultar al agente", exact: true }).click();
+    const agendable = dialogo.getByRole("switch", { name: "El agente puede agendarlo", exact: true });
+    const [apagado, bloqueado] = [(await agendable.getAttribute("aria-checked")) === "false", await agendable.isDisabled()];
+    ok("TC4 ocultar al agente apaga y bloquea que lo agende", apagado && bloqueado, `apagado=${apagado} bloqueado=${bloqueado}`);
+    const oculto = await guardar(dialogo);
+    ok("TC4 la fila dice que está oculto", oculto === 200 && (await dice(fila(resina.nombre), (t) => t.includes("Oculto al agente"))), `PATCH=${oculto}`);
+    dialogo = await editar("Valoración");
+    const noSePuede = await dialogo.getByRole("switch", { name: "Ocultar al agente", exact: true }).isDisabled();
+    const porQue = await dialogo.getByText("El que se agenda por defecto no se puede ocultar.", { exact: true }).isVisible();
+    ok("TC4 el de por defecto no se puede ocultar", noSePuede && porQue, `deshabilitado=${noSePuede} texto=${porQue}`);
+    await dialogo.getByRole("button", { name: "Cancelar", exact: true }).click();
+
+    // -- Duplicar (TC5) ---------------------------------------------------------
+    const copia = await abrir(page, fila(resina.nombre).getByRole("button", { name: "Duplicar", exact: true }), "Agregar tipo de cita");
+    const nombreCopia = await copia.getByLabel("Nombre", { exact: true }).inputValue();
+    const duracion = await copia.getByLabel("Duración en minutos", { exact: true }).inputValue();
+    ok("TC5 duplicar abre el formulario con la copia", nombreCopia === `${resina.nombre} (copia)` && duracion === "60", `${nombreCopia} ${duracion}`);
+    const nombreDup = `079 Dup ${CORRIDA}`;
+    try {
+      await copia.getByLabel("Nombre", { exact: true }).fill(nombreDup);
+      await copia.getByRole("button", { name: "Agregar", exact: true }).click();
+      ok(
+        "TC5 la copia queda en la misma especialidad",
+        await until(() => grupo(esp.sonrisa).getByRole("row", { name: nombreDup, exact: true }).isVisible())
+      );
+    } finally {
+      const creado = ((await api("/api/agenda/servicios")).json?.servicios ?? []).find((s) => s.nombre === nombreDup);
+      if (creado) await api(`/api/agenda/servicios/${creado.id}`, { method: "PATCH", body: { activo: false } });
+    }
+
     // -- Nadie lo atiende (ES8) -------------------------------------------------
     await excluir(prof.ruiz, [idResina]);
     await excluir(prof.gomez, [idResina]);
@@ -299,6 +369,7 @@ async function seccionAgendar() {
   await limpiarEstado079();
   const { prof, srv } = C;
   const { resina } = C79.srv;
+  const { limpieza } = C79.srv;
   const page = await sesionDelPropietario().newPage();
   const paciente = await pacienteNuevo(0);
   const tomado = await asumir(paciente.conversationId);
@@ -322,6 +393,14 @@ async function seccionAgendar() {
     await tipo.selectOption(srv.ortodoncia);
     const vuelve = await until(async () => (await doctor.inputValue()) === "");
     ok("ES7 al cambiar de tipo vuelve a El que toque si el doctor no lo hace", elegido === prof.gomez && vuelve, `antes=${elegido} después=${await doctor.inputValue()}`);
+
+    // -- Precio y sesiones (TC1) ------------------------------------------------
+    const detalle = dialogo.getByTestId("agendar-detalle");
+    await tipo.selectOption(resina);
+    const conPrecio = await until(async () => /Precio: .*1[.,]800[.,]000.* · 2 sesiones/.test(await textoDe(detalle)));
+    ok("TC1 al agendar se ve el precio y las sesiones", conPrecio, (await detalle.count()) ? await textoDe(detalle) : "sin la línea");
+    await tipo.selectOption(limpieza);
+    ok("TC1 un tipo sin precio no muestra la línea", await until(async () => (await tipo.inputValue()) === limpieza && (await detalle.count()) === 0));
   } finally {
     await page.close().catch(() => {});
     await limpiarEstado079();
