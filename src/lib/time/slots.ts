@@ -52,21 +52,32 @@ export function isValidTimeZone(tz: string): boolean {
 }
 
 /**
+ * 078 (H5) — El formateador de `tzOffsetMinutes`, uno por zona: construirlo
+ * cuesta mucho más que usarlo, y 120 días de agenda lo piden miles de veces.
+ */
+const OFFSET_FORMATS = new Map<string, Intl.DateTimeFormat>();
+
+/**
  * Offset de la zona (minutos al este de UTC) EN un instante dado. Se formatea
  * el instante en la zona y se lee el resultado como si fuera UTC: la
  * diferencia es el offset vigente ahí, con DST ya aplicado.
  */
 export function tzOffsetMinutes(date: Date, tz: string): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: tz,
-    hour12: false,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  }).formatToParts(date);
+  let formato = OFFSET_FORMATS.get(tz);
+  if (!formato) {
+    formato = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      hour12: false,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    OFFSET_FORMATS.set(tz, formato);
+  }
+  const parts = formato.formatToParts(date);
 
   const map: Record<string, string> = {};
   for (const p of parts) map[p.type] = p.value;

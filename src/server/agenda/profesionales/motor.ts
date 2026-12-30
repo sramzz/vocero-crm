@@ -192,12 +192,54 @@ export function iniciosAlineados(input: {
   return inicios;
 }
 
+/**
+ * 078 (H5) — El índice de una lista de intervalos: los inicios ordenados y, en
+ * cada posición, el mayor fin visto hasta ahí. Se arma una vez por lista (y se
+ * rehace si la lista crece), porque el motor pregunta por la misma lista en
+ * cada inicio candidato de hasta 120 días.
+ */
+type Indice = { n: number; inicios: number[]; maxFin: number[] };
+const INDICES = new WeakMap<IntervaloUtc[], Indice>();
+
+function indiceDe(intervalos: IntervaloUtc[]): Indice {
+  const guardado = INDICES.get(intervalos);
+  if (guardado && guardado.n === intervalos.length) return guardado;
+  const pares: { inicio: number; fin: number }[] = [];
+  for (const intervalo of intervalos) {
+    const inicio = Date.parse(intervalo.startUtc);
+    const fin = Date.parse(intervalo.endUtc);
+    // Un instante que no se entiende nunca cruza con nada.
+    if (Number.isNaN(inicio) || Number.isNaN(fin)) continue;
+    pares.push({ inicio, fin });
+  }
+  pares.sort((a, b) => a.inicio - b.inicio);
+  const inicios: number[] = [];
+  const maxFin: number[] = [];
+  let mayor = -Infinity;
+  for (const par of pares) {
+    mayor = Math.max(mayor, par.fin);
+    inicios.push(par.inicio);
+    maxFin.push(mayor);
+  }
+  const indice = { n: intervalos.length, inicios, maxFin };
+  INDICES.set(intervalos, indice);
+  return indice;
+}
+
 /** ¿[desdeMs, hastaMs) no se cruza con ningún intervalo? */
 export function estaLibre(intervalos: IntervaloUtc[], desdeMs: number, hastaMs: number): boolean {
-  for (const intervalo of intervalos) {
-    if (Date.parse(intervalo.startUtc) < hastaMs && Date.parse(intervalo.endUtc) > desdeMs) return false;
+  if (intervalos.length === 0) return true;
+  const { inicios, maxFin } = indiceDe(intervalos);
+  // Cuántos empiezan antes de `hastaMs` (búsqueda binaria): solo esos pueden
+  // cruzar, y alguno cruza si el mayor de sus fines pasa de `desdeMs`.
+  let bajo = 0;
+  let alto = inicios.length;
+  while (bajo < alto) {
+    const medio = (bajo + alto) >>> 1;
+    if (inicios[medio]! < hastaMs) bajo = medio + 1;
+    else alto = medio;
   }
-  return true;
+  return bajo === 0 || maxFin[bajo - 1]! <= desdeMs;
 }
 
 /** Comparación de texto estable: no depende de la configuración regional. */
