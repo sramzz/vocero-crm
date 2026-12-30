@@ -343,7 +343,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
 `src/server/agenda/queries.ts`, `RecursosCalendario` en
 `src/lib/agenda-profesionales.ts`).
 
-- [ ] **T01** · Reglas puras de un bloque. *Necesita: T00*
+- [x] **T01** · Reglas puras de un bloque. *Necesita: T00*
   - **Entrega** · archivos: `src/lib/time/semana-recursos.ts` (nuevo), `tests/unit/agendar-semana-bloques.test.ts` · commit `feat(080): qué muestra cada cita de la semana`
   - **Casos con nombre**: `080 V1 el consultorio nunca se oculta` · `080 V1 abreviarSala deja letra y número` · `080 V1 el nombre accesible lleva persona, tipo, doctor, consultorio y hora`
   - **Qué hacer**
