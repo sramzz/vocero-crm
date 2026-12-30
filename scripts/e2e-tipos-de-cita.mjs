@@ -166,6 +166,16 @@ async function prepararOtraOrganizacion() {
     VALUES ('srv_otra_079', 'org_otra_079', 'Tipo ajeno', 30, 'esp_otra_079') ON CONFLICT DO NOTHING`;
 }
 
+/**
+ * La instancia es de UN negocio: el cerebro toma la única organización que
+ * encuentra y la recuerda. La de control solo existe mientras se la necesita.
+ */
+async function quitarOtraOrganizacion() {
+  await sql`DELETE FROM servicio WHERE organization_id = 'org_otra_079'`;
+  await sql`DELETE FROM especialidad WHERE organization_id = 'org_otra_079'`;
+  await sql`DELETE FROM organization WHERE id = 'org_otra_079'`;
+}
+
 /** `PATCH` del doctor con los tipos que NO atiende (reemplaza el conjunto). */
 const excluir = (profesionalId, serviciosExcluidos) =>
   api(`/api/agenda/profesionales/${profesionalId}`, { method: "PATCH", body: { serviciosExcluidos } });
@@ -173,7 +183,6 @@ const excluir = (profesionalId, serviciosExcluidos) =>
 async function seccionExclusiones() {
   console.log("== exclusiones ==");
   await limpiarEstado079();
-  await prepararOtraOrganizacion();
   const { LUN } = FECHAS;
   const { esp, prof, sedes, srv } = C;
   const { resina, limpieza } = C79.srv;
@@ -273,11 +282,13 @@ async function seccionExclusiones() {
     );
 
     // -- Otra organización (RG2) ----------------------------------------------
+    await prepararOtraOrganizacion();
     const ajeno = await excluir(prof.ruiz, ["srv_otra_079"]);
     ok("RG2 excluir un tipo de otra organización responde 422", es(ajeno, 422, "servicio_invalido"), visto(ajeno));
     const ordenAjeno = await guardarOrden("esp_otra_079", [{ profesionalId: prof.ruiz }]);
     ok("RG2 la especialidad de otra organización responde 404 al guardar su orden", es(ordenAjeno, 404, "not_found"), visto(ordenAjeno));
   } finally {
+    await quitarOtraOrganizacion();
     await excluir(prof.ruiz, []);
     await excluir(prof.gomez, []);
   }
