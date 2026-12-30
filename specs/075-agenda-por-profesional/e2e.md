@@ -627,8 +627,9 @@ Comprobación común `ancho(page)`: `document.documentElement.scrollWidth <= win
 | `D4 una franja fuera del horario avisa` | Pérez, sábado 07:00 | se ve el aviso de lo que queda fuera; después `prepararHorarios()` |
 | `D2 Solo algunos se guarda y se conserva al recargar` | Gómez, jueves, «Solo algunos…» → Endodoncia, «Guardar», recargar | sigue «Endodoncia» |
 | `S2 un cambio que deja citas fuera avisa y cambia el botón` | cita de Ruiz `LUN` 15:00; quitar la franja de la tarde | «1 cita queda fuera del nuevo horario» (singular; texto de T22) y el botón «Continuar» |
-| `D3 No atiende crea una ausencia y Quitar la borra` | «No atiende» `LUN` 10:00–12:00, guardar; «Quitar» | aparece y desaparece de la lista |
-| `D3 una ausencia de varios días se guarda de una vez` | «No atiende»: «Fecha» el lunes siguiente a `LUN`, «Hasta el día» el miércoles de esa semana, «Todo el día»; a un doctor sin citas esos días; «Quitar» | la lista la muestra como **una** fila «del … al …»; por API, una sola ausencia de 72 h; «Quitar» la borra |
+| `D3 No atiende crea una ausencia y Quitar la borra` | «Agregar ausencia» → la vista «Disponibilidad» con «Nueva ausencia» ([078](../078-disponibilidad-por-fecha/spec.md), U4): `LUN` 10:00–12:00, guardar; en el editor, «Quitar» | aparece y desaparece de la lista del editor |
+| `D3 una ausencia que pisa citas avisa cuántas caen` | «Agregar ausencia» el miércoles 09:00–12:00, con una cita de Ruiz a las 10:00; «Cancelar» | el formulario dice «1 cita queda por fuera.» con el nombre del paciente; nada se guarda |
+| `D3 una ausencia de varios días se guarda de una vez` | «Agregar ausencia»: en el calendario, clic en el lunes siguiente a `LUN` y Mayús + clic en el miércoles, «Todo el día», «Guardar 3 días»; a un doctor sin citas esos días; «Quitar» | desde la 078, **una ausencia por día**: tres filas de 24 h con la misma serie; «Quitar» las borra |
 | `D1 el editor cabe en 390 px` | — | `ancho(page)` |
 
 **`agendar`** — un paciente; el operador lleva el chat; `/inbox` con el hilo
@@ -718,7 +719,7 @@ una ausencia de Ruiz `LUN` 16:00–18:00.
 | `P2 Mis citas muestra paciente, tipo, hora y consultorio` | una cita de hoy que ya empezó (agendada por API y adelantada por SQL; los botones se habilitan a la hora de inicio) | fila con el nombre, «Valoración», la hora y «Consultorio 1»; ni el paciente de Gómez ni un teléfono en la página |
 | `P2 marcar Asistió desde la pantalla` | «Asistió» | `PATCH` `200`; la fila pasa a «Realizada» y la base dice `realizada` |
 | `P2 no hay botones de mover ni cancelar` | — | no existen «Reprogramar» ni «Cancelar cita» |
-| `P3 Mi disponibilidad es el editor de su horario` | «Mi disponibilidad» | el editor con sus franjas |
+| `P3 Mi disponibilidad es el editor de su horario` | «Mi disponibilidad» del menú y, en la vista, «Editar horario semanal» | el menú abre la vista «Disponibilidad»; el enlace, `/bookings/disponibilidad/semana` con el editor y sus franjas |
 | `S2 un cambio con citas dice Pendiente del supervisor` | quitar una franja con cita, «Enviar al supervisor» | se ve «Pendiente del supervisor» |
 | `P1 sin turno no hay control de presencia` | — | no existe el control de turno del menú |
 | `P1 las dos pantallas no piden nada que el servidor le cierre` | todo el recorrido | ninguna petición a `/api/` del navegador del doctor respondió `403` |
