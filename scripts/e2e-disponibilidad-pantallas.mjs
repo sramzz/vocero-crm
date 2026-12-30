@@ -9,6 +9,10 @@
  *   formulario — cargar días, los avisos, deshacer y lo que queda En Pendientes.
  *   series     — la repetición semanal y los grupos.
  *   noatiende  — las ausencias desde la vista y el enlace del editor semanal.
+ *   dia        — la vista Día de Citas: la reserva del consultorio y las sombras.
+ *   ajustes    — los festivos y el tope de la agenda en Ajustes → Agenda.
+ *   cuenta     — la cuenta del doctor: su vista y su semana.
+ *   movil      — 390 px y el tema oscuro.
  *
  * Las etiquetas son las del diseño: no se cambian sin cambiar la tabla. Cada
  * sección prepara sus datos por la API y usa el navegador solo para lo que se
@@ -21,8 +25,8 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import {
-  BASE, C, api, conReintento, cuentaDeEquipo, encenderModo, guardias, limpiarEstado, navegador, ok, prepararBase, prepararCatalogo,
-  resumen, secciones, sesionDelPropietario, sql, until,
+  BASE, C, PROPIETARIO, api, conReintento, cuentaDeEquipo, encenderModo, guardias, limpiarEstado, navegador, nuevaSesion, ok,
+  prepararBase, prepararCatalogo, resumen, secciones, sesionDelPropietario, sql, until,
 } from "./lib/profesionales-e2e.mjs";
 import { diaDeSemana, hoyEnBogota, sumarDias, utcDe } from "./lib/profesionales-fechas.mjs";
 import {
@@ -423,12 +427,160 @@ const seccionNoAtiende = () => conPagina("noatiende", async (page) => {
 
 // ---------------------------------------------------------------------------
 
+const seccionDia = () => conPagina("dia", async (page) => {
+  await cargar("fechas", [LEJ1], ["09:00", "12:00"], { salaId: C.salas.c2 });
+  await visitar(page, `/bookings?vista=dia&fecha=${LEJ1}`);
+  const columna = (id) => page.locator(`[data-recurso="${id}"]`);
+  const suya = columna(C.prof.fechas);
+  await until(async () => {
+    if ((await suya.count()) === 0) await boton(page, "Por doctor").click({ timeout: 3000 }).catch(() => {});
+    return (await suya.count()) === 1;
+  }, PLAZO);
+  const hay = await seVe(suya);
+  // La columna mide las 24 horas: de 9/24 a 12/24 de su alto son las horas de la fecha.
+  const medida = !hay ? null : await suya.evaluate((el) => {
+    const c = el.getBoundingClientRect();
+    const [desde, hasta] = [c.top + (c.height * 9) / 24 + 2, c.top + (c.height * 12) / 24 - 2];
+    const sombras = [...el.querySelectorAll("[data-sombra]")].map((s) => s.getBoundingClientRect());
+    return { sombras: sombras.length, encima: sombras.filter((s) => s.top < hasta && s.bottom > desde).length };
+  });
+  await capturar(page, "dia-por-doctor");
+  // Con sombras a los lados: sin ninguna, la comprobación no diría nada.
+  ok("AO3 la columna del doctor no sombrea las horas de su fecha suelta", medida !== null && medida.sombras > 0 && medida.encima === 0, JSON.stringify(medida));
+
+  await boton(page, "Por consultorio").click();
+  const reserva = columna(C.salas.c2).locator("[data-reserva]");
+  const texto = (await seVe(reserva)) ? await reserva.innerText() : "";
+  await capturar(page, "dia-por-consultorio");
+  ok("K5 la vista por consultorio dibuja la reserva", texto.includes("Reservado") && texto.includes("Dra. Fechas"), texto);
+});
+
+// ---------------------------------------------------------------------------
+
+const seccionAjustes = () => conPagina("ajustes", async (page) => {
+  await visitar(page, "/settings/calendar");
+  const tarjeta = page.getByRole("region", { name: "Festivos", exact: true });
+  await tarjeta.getByText("Todavía no hay festivos.", { exact: true }).waitFor({ timeout: PLAZO });
+  await tarjeta.getByLabel("Fecha", { exact: true }).fill(LEJ4);
+  await tarjeta.getByLabel("Nombre", { exact: true }).fill("Festivo de prueba");
+  await boton(tarjeta, "Agregar festivo").click();
+  const fila = tarjeta.getByRole("listitem").filter({ hasText: "Festivo de prueba" });
+  const aparece = await seVe(fila);
+  await capturar(page, "ajustes-festivos");
+  const leer = async () => exigir(await api("/api/agenda/festivos"), [200], "no se leyeron los festivos").festivos;
+  const puesto = await leer();
+  await boton(fila, "Quitar Festivo de prueba").click();
+  const desaparece = await until(async () => (await fila.count()) === 0, PLAZO);
+  const quedan = await leer();
+  ok("G1 se agrega y se quita un festivo en Ajustes",
+    aparece && puesto.length === 1 && puesto[0].fecha === LEJ4 && desaparece && quedan.length === 0,
+    `aparece=${aparece} API=${JSON.stringify(puesto)} desaparece=${desaparece} quedan=${quedan.length}`);
+
+  try {
+    const tope = page.locator("#ahead");
+    const max = await tope.getAttribute("max");
+    await tope.fill("120");
+    const respuesta = page.waitForResponse((r) => r.url().endsWith("/api/calendar/settings") && r.request().method() === "PUT", { timeout: PLAZO });
+    // El primero es el de la agenda; los demás son de las tarjetas de abajo.
+    await boton(page, "Guardar").first().click();
+    const put = (await respuesta).status();
+    const dias = (await api("/api/calendar/settings")).json?.settings?.maxDaysAhead;
+    ok("H1 el campo Agenda abierta admite 120", max === "120" && put === 200 && dias === 120, `max=${max} PUT=${put} API=${dias}`);
+  } finally {
+    await horizonte(14);
+  }
+});
+
+// ---------------------------------------------------------------------------
+
+const seccionCuenta = () => conPagina("cuenta", async () => {
+  const vincular = (memberId) => api(`/api/agenda/profesionales/${C.prof.fechas}`, { method: "PATCH", body: { memberId } });
+  exigir(await vincular(cuentas.doctora.memberId), [200], "no se vinculó la cuenta de Dra. Fechas");
+  await cargar("fechas", [LEJ1], ["09:00", "12:00"]);
+  const page = await cuentas.doctora.sesion.newPage();
+  try {
+    await visitar(page, "/bookings");
+    await page.getByRole("link", { name: "Mi disponibilidad", exact: true }).first().click({ timeout: PLAZO });
+    const titulo = await seVe(page.getByRole("heading", { name: "Disponibilidad", exact: true }));
+    await alDia(page);
+    const [otros, selectores] = [await page.locator("[data-profesional]").count(), await page.getByRole("combobox").count()];
+    await capturar(page, "cuenta");
+    ok("L1 Mi disponibilidad abre la vista fija en el doctor", rutaDe(page) === VISTA && titulo && otros === 0 && selectores === 0,
+      `ruta=${rutaDe(page)} título=${titulo} doctores=${otros} selectores=${selectores}`);
+    await page.getByRole("link", { name: "Editar horario semanal", exact: true }).click({ timeout: PLAZO });
+    const suSemana = await until(async () => rutaDe(page) === `${VISTA}/semana`, PLAZO);
+    const encabezado = await seVe(page.getByRole("heading", { name: "Horario de la semana", exact: true }));
+    ok("L5 la cuenta del doctor edita su semana en su propia ruta", suSemana && encabezado, `ruta=${rutaDe(page)} título=${encabezado}`);
+  } finally {
+    await page.close();
+    await vincular(null);
+  }
+});
+
+// ---------------------------------------------------------------------------
+
+/** El primer fondo que se pinta detrás de la vista. */
+const fondo = (page) => page.getByRole("heading", { name: "Disponibilidad", exact: true }).evaluate((el) => {
+  for (let e = el; e; e = e.parentElement) {
+    const color = getComputedStyle(e).backgroundColor;
+    if (color !== "transparent" && !/, 0\)$/.test(color)) return color;
+  }
+  return null;
+});
+
+const seccionMovil = () => conPagina("movil", async (page) => {
+  await cargar("fechas", [LEJ1], ["09:00", "12:00"], { salaId: C.salas.c2 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await abrirVista(page);
+  const doctor = page.getByRole("combobox", { name: "Doctor", exact: true });
+  const elegido = (await seVe(doctor)) ? await doctor.inputValue() : null;
+  const cabe = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+  await celda(page, LEJ2).click();
+  const hoja = dialogo(page);
+  await hoja.waitFor({ timeout: PLAZO });
+  const caja = await hoja.boundingBox();
+  // El día que se abrió queda por encima de la hoja.
+  const dia = await celda(page, LEJ2).boundingBox();
+  await capturar(page, "movil");
+  ok(
+    "L9 en 390 px hay selector de doctor y hoja inferior",
+    elegido === C.prof.fechas && cabe && caja.x === 0 && caja.width === 390 && Math.round(caja.y + caja.height) === 844 && caja.y > 200 && dia.y < caja.y,
+    `selector=${elegido} cabe=${cabe} hoja=${JSON.stringify(caja)} día y=${dia.y}`
+  );
+  await page.keyboard.press("Escape");
+  const claro = await fondo(page);
+
+  // Como lo pone la app: la cookie, antes de abrir la página.
+  const contexto = await nuevaSesion(78, PROPIETARIO);
+  try {
+    await contexto.addCookies([{ name: "vocero-theme", value: "dark", url: BASE }]);
+    const oscura = await contexto.newPage();
+    await abrirVista(oscura);
+    await celda(oscura, LEJ1).click();
+    await dialogo(oscura).waitFor({ timeout: PLAZO });
+    const tema = await oscura.locator("html").getAttribute("data-theme");
+    const oscuro = await fondo(oscura);
+    const fijos = await oscura.locator('main [style*="#"]').count();
+    await capturar(oscura, "movil-oscuro");
+    ok("L9 en tema oscuro la vista cambia con los tokens de la app",
+      tema === "dark" && claro !== null && oscuro !== null && claro !== oscuro && fijos === 0, `tema=${tema} claro=${claro} oscuro=${oscuro} fijos=${fijos}`);
+  } finally {
+    await contexto.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
+
 const SECCION = {
   vista: seccionVista,
   seleccion: seccionSeleccion,
   formulario: seccionFormulario,
   series: seccionSeries,
   noatiende: seccionNoAtiende,
+  dia: seccionDia,
+  ajustes: seccionAjustes,
+  cuenta: seccionCuenta,
+  movil: seccionMovil,
 };
 
 async function main() {
@@ -437,6 +589,7 @@ async function main() {
   await prepararBase();
   await prepararCatalogo();
   cuentas.operador = await cuentaDeEquipo("operador075@prueba.test", "operador", [C.sedes.poblado]);
+  cuentas.doctora = await cuentaDeEquipo("doctora078@prueba.test", "profesional", []);
   // Los nombres que buscan los selectores: «Consultorio», «Por doctor».
   const clinica = {
     profesional: { uno: "Doctor", varios: "Doctores" }, sala: { uno: "Consultorio", varios: "Consultorios" }, servicio: { uno: "Tipo de cita", varios: "Tipos de cita" },
