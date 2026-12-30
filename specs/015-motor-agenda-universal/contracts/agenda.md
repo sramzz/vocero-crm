@@ -178,7 +178,9 @@ lista no está necesariamente ocupado, y `query` dice hasta dónde llega:
     "status": null,
     "coveredUntil": "2026-09-24",
     "horizonEnd": "2026-09-28",
-    "perDay": 3
+    "perDay": 3,
+    "windowStart": "2026-09-21",
+    "emptyUntil": null
   }
 }
 ```
@@ -186,7 +188,12 @@ lista no está necesariamente ocupado, y `query` dice hasta dónde llega:
 - un día **después** de `coveredUntil` no se revisó (si el reparto no se
   llenó, `coveredUntil` es el fin de la ventana: lo ausente sí está cerrado);
 - un día que aparece puede tener **más horas** que las `perDay` enseñadas;
-- `horizonEnd` es el último día agendable (hoy + `maxDaysAhead`).
+- `horizonEnd` es el último día agendable (hoy + `maxDaysAhead`, de 1 a 120);
+- `windowStart` y `emptyUntil` (078): si en los próximos `days` días no hay
+  ninguna hora y más adelante sí, el reparto **salta** al primer día con agenda.
+  `windowStart` es el primer día que se repartió (hoy, si no saltó) y
+  `emptyUntil`, el último día revisado sin horas (`null` si no saltó). Con
+  `date`, los dos son `null`.
 
 Para contestar «¿mañana en la tarde?» o «¿el jueves a las 11?» se pide **ese
 día** con `date` (fecha en la zona del negocio). Devuelve sus horas libres

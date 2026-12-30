@@ -159,7 +159,8 @@ negocios que no son clínicas. En pantalla, cada negocio elige sus palabras
     doctor, consultorio, tipo de cita y cita guardan `referencia_externa`);
   - un calendario de Google por doctor (hoy uno compartido);
   - horas extra de un solo día (un sábado puntual): hoy se resuelve agregando
-    la franja y quitándola después;
+    la franja y quitándola después. **Levantado por la
+    [078](../078-disponibilidad-por-fecha/spec.md)**: las fechas sueltas;
   - saltarse la limpieza para una cita concreta: se baja el tiempo de limpieza
     del consultorio o de la clínica;
   - tiempo de traslado de un doctor entre sedes el mismo día: quien carga el
