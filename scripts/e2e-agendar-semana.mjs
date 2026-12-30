@@ -22,6 +22,7 @@
  * Requiere la app local en :3260 con AGENDA=on, PROFESIONALES=on y los mocks,
  * sobre la base `vocero_075_e2e`.
  */
+import { randomUUID } from "node:crypto";
 import {
   C,
   CORRIDA,
@@ -66,7 +67,7 @@ const SIN_LA_CONVERSACION =
 const SALA_NO_SE_PUEDE = "Esa sala no se puede usar a esa hora.";
 
 /** Las sesiones de las cuatro cuentas de prueba (e2e.md § 3) . */
-const S = { supervisor: null, operador: null, laureles: null, doctor: null };
+const S = { supervisor: null, operador: null, operadorId: null, laureles: null, doctor: null };
 
 const codigo = (r) => r.json?.error?.code ?? null;
 const mensaje = (r) => r.json?.error?.message ?? null;
@@ -119,6 +120,33 @@ const citasDe = async (contactId) =>
   (await sql`SELECT count(*)::int AS n FROM booking WHERE contact_id = ${contactId} AND status <> 'cancelada'`)[0].n;
 
 const cambiar = (sesion, id, cuerpo) => api(`/api/bookings/${id}`, { method: "PATCH", body: cuerpo }, sesion);
+
+/**
+ * El operador no puede tomar un chat de su sede (`operar.ts`: solo quien asigna, o recepción en su línea): se conecta
+ * y el propietario se lo asigna, como en e2e-profesionales-gestion. Devuelve cómo dejarlo todo como estaba.
+ */
+async function darElChatAlOperador(conversationId) {
+  const sessionId = randomUUID();
+  const presencia = (accion) => api("/api/presencia", { method: "PUT", body: { sessionId, accion } }, S.operador);
+  await presencia("conectar");
+  let asignado;
+  for (let intento = 0; intento < 8; intento++) {
+    const hilo = ((await api("/api/conversations")).json?.conversations ?? []).find((c) => c.id === conversationId);
+    asignado = await api(`/api/conversations/${conversationId}/trabajo`, {
+      method: "POST",
+      body: { accion: "asignar", memberId: S.operadorId, version: hilo?.trabajo?.version ?? 0 },
+    });
+    if (asignado.status !== 409) break;
+    await sleep(300);
+  }
+  if (asignado.status !== 200) throw new Error(`no se le asignó el chat al operador: ${visto(asignado)}`);
+  return async () => {
+    // Con un chat a su cargo no puede salir del turno: antes lo recupera el propietario.
+    await asumir(conversationId);
+    const sale = await presencia("desconectar");
+    if (sale.status !== 200) throw new Error(`el operador no salió del turno: ${visto(sale)}`);
+  };
+}
 
 const consulta = (campos) =>
   new URLSearchParams(Object.entries(campos).filter(([, v]) => v !== undefined && v !== null)).toString();
@@ -177,14 +205,18 @@ async function seccionPermisos() {
   ok("P1 sin consultorio pedido el operador sigue con la regla de hoy", sinSala.status === 404, visto(sinSala)); // [ya pasa]
 
   const h = await pacienteNuevo(0);
-  const tomado = await asumir(h.conversationId, S.operador);
-  const desdeElChat = await agendar(S.operador, { contactId: h.contactId, dia: LUN, hora: "11:30", conversationId: h.conversationId });
-  const delChat = await cita(desdeElChat.json?.booking?.id);
-  ok(
-    "P6 agendar desde el chat responde como antes", // [ya pasa]
-    desdeElChat.status === 201 && delChat?.conversation_id === h.conversationId,
-    `asumir=${tomado.status} ${visto(desdeElChat)} ${JSON.stringify(delChat)}`
-  );
+  const soltar = await darElChatAlOperador(h.conversationId);
+  try {
+    const desdeElChat = await agendar(S.operador, { contactId: h.contactId, dia: LUN, hora: "11:30", conversationId: h.conversationId });
+    const delChat = await cita(desdeElChat.json?.booking?.id);
+    ok(
+      "P6 agendar desde el chat responde como antes", // [ya pasa]
+      desdeElChat.status === 201 && delChat?.conversation_id === h.conversationId,
+      `${visto(desdeElChat)} ${JSON.stringify(delChat)}`
+    );
+  } finally {
+    await soltar();
+  }
 
   const suya = [await ocupacion(S.doctor, LUN, SAB), await opciones(S.doctor, { dia: LUN, hora: "09:00" })];
   ok("P3 la cuenta del doctor recibe 403 en las dos rutas nuevas", suya.every((r) => r.status === 403), suya.map(visto).join(" · "));
@@ -818,7 +850,10 @@ async function seccionApagado() {
     if (apagar.status !== 200) throw new Error(`no se apagó «Agendar por doctor»: ${visto(apagar)}`);
     const nuevas = [await ocupacion(yo, LUN, SAB), await opciones(yo, { dia: LUN, hora: "09:00" })];
     ok("P5 con el interruptor apagado las dos rutas nuevas son 404", nuevas.every((r) => r.status === 404), nuevas.map(visto).join(" · "));
-    const conSala = await agendar(yo, { contactId, dia: SAB, hora: "09:00", sala: C.salas.c2 });
+    // Apagado, las horas son las de la agenda de siempre (duración más pausa), no de media en media.
+    const libre = (await api(`/api/calendar/availability?${consulta({ from: SAB, to: SAB })}`)).json?.slots?.[0];
+    if (!libre) throw new Error(`no hay horas libres el ${SAB} con el interruptor apagado`);
+    const conSala = await agendar(yo, { contactId, dia: SAB, hora: libre.time, sala: C.salas.c2 });
     const fila = await cita(conSala.json?.booking?.id);
     ok("P5 con el interruptor apagado salaId se ignora", conSala.status === 201 && fila !== null && fila.sala_id === null, `${visto(conSala)} ${JSON.stringify(fila)}`);
     const delOperador = await agendar(S.operador, { contactId, dia: SAB, hora: "10:00", sala: C.salas.c2 });
@@ -857,7 +892,9 @@ async function main() {
   await prepararHorarios();
   await encenderModo();
   S.supervisor = (await cuentaDeEquipo("supervisor080@prueba.test", "supervisor", [C.sedes.poblado])).sesion;
-  S.operador = (await cuentaDeEquipo("operador080@prueba.test", "member", [C.sedes.poblado])).sesion;
+  const operador = await cuentaDeEquipo("operador080@prueba.test", "member", [C.sedes.poblado]);
+  S.operador = operador.sesion;
+  S.operadorId = operador.memberId;
   S.laureles = (await cuentaDeEquipo("laureles080@prueba.test", "supervisor", [C.sedes.laureles])).sesion;
   const doctor = await cuentaDeEquipo("ruiz080@prueba.test", "profesional", []);
   S.doctor = doctor.sesion;

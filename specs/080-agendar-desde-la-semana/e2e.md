@@ -180,7 +180,7 @@ Secciones, en este orden: `permisos`, `sala`, `opciones`, `ocupacion`,
 | `P2 el operador no agenda en un consultorio de otra sede` | operador: `p0`, `MAR` 10:00, Valoración, Gómez, L1 | `403 forbidden`; el número de citas de `p0` no cambió |
 | `P2 una persona que el operador no ve es 404` | operador: `pL`, `LUN` 11:00, Valoración, Ruiz, Consultorio 1 | `404`; ninguna cita de `pL` |
 | `P1 sin consultorio pedido el operador sigue con la regla de hoy` | operador: `p0`, `LUN` 11:00, Valoración, sin `salaId` | `404` `// [ya pasa]` |
-| `P6 agendar desde el chat responde como antes` | `pacienteNuevo(0)`; el operador `asumir`; `POST` con `conversationId`, sin `salaId`, `LUN` 11:30 | `201`; la cita tiene esa `conversation_id` `// [ya pasa]` |
+| `P6 agendar desde el chat responde como antes` | `pacienteNuevo(0)`; el propietario le asigna el chat al operador (conectado: por rol no puede tomarlo él); `POST` con `conversationId`, sin `salaId`, `LUN` 11:30 | `201`; la cita tiene esa `conversation_id` `// [ya pasa]` |
 | `P3 la cuenta del doctor recibe 403 en las dos rutas nuevas` | sesión `ruiz080`: `ocupacion` y `opciones` | `403` y `403` |
 
 **`sala`** — propietario; `p2` = `personaSinChat(2)`.
@@ -320,7 +320,7 @@ el `finally` llama a `encenderModo()`. `q` = `personaSinChat(11)`.
 | Etiqueta | Cómo | Esperado |
 |---|---|---|
 | `P5 con el interruptor apagado las dos rutas nuevas son 404` | propietario: `ocupacion` y `opciones` | `404` y `404` |
-| `P5 con el interruptor apagado salaId se ignora` | propietario: `agendar` `q`, `SAB` 09:00, con `salaId` = C2 | `201`; `sala_id` nulo |
+| `P5 con el interruptor apagado salaId se ignora` | propietario: `agendar` `q`, `SAB`, la primera hora libre (la agenda de siempre no va de media en media), con `salaId` = C2 | `201`; `sala_id` nulo |
 | `P5 con el interruptor apagado el operador sigue sin poder` | operador: lo mismo, `SAB` 10:00 | `404` |
 | `V7 con el interruptor apagado las citas no traen recursos` | `GET /api/bookings?from=LUN&to=SAB` | sin la llave `recursos` `// [ya pasa]` |
 
