@@ -217,7 +217,7 @@ async function seccionTipos() {
     await dialogo.getByRole("button", { name: "Cancelar", exact: true }).click();
 
     // -- Duplicar (TC5) ---------------------------------------------------------
-    const copia = await abrir(page, fila(resina.nombre).getByRole("button", { name: "Duplicar", exact: true }), "Agregar tipo de cita");
+    const copia = await abrir(page, fila(resina.nombre).getByRole("button", { name: "Duplicar", exact: true }), `Duplicar ${resina.nombre}`);
     const nombreCopia = await copia.getByLabel("Nombre", { exact: true }).inputValue();
     const duracion = await copia.getByLabel("Duración en minutos", { exact: true }).inputValue();
     ok("TC5 duplicar abre el formulario con la copia", nombreCopia === `${resina.nombre} (copia)` && duracion === "60", `${nombreCopia} ${duracion}`);
