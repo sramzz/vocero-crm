@@ -1458,7 +1458,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     5. No añadas la spec a `specs/README.md` (lo hace quien orquesta).
   - **Hecho cuando**: `pnpm lint` verde.
 
-- [ ] **Q06** · Definición de Hecho — hito H4. *Necesita: T31–T33*
+- [x] **Q06** · Definición de Hecho — hito H4. *Necesita: T31–T33*
   1. `git status --short` → vacío. `pmset -g batt | head -1` → `AC Power`.
   2. Gate completo, app parada:
      `pnpm typecheck && pnpm lint && pnpm build && pnpm test > scratch/q06-test.log 2>&1; echo "exit=$?"` → `exit=0`.
