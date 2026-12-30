@@ -5,8 +5,10 @@
  * de hoy entra por parámetro). Fechas «YYYY-MM-DD» y horas «HH:mm», de pared, en
  * la zona de la agenda: se comparan como texto.
  */
+import type { FranjaDto } from "@/lib/agenda-profesionales";
 import { weekdayKeyOfDate } from "@/lib/time/calendar";
-import { eachDateInRange, type WeekdayKey } from "@/lib/time/slots";
+import { addDaysISO, eachDateInRange, type WeekdayKey } from "@/lib/time/slots";
+import type { WeeklyHours } from "@/server/agenda/settings";
 
 export const LIMITES_078 = {
   rangosPorDia: 6,
@@ -148,4 +150,64 @@ export function expandirSerie(
     else fechas.push(fecha);
   }
   return { fechas, festivosOmitidos };
+}
+
+/** Un tramo de un día concreto. */
+export type TramoDeDia = Rango & { fecha: string };
+
+const TODO_EL_DIA: Rango = { inicio: "00:00", fin: "24:00" };
+
+/**
+ * Qué pasa con UN día de un guardado: entra («ok») o se omite con el primer
+ * motivo que aplique (el orden es el de la tabla del plan § 6). `festivo` y
+ * `sin_consultorio` los pone el servidor.
+ */
+export function evaluarDia(input: {
+  fecha: string;
+  clase: "atiende" | "no_atiende";
+  /** Con «todo el día»: []. */
+  rangos: Rango[];
+  todoElDia: boolean;
+  hoy: string;
+  horarioNegocio: WeeklyHours;
+  /** El horario semanal del profesional. */
+  semanales: FranjaDto[];
+  /** Sus fechas sueltas, sin las que este guardado reemplaza. */
+  fechas: TramoDeDia[];
+  /** Sus ausencias en hora de pared, sin las que reemplaza. */
+  ausencias: (TramoDeDia & { motivo: string | null })[];
+  diasEnPendientes: ReadonlySet<string>;
+}): Omit<DiaEvaluado, "sala"> {
+  const { fecha, clase, hoy } = input;
+  const omitir = (motivo: CodigoOmision, detalle: string) => ({ fecha, estado: "omitido" as const, motivo, detalle });
+
+  if (fecha < hoy) return omitir("pasado", "ya pasó");
+  if (fecha === hoy) return omitir("hoy", "hoy ya está en curso");
+  if (fecha > addDaysISO(hoy, LIMITES_078.diasHaciaAdelante)) return omitir("lejos", "está a más de un año");
+  if (input.diasEnPendientes.has(fecha)) return omitir("en_pendientes", "tiene un cambio en Pendientes");
+
+  const rangos = input.todoElDia ? [TODO_EL_DIA] : input.rangos;
+  const cruzaAlguno = (tramo: Rango) => rangos.some((r) => seCruzan(r, tramo));
+  const ausencia = input.ausencias.find((a) => a.fecha === fecha && cruzaAlguno(a));
+
+  if (clase === "atiende") {
+    const dia = weekdayKeyOfDate(fecha);
+    const abierto = input.horarioNegocio[dia] ?? [];
+    if (abierto.length === 0) return omitir("cerrado", "el negocio no abre ese día");
+    if (rangos.some((r) => !abierto.some((iv) => iv.start <= r.inicio && iv.end >= r.fin))) {
+      return omitir("fuera_de_horario", `el negocio abre ${enumerar(abierto.map((iv) => `de ${iv.start} a ${iv.end}`))}`);
+    }
+    if (ausencia) return omitir("no_atiende", ausencia.motivo ? `no atiende: ${ausencia.motivo}` : "no atiende");
+    const semanal = input.semanales.find((f) => f.dia === dia && cruzaAlguno(f));
+    if (semanal) return omitir("cruza_semanal", `ya atiende ${semanal.inicio}–${semanal.fin} cada semana`);
+    const delDia = input.fechas.filter((f) => f.fecha === fecha);
+    const otra = delDia.find(cruzaAlguno);
+    if (otra) return omitir("cruza_fecha", `ya tiene ${otra.inicio}–${otra.fin}`);
+    if (delDia.length + rangos.length > LIMITES_078.rangosPorDia) {
+      return omitir("limite", `ese día ya tiene ${delDia.length} ${delDia.length === 1 ? "franja" : "franjas"}`);
+    }
+  } else if (ausencia) {
+    return omitir("ya_no_atiende", "ya está como No atiende");
+  }
+  return { fecha, estado: "ok", motivo: null, detalle: null };
 }
