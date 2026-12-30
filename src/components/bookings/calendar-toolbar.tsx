@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import Link from "next/link";
 import { ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Plus } from "lucide-react";
 import { MAX_RANGE_DAYS, type CalendarView } from "@/lib/time/calendar";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,32 @@ const PERIOD: Record<CalendarView, string> = {
   lista: "rango",
 };
 
+const OPCION = "h-7 rounded-full px-3 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft";
+const OPCION_ACTIVA = "bg-background text-foreground shadow-sm";
+const OPCION_INACTIVA = "text-text-3 hover:text-foreground";
+
+/** 078 · L1 — «Citas | Disponibilidad»: dos enlaces con aspecto de control segmentado. */
+export function InterruptorDeCitas({ activa }: { activa: "citas" | "disponibilidad" }) {
+  const enlaces = [
+    { llave: "citas", texto: "Citas", href: "/bookings" },
+    { llave: "disponibilidad", texto: "Disponibilidad", href: "/bookings/disponibilidad" },
+  ] as const;
+  return (
+    <nav aria-label="Citas o disponibilidad" className="inline-flex rounded-full border bg-secondary p-0.5">
+      {enlaces.map(({ llave, texto, href }) => (
+        <Link
+          key={llave}
+          href={href}
+          aria-current={activa === llave ? "page" : undefined}
+          className={cn("inline-flex items-center", OPCION, activa === llave ? OPCION_ACTIVA : OPCION_INACTIVA)}
+        >
+          {texto}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
 export function CalendarToolbar({
   view,
   anchor,
@@ -42,6 +69,7 @@ export function CalendarToolbar({
   onBlock,
   onPendientes,
   pendientes = null,
+  conDisponibilidad = false,
 }: {
   view: CalendarView;
   anchor: string;
@@ -59,6 +87,8 @@ export function CalendarToolbar({
   onPendientes?: () => void;
   /** 075 — cuántos pendientes hay (el de `GET /api/agenda/pendientes/cuenta`); `null` mientras no se sabe. */
   pendientes?: number | null;
+  /** 078 — quien puede abrir la vista «Disponibilidad» ve el interruptor (L1). */
+  conDisponibilidad?: boolean;
 }) {
   const picker = useRef<HTMLInputElement>(null);
 
@@ -142,6 +172,7 @@ export function CalendarToolbar({
       )}
 
       <div className="ml-auto flex items-center gap-2">
+        {conDisponibilidad && <InterruptorDeCitas activa="citas" />}
         <div role="group" aria-label="Vista" className="inline-flex rounded-full border bg-secondary p-0.5">
           {(Object.keys(VIEW_LABEL) as CalendarView[]).map((v) => (
             <button
@@ -149,10 +180,7 @@ export function CalendarToolbar({
               type="button"
               aria-pressed={view === v}
               onClick={() => onView(v)}
-              className={cn(
-                "h-7 rounded-full px-3 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft",
-                view === v ? "bg-background text-foreground shadow-sm" : "text-text-3 hover:text-foreground"
-              )}
+              className={cn(OPCION, view === v ? OPCION_ACTIVA : OPCION_INACTIVA)}
             >
               {VIEW_LABEL[v]}
             </button>

@@ -6,7 +6,7 @@ import { getSessionOrNull } from "@/lib/auth/session";
 import { clampListTo, isCalendarView, isIsoDate } from "@/lib/time/calendar";
 import { todayInTz } from "@/lib/time/slots";
 import { agendaEnabled } from "@/server/agenda/flag";
-import { sedesConCapacidad } from "@/server/agenda/profesionales/acceso";
+import { puedeConfigurarCatalogo, sedesConCapacidad } from "@/server/agenda/profesionales/acceso";
 import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
 import { modoProfesional } from "@/server/agenda/profesionales/modo";
 import { getSettings } from "@/server/agenda/settings";
@@ -59,6 +59,8 @@ export default async function BookingsPage({
   const sedesQueConfigura = porProfesional
     ? await sedesConCapacidad(session, "agenda.configurar")
     : [];
+  // 078 — la vista «Disponibilidad» existe con la bandera, aunque el modo aún no esté encendido.
+  const conDisponibilidad = profesionalesEnabled() && puedeConfigurarCatalogo(session);
 
   return (
     <BookingsClient
@@ -74,6 +76,7 @@ export default async function BookingsPage({
       modoProfesional={porProfesional}
       esPropietario={session.role === "owner"}
       sedesQueConfigura={sedesQueConfigura}
+      conDisponibilidad={conDisponibilidad}
     />
   );
 }
