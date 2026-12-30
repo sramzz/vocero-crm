@@ -1168,7 +1168,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     que contienen «no le van a llegar».
   - **Hecho cuando**: el archivo de pruebas, verde.
 
-- [ ] **T24** · `AgendarPanel`: la persona. *Necesita: T23*
+- [x] **T24** · `AgendarPanel`: la persona. *Necesita: T23*
   - **Entrega** · archivo: `src/components/bookings/agendar-panel.tsx` (nuevo) · prueba: `pnpm typecheck && pnpm lint` · commit `feat(080): panel Agendar cita, buscar o crear a la persona`
   - **Qué hacer**
     1. Lee `src/components/inbox/agendar-hilo.tsx` entero: de ahí sale el
