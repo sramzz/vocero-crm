@@ -32,6 +32,13 @@ const h = vi.hoisted(() => ({
   impedimentos: [] as unknown[],
   /** Lo que recibe `huecosProfesional`. */
   consultas: [] as Record<string, unknown>[],
+  /** La cita que el actor lee (`null` = no la ve) y el perfil de doctor de su cuenta. */
+  cita: null as unknown,
+  perfil: null as { id: string } | null,
+  /** Lo que se le hizo a la cita. */
+  cambios: [] as { accion: string; input: unknown }[],
+  /** Cuántas veces se preguntó dónde agenda el actor. */
+  preguntasSedes: 0,
 }));
 
 vi.mock("@/lib/auth/session", () => ({
@@ -75,6 +82,7 @@ vi.mock("@/server/agenda/acceso", async (importOriginal) => {
       h.llamadas.push(`operar chat ${id}`);
       return h.lleva;
     },
+    puedeOperarCita: async () => h.lleva,
     // La de verdad lee el contacto en la base; la sede la decide la de verdad.
     puedeAgendarDesdeCitas: async (actor: Parameters<typeof puedeAgendarEnSede>[0], input: { sedeId: string }) =>
       !h.ve ? "sin_contacto" : (await puedeAgendarEnSede(actor, input.sedeId)) ? "si" : "fuera_de_sede",
@@ -126,11 +134,47 @@ vi.mock("@/server/recordatorios/planificar", async (importOriginal) => {
     },
   };
 });
+vi.mock("@/server/agenda/profesionales/acceso", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/server/agenda/profesionales/acceso")>();
+  return {
+    ...real,
+    perfilDelActor: async () => h.perfil,
+    sedesDondeAgenda: async (actor: Parameters<typeof real.sedesDondeAgenda>[0]) => {
+      h.preguntasSedes += 1;
+      return real.sedesDondeAgenda(actor);
+    },
+  };
+});
+vi.mock("@/server/agenda/queries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/agenda/queries")>()),
+  getBookingById: async () => h.cita,
+}));
+vi.mock("@/server/agenda/profesionales/reserva", () => ({
+  opcionesDeReasignacion: async () => ({ profesionales: [], salas: [] }),
+  reasignarCita: async (input: unknown) => {
+    h.cambios.push({ accion: "reassign", input });
+    return { booking: { id: "bk_1", scheduledAt: new Date("2027-01-04T14:00:00.000Z"), profesionalId: "pr_ruiz" }, profesionalAnterior: "pr_ruiz" };
+  },
+}));
+vi.mock("@/server/recordatorios/avisos", () => ({
+  avisarCambioDeCita: async () => ({ estado: "enviado", envioId: "env_1" }),
+  disponibilidadDeAvisos: async () => ({}),
+}));
+vi.mock("@/server/events/bus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/events/bus")>()),
+  publish: () => {},
+}));
 vi.mock("@/server/agenda/service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/agenda/service")>()),
   createSessionBooking: async (input: Record<string, unknown>) => {
     h.creaciones.push(input);
     return { booking: { id: "bk_1" }, meetingLink: null, linkPending: false, label: "lun 4 ene, 09:00" };
+  },
+  cancelBooking: async (input: unknown) => void h.cambios.push({ accion: "cancel", input }),
+  markBookingStatus: async (input: unknown) => void h.cambios.push({ accion: "status", input }),
+  rescheduleBooking: async (input: unknown) => {
+    h.cambios.push({ accion: "reschedule", input });
+    return { label: "lun 4 ene, 10:00", anteriorUtc: "2027-01-04T14:00:00.000Z" };
   },
 }));
 
@@ -151,6 +195,9 @@ const CARGADA = {
 
 const { POST } = await import("@/app/api/bookings/route");
 const { GET: GET_OPCIONES } = await import("@/app/api/agenda/opciones-de-hora/route");
+const { PATCH } = await import("@/app/api/bookings/[id]/route");
+const { GET: GET_REASIGNACION } = await import("@/app/api/bookings/[id]/opciones/route");
+const { toListItem } = await import("@/server/agenda/queries");
 const { GET: GET_DISPONIBILIDAD } = await import("@/app/api/calendar/availability/route");
 const { GET: GET_OCUPACION } = await import("@/app/api/agenda/ocupacion/route");
 
@@ -184,6 +231,10 @@ beforeEach(() => {
   h.servicios = [];
   h.impedimentos = [];
   h.consultas = [];
+  h.cita = null;
+  h.perfil = null;
+  h.cambios = [];
+  h.preguntasSedes = 0;
   falsa.reset();
   falsa.con(schema.contact, [{ canal: "whatsapp", sinRecordatorios: false, profesionalHabitualId: null }]);
   comoRol("member");
@@ -448,5 +499,121 @@ describe("GET /api/calendar/availability y el consultorio", () => {
     expect(hora).not.toHaveProperty("sala");
     expect(h.llamadas).toEqual([]);
     expect(h.consultas).toEqual([]);
+  });
+});
+
+/* ───────────── PATCH /api/bookings/{id}: la cita sin chat ───────────── */
+
+const ctx = { params: Promise.resolve({ id: "bk_1" }) };
+/** Una cita de Ruiz; sin decir nada, sin chat y en Poblado. */
+const citaDe = (extra: Record<string, unknown> = {}) => ({
+  id: "bk_1", status: "agendada", isTest: false, conversationId: null, scheduledAtUtc: "2027-01-04T14:00:00.000Z",
+  contact: { id: "ct_1", name: "Marta G." }, sede: { id: "sede_poblado", nombre: "Poblado" },
+  profesional: { id: "pr_ruiz", nombre: "Dra. Ruiz" }, ...extra,
+});
+const cambiar = async (cuerpo: Record<string, unknown>) =>
+  respuesta(await PATCH(new Request("http://localhost/api/bookings/bk_1", {
+    method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(cuerpo),
+  }), ctx));
+const MOVER = { action: "reschedule", startUtc: "2027-01-04T15:00:00.000Z", aviso: "ninguno" };
+const CANCELAR = { action: "cancel", aviso: "ninguno" };
+const REASIGNAR = { action: "reassign", salaId: "sa_c1", aviso: "ninguno" };
+const RESULTADO = (status: "realizada" | "no_show") => ({ action: "status", status });
+const EN_LAURELES = { sede: { id: "sede_laureles", nombre: "Laureles" } };
+
+describe("PATCH /api/bookings/{id}: la cita sin chat de mi sede", () => {
+  it("080 P4 PATCH acepta la tercera vía", async () => {
+    h.cita = citaDe();
+    for (const cuerpo of [MOVER, CANCELAR, REASIGNAR]) {
+      expect((await cambiar(cuerpo)).status, cuerpo.action).toBe(200);
+    }
+    expect(h.cambios.map((c) => c.accion)).toEqual(["reschedule", "cancel", "reassign"]);
+    expect((await respuesta(await GET_REASIGNACION(new Request("http://localhost"), ctx))).status).toBe(200);
+
+    // En otra sede, no; y el enlace no es de la tercera vía ni en la suya.
+    h.cambios = [];
+    h.cita = citaDe(EN_LAURELES);
+    expect((await cambiar(CANCELAR)).status).toBe(403);
+    expect((await respuesta(await GET_REASIGNACION(new Request("http://localhost"), ctx))).status).toBe(403);
+    h.cita = citaDe();
+    for (const action of ["send_link", "retry_link", "retry_sync"]) expect((await cambiar({ action })).status, action).toBe(403);
+    expect(h.cambios).toEqual([]);
+  });
+
+  it("080 P4 puedoGestionar es verdadero en la cita sin chat de mi sede", () => {
+    const fila = (conversationId: string | null, sedeId: string | null) => ({
+      booking: {
+        id: "bk_1", kind: "session", status: "agendada", source: "manual", scheduledAt: new Date("2027-01-04T14:00:00.000Z"),
+        durationMinutes: 30, conversationId, connector: "enlace-fijo", isTest: false, sedeId, titulo: null, notes: null,
+      },
+      contactId: "ct_1", contactName: "Marta G.", sede: null, envio: null, channel: null, estadoGoogle: null,
+      profesional: null, sala: null, servicio: null,
+    }) as unknown as Parameters<typeof toListItem>[0];
+    const puedo = (f: ReturnType<typeof fila>, dondeAgenda?: string[], paraProfesional = false) =>
+      toListItem(f, "America/Bogota", false, [], paraProfesional, dondeAgenda).puedoGestionar;
+    expect(puedo(fila(null, "sede_poblado"), ["sede_poblado"])).toBe(true);
+    expect(puedo(fila("cv_1", "sede_poblado"), ["sede_poblado"])).toBe(false);
+    expect(puedo(fila(null, "sede_laureles"), ["sede_poblado"])).toBe(false);
+    expect(puedo(fila(null, "sede_poblado"))).toBe(false);
+    expect(puedo(fila(null, "sede_poblado"), ["sede_poblado"], true)).toBe(false);
+  });
+
+  it("080 P4 el operador no cambia una cita con chat que no lleva", async () => {
+    h.cita = citaDe({ conversationId: "cv_1" });
+    for (const cuerpo of [CANCELAR, MOVER, REASIGNAR]) expect((await cambiar(cuerpo)).status, cuerpo.action).toBe(403);
+    expect(h.cambios).toEqual([]);
+  });
+
+  it("080 P10 operador y supervisor marcan el resultado de una cita sin chat de su sede", async () => {
+    for (const rol of ["member", "supervisor", "owner"]) {
+      comoRol(rol);
+      h.cita = citaDe();
+      h.cambios = [];
+      expect(await cambiar(RESULTADO("realizada")), rol).toEqual({ status: 200, json: { ok: true } });
+      expect((await cambiar(RESULTADO("no_show"))).status, rol).toBe(200);
+      expect(h.cambios.map((c) => c.input)).toEqual([
+        { organizationId: "org_a", bookingId: "bk_1", status: "realizada" },
+        { organizationId: "org_a", bookingId: "bk_1", status: "no_show" },
+      ]);
+      // En otra sede, o sin sede, solo quien agenda en todas.
+      for (const otra of [EN_LAURELES, { sede: null }]) {
+        h.cita = citaDe(otra);
+        h.cambios = [];
+        expect((await cambiar(RESULTADO("realizada"))).status, rol).toBe(rol === "owner" ? 200 : 403);
+        expect(h.cambios, rol).toHaveLength(rol === "owner" ? 1 : 0);
+      }
+    }
+  });
+
+  it("080 P10 con chat el resultado sigue siendo de quien lleva el chat", async () => {
+    h.cita = citaDe({ conversationId: "cv_1" });
+    for (const rol of ["member", "supervisor", "owner"]) {
+      comoRol(rol);
+      expect((await cambiar(RESULTADO("realizada"))).status, rol).toBe(403);
+    }
+    expect(h.cambios).toEqual([]);
+    h.lleva = true;
+    comoRol("member");
+    expect((await cambiar(RESULTADO("realizada"))).status).toBe(200);
+  });
+
+  it("080 P10 admin, la cuenta del doctor y la bandera apagada siguen como hoy", async () => {
+    h.cita = citaDe();
+    comoRol("admin");
+    expect((await cambiar(RESULTADO("realizada"))).status).toBe(403);
+    comoRol("profesional");
+    h.perfil = { id: "pr_gomez" };
+    expect((await cambiar(RESULTADO("realizada"))).status).toBe(403);
+    expect(h.cambios).toEqual([]);
+    h.perfil = { id: "pr_ruiz" };
+    expect((await cambiar(RESULTADO("realizada"))).status).toBe(200);
+
+    h.bandera = false;
+    h.preguntasSedes = 0;
+    h.cambios = [];
+    comoRol("member");
+    for (const cuerpo of [RESULTADO("realizada"), CANCELAR, MOVER]) expect((await cambiar(cuerpo)).status).toBe(403);
+    expect(h.preguntasSedes).toBe(0);
+    expect(h.cambios).toEqual([]);
   });
 });

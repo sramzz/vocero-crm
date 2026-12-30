@@ -5,8 +5,8 @@ import type { SessionContext } from "@/lib/auth/session";
 import { esSoloProfesional } from "@/lib/auth/roles";
 import type { DateRange } from "@/lib/time/calendar";
 import { addDaysISO, partsInTz, zonedWallClockToUtc } from "@/lib/time/slots";
-import { filtroCitasDelActor, sedesGestionables } from "@/server/agenda/acceso";
-import { puedeGestionarCitaEn } from "@/server/agenda/profesionales/acceso";
+import { filtroCitasDelActor, gestionaCitaSinChat, sedesGestionables } from "@/server/agenda/acceso";
+import { puedeGestionarCitaEn, sedesDondeAgenda } from "@/server/agenda/profesionales/acceso";
 import { sedesActivas } from "@/server/agenda/sede";
 import { getSettings, type CalendarSettings } from "@/server/agenda/settings";
 import { sedeDelTitulo, tituloDeCita } from "@/server/agenda/titulo";
@@ -176,8 +176,9 @@ export async function listBookings(
     .limit(LIST_LIMIT);
   const mostrarSede = await hayVariasSedes(organizationId);
   const gestionables = await sedesGestionables(actor);
+  const dondeAgenda = await sedesDondeAgenda(actor);
   const delRol = esSoloProfesional(actor.role);
-  return rows.map((r) => toListItem(r, resolved.timezone, mostrarSede, gestionables, delRol));
+  return rows.map((r) => toListItem(r, resolved.timezone, mostrarSede, gestionables, delRol, dondeAgenda));
 }
 
 /** Detalle por URL: el mismo ámbito de lectura del calendario. */
@@ -206,7 +207,8 @@ export async function getBookingById(
     resolved.timezone,
     await hayVariasSedes(organizationId),
     await sedesGestionables(actor),
-    esSoloProfesional(actor.role)
+    esSoloProfesional(actor.role),
+    await sedesDondeAgenda(actor)
   );
 }
 
@@ -262,9 +264,10 @@ export async function listBookingsInRange(
   );
   const mostrarSede = await hayVariasSedes(organizationId);
   const gestionables = await sedesGestionables(actor);
+  const dondeAgenda = await sedesDondeAgenda(actor);
   const delRol = esSoloProfesional(actor.role);
   return {
-    bookings: inRange.map((r) => toListItem(r, tz, mostrarSede, gestionables, delRol)),
+    bookings: inRange.map((r) => toListItem(r, tz, mostrarSede, gestionables, delRol, dondeAgenda)),
     truncated: rows.length === RANGE_LIMIT,
   };
 }
@@ -276,20 +279,24 @@ export async function listBookingsInRange(
  *
  * `paraProfesional` (075 · T51): el actor es la cuenta del doctor. Es el ÚNICO
  * sitio donde se decide, y lo que sale pasa por `citaParaElRol`.
+ *
+ * `dondeAgenda` (080 P4): las sedes donde el actor agenda (`sedesDondeAgenda`);
+ * de esas gestiona también las citas sin conversación.
  */
 export function toListItem(
   r: Row,
   timezone: string,
   mostrarSede: boolean,
   gestionables: "todas" | string[] = [],
-  paraProfesional = false
+  paraProfesional = false,
+  dondeAgenda: "todas" | string[] = []
 ): BookingListItem {
   if (paraProfesional) {
     // El título se arma con el nombre del paciente: el nombre que se le
     // enseña al doctor también debe ser el del título.
     r = { ...r, contactName: r.contactName === null ? null : nombreParaElRol(r.contactName) };
   }
-  const item = armarItem(r, timezone, mostrarSede, gestionables);
+  const item = armarItem(r, timezone, mostrarSede, gestionables, dondeAgenda);
   return paraProfesional ? citaParaElRol(item) : item;
 }
 
@@ -373,7 +380,8 @@ function armarItem(
   r: Row,
   timezone: string,
   mostrarSede: boolean,
-  gestionables: "todas" | string[]
+  gestionables: "todas" | string[],
+  dondeAgenda: "todas" | string[]
 ): BookingListItem {
   const scheduledAtUtc = r.booking.scheduledAt.toISOString();
   const parts = partsInTz(scheduledAtUtc, timezone);
@@ -414,7 +422,8 @@ function armarItem(
     sala: r.sala ?? null,
     servicio: r.servicio ?? null,
     limpiezaMinutos: r.booking.limpiezaMinutos ?? 0,
-    puedoGestionar: puedeGestionarCitaEn(gestionables, r.booking.sedeId),
+    puedoGestionar: puedeGestionarCitaEn(gestionables, r.booking.sedeId)
+      || gestionaCitaSinChat(dondeAgenda, { conversationId: r.booking.conversationId, sedeId: r.booking.sedeId }),
     linkDelivery: r.envio?.status ? { messageId: r.envio.id, author: r.envio.author, status: r.envio.status,
       hasReceipts: r.channel ? capabilitiesFor(r.channel).deliveryReceipts : true } : null,
     reconnectGoogle: r.booking.connector === "google" &&

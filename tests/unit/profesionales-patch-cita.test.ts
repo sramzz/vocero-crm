@@ -79,6 +79,7 @@ vi.mock("@/server/agenda/acceso", () => ({
     h.llamadas.push(`operar ${id}`);
     return h.opera;
   },
+  gestionaCitaSinChat: () => false,
 }));
 vi.mock("@/server/agenda/profesionales/acceso", async (original) => {
   const real = await original<typeof import("@/server/agenda/profesionales/acceso")>();

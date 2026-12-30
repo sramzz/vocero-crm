@@ -13,9 +13,9 @@ import {
 } from "@/server/agenda/service";
 import { bookingErrorResponse } from "@/server/agenda/http";
 import { getBookingById } from "@/server/agenda/queries";
-import { puedeOperarCita } from "@/server/agenda/acceso";
+import { gestionaCitaSinChat, puedeOperarCita } from "@/server/agenda/acceso";
 import { enviarEnlaceDeCita } from "@/server/agenda/enviar-enlace";
-import { perfilDelActor, puedeGestionarCita } from "@/server/agenda/profesionales/acceso";
+import { perfilDelActor, puedeGestionarCita, sedesDondeAgenda } from "@/server/agenda/profesionales/acceso";
 import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
 import { modoProfesional } from "@/server/agenda/profesionales/modo";
 import { crearPendiente } from "@/server/agenda/profesionales/pendientes";
@@ -143,6 +143,8 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
     // 075 — sin llevar el chat: gestionar la sede de la cita (propietario y
     // supervisor) abre mover, reasignar y cancelar; ser el profesional de la
     // cita, solo el resultado. Gestionar la sede NO abre el resultado ni el enlace.
+    // 080 (P4 y P10): la cita SIN conversación de una sede donde el actor agenda
+    // la mueve, reasigna y cancela él, y le marca el resultado.
     const cita = await leerCita();
     const gestiona =
       cita !== null &&
@@ -153,7 +155,14 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
       action === "status" &&
       cita.profesional !== null &&
       (await perfilDelActor(session))?.id === cita.profesional.id;
-    if (!gestiona && !esSuProfesional) return sinPermiso();
+    const sinChatEnSuSede =
+      cita !== null && !gestiona && !esSuProfesional &&
+      (action === "cancel" || action === "reschedule" || action === "reassign" || action === "status") &&
+      gestionaCitaSinChat(await sedesDondeAgenda(session), {
+        conversationId: cita.conversationId ?? null,
+        sedeId: cita.sede?.id ?? null,
+      });
+    if (!gestiona && !esSuProfesional && !sinChatEnSuSede) return sinPermiso();
   }
 
   /** 070 — nunca lanza: el cambio ya está hecho y lo que pase con el aviso va en la respuesta. */

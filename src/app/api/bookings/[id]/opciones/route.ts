@@ -1,7 +1,7 @@
 import { apiError, withAuth } from "@/lib/api";
-import { puedeOperarCita } from "@/server/agenda/acceso";
+import { gestionaCitaSinChat, puedeOperarCita } from "@/server/agenda/acceso";
 import { bookingErrorResponse } from "@/server/agenda/http";
-import { puedeGestionarCita } from "@/server/agenda/profesionales/acceso";
+import { puedeGestionarCita, sedesDondeAgenda } from "@/server/agenda/profesionales/acceso";
 import {
   profesionalesDisabledResponse,
   profesionalesEnabled,
@@ -19,8 +19,9 @@ const SIN_PERMISO = "No puedes reasignar esta cita.";
 /**
  * 075 § 3.4 — Quién y dónde puede atender ESA cita a SU hora (sin contar al
  * profesional ni la sala que ya tiene). Mismo permiso que `reassign`: gestionar
- * la sede de la cita, o lo de hoy (llevar la conversación). 404 si el actor ni
- * siquiera puede leerla; 403 si la lee pero no la gestiona.
+ * la sede de la cita, lo de hoy (llevar la conversación) o, si la cita no tiene
+ * conversación, agendar en su sede (080). 404 si el actor ni siquiera puede
+ * leerla; 403 si la lee pero no la gestiona.
  */
 export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
   if (!profesionalesEnabled()) return profesionalesDisabledResponse();
@@ -29,7 +30,11 @@ export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
   if (!cita) return apiError(404, "not_found", "Cita no encontrada");
   const puede =
     (await puedeGestionarCita(session, { sedeId: cita.sede?.id ?? null })) ||
-    (await puedeOperarCita(session, id));
+    (await puedeOperarCita(session, id)) ||
+    gestionaCitaSinChat(await sedesDondeAgenda(session), {
+      conversationId: cita.conversationId ?? null,
+      sedeId: cita.sede?.id ?? null,
+    });
   if (!puede) return apiError(403, "forbidden", SIN_PERMISO);
   try {
     return Response.json(await opcionesDeReasignacion(session.organizationId, id));

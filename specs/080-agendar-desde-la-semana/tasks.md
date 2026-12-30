@@ -849,7 +849,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
        el arranque de `tests/unit/profesionales-bot-availability.test.ts`.
   - **Hecho cuando**: gate verde; `git diff --stat -- src/app/api/bot docs/openapi.json | wc -l | tr -d ' '` → `0`.
 
-- [ ] **T17** · Una cita sin chat la gestiona la sede, que también marca su resultado. *Necesita: T08b*
+- [x] **T17** · Una cita sin chat la gestiona la sede, que también marca su resultado. *Necesita: T08b*
   - **Entrega** · archivos: `src/app/api/bookings/[id]/route.ts`, `src/app/api/bookings/[id]/opciones/route.ts`, `src/server/agenda/queries.ts`, `tests/unit/agendar-semana-rutas.test.ts`, y **solo el objeto del `vi.mock`** de `tests/unit/profesionales-patch-cita.test.ts`, `profesionales-reasignar.test.ts` y `profesionales-mis-citas.test.ts` (paso 4) · commit `feat(080): quien agenda en la sede gestiona sus citas sin chat y marca su resultado`
   - **Casos con nombre**: `080 P4 PATCH acepta la tercera vía` · `080 P4 puedoGestionar es verdadero en la cita sin chat de mi sede` · `080 P4 el operador no cambia una cita con chat que no lleva` · `080 P10 operador y supervisor marcan el resultado de una cita sin chat de su sede` · `080 P10 con chat el resultado sigue siendo de quien lleva el chat` · `080 P10 admin, la cuenta del doctor y la bandera apagada siguen como hoy`
   - **Qué hacer**

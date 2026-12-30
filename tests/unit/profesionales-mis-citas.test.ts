@@ -88,10 +88,12 @@ vi.mock("@/server/agenda/acceso", () => ({
   filtroCitasDelActor: async () => undefined,
   sedesGestionables: async () => h.gestionables,
   puedeOperarCita: async () => h.opera,
+  gestionaCitaSinChat: () => false,
 }));
 vi.mock("@/server/agenda/profesionales/acceso", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/agenda/profesionales/acceso")>()),
   perfilDelActor: async () => h.perfil,
+  sedesDondeAgenda: async () => [],
 }));
 vi.mock("@/server/agenda/profesionales/modo", () => ({ modoProfesional: async () => true }));
 vi.mock("@/server/recordatorios/estado", () => ({
