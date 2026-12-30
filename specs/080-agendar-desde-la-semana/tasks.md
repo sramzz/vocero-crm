@@ -981,7 +981,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     previo en estado `omitido` → ninguna decisión.
   - **Hecho cuando**: gate verde; `git diff --stat -- src/server/recordatorios | wc -l | tr -d ' '` → `0`.
 
-- [ ] **T19** · Guion de API: `permisos`, `sala`, `gestion`, `apagado`. *Necesita: T08b, T11, T17b*
+- [x] **T19** · Guion de API: `permisos`, `sala`, `gestion`, `apagado`. *Necesita: T08b, T11, T17b*
   - **Entrega** · archivo: `scripts/e2e-agendar-semana.mjs` (nuevo) · prueba: lo corre la Q03 · commit `test(080): guion de API, permisos y consultorio pedido`
   - **Qué hacer**
     1. Arnés: copia la estructura de `scripts/e2e-profesionales-gestion.mjs`
