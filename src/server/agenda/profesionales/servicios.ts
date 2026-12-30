@@ -3,7 +3,7 @@
  * atiende y de la sala (contrato § 2.6). Las reglas de negocio no lanzan:
  * devuelven un resultado con su código.
  */
-import { and, asc, count, eq, ne } from "drizzle-orm";
+import { and, asc, count, eq, inArray, ne } from "drizzle-orm";
 import type { z } from "zod";
 import {
   atiendeServicio,
@@ -15,7 +15,7 @@ import {
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
-import { esViolacionUnica, type CodigoCatalogo } from "@/server/agenda/profesionales/errores";
+import { esViolacionUnica, restriccionViolada, type CodigoCatalogo } from "@/server/agenda/profesionales/errores";
 import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
 import type {
   servicioCrearConCopiaSchema,
@@ -176,6 +176,40 @@ async function especialidadExiste(db: Db, organizationId: string, id: string): P
   return !!fila;
 }
 
+/** 079 — ¿Todas esas salas son de la organización y están activas? */
+async function salasActivas(db: Db, organizationId: string, ids: string[]): Promise<boolean> {
+  const { sala } = schema;
+  const filas = await db
+    .select({ id: sala.id })
+    .from(sala)
+    .where(scoped(sala.organizationId, organizationId, inArray(sala.id, ids), eq(sala.activa, true)));
+  const existen = new Set(filas.map((f) => f.id));
+  return ids.every((id) => existen.has(id));
+}
+
+/** 079 — Una lista vacía es «en cualquiera», como no tener lista. */
+const listaDeSalas = (ids: string[] | null | undefined): string[] | null => (ids?.length ? ids : null);
+
+/**
+ * 079 § 2.1 — Lo que un servicio oculto al agente no puede ser, con el estado
+ * en que quedaría: ni el de por defecto, ni uno que el agente agende. Ocultarlo
+ * en la misma petición manda sobre `agendablePorAgente`: queda en `false`.
+ */
+function falloDeOculto(
+  queda: { ocultoAlAgente: boolean; predeterminado: boolean },
+  pedido: { ocultoAlAgente?: boolean; agendablePorAgente?: boolean }
+): "oculto_predeterminado" | "oculto_al_agente" | null {
+  if (!queda.ocultoAlAgente) return null;
+  if (queda.predeterminado) return "oculto_predeterminado";
+  return pedido.agendablePorAgente === true && pedido.ocultoAlAgente !== true ? "oculto_al_agente" : null;
+}
+
+/** Lo que rechazó la base y el catálogo sabe explicar; null ⇒ es otro error. */
+function falloDeLaBase(err: unknown): CodigoServicio | null {
+  if (esViolacionUnica(err)) return "duplicado";
+  return restriccionViolada(err) === "servicio_oculto_ck" ? "oculto_predeterminado" : null;
+}
+
 async function activosEnLimite(db: Db, organizationId: string): Promise<boolean> {
   const { servicio } = schema;
   const [fila] = await db
@@ -209,11 +243,21 @@ export async function crearServicio(
   organizationId: string,
   datos: DatosServicioNuevo
 ): Promise<ResultadoServicio> {
-  const { servicio } = schema;
+  const { servicio, profesionalServicioExcluido } = schema;
   try {
     return await getDb().transaction(async (tx) => {
       if (datos.especialidadId && !(await especialidadExiste(tx, organizationId, datos.especialidadId))) {
         return falla("especialidad_invalida");
+      }
+      const ocultoAlAgente = datos.ocultoAlAgente ?? false;
+      const fallo = falloDeOculto({ ocultoAlAgente, predeterminado: datos.predeterminado ?? false }, datos);
+      if (fallo) return falla(fallo);
+      const salaIds = listaDeSalas(datos.salaIds);
+      if (salaIds && !(await salasActivas(tx, organizationId, salaIds))) return falla("sala_invalida");
+      if (datos.copiarExclusionesDe) {
+        const [original] = await tx.select({ id: servicio.id }).from(servicio)
+          .where(scoped(servicio.organizationId, organizationId, eq(servicio.id, datos.copiarExclusionesDe))).limit(1);
+        if (!original) return falla("servicio_invalido");
       }
       if (await activosEnLimite(tx, organizationId)) return falla("limite");
       if (datos.predeterminado) {
@@ -228,10 +272,26 @@ export async function crearServicio(
         duracionMinutos: datos.duracionMinutos,
         especialidadId: datos.especialidadId ?? null,
         equipamientoRequerido: textoONulo(datos.equipamientoRequerido),
-        agendablePorAgente: datos.agendablePorAgente ?? true,
+        agendablePorAgente: ocultoAlAgente ? false : (datos.agendablePorAgente ?? true),
         predeterminado: datos.predeterminado ?? false,
         orden: datos.orden ?? 0,
+        precioCentavos: datos.precioCentavos ?? null,
+        sesiones: datos.sesiones ?? null,
+        salaIds,
+        ocultoAlAgente,
       }).returning();
+      // Al duplicar, la copia nace sin los mismos profesionales que el original.
+      if (datos.copiarExclusionesDe) {
+        const excluidos = await tx.select({ profesionalId: profesionalServicioExcluido.profesionalId })
+          .from(profesionalServicioExcluido)
+          .where(scoped(profesionalServicioExcluido.organizationId, organizationId,
+            eq(profesionalServicioExcluido.servicioId, datos.copiarExclusionesDe)));
+        if (excluidos.length) {
+          await tx.insert(profesionalServicioExcluido).values(
+            excluidos.map((x) => ({ organizationId, profesionalId: x.profesionalId, servicioId: fila!.id }))
+          );
+        }
+      }
       const [conNombre] = datos.especialidadId
         ? await tx.select({ nombre: schema.especialidad.nombre }).from(schema.especialidad)
           .where(scoped(schema.especialidad.organizationId, organizationId,
@@ -243,7 +303,8 @@ export async function crearServicio(
       } satisfies ResultadoServicio;
     });
   } catch (err) {
-    if (esViolacionUnica(err)) return falla("duplicado");
+    const codigo = falloDeLaBase(err);
+    if (codigo) return falla(codigo);
     throw err;
   }
 }
@@ -268,6 +329,13 @@ export async function editarServicio(
       if (cambios.especialidadId && !(await especialidadExiste(tx, organizationId, cambios.especialidadId))) {
         return falla("especialidad_invalida");
       }
+      const ocultoAlAgente = cambios.ocultoAlAgente ?? actual.ocultoAlAgente;
+      const fallo = falloDeOculto(
+        { ocultoAlAgente, predeterminado: cambios.predeterminado ?? actual.predeterminado }, cambios
+      );
+      if (fallo) return falla(fallo);
+      const salaIds = listaDeSalas(cambios.salaIds);
+      if (salaIds && !(await salasActivas(tx, organizationId, salaIds))) return falla("sala_invalida");
       const eraPredeterminado = actual.predeterminado && actual.activo;
       const quedaPredeterminado = (cambios.predeterminado ?? actual.predeterminado)
         && (cambios.activo ?? actual.activo);
@@ -296,6 +364,12 @@ export async function editarServicio(
       if (cambios.predeterminado !== undefined) cambiosFila.predeterminado = cambios.predeterminado;
       if (cambios.activo !== undefined) cambiosFila.activo = cambios.activo;
       if (cambios.orden !== undefined) cambiosFila.orden = cambios.orden;
+      if (cambios.precioCentavos !== undefined) cambiosFila.precioCentavos = cambios.precioCentavos;
+      if (cambios.sesiones !== undefined) cambiosFila.sesiones = cambios.sesiones;
+      if (cambios.salaIds !== undefined) cambiosFila.salaIds = salaIds;
+      if (cambios.ocultoAlAgente !== undefined) cambiosFila.ocultoAlAgente = ocultoAlAgente;
+      // Lo que no se le nombra al agente, el agente no lo agenda.
+      if (ocultoAlAgente) cambiosFila.agendablePorAgente = false;
       await tx.update(servicio).set(cambiosFila)
         .where(scoped(servicio.organizationId, organizationId, eq(servicio.id, id)));
 
@@ -308,7 +382,8 @@ export async function editarServicio(
       return { ok: true, servicio: aDto(nuevo ?? actual) } satisfies ResultadoServicio;
     });
   } catch (err) {
-    if (esViolacionUnica(err)) return falla("duplicado");
+    const codigo = falloDeLaBase(err);
+    if (codigo) return falla(codigo);
     throw err;
   }
 }
