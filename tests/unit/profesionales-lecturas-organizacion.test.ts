@@ -121,12 +121,15 @@ describe("075 R10 toda lectura lleva la organización (regla 3)", () => {
 
   it("horario-http: referenciasInvalidas lee las sedes y los servicios por la organización", async () => {
     falsa.con(schema.sede, [{ id: "sd_1" }]);
-    falsa.con(schema.servicio, [{ id: "sv_1" }]);
+    falsa.con(schema.servicio, [{ id: "sv_1", especialidadId: null, activo: true }]);
+    falsa.con(schema.profesional, [{ id: "pr_1", activo: true }]);
     const problema = await referenciasInvalidas(ORG, [
       { dia: "mon", inicio: "08:00", fin: "12:00", sedeId: "sd_1", servicioIds: ["sv_1"] },
-    ]);
+    ], "pr_1");
     expect(problema).toBeNull();
-    expect(tablasLeidas()).toEqual(new Set(["sede", "servicio"]));
+    expect(tablasLeidas()).toEqual(
+      new Set(["sede", "servicio", "profesional", "profesional_especialidad", "profesional_servicio_excluido"])
+    );
     expect(sinOrganizacion()).toEqual([]);
   });
 

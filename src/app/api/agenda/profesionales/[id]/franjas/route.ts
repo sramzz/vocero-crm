@@ -6,6 +6,7 @@ import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { dayIsoInTz } from "@/lib/time/slots";
 import { puedeEditarHorario } from "@/server/agenda/profesionales/acceso";
+import { serviciosAtendidosPor } from "@/server/agenda/profesionales/atencion";
 import { respuestaDeError } from "@/server/agenda/profesionales/errores";
 import { sedesDelProfesional } from "@/server/agenda/profesionales/fechas";
 import { fueraDelHorario, leerFranjas } from "@/server/agenda/profesionales/franjas";
@@ -74,7 +75,9 @@ async function ausenciasFuturas(organizationId: string, profesionalId: string, a
 
 /**
  * 075 § 2.3 — El horario de un profesional, sus ausencias por venir, la
- * solicitud abierta y lo que queda fuera del horario del negocio (D4).
+ * solicitud abierta y lo que queda fuera del horario del negocio (D4). 079 —
+ * `servicioIdsAtendidos`: los tipos activos que atiende; la cuenta de un doctor
+ * no lee la lista de doctores, por eso viajan aquí.
  */
 export const GET = withAuth(async (session, _req: Request, { params }: Params) => {
   if (!profesionalesEnabled()) return profesionalesDisabledResponse();
@@ -90,9 +93,10 @@ export const GET = withAuth(async (session, _req: Request, { params }: Params) =
   const puedo = await puedeEditarHorario(session, id, suyas);
   if (puedo === "no") return apiError(403, "forbidden", SIN_PERMISO);
 
-  const [ausencias, solicitud, sedes] = await Promise.all([
+  const [ausencias, solicitud, servicioIdsAtendidos, sedes] = await Promise.all([
     ausenciasFuturas(session.organizationId, id, new Date()),
     solicitudPendienteDe(session.organizationId, id, new Date(), session),
+    serviciosAtendidosPor(session.organizationId, id),
     // 075 · P3 — La cuenta del doctor no lee Ajustes → Sedes (su política es
     // vacía) y su editor necesita de dónde elegir. Solo id y nombre, y solo
     // para quien edita lo SUYO: quien configura las lee con su alcance.
@@ -106,6 +110,7 @@ export const GET = withAuth(async (session, _req: Request, { params }: Params) =
     fueraDelHorarioDelNegocio: fueraDelHorario(franjas, settings.weeklyHours),
     timezone: settings.timezone,
     puedo,
+    servicioIdsAtendidos,
     ...(sedes ? { sedes: sedes.map((sede) => ({ id: sede.id, nombre: sede.nombre })) } : {}),
   });
 });
@@ -128,7 +133,7 @@ export const PUT = withAuth(async (session, req: Request, { params }: Params) =>
   if ((await puedeEditarHorario(session, id, [...suyas, ...sedesDe(propuesta.franjas)])) === "no") {
     return apiError(403, "forbidden", SIN_PERMISO);
   }
-  const mala = await referenciasInvalidas(session.organizationId, propuesta.franjas);
+  const mala = await referenciasInvalidas(session.organizationId, propuesta.franjas, id);
   if (mala) return apiError(422, "franjas_invalidas", mala);
 
   if (new URL(req.url).searchParams.get("simular") === "1") {
