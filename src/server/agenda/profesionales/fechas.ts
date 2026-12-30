@@ -435,38 +435,59 @@ function problemaDeForma(ctx: ContextoDeGuardado, entrada: GuardadoFechas): stri
   return validarRangos(entrada.rangos);
 }
 
-/** Lo que el guardado reemplaza: sale de «lo vigente» antes de evaluar. */
-function loQueReemplaza(
-  ctx: ContextoDeGuardado,
-  entrada: GuardadoFechas,
-  hoy: string
-): { fechas: FranjaFechaDto[]; ausencias: AusenciaDto[] } | RechazoFechas {
-  const { reemplaza } = entrada;
-  if (reemplaza === null) return { fechas: [], ausencias: [] };
-  const enPendientes = new Set(ctx.diasEnPendientes);
-  const diaDe = (a: AusenciaDto) => dayIsoInTz(new Date(a.desdeUtc), ctx.timezone);
+type Reemplazo = NonNullable<GuardadoFechas["reemplaza"]>;
+type Elegido = { fechas: FranjaFechaDto[]; ausencias: AusenciaDto[] };
 
+const diaDeAusencia = (a: AusenciaDto, timezone: string) => dayIsoInTz(new Date(a.desdeUtc), timezone);
+
+/**
+ * Las fechas y ausencias a las que se refiere «solo este día» o «toda la
+ * serie» (que son sus días por venir), o `null` si alguna no es de este
+ * profesional o ya no existe.
+ */
+function loElegido(ctx: ContextoDeGuardado, reemplaza: Reemplazo, hoy: string): Elegido | null {
   if (reemplaza.alcance === "dia") {
     const fechas = ctx.fechas.filter((f) => reemplaza.ids.includes(f.id));
     const ausencias = ctx.ausencias.filter((a) => reemplaza.ausenciaIds.includes(a.id));
-    if (fechas.length !== new Set(reemplaza.ids).size || ausencias.length !== new Set(reemplaza.ausenciaIds).size) {
-      return rechazar("datos_invalidos", "Lo que quieres cambiar ya no existe. Actualiza la vista.");
-    }
-    // Mover un día que está en Pendientes a otro lo soltaría por detrás de su solicitud (Y4).
-    if ([...fechas.map((f) => f.fecha), ...ausencias.map(diaDe)].some((dia) => enPendientes.has(dia))) {
-      return rechazar("ya_hay_solicitud", "Ese día tiene un cambio en Pendientes.");
-    }
-    return { fechas, ausencias };
+    const estanTodas = fechas.length === new Set(reemplaza.ids).size
+      && ausencias.length === new Set(reemplaza.ausenciaIds).size;
+    return estanTodas ? { fechas, ausencias } : null;
   }
+  if (ctx.serie === null) return null;
+  return {
+    fechas: ctx.fechas.filter((f) => f.serieId === reemplaza.serieId && f.fecha > hoy),
+    ausencias: ctx.ausencias.filter((a) => a.serieId === reemplaza.serieId && diaDeAusencia(a, ctx.timezone) > hoy),
+  };
+}
 
-  if (ctx.serie === null || ctx.serie.clase !== entrada.clase) {
+/** De lo elegido, los días que ya tienen un cambio en Pendientes (Y4). */
+function diasEnPendientesDe(ctx: ContextoDeGuardado, elegido: Elegido): string[] {
+  const dias = [...elegido.fechas.map((f) => f.fecha), ...elegido.ausencias.map((a) => diaDeAusencia(a, ctx.timezone))];
+  return [...new Set(dias)].filter((dia) => ctx.diasEnPendientes.includes(dia)).sort();
+}
+
+const yaEnPendientes = (dias: string[]) =>
+  `Ya hay un cambio en Pendientes para ${enumerar(dias.slice(0, 5).map((d) => `el ${diaCorto(d)}`))}.`;
+
+/** Lo que el guardado reemplaza: sale de «lo vigente» antes de evaluar. */
+function loQueReemplaza(ctx: ContextoDeGuardado, entrada: GuardadoFechas, hoy: string): Elegido | RechazoFechas {
+  const { reemplaza } = entrada;
+  if (reemplaza === null) return { fechas: [], ausencias: [] };
+  const elegido = loElegido(ctx, reemplaza, hoy);
+  if (reemplaza.alcance === "dia") {
+    if (elegido === null) return rechazar("datos_invalidos", "Lo que quieres cambiar ya no existe. Actualiza la vista.");
+    // Mover un día que está en Pendientes a otro lo soltaría por detrás de su solicitud (Y4).
+    if (diasEnPendientesDe(ctx, elegido).length > 0) return rechazar("ya_hay_solicitud", "Ese día tiene un cambio en Pendientes.");
+    return elegido;
+  }
+  if (elegido === null || ctx.serie?.clase !== entrada.clase) {
     return rechazar("datos_invalidos", "La serie que quieres cambiar ya no existe. Actualiza la vista.");
   }
-  // «Toda la serie» son los días por venir; uno con un cambio en Pendientes se queda como está.
-  const porVenir = (dia: string) => dia > hoy && !enPendientes.has(dia);
+  // En «toda la serie», un día con un cambio en Pendientes se queda como está.
+  const enPendientes = new Set(diasEnPendientesDe(ctx, elegido));
   return {
-    fechas: ctx.fechas.filter((f) => f.serieId === reemplaza.serieId && porVenir(f.fecha)),
-    ausencias: ctx.ausencias.filter((a) => a.serieId === reemplaza.serieId && porVenir(diaDe(a))),
+    fechas: elegido.fechas.filter((f) => !enPendientes.has(f.fecha)),
+    ausencias: elegido.ausencias.filter((a) => !enPendientes.has(diaDeAusencia(a, ctx.timezone))),
   };
 }
 
@@ -728,14 +749,33 @@ async function leerContextoDeGuardado(
   };
 }
 
-type GuardadoPreparado = GuardadoArmado & {
+type CambioAbierto = {
   profesionalNombre: string;
   permiso: "directo" | "propio";
   ctx: ContextoDeGuardado;
   hoy: string;
   maxDaysAhead: number;
-  afectadas: CitaDetallada[];
 };
+type GuardadoPreparado = GuardadoArmado & CambioAbierto & { afectadas: CitaDetallada[] };
+
+/** Lo que guardar y quitar comparten antes de armar nada: quién, si puede, y lo vigente. */
+async function abrirCambio(
+  actor: SessionContext,
+  entrada: Parameters<typeof leerContextoDeGuardado>[1],
+  ahora: Date
+): Promise<CambioAbierto | RechazoFechas> {
+  const { organizationId } = actor;
+  const { profesionalId, sedeId } = entrada;
+  const profesional = await buscarProfesional(organizationId, profesionalId);
+  if (!profesional) return rechazar("sin_permiso", SIN_PERMISO);
+  const settings = await getSettings(organizationId);
+  const hoy = dayIsoInTz(ahora, settings.timezone);
+  const suyas = await sedesDelProfesional(organizationId, profesionalId, hoy);
+  const permiso = await puedeEditarHorario(actor, profesionalId, [...new Set([...suyas, ...(sedeId ? [sedeId] : [])])]);
+  if (permiso === "no") return rechazar("sin_permiso", SIN_PERMISO);
+  const ctx = await leerContextoDeGuardado(organizationId, entrada, settings, hoy);
+  return { profesionalNombre: profesional.nombre, permiso, ctx, hoy, maxDaysAhead: settings.maxDaysAhead };
+}
 
 /** Los nueve pasos de plan § 6: quién, si puede, qué entra, qué se aplica y a qué citas toca. */
 async function prepararGuardado(
@@ -743,22 +783,12 @@ async function prepararGuardado(
   entrada: GuardadoFechas,
   ahora: Date
 ): Promise<GuardadoPreparado | RechazoFechas> {
-  const { organizationId } = actor;
-  const profesional = await buscarProfesional(organizationId, entrada.profesionalId);
-  if (!profesional) return rechazar("sin_permiso", SIN_PERMISO);
-
-  const settings = await getSettings(organizationId);
-  const hoy = dayIsoInTz(ahora, settings.timezone);
-  const suyas = await sedesDelProfesional(organizationId, entrada.profesionalId, hoy);
-  const permiso = await puedeEditarHorario(actor, entrada.profesionalId,
-    [...new Set([...suyas, ...(entrada.sedeId ? [entrada.sedeId] : [])])]);
-  if (permiso === "no") return rechazar("sin_permiso", SIN_PERMISO);
-
-  const ctx = await leerContextoDeGuardado(organizationId, entrada, settings, hoy);
-  const armado = armarGuardado(ctx, entrada, ahora);
+  const abierto = await abrirCambio(actor, entrada, ahora);
+  if ("estado" in abierto) return abierto;
+  const armado = armarGuardado(abierto.ctx, entrada, ahora);
   if (armado.estado === "rechazado") return armado;
-  const afectadas = await citasQueQuedanFuera(organizationId, ctx, armado, ahora);
-  return { ...armado, profesionalNombre: profesional.nombre, permiso, ctx, hoy, maxDaysAhead: settings.maxDaysAhead, afectadas };
+  const afectadas = await citasQueQuedanFuera(actor.organizationId, abierto.ctx, armado, ahora);
+  return { ...armado, ...abierto, afectadas };
 }
 
 /** Las citas por venir que la operación deja sin horario. */
@@ -838,8 +868,8 @@ export async function aplicarOperacion(
 ): Promise<Aplicado> {
   const { franjaFecha, serieFecha } = schema;
   const { timezone } = await getSettings(organizationId);
-  const hayAusencias = operacion.quitarAusencias.length > 0;
-  const vigentes = hayAusencias ? await ausenciasPorId(organizationId, profesionalId, operacion.quitarAusencias) : [];
+  const vigentes = operacion.quitarAusencias.length === 0
+    ? [] : await ausenciasPorId(organizationId, profesionalId, operacion.quitarAusencias);
 
   const { creadas, quitadas } = await getDb().transaction(async (tx) => {
     const quitadas = operacion.quitar.length === 0 ? [] : await tx
@@ -1013,7 +1043,7 @@ export async function guardarFechas(
     const { dias } = previo;
     if (!dias.some((d) => d.estado === "ok")) {
       if (dias.every((d) => d.motivo === "en_pendientes")) {
-        return rechazar("ya_hay_solicitud", `Ya hay un cambio en Pendientes para ${enumerar(dias.slice(0, 5).map((d) => `el ${diaCorto(d.fecha)}`))}.`, dias);
+        return rechazar("ya_hay_solicitud", yaEnPendientes(dias.map((d) => d.fecha)), dias);
       }
       return rechazar("sin_dias_validos", primerMotivo(dias), dias);
     }
@@ -1032,6 +1062,90 @@ export async function guardarFechas(
       return rechazar("sin_dias_validos", primerMotivo(alFinal), alFinal);
     }
     return { ...cuerpo, dias: alFinal, serieId: previo.operacion.series[0]?.id ?? null };
+  } finally {
+    soltarTurno();
+  }
+}
+
+// ── quitar ──────────────────────────────────────────────────────────────────
+
+/** Lo que se pide quitar (contrato § 2.4). */
+export type QuitadoFechas = {
+  profesionalId: string;
+  alcance: "dia" | "serie";
+  ids: string[];
+  ausenciaIds: string[];
+  serieId: string | null;
+};
+
+type QuitadoPreparado = CambioListo & { ctx: ContextoDeGuardado; cuantos: number };
+
+async function prepararQuitado(
+  actor: SessionContext,
+  entrada: QuitadoFechas,
+  ahora: Date
+): Promise<QuitadoPreparado | RechazoFechas> {
+  const { profesionalId, alcance, ids, ausenciaIds, serieId } = entrada;
+  let reemplaza: Reemplazo;
+  if (alcance === "dia") {
+    if (ids.length + ausenciaIds.length === 0) return rechazar("datos_invalidos", "Elige qué quieres quitar.");
+    reemplaza = { alcance, ids, ausenciaIds };
+  } else {
+    if (serieId === null) return rechazar("datos_invalidos", "Falta la serie que quieres quitar.");
+    reemplaza = { alcance, serieId };
+  }
+  const abierto = await abrirCambio(actor, { profesionalId, clase: "no_atiende", dias: null, repetir: null, sedeId: null, reemplaza }, ahora);
+  if ("estado" in abierto) return abierto;
+  const { ctx } = abierto;
+
+  const elegido = loElegido(ctx, reemplaza, abierto.hoy);
+  if (elegido === null) return rechazar("no_encontrado", "Eso ya no existe. Actualiza la vista.");
+  const enPendientes = diasEnPendientesDe(ctx, elegido);
+  if (enPendientes.length > 0) return rechazar("ya_hay_solicitud", yaEnPendientes(enPendientes));
+
+  const operacion: OperacionFechas = {
+    quitar: elegido.fechas.map((f) => f.id),
+    quitarAusencias: elegido.ausencias.map((a) => a.id),
+    poner: [], ausencias: [], series: [],
+  };
+  const diasTocados = diasDeLaOperacion(ctx, operacion);
+  const afectadas = await citasQueQuedanFuera(actor.organizationId, ctx, { operacion, diasTocados }, ahora);
+  return {
+    profesionalNombre: abierto.profesionalNombre, permiso: abierto.permiso, ctx, operacion, diasTocados, afectadas,
+    cuantos: elegido.fechas.length + elegido.ausencias.length,
+  };
+}
+
+/** `?simular=1`: cuánto se quitaría y qué citas quedarían por fuera, sin escribir nada. */
+export async function simularQuitar(
+  actor: SessionContext,
+  entrada: QuitadoFechas,
+  ahora: Date = new Date()
+): Promise<{ estado: "simulado"; afectadas: AfectadaDto[]; cuantos: number } | RechazoFechas> {
+  const previo = await prepararQuitado(actor, entrada, ahora);
+  if ("estado" in previo) return previo;
+  return { estado: "simulado", afectadas: previo.afectadas.map((c) => aAfectadaDto(c, previo.ctx.timezone)), cuantos: previo.cuantos };
+}
+
+/**
+ * Quita un día o los días por venir de una serie. La fila de la serie no se
+ * borra: los días pasados la siguen usando. Quitar una ausencia nunca deja citas
+ * fuera —no puede haber una encima—, así que siempre aplica (U3).
+ */
+export async function quitarFechas(
+  actor: SessionContext,
+  entrada: QuitadoFechas,
+  ahora: Date = new Date()
+): Promise<ResultadoFechas> {
+  const soltarTurno = await tomarTurnoDeAgenda(actor.organizationId);
+  try {
+    const previo = await prepararQuitado(actor, entrada, ahora);
+    if ("estado" in previo) return previo;
+    const resultado = await aplicarOProponer(actor, previo, soltarTurno);
+    if (resultado.estado === "rechazado") return resultado;
+    if (resultado.estado === "pendiente") return { ...resultado, dias: [] };
+    const { omitidos: _omitidos, ...cuerpo } = resultado;
+    return { ...cuerpo, dias: [], serieId: null };
   } finally {
     soltarTurno();
   }

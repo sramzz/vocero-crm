@@ -20,12 +20,15 @@ export const falsa = {
   fallos: { insert: [] as unknown[], update: [] as unknown[], delete: [] as unknown[] },
   /** Filas que devuelve `.returning()` de un update, en orden. */
   retornosUpdate: [] as unknown[][],
+  /** Lo mismo, de un delete. */
+  retornosDelete: [] as unknown[][],
   reset() {
     this.filas.clear();
     this.enOrden.clear();
     this.escrituras = [];
     this.fallos = { insert: [], update: [], delete: [] };
     this.retornosUpdate = [];
+    this.retornosDelete = [];
   },
   /** Filas que devolverá cualquier `select ... from <tabla>`. */
   con(tabla: unknown, filas: unknown[]) {
@@ -83,7 +86,7 @@ export function dbFalsa() {
       set: (v: unknown) =>
         escrituraFalsa("update", tabla, v, () => falsa.retornosUpdate.shift() ?? []),
     }),
-    delete: (tabla: unknown) => escrituraFalsa("delete", tabla),
+    delete: (tabla: unknown) => escrituraFalsa("delete", tabla, undefined, () => falsa.retornosDelete.shift() ?? []),
   };
   db.transaction = async (fn: (tx: unknown) => Promise<unknown>) => fn(db);
   return db;

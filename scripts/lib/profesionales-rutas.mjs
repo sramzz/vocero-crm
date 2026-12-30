@@ -143,6 +143,7 @@ export const MUTACIONES_ROL_PROFESIONAL = {
   "DELETE /api/agenda/ausencias/[id]": "propia",
   // 078 — sus fechas sueltas y sus días sin atender (las de otro doctor, 403).
   "POST /api/agenda/disponibilidad/fechas": "propia",
+  "POST /api/agenda/disponibilidad/fechas/quitar": "propia",
   "POST /api/agenda/especialidades": "403",
   "DELETE /api/agenda/especialidades/[id]": "403",
   "PATCH /api/agenda/especialidades/[id]": "403",
