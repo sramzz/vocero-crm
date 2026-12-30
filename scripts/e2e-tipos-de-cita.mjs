@@ -29,6 +29,7 @@ import {
   CORRIDA,
   api,
   cerebro,
+  cuentaDeEquipo,
   encenderModo,
   guardias,
   navegador,
@@ -74,6 +75,10 @@ async function crearTipo(nombre, datos) {
 }
 
 const desactivarTipo = (id) => api(`/api/agenda/servicios/${id}`, { method: "PATCH", body: { activo: false } });
+
+/** `PUT …/orden`: quién va primero en una especialidad (y con qué peso). */
+const guardarOrden = (especialidadId, profesionales, sesion) =>
+  api(`/api/agenda/especialidades/${especialidadId}/orden`, { method: "PUT", body: { profesionales } }, sesion);
 
 // ---------------------------------------------------------------------------
 // grupos
@@ -270,7 +275,8 @@ async function seccionExclusiones() {
     // -- Otra organización (RG2) ----------------------------------------------
     const ajeno = await excluir(prof.ruiz, ["srv_otra_079"]);
     ok("RG2 excluir un tipo de otra organización responde 422", es(ajeno, 422, "servicio_invalido"), visto(ajeno));
-    omitir("RG2 la especialidad de otra organización responde 404 al guardar su orden: fase posterior");
+    const ordenAjeno = await guardarOrden("esp_otra_079", [{ profesionalId: prof.ruiz }]);
+    ok("RG2 la especialidad de otra organización responde 404 al guardar su orden", es(ordenAjeno, 404, "not_found"), visto(ordenAjeno));
   } finally {
     await excluir(prof.ruiz, []);
     await excluir(prof.gomez, []);
@@ -484,6 +490,191 @@ async function seccionOculto() {
 }
 
 // ---------------------------------------------------------------------------
+// orden
+// ---------------------------------------------------------------------------
+
+/** `reglaProfesional` de los ajustes de la agenda, como propietario. */
+const ponerRegla = (reglaProfesional, sesion) =>
+  api("/api/calendar/settings", { method: "PUT", body: { reglaProfesional } }, sesion);
+
+/** Lo que cada doctor tiene en una especialidad: `{ <id del doctor>: { orden, peso } }`. */
+async function lugaresEn(especialidadId) {
+  const doctores = (await api("/api/agenda/profesionales")).json?.profesionales ?? [];
+  return Object.fromEntries(
+    doctores.flatMap((d) => d.especialidades.filter((e) => e.id === especialidadId).map((e) => [d.id, { orden: e.orden, peso: e.peso }]))
+  );
+}
+
+async function seccionOrden() {
+  console.log("== orden ==");
+  await limpiarEstado079();
+  const { LUN } = FECHAS;
+  const { esp, prof, sedes } = C;
+  const { resina, limpieza } = C79.srv;
+  const supervisor = await cuentaDeEquipo("supervisor079@prueba.test", "supervisor", [sedes.poblado]);
+  const operador = await cuentaDeEquipo("operador079@prueba.test", "member", [sedes.poblado]);
+  const A = await pacienteNuevo(0);
+  const horas = (servicioId) => horasDe(`from=${LUN}&to=${LUN}&servicioId=${servicioId}&contactId=${A.contactId}`);
+  const alas9 = (r) => horaEn(r.slots, LUN, "09:00");
+  const gomezPrimero = [{ profesionalId: prof.gomez }, { profesionalId: prof.ruiz }];
+
+  try {
+    const inicial = alas9(await horas(resina));
+    // [ya pasa]
+    ok("PF3 con el orden inicial se ofrece al primero", inicial?.profesional?.id === prof.ruiz && inicial.motivo === "orden", quien(inicial));
+
+    const guardado = await guardarOrden(esp.sonrisa, gomezPrimero);
+    ok(
+      "PF3 guardar el orden responde 200 y numera desde 1",
+      es(guardado, 200) &&
+        igual(guardado.json?.profesionales?.map((p) => [p.profesionalId, p.orden]), [[prof.gomez, 1], [prof.ruiz, 2]]),
+      `${visto(guardado)} ${JSON.stringify(guardado.json?.profesionales)}`
+    );
+    const nuevo = await horas(resina);
+    ok(
+      "PF3 ahora se ofrece al nuevo primero de esa especialidad",
+      alas9(nuevo)?.profesional?.id === prof.gomez && alas9(nuevo).motivo === "orden",
+      quien(alas9(nuevo))
+    );
+    const sinEsp = await horas(limpieza);
+    ok("PF3 los tipos sin especialidad siguen el orden general", alas9(sinEsp)?.profesional?.id === prof.ruiz, quien(alas9(sinEsp)));
+    const atienden = nuevo.opciones?.servicios?.find((s) => s.id === resina)?.profesionalIds;
+    ok("ES7 la lista de quién atiende sigue el orden nuevo", igual(atienden, [prof.gomez, prof.ruiz]), JSON.stringify(atienden));
+
+    const incompleta = await guardarOrden(esp.sonrisa, [{ profesionalId: prof.gomez }]);
+    ok("PF3 una lista incompleta responde 409", es(incompleta, 409, "lista_desactualizada"), visto(incompleta));
+
+    // -- Editar las especialidades no mueve a nadie ---------------------------
+    const editado = await api(`/api/agenda/profesionales/${prof.ruiz}`, { method: "PATCH", body: { especialidadIds: [esp.general, esp.sonrisa] } });
+    const trasEditar = await lugaresEn(esp.sonrisa);
+    ok(
+      "PF3 editar las especialidades de un doctor conserva su lugar",
+      es(editado, 200) && trasEditar[prof.gomez]?.orden === 1 && trasEditar[prof.ruiz]?.orden === 2,
+      `${visto(editado)} ${JSON.stringify(trasEditar)}`
+    );
+    try {
+      const sumada = await api(`/api/agenda/profesionales/${prof.perez}`, { method: "PATCH", body: { especialidadIds: [esp.ortodoncia, esp.sonrisa] } });
+      const conPerez = await lugaresEn(esp.sonrisa);
+      ok(
+        "PF3 un doctor nuevo en la especialidad entra al final",
+        es(sumada, 200) && conPerez[prof.perez]?.orden === 3 && conPerez[prof.perez].peso === 1,
+        `${visto(sumada)} ${JSON.stringify(conPerez)}`
+      );
+    } finally {
+      await api(`/api/agenda/profesionales/${prof.perez}`, { method: "PATCH", body: { especialidadIds: [esp.ortodoncia] } });
+    }
+
+    // -- Permisos (RG7) y regla (PF7) -----------------------------------------
+    const delOperador = await guardarOrden(esp.sonrisa, gomezPrimero, operador.sesion);
+    ok("RG7 un operador no puede guardar el orden", es(delOperador, 403, "forbidden"), visto(delOperador));
+    const delSupervisor = await guardarOrden(esp.sonrisa, gomezPrimero, supervisor.sesion);
+    ok("RG7 un supervisor sí puede", es(delSupervisor, 200), visto(delSupervisor));
+    const excluyeOperador = await api(
+      `/api/agenda/profesionales/${prof.ruiz}`, { method: "PATCH", body: { serviciosExcluidos: [resina] } }, operador.sesion
+    );
+    // [ya pasa]
+    ok("RG7 un operador no puede excluir tipos", es(excluyeOperador, 403, "forbidden"), visto(excluyeOperador));
+    const azar = await ponerRegla("azar");
+    const reparto = await ponerRegla("reparto");
+    const leida = (await api("/api/calendar/settings")).json?.settings?.reglaProfesional;
+    ok("PF7 la regla admite azar y reparto", es(azar, 200) && es(reparto, 200) && leida === "reparto", `${visto(azar)} ${visto(reparto)} ${leida}`);
+    const loteria = await ponerRegla("loteria");
+    // [ya pasa]
+    ok("PF7 una regla desconocida responde 422", es(loteria, 422, "invalid_body"), visto(loteria));
+    const reglaDelSupervisor = await ponerRegla("orden", supervisor.sesion);
+    // [ya pasa]
+    ok("RG7 un supervisor no cambia la regla", es(reglaDelSupervisor, 403), visto(reglaDelSupervisor));
+  } finally {
+    await ponerRegla("orden");
+    await limpiarEstado079();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// anterior
+// ---------------------------------------------------------------------------
+
+async function seccionAnterior() {
+  console.log("== anterior ==");
+  await limpiarEstado079();
+  const { LUN, MIE } = FECHAS;
+  const { prof } = C;
+  const { resina } = C79.srv;
+  const [A, B, Cc, D] = [await pacienteNuevo(0), await pacienteNuevo(1), await pacienteNuevo(2), await pacienteNuevo(3)];
+  const horasMIE = (paciente, extra = "") => horasDe(`from=${MIE}&to=${MIE}&servicioId=${resina}&contactId=${paciente.contactId}${extra}`);
+  const agendarOLanzar = async (paciente, hora, profesionalId) => {
+    const r = await agendar(paciente, utcDe(LUN, hora), { servicioId: resina, profesionalId });
+    if (r.status !== 201) throw new Error(`no se agendó a las ${hora}: ${visto(r)}`);
+    return r.json.booking.id;
+  };
+  const ponerHabitual = (paciente, profesionalId) => sql`UPDATE contact SET profesional_habitual_id = ${profesionalId}
+    WHERE organization_id = ${C.organizationId} AND id = ${paciente.contactId}`;
+  const dePrueba = `bk_079_${CORRIDA}`;
+
+  try {
+    const sinHistoria = await horasMIE(A);
+    // [ya pasa]
+    ok("PF2 sin historia no hay doctor anterior", sinHistoria.slots.length > 0 && sinHistoria.preferido === null, JSON.stringify(sinHistoria.preferido));
+
+    const cita = await agendarOLanzar(A, "10:00", prof.gomez);
+    const conCita = await horasMIE(A);
+    ok(
+      "PF2 una cita agendada hace de doctor anterior",
+      conCita.preferido?.id === prof.gomez && conCita.preferido.motivo === "habitual" && conCita.preferido.origen === "ultima_cita" &&
+        conCita.slots.length > 0 && conCita.slots.every((s) => s.profesional?.id === prof.gomez),
+      `${JSON.stringify(conCita.preferido)} ${JSON.stringify([...new Set(conCita.slots.map((s) => s.profesional?.nombre))])}`
+    );
+    const delCerebro = await cerebro(`/api/bot/availability?conversationId=${A.conversationId}&servicioId=${resina}`);
+    const preferida = delCerebro.json?.query?.agendaPreferida ?? null;
+    ok("PF2 el cerebro recibe motivo habitual", preferida?.id === prof.gomez && preferida.motivo === "habitual", `${visto(delCerebro)} ${JSON.stringify(preferida)}`);
+    const contexto = await cerebro(`/api/bot/context?conversationId=${A.conversationId}`);
+    ok(
+      "PF2 agendaHabitual del contexto sigue vacío",
+      contexto.status === 200 && contexto.json?.booking?.agendaHabitual === null,
+      JSON.stringify(contexto.json?.booking?.agendaHabitual)
+    );
+    const pedido = await horasMIE(A, `&profesionalId=${prof.ruiz}`);
+    ok(
+      "PF1 el doctor pedido gana al anterior",
+      pedido.preferido?.id === prof.ruiz && pedido.preferido.motivo === "pedido" && pedido.preferido.origen === null,
+      JSON.stringify(pedido.preferido)
+    );
+    const cancelada = await api(`/api/bookings/${cita}`, { method: "PATCH", body: { action: "cancel" } });
+    const sinCita = await horasMIE(A);
+    ok("PF2 una cita cancelada deja de contar", es(cancelada, 200) && sinCita.preferido === null, `${visto(cancelada)} ${JSON.stringify(sinCita.preferido)}`);
+
+    // -- Una cita del Laboratorio no cuenta (RG4) -----------------------------
+    await sql`INSERT INTO booking (id, organization_id, kind, status, contact_id, scheduled_at, duration_minutes, profesional_id, servicio_id, is_test)
+      VALUES (${dePrueba}, ${C.organizationId}, 'session', 'agendada', ${B.contactId}, ${utcDe(LUN, "16:00")}, 60, ${prof.gomez}, ${resina}, true)`;
+    const conPrueba = await horasMIE(B);
+    ok("RG4 una cita de prueba no cuenta", conPrueba.slots.length > 0 && conPrueba.preferido === null, JSON.stringify(conPrueba.preferido));
+
+    // -- El habitual guardado y la última cita --------------------------------
+    await ponerHabitual(Cc, prof.ruiz);
+    await agendarOLanzar(Cc, "11:00", prof.gomez);
+    const conHabitual = await horasMIE(Cc);
+    ok(
+      "PF2 el habitual guardado gana a una cita más reciente",
+      conHabitual.preferido?.id === prof.ruiz && conHabitual.preferido.origen === "asistio",
+      JSON.stringify(conHabitual.preferido)
+    );
+    await ponerHabitual(D, prof.perez);
+    const noAtiende = await horasMIE(D);
+    ok("PF2 un anterior que no atiende ese tipo no cuenta", noAtiende.slots.length > 0 && noAtiende.preferido === null, JSON.stringify(noAtiende.preferido));
+    await agendarOLanzar(D, "09:00", prof.gomez);
+    const conUltima = await horasMIE(D);
+    ok(
+      "PF2 con un habitual que no atiende el tipo vale la última cita",
+      conUltima.preferido?.id === prof.gomez && conUltima.preferido.origen === "ultima_cita",
+      JSON.stringify(conUltima.preferido)
+    );
+  } finally {
+    await sql`DELETE FROM booking WHERE id = ${dePrueba}`;
+    await limpiarEstado079();
+  }
+}
+
+// ---------------------------------------------------------------------------
 
 const SECCION = {
   grupos: seccionGrupos,
@@ -491,8 +682,8 @@ const SECCION = {
   detalles: seccionDetalles,
   salas: seccionSalas,
   oculto: seccionOculto,
-  orden: () => omitir("orden: fase posterior"),
-  anterior: () => omitir("anterior: fase posterior"),
+  orden: seccionOrden,
+  anterior: seccionAnterior,
   reparto: () => omitir("reparto: fase posterior"),
 };
 
