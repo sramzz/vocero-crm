@@ -1,7 +1,7 @@
 /**
  * 075 — Las franjas del horario de un profesional (plan § 5).
  *
- * `validarFranjas`, `franjasOfrecibles` y `fueraDelHorario` son PURAS: no tocan
+ * `validarFranjas`, `cruceConFechas`, `franjasOfrecibles` y `fueraDelHorario` son PURAS: no tocan
  * la base y comparan horas «HH:mm» como texto (vale porque llevan cero a la
  * izquierda). `leerFranjas` y `reemplazarFranjas` son las que leen y escriben.
  */
@@ -15,7 +15,8 @@ import {
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
-import { isValidInterval } from "@/lib/time/slots";
+import { diaCorto, enumerar, seCruzan, type FranjaFechaDto } from "@/lib/disponibilidad-fechas";
+import { isValidInterval, weekdayKeyOf } from "@/lib/time/slots";
 import type { WeeklyHours } from "@/server/agenda/settings";
 
 function nombreDelDia(dia: FranjaDto["dia"]): string {
@@ -55,6 +56,26 @@ export function validarFranjas(franjas: FranjaDto[]): string | null {
     }
   }
   return null;
+}
+
+/** Cuántos días se nombran en la frase de un cruce. */
+const DIAS_NOMBRADOS = 5;
+
+/**
+ * 078 (Y6) — Un horario semanal nuevo no puede pisar las fechas sueltas del
+ * profesional: la frase con los días que se cruzan, o null. Cuenta aunque sean
+ * de sedes distintas: no puede estar en las dos.
+ */
+export function cruceConFechas(franjas: FranjaDto[], fechas: FranjaFechaDto[], timezone: string): string | null {
+  const cruzadas = fechas.filter((f) => {
+    const dia = weekdayKeyOf(f.fecha, timezone);
+    return franjas.some((franja) => franja.dia === dia && seCruzan(franja, f));
+  });
+  const dias = [...new Set(cruzadas.map((f) => f.fecha))].sort();
+  if (dias.length === 0) return null;
+  const nombrados = dias.slice(0, DIAS_NOMBRADOS).map(diaCorto);
+  const resto = dias.length - nombrados.length;
+  return `Se cruza con fechas sueltas: ${resto > 0 ? enumerar([nombrados.join(", "), `${resto} más`]) : nombrados.join(", ")}`;
 }
 
 /** Intersección de las listas de servicios: `null` = todo lo que el profesional hace. */

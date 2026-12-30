@@ -18,6 +18,7 @@ import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
+import type { FranjaFechaDto } from "@/lib/disponibilidad-fechas";
 import { dayIsoInTz, labelInTz, timeInTz, weekdayKeyOf } from "@/lib/time/slots";
 import { perfilDelActor, puedeEditarHorario, sedesConCapacidad } from "@/server/agenda/profesionales/acceso";
 import { esViolacionDeLlave, esViolacionUnica } from "@/server/agenda/profesionales/errores";
@@ -52,6 +53,38 @@ function franjaContiene(
   return cita.servicioId !== null && franja.servicioIds.includes(cita.servicioId);
 }
 
+/** Dónde cae una cita en el reloj del negocio, o null si pasa de un día a otro. */
+function enHoraDePared(cita: CitaParaRevisar, timezone: string) {
+  const fin = new Date(cita.scheduledAt.getTime() + cita.durationMinutes * 60_000);
+  const fecha = dayIsoInTz(cita.scheduledAt, timezone);
+  if (dayIsoInTz(fin, timezone) !== fecha) return null;
+  const dia = weekdayKeyOf(fecha, timezone);
+  if (dia === null) return null;
+  return {
+    fecha,
+    dia,
+    desde: timeInTz(cita.scheduledAt.toISOString(), timezone),
+    hasta: timeInTz(fin.toISOString(), timezone),
+  };
+}
+
+/** 078 — ¿Esta fecha suelta contiene la cita entera? Una fecha admite todos los servicios del doctor. */
+function fechaContiene(
+  franja: Pick<FranjaFechaDto, "fecha" | "inicio" | "fin" | "sedeId">,
+  cita: CitaParaRevisar,
+  donde: { fecha: string; desde: string; hasta: string }
+): boolean {
+  if (franja.fecha !== donde.fecha) return false;
+  if (cita.sedeId !== null && franja.sedeId !== cita.sedeId) return false;
+  return franja.inicio <= donde.desde && franja.fin >= donde.hasta;
+}
+
+function seCruzaConAusencia(cita: CitaParaRevisar, ausencia: { desdeUtc: string; hastaUtc: string }): boolean {
+  const inicio = cita.scheduledAt.getTime();
+  const fin = inicio + cita.durationMinutes * 60_000;
+  return inicio < Date.parse(ausencia.hastaUtc) && Date.parse(ausencia.desdeUtc) < fin;
+}
+
 /**
  * Las citas que la propuesta deja sin horario.
  *
@@ -59,36 +92,50 @@ function franjaContiene(
  *   (mismo día de la semana en la zona del negocio, misma sede,
  *   `inicio ≤ hora de la cita` y `fin ≥ hora de fin`, y el servicio de la cita
  *   admitido por la franja). Una cita que cruza la medianoche local queda
- *   afectada siempre: una franja no pasa de un día a otro.
+ *   afectada siempre: una franja no pasa de un día a otro. Una cita dentro de
+ *   una de sus `fechas` sueltas (078 Y5) no depende del horario semanal.
  * - `ausencia`: queda afectada si se cruza con `[desdeUtc, hastaUtc)`.
+ * - `fechas` (078 Y2): queda afectada si cruza una de sus ausencias, o si la
+ *   contenía una fecha que el cambio quita y después no la contiene nada: ni el
+ *   horario semanal vigente ni las fechas que quedan. La que ya estaba fuera de
+ *   todo horario antes del cambio no se cuenta.
  */
 export function citasAfectadas<C extends CitaParaRevisar>(input: {
   citas: C[];
   propuesta: PropuestaCambio;
   timezone: string;
+  /** 078 — Fechas sueltas vigentes del profesional. */
+  fechas?: FranjaFechaDto[];
+  /** 078 — Solo con `fechas` como propuesta: su horario semanal vigente. */
+  semanales?: FranjaDto[];
 }): C[] {
   const { citas, propuesta, timezone } = input;
+  const vigentes = input.fechas ?? [];
 
-  if (propuesta.tipo === "ausencia") {
-    const desde = Date.parse(propuesta.desdeUtc);
-    const hasta = Date.parse(propuesta.hastaUtc);
+  if (propuesta.tipo === "ausencia") return citas.filter((cita) => seCruzaConAusencia(cita, propuesta));
+
+  if (propuesta.tipo === "fechas") {
+    const { quitar, poner, ausencias } = propuesta.operacion;
+    const quitadas = new Set(quitar);
+    const dias = new Set(propuesta.dias);
+    const antes = vigentes.filter((f) => quitadas.has(f.id));
+    const despues = [...vigentes.filter((f) => !quitadas.has(f.id)), ...poner];
+    const semanales = input.semanales ?? [];
     return citas.filter((cita) => {
-      const inicio = cita.scheduledAt.getTime();
-      const fin = inicio + cita.durationMinutes * 60_000;
-      return inicio < hasta && desde < fin;
+      if (ausencias.some((a) => seCruzaConAusencia(cita, a))) return true;
+      const donde = enHoraDePared(cita, timezone);
+      if (donde === null || !dias.has(donde.fecha)) return false;
+      if (!antes.some((f) => fechaContiene(f, cita, donde))) return false;
+      return !despues.some((f) => fechaContiene(f, cita, donde))
+        && !semanales.some((f) => franjaContiene(f, cita, donde.dia, donde.desde, donde.hasta));
     });
   }
-  if (propuesta.tipo === "fechas") return []; // 078 T14
 
   return citas.filter((cita) => {
-    const fin = new Date(cita.scheduledAt.getTime() + cita.durationMinutes * 60_000);
-    const dia = dayIsoInTz(cita.scheduledAt, timezone);
-    if (dayIsoInTz(fin, timezone) !== dia) return true;
-    const diaSemana = weekdayKeyOf(dia, timezone);
-    if (diaSemana === null) return true;
-    const desde = timeInTz(cita.scheduledAt.toISOString(), timezone);
-    const hasta = timeInTz(fin.toISOString(), timezone);
-    return !propuesta.franjas.some((franja) => franjaContiene(franja, cita, diaSemana, desde, hasta));
+    const donde = enHoraDePared(cita, timezone);
+    if (donde === null) return true;
+    return !propuesta.franjas.some((franja) => franjaContiene(franja, cita, donde.dia, donde.desde, donde.hasta))
+      && !vigentes.some((f) => fechaContiene(f, cita, donde));
   });
 }
 
