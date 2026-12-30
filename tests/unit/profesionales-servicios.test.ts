@@ -45,6 +45,7 @@ import { PATCH } from "@/app/api/agenda/servicios/[id]/route";
 const servicio = (id: string, extra: Partial<ServicioDto> = {}): ServicioDto => ({
   id, nombre: `Servicio ${id}`, descripcion: null, duracionMinutos: 30, especialidad: null,
   equipamientoRequerido: null, agendablePorAgente: true, predeterminado: false, activo: true, orden: 0,
+  precioCentavos: null, sesiones: null, salaIds: null, ocultoAlAgente: false,
   ...extra,
 });
 const doctor = (id: string, especialidadIds: string[], activo = true): ProfesionalDto => ({
@@ -108,7 +109,8 @@ const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 const filaServicio = (id: string, extra: Record<string, unknown> = {}) => ({
   id, nombre: `Servicio ${id}`, descripcion: null, duracionMinutos: 30, especialidadId: null,
   especialidadNombre: null, equipamientoRequerido: null, agendablePorAgente: true,
-  predeterminado: false, activo: true, orden: 0, ...extra,
+  predeterminado: false, activo: true, orden: 0,
+  precioCentavos: null, sesiones: null, salaIds: null, ocultoAlAgente: false, ...extra,
 });
 
 beforeEach(() => {

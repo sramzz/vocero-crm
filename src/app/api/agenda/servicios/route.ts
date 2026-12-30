@@ -12,7 +12,7 @@ import {
   crearServicio,
   listarServicios,
 } from "@/server/agenda/profesionales/servicios";
-import { servicioCrearSchema } from "@/server/agenda/profesionales/validacion";
+import { servicioCrearConCopiaSchema } from "@/server/agenda/profesionales/validacion";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +42,7 @@ export const POST = withAuth(async (session, req: Request) => {
   if (!puedeConfigurarCatalogo(session)) {
     return apiError(403, "forbidden", "No tienes permiso para configurar la agenda");
   }
-  const body = await parseBody(req, servicioCrearSchema);
+  const body = await parseBody(req, servicioCrearConCopiaSchema);
   if (!body.ok) return body.response;
   const resultado = await crearServicio(session.organizationId, body.data);
   if (!resultado.ok) return respuestaDeError(resultado.error);

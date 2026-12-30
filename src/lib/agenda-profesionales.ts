@@ -78,6 +78,14 @@ export type ServicioDto = {
   predeterminado: boolean;
   activo: boolean;
   orden: number;
+  /** 079 — Lo que cuesta, en centavos de la moneda del negocio; null ⇒ sin precio. Solo lo ve el equipo. */
+  precioCentavos: number | null;
+  /** 079 — Cuántas sesiones lleva; informativo: agendar crea una sola cita. */
+  sesiones: number | null;
+  /** 079 — Salas donde se puede hacer; null ⇒ cualquiera. */
+  salaIds: string[] | null;
+  /** 079 — El agente no sabe que existe: ni lo nombra ni lo agenda. */
+  ocultoAlAgente: boolean;
 };
 
 export type PropuestaCambio =

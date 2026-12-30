@@ -3,7 +3,7 @@
  * prueban sin base ni servidor y los comparten las rutas y las pantallas.
  */
 import { z } from "zod";
-import { claveEquipamiento, DIAS, LIMITES_075 } from "@/lib/agenda-profesionales";
+import { claveEquipamiento, DIAS, LIMITES_075, LIMITES_079 } from "@/lib/agenda-profesionales";
 
 export const nombreSchema = z.string().trim().min(1).max(LIMITES_075.nombre);
 
@@ -55,6 +55,21 @@ export const servicioCrearSchema = z.object({
   agendablePorAgente: z.boolean().optional(),
   predeterminado: z.boolean().optional(),
   orden: ordenSchema.optional(),
+  // 079
+  precioCentavos: z.number().int()
+    .min(LIMITES_079.precioCentavos.min).max(LIMITES_079.precioCentavos.max).nullable().optional(),
+  sesiones: z.number().int()
+    .min(LIMITES_079.sesiones.min).max(LIMITES_079.sesiones.max).nullable().optional(),
+  /** `[]` se guarda como null: cualquiera. */
+  salaIds: z.array(z.string().min(1)).max(LIMITES_075.porCatalogo)
+    .refine((ids) => new Set(ids).size === ids.length, "salaIds: sin repetidos")
+    .nullable().optional(),
+  ocultoAlAgente: z.boolean().optional(),
+});
+
+/** 079 — Lo que acepta el alta: al duplicar, la copia nace sin los mismos doctores que el original. */
+export const servicioCrearConCopiaSchema = servicioCrearSchema.extend({
+  copiarExclusionesDe: z.string().min(1).optional(),
 });
 
 export const servicioEditarSchema = servicioCrearSchema.partial().extend({

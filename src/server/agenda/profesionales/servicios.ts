@@ -18,16 +18,17 @@ import { scoped } from "@/lib/db/tenant";
 import { esViolacionUnica, type CodigoCatalogo } from "@/server/agenda/profesionales/errores";
 import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
 import type {
-  servicioCrearSchema,
+  servicioCrearConCopiaSchema,
   servicioEditarSchema,
 } from "@/server/agenda/profesionales/validacion";
 
-export type DatosServicioNuevo = z.infer<typeof servicioCrearSchema>;
+export type DatosServicioNuevo = z.infer<typeof servicioCrearConCopiaSchema>;
 export type CambiosServicio = z.infer<typeof servicioEditarSchema>;
 
 export type CodigoServicio = Extract<
   CodigoCatalogo,
-  "duplicado" | "especialidad_invalida" | "limite" | "not_found" | "es_predeterminado"
+  | "duplicado" | "especialidad_invalida" | "limite" | "not_found" | "es_predeterminado"
+  | "sala_invalida" | "servicio_invalido" | "oculto_predeterminado" | "oculto_al_agente"
 >;
 
 export type ResultadoServicio =
@@ -48,7 +49,7 @@ const falla = (error: CodigoServicio): ResultadoServicio => ({ ok: false, error 
  * - `sinEspecialidad`: los que no tienen especialidad.
  */
 export function avisosDeServicios(entrada: {
-  servicios: (ServicioDto & { salaIds?: string[] | null })[];
+  servicios: ServicioDto[];
   profesionales: { activo: boolean; especialidades: { id: string }[]; serviciosExcluidos?: string[] }[];
   salas: SalaDto[];
 }): { sinProfesional: string[]; sinSala: string[]; sinEspecialidad: string[] } {
@@ -63,7 +64,7 @@ export function avisosDeServicios(entrada: {
       (s) => !activos.some((p) => atiendeServicio(p, { id: s.id, especialidadId: s.especialidad?.id ?? null }))
     )),
     sinSala: ids(entrada.servicios.filter(
-      (s) => (s.equipamientoRequerido !== null || (s.salaIds ?? null) !== null)
+      (s) => (s.equipamientoRequerido !== null || s.salaIds !== null)
         && !salasActivas.some((sala) => salaAdmiteServicio(sala, s))
     )),
     sinEspecialidad: ids(entrada.servicios.filter((s) => s.especialidad === null)),
@@ -82,6 +83,10 @@ type FilaServicio = {
   predeterminado: boolean;
   activo: boolean;
   orden: number;
+  precioCentavos: number | null;
+  sesiones: number | null;
+  salaIds: string[] | null;
+  ocultoAlAgente: boolean;
 };
 
 const columnas = () => {
@@ -98,6 +103,10 @@ const columnas = () => {
     predeterminado: servicio.predeterminado,
     activo: servicio.activo,
     orden: servicio.orden,
+    precioCentavos: servicio.precioCentavos,
+    sesiones: servicio.sesiones,
+    salaIds: servicio.salaIds,
+    ocultoAlAgente: servicio.ocultoAlAgente,
   };
 };
 
@@ -121,6 +130,10 @@ function aDto(f: FilaServicio): ServicioDto {
     predeterminado: f.predeterminado,
     activo: f.activo,
     orden: f.orden,
+    precioCentavos: f.precioCentavos,
+    sesiones: f.sesiones,
+    salaIds: f.salaIds,
+    ocultoAlAgente: f.ocultoAlAgente,
   };
 }
 
