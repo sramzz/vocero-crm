@@ -28,7 +28,7 @@ vi.mock("@/lib/db", async (importOriginal) => {
   return { ...original, getDb: () => dbFalsa() };
 });
 
-import { resolverRecursos } from "@/server/agenda/profesionales/reserva";
+import { quienesPueden, resolverRecursos, type EntradaDeReasignacion } from "@/server/agenda/profesionales/reserva";
 import { BookingError } from "@/server/agenda/service";
 
 const resina = {
@@ -71,5 +71,23 @@ describe("resolverRecursos — quién atiende el tipo", () => {
     falsa.con(schema.profesional, [{ activo: false }]);
     expect(await fallo(reservar())).toMatchObject({ code: "invalid" });
     expect(h.consultas).toEqual([]);
+  });
+});
+
+describe("quienesPueden — dónde se puede hacer el tipo", () => {
+  const sala = (id: string, orden: number) => ({ id, sedeId: "sede_1", orden, equipamiento: [], limpiezaMinutos: 10 });
+  const entrada = (salaIds: string[] | null): EntradaDeReasignacion => ({
+    servicio: { id: resina.id, duracionMinutos: 60, especialidadId: null, equipamientoRequerido: null, salaIds },
+    profesionales: [], franjas: [], salas: [sala("sala_1", 1), sala("sala_2", 2), sala("sala_3", 3)],
+    ocupadoProfesional: {}, ocupadoSala: {}, cierres: [], horarioNegocio: {}, timezone: "America/Bogota",
+  });
+  const cita = {
+    scheduledAt: new Date("2026-12-21T15:00:00.000Z"), duracionMinutos: 60, sedeId: "sede_1", profesionalId: "prof_ruiz", salaId: "sala_2",
+  };
+
+  it("079 TC3 al reasignar solo se ofrecen salas que sirven para el tipo", () => {
+    expect(quienesPueden(entrada(["sala_2"]), cita).salaIds).toEqual([]);
+    expect(quienesPueden(entrada(["sala_2", "sala_3"]), cita).salaIds).toEqual(["sala_3"]);
+    expect(quienesPueden(entrada(null), cita).salaIds).toEqual(["sala_1", "sala_3"]);
   });
 });

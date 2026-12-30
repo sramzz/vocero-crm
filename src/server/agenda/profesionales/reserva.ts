@@ -9,7 +9,7 @@
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { atiendeServicio, claveEquipamiento } from "@/lib/agenda-profesionales";
+import { atiendeServicio, salaAdmiteServicio } from "@/lib/agenda-profesionales";
 import { dayIsoInTz } from "@/lib/time/slots";
 import { leerAtencion } from "@/server/agenda/profesionales/atencion";
 import { cargarEntrada } from "@/server/agenda/profesionales/carga";
@@ -47,7 +47,9 @@ type ServicioLeido = {
   duracionMinutos: number;
   especialidadId: string | null;
   equipamientoRequerido: string | null;
+  salaIds: string[] | null;
   agendablePorAgente: boolean;
+  ocultoAlAgente: boolean;
   activo: boolean;
 };
 
@@ -63,7 +65,9 @@ async function leerServicio(
       duracionMinutos: porDefecto.duracionMinutos,
       especialidadId: porDefecto.especialidad?.id ?? null,
       equipamientoRequerido: porDefecto.equipamientoRequerido,
+      salaIds: porDefecto.salaIds,
       agendablePorAgente: porDefecto.agendablePorAgente,
+      ocultoAlAgente: porDefecto.ocultoAlAgente,
       activo: porDefecto.activo,
     };
   }
@@ -74,7 +78,9 @@ async function leerServicio(
       duracionMinutos: servicio.duracionMinutos,
       especialidadId: servicio.especialidadId,
       equipamientoRequerido: servicio.equipamientoRequerido,
+      salaIds: servicio.salaIds,
       agendablePorAgente: servicio.agendablePorAgente,
+      ocultoAlAgente: servicio.ocultoAlAgente,
       activo: servicio.activo,
     })
     .from(servicio)
@@ -203,8 +209,8 @@ export type EntradaDeReasignacion = Pick<
  *   ausencias, ni un cierre general). La cita conserva su sala: no puede estar
  *   reservada para otro, y si el tramo es una fecha con consultorio fijo tiene
  *   que ser ese (078 K3).
- * - Salas: de la sede de la cita, distintas de la actual, con el equipamiento
- *   que el servicio exige y libres durante la cita MÁS su propia limpieza
+ * - Salas: de la sede de la cita, distintas de la actual, que admiten el
+ *   servicio (su lista y su equipamiento, 079) y libres durante la cita MÁS su propia limpieza
  *   (`ocupadoSala` ya trae la limpieza de las demás sumada a su fin), sin una
  *   reserva de otro profesional en ese rato (078 K3).
  *
@@ -248,11 +254,9 @@ export function quienesPueden(
         .sort(porOrden)
         .map((p) => p.id);
 
-  const exigido =
-    entrada.servicio.equipamientoRequerido === null ? null : claveEquipamiento(entrada.servicio.equipamientoRequerido);
   const salaIds = entrada.salas
     .filter((s) => s.sedeId === cita.sedeId && s.id !== cita.salaId)
-    .filter((s) => exigido === null || s.equipamiento.some((e) => claveEquipamiento(e) === exigido))
+    .filter((s) => salaAdmiteServicio(s, entrada.servicio))
     .filter((s) => estaLibre(entrada.ocupadoSala[s.id] ?? [], inicioMs, finMs + s.limpiezaMinutos * MS_POR_MINUTO))
     .filter((s) =>
       !reservadaParaOtro(entrada.reservasSala?.[s.id], cita.profesionalId, inicioMs, finMs + s.limpiezaMinutos * MS_POR_MINUTO))

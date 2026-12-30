@@ -57,6 +57,20 @@ describe("avisosDeServicios", () => {
     expect(sinNadie.sinProfesional).toEqual(["srv_resina", "srv_libre"]);
   });
 
+  it("079 TC3 un tipo sin sala activa en su lista sale en sinSala", () => {
+    const r = avisosDeServicios({
+      servicios: [
+        servicio("srv_apagada", { salaIds: ["sala_2"] }),
+        servicio("srv_viva", { salaIds: ["sala_1", "sala_2"] }),
+        // Está en su lista, pero no tiene lo que exige.
+        servicio("srv_rx", { salaIds: ["sala_1"], equipamientoRequerido: "Rayos X" }),
+      ],
+      profesionales: [doctor([])],
+      salas: [sala("sala_1"), sala("sala_2", ["Rayos X"], false)],
+    });
+    expect(r.sinSala).toEqual(["srv_apagada", "srv_rx"]);
+  });
+
   it("sin exclusiones, sin lista de salas y con alguien activo, los dos avisos de antes valen lo mismo", () => {
     const servicios = [
       servicio("srv_orto", { especialidad: ORTODONCIA }),
