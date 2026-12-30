@@ -141,9 +141,16 @@ async function darElChatAlOperador(conversationId) {
   }
   if (asignado.status !== 200) throw new Error(`no se le asignó el chat al operador: ${visto(asignado)}`);
   return async () => {
-    // Con un chat a su cargo no puede salir del turno: antes lo recupera el propietario.
-    await asumir(conversationId);
-    const sale = await presencia("desconectar");
+    // Con un chat a su cargo no puede salir del turno: antes los recupera el propietario. Mientras estuvo conectado, el
+    // reparto le pudo dar también los que esperaban en la cola (los de una corrida anterior).
+    let sale;
+    for (let intento = 0; intento < 5; intento++) {
+      const suyos = await sql`SELECT conversation_id AS id FROM trabajo_conversacion WHERE member_id = ${S.operadorId}`;
+      for (const { id } of suyos) await asumir(id);
+      sale = await presencia("desconectar");
+      if (sale.status !== 409) break;
+      await sleep(500);
+    }
     if (sale.status !== 200) throw new Error(`el operador no salió del turno: ${visto(sale)}`);
   };
 }
