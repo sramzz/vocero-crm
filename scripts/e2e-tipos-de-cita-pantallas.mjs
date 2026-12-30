@@ -97,6 +97,12 @@ async function conRespuesta(page, metodo, ruta, accion) {
   return respuesta.status();
 }
 
+/** Lo que Ajustes → Doctores deja por API: los tipos que un doctor NO atiende. */
+async function excluir(profesionalId, serviciosExcluidos) {
+  const r = await api(`/api/agenda/profesionales/${profesionalId}`, { method: "PATCH", body: { serviciosExcluidos } });
+  if (r.status !== 200) throw new Error(`no se guardaron las exclusiones: ${r.status} ${JSON.stringify(r.json?.error)}`);
+}
+
 // ---------------------------------------------------------------------------
 // tipos
 // ---------------------------------------------------------------------------
@@ -105,7 +111,9 @@ async function seccionTipos() {
   console.log("== tipos ==");
   await limpiarEstado079();
   const { esp } = C;
+  const { prof } = C;
   const { resina } = DATOS_079;
+  const { resina: idResina } = C79.srv;
   const page = await sesionDelPropietario().newPage();
   const grupo = (id) => page.locator(`[data-testid="grupo-especialidad"][data-especialidad="${id}"]`);
   const fila = (nombre) => page.getByRole("row", { name: nombre, exact: true });
@@ -155,6 +163,15 @@ async function seccionTipos() {
     const vacia = await abrir(page, page.getByRole("button", { name: `Borrar ${nueva} b`, exact: true }), `Borrar ${nueva} b`);
     await vacia.getByRole("button", { name: "Borrar", exact: true }).click();
     ok("ES2 se borra la vacía", await until(async () => (await suGrupo(`${nueva} b`).count()) === 0));
+
+    // -- Nadie lo atiende (ES8) -------------------------------------------------
+    await excluir(prof.ruiz, [idResina]);
+    await excluir(prof.gomez, [idResina]);
+    await visitar(page, "/settings/servicios");
+    ok(
+      "ES8 un tipo que nadie atiende lo avisa",
+      await dice(fila(resina.nombre), (t) => t.includes("Nadie activo lo atiende: no se ofrecerá."), 60000)
+    );
   } finally {
     await page.close().catch(() => {});
     // Si una comprobación cayó a medias, la especialidad creada no se queda.
@@ -181,18 +198,37 @@ async function seccionFicha() {
   };
 
   try {
-    const dialogo = await abrirFicha();
-    const deSonrisa = dialogo.getByText(new RegExp(`^Atiende: .*${resina.nombre}`));
-    ok("ES4 la ficha lista los tipos de cada especialidad marcada", await until(() => deSonrisa.isVisible()));
+    let dialogo = await abrirFicha();
+    const casilla = (nombre) => dialogo.getByRole("checkbox", { name: nombre, exact: true });
+    const deLaResina = `Diseño de sonrisa: ${resina.nombre}`;
+    const seVe = await until(() => casilla(deLaResina).isVisible());
+    ok("ES4 la ficha lista los tipos de cada especialidad marcada", seVe && (await casilla(deLaResina).isChecked()), `visible=${seVe}`);
 
-    const ortodoncia = dialogo.getByRole("checkbox", { name: "Ortodoncia", exact: true });
-    const deOrtodoncia = dialogo.getByText("Atiende: Ortodoncia", { exact: true });
+    const deOrtodoncia = casilla("Ortodoncia: Ortodoncia");
     const antes = await deOrtodoncia.count();
-    await ortodoncia.check();
+    await casilla("Ortodoncia").check();
     const aparece = await until(() => deOrtodoncia.isVisible());
-    await ortodoncia.uncheck();
+    await casilla("Ortodoncia").uncheck();
     const desaparece = await until(async () => (await deOrtodoncia.count()) === 0);
     ok("ES4 al marcar otra especialidad aparecen sus tipos", antes === 0 && aparece && desaparece, `antes=${antes} aparece=${aparece} desaparece=${desaparece}`);
+
+    // -- Desmarcar un tipo (ES5) ------------------------------------------------
+    await casilla(deLaResina).uncheck();
+    const guardado = await conRespuesta(page, "PATCH", `/api/agenda/profesionales/${C.prof.ruiz}`, () =>
+      dialogo.getByRole("button", { name: "Guardar", exact: true }).click());
+    const excluidos = (await sql`SELECT servicio_id FROM profesional_servicio_excluido
+      WHERE organization_id = ${C.organizationId} AND profesional_id = ${C.prof.ruiz}`).map((f) => f.servicio_id);
+    ok(
+      "ES5 desmarcar un tipo y guardar lo excluye",
+      guardado === 200 && JSON.stringify(excluidos) === JSON.stringify([C79.srv.resina]),
+      `PATCH=${guardado} ${JSON.stringify(excluidos)}`
+    );
+    dialogo = await abrirFicha();
+    const sigue = await until(() => casilla(deLaResina).isVisible());
+    ok("ES5 al volver a abrir sigue desmarcado", sigue && !(await casilla(deLaResina).isChecked()), `visible=${sigue}`);
+    const sinEspecialidad = casilla(`Sin especialidad: ${DATOS_079.limpieza.nombre}`);
+    const tambien = await until(() => sinEspecialidad.isVisible());
+    ok("ES5 los tipos sin especialidad también tienen casilla", tambien && (await sinEspecialidad.isChecked()), `visible=${tambien}`);
   } finally {
     await page.close().catch(() => {});
     await limpiarEstado079();
@@ -226,6 +262,13 @@ async function seccionHorario() {
       suyos.includes("Diseño de sonrisa") && suyos.includes(resina.nombre) && suyos.includes(limpieza.nombre) &&
         !suyos.includes("Ortodoncia") && !suyos.includes("Endodoncia"),
       suyos.join(" | ")
+    );
+    await excluir(C.prof.ruiz, [C79.srv.resina]);
+    const sinResina = await tiposQueOfrece();
+    ok(
+      "ES6 un tipo excluido deja de salir en el horario",
+      sinResina.includes("Diseño de sonrisa") && !sinResina.includes(resina.nombre),
+      sinResina.join(" | ")
     );
   } finally {
     await page.close().catch(() => {});
