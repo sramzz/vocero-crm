@@ -579,7 +579,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     valores.
   - **Hecho cuando**: gate verde.
 
-- [ ] **T08b** · El operador lee las citas de sus sedes. *Necesita: T08*
+- [x] **T08b** · El operador lee las citas de sus sedes. *Necesita: T08*
   - **Entrega** · archivos: `src/server/agenda/acceso.ts`, `tests/unit/profesionales-lectura.test.ts` (regla 14: es la excepción) · commit `feat(080): recepción lee las citas de sus sedes`
   - **Casos con nombre**: `080 P7 el operador de Poblado: el filtro de hoy O las citas de Poblado` · `080 P7 el operador se entera de las citas de su sede` · `080 P7 el operador ve las ausencias de los doctores de sus sedes` · `080 P7 con la bandera apagada el operador lee exactamente lo de hoy` · `080 P7 solo el alcance sedes de agenda.agendar suma por sede` · `080 P8 leer por sede no toca el filtro de contactos ni el de conversaciones`
   - **Qué hacer**

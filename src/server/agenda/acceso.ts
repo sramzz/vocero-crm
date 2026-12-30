@@ -20,7 +20,8 @@ export function filtroLecturaCitas(actor: SessionContext) {
 
 /**
  * 075 — El filtro de hoy, más: las citas de mis sedes (`agenda.operar` de
- * sedes) y las mías (si mi cuenta está vinculada a un profesional activo).
+ * sedes, o `agenda.agendar` de sedes: el operador, 080 P7) y las mías (si mi
+ * cuenta está vinculada a un profesional activo).
  *
  * Es una SUMA: quien ya leía algo no deja de leerlo. Sin cláusula nueva
  * devuelve el mismo filtro de hoy, tal cual. El propietario (que lee todo)
@@ -28,14 +29,14 @@ export function filtroLecturaCitas(actor: SessionContext) {
  * organización nunca depende de este filtro.
  *
  * Solo el alcance «sedes» suma por sede: una política que algún día tenga
- * `agenda.operar` de toda la organización sin leer todos los tramos no gana
- * lectura por eso (ante la duda, no enseñar).
+ * `agenda.operar` o `agenda.agendar` de toda la organización sin leer todos los
+ * tramos no gana lectura por eso (ante la duda, no enseñar).
  *
  * `ausenciasDeMisDoctores` (solo con el modo por profesional encendido, lo
  * decide quien llama): la ausencia de un doctor se guarda con su
  * `profesional_id` y SIN sede, así que «las citas de mis sedes» no la
- * alcanza. Quien ve la columna de un doctor —el supervisor de una sede donde
- * ese doctor tiene franjas— ve sus ausencias. Al propietario no hace falta
+ * alcanza. Quien ve la columna de un doctor —el supervisor o el operador de una
+ * sede donde ese doctor tiene franjas— ve sus ausencias. Al propietario no hace falta
  * (lee todo) y al doctor lo cubre su propio perfil.
  */
 export async function filtroCitasDelActor(
@@ -48,9 +49,14 @@ export async function filtroCitasDelActor(
   // citas por sede ni por perfil, y no se consulta nada de más.
   if (!profesionalesEnabled()) return base;
 
-  const sedes = actor.politica["agenda.operar"] === "sedes"
-    ? await sedesConCapacidad(actor, "agenda.operar")
-    : [];
+  // 075 — las sedes donde opera; 080 — más las sedes donde agenda (P7).
+  // `sedesConCapacidad` devuelve lo mismo para las dos capacidades (las sedes
+  // del actor), así que basta preguntar una vez por la que tenga.
+  const capacidad =
+    actor.politica["agenda.operar"] === "sedes" ? "agenda.operar"
+    : actor.politica["agenda.agendar"] === "sedes" ? "agenda.agendar"
+    : null;
+  const sedes = capacidad ? await sedesConCapacidad(actor, capacidad) : [];
   const enMisSedes = Array.isArray(sedes) && sedes.length > 0
     ? inArray(schema.booking.sedeId, sedes)
     : undefined;
