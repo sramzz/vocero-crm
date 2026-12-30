@@ -821,12 +821,23 @@ async function seccionAgendar() {
     );
 
     // -- Un doctor que no atiende el tipo lo dice (M1) ------------------------
+    // Desde la 079 el selector ya no ofrece a quien no hace el tipo. El aviso
+    // sigue siendo la red para quien trae el doctor elegido de antes o recibe
+    // unas opciones sin `profesionalIds`: aquí se le quitan a la respuesta.
+    const DISPONIBILIDAD = /\/api\/calendar\/availability/;
+    await page.route(DISPONIBILIDAD, async (ruta) => {
+      const respuesta = await ruta.fetch();
+      const json = await respuesta.json().catch(() => null);
+      for (const servicio of json?.opciones?.servicios ?? []) delete servicio.profesionalIds;
+      await ruta.fulfill({ response: respuesta, json });
+    });
     dialogo = await abrirDialogoAgendar(page, A.contactId);
     await dialogo.getByLabel("Tipo de cita", { exact: true }).selectOption({ label: "Endodoncia · 90 min" });
     await dialogo.getByLabel("Doctor", { exact: true }).selectOption({ label: DATOS.profesionales.ruiz.nombre });
     const noAtiende = await until(() => dialogo.getByText("Dra. Ruiz no atiende este tipo de cita.", { exact: true }).isVisible(), 30000);
     const horasEnPantalla = await dialogo.locator("[data-start]").count();
     ok("M1 un doctor que no atiende el tipo lo dice", noAtiende && horasEnPantalla === 0, `texto=${noAtiende} horas=${horasEnPantalla}`);
+    await page.unroute(DISPONIBILIDAD);
 
     // -- Con doctor habitual se ofrece primero (M2) ---------------------------
     await sql`UPDATE contact SET profesional_habitual_id = ${prof.ruiz} WHERE id = ${B.contactId}`;
