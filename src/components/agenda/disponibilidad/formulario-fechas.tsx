@@ -8,8 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useVocabulario } from "@/components/vocabulario";
-import type { AfectadaDto } from "@/lib/agenda-profesionales";
-import { loDelDia } from "@/lib/calendario-disponibilidad";
+import { ETIQUETA_DIA, type AfectadaDto } from "@/lib/agenda-profesionales";
+import { diasDeAusencia, loDelDia } from "@/lib/calendario-disponibilidad";
 import {
   diaCorto,
   diaLargo,
@@ -18,6 +18,7 @@ import {
   type DiaEvaluado,
   type FestivoDto,
   type Rango,
+  type SerieFechaDto,
 } from "@/lib/disponibilidad-fechas";
 import {
   cosasDelDia,
@@ -29,9 +30,9 @@ import {
   type CosaDelDia,
 } from "@/lib/formulario-fechas";
 import { weekdayKeyOfDate } from "@/lib/time/calendar";
-import { addDaysISO } from "@/lib/time/slots";
+import { addDaysISO, WEEKDAYS } from "@/lib/time/slots";
 import { cn } from "@/lib/utils";
-import type { GuardadoFechas } from "@/server/agenda/profesionales/fechas";
+import type { GuardadoFechas, QuitadoFechas } from "@/server/agenda/profesionales/fechas";
 
 /**
  * 078 — El único formulario de la vista «Disponibilidad» (plan § 9). Cada cambio
@@ -40,7 +41,13 @@ import type { GuardadoFechas } from "@/server/agenda/profesionales/fechas";
  */
 
 /** Con qué se abre. Los días van aparte: son los elegidos en el calendario. */
-export type Apertura = { modo: "crear"; campos: CamposDeFechas };
+export type Apertura =
+  | { modo: "crear" | "copiar"; campos: CamposDeFechas }
+  /** `toda`: abre en «Toda la serie» / «Los N días» en vez de «Solo este día». */
+  | { modo: "editar"; campos: CosaDelDia; toda: boolean };
+
+/** Una repetición semanal, tal como la edita el formulario. */
+type Regla = NonNullable<GuardadoFechas["repetir"]>;
 
 /** Lo que responde `?simular=1` (contrato § 2.3). */
 type Simulacion = {
@@ -64,6 +71,9 @@ const FICHAS = 8;
 
 const horaClase =
   "h-9 w-[6.75rem] rounded-md border border-input bg-background px-2 text-sm shadow-sm focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft";
+/** «Hasta» de una repetición nueva: cuatro semanas, para no cargar un año sin querer. */
+const DIAS_DE_REPETICION = 28;
+
 const selectClase =
   "h-9 w-full rounded-md border border-input bg-background px-2 text-sm shadow-sm focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft";
 
@@ -88,12 +98,35 @@ function sedeHabitual({ sedes, fechas, semanal }: Disponibilidad): string | null
   return suya ?? sedes[0]?.id ?? null;
 }
 
+/** Un día: lo único que tiene, para editar; si no tiene nada o tiene varias cosas, un formulario nuevo. */
+export function aperturaDelDia(datos: Disponibilidad, dia: string): { apertura: Apertura; dias: string[] } {
+  const [cosa, otra] = cosasDelDia(dia, datos);
+  if (!cosa || otra) return { apertura: { modo: "crear", campos: camposNuevos(datos, dia) }, dias: [dia] };
+  return { apertura: { modo: "editar", campos: cosa, toda: false }, dias: cosa.dias };
+}
+
+/** Los días por venir de un grupo sin repetición, también los que no están a la vista. */
+async function diasDelGrupo(datos: Disponibilidad, serie: SerieFechaDto): Promise<string[] | null> {
+  const dias = new Set<string>();
+  for (let desde = [serie.desde, addDaysISO(datos.hoy, 1)].sort().at(-1)!; desde <= serie.hasta;) {
+    const hasta = [serie.hasta, addDaysISO(desde, LIMITES_078.diasDeVista - 1)].sort()[0]!;
+    const consulta = new URLSearchParams({ profesionalId: datos.profesional.id, from: desde, to: hasta });
+    const r = await pedir<Disponibilidad>(`/api/agenda/disponibilidad?${consulta}`);
+    if (!r.ok) return null;
+    for (const f of r.json.fechas) if (f.serieId === serie.id) dias.add(f.fecha);
+    for (const a of r.json.ausencias) if (a.serieId === serie.id) diasDeAusencia(a, datos.timezone).forEach((d) => dias.add(d));
+    desde = addDaysISO(hasta, 1);
+  }
+  return [...dias].sort();
+}
+
 export function FormularioFechas({
   datos,
   festivos,
   apertura,
   dias,
   onDias,
+  onAbrir,
   onCerrar,
   onHecho,
 }: {
@@ -103,23 +136,51 @@ export function FormularioFechas({
   apertura: Apertura;
   dias: string[];
   onDias: (dias: string[]) => void;
+  /** Cambia este formulario por otro: editar lo que el día ya tiene, copiar, agregar algo más. */
+  onAbrir: (apertura: Apertura, dias: string[]) => void;
   onCerrar: () => void;
   onHecho: (hecho: Hecho) => void;
 }) {
   const { sala } = useVocabulario();
   const id = useId();
-  const { campos } = apertura;
+  const { campos, modo } = apertura;
+  const cosa = apertura.modo === "editar" ? apertura.campos : null;
+  const serie = cosa?.serie ?? null;
   const { clase } = campos;
+  const manana = addDaysISO(datos.hoy, 1);
   const [rangos, setRangos] = useState<Rango[]>(campos.rangos);
   const [sedeId, setSedeId] = useState(campos.sedeId);
   const [salaId, setSalaId] = useState(campos.salaId);
   const [simulado, setSimulado] = useState<{ llave: string; resultado: Simulacion | null; error: string | null } | null>(null);
 
+  const [toda, setToda] = useState(serie !== null && apertura.modo === "editar" && apertura.toda);
+  const [regla, setRegla] = useState<Regla | null>(() => (toda && serie?.repite ? reglaDe(serie, manana) : null));
+  const [grupo, setGrupo] = useState<string[] | null>(null);
+  const [porConfirmar, setPorConfirmar] = useState<{ accion: "guardar" | "quitar"; afectadas: AfectadaDto[] } | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [errorGuardar, setErrorGuardar] = useState<string | null>(null);
 
   const raiz = useRef<HTMLElement>(null);
   useEffect(() => raiz.current?.focus(), []);
+
+  // Un grupo puede seguir en meses que no se ven: sus días se leen enteros antes de ofrecer cambiarlos todos.
+  const grupoId = serie && !serie.repite ? serie.id : null;
+  const grupoLeido = useRef<string | null>(null);
+  useEffect(() => {
+    if (!serie || grupoId === null || grupoLeido.current === grupoId) return;
+    grupoLeido.current = grupoId;
+    void diasDelGrupo(datos, serie).then((leidos) => {
+      setGrupo(leidos);
+      if (leidos && toda) onDias(leidos);
+    });
+  }, [grupoId, serie, datos, toda, onDias]);
+
+  function elegirAlcance(siguiente: boolean) {
+    if (!cosa || !serie || siguiente === toda) return;
+    setToda(siguiente);
+    setRegla(siguiente && serie.repite ? reglaDe(serie, manana) : null);
+    if (!serie.repite || !siguiente) onDias(siguiente ? (grupo ?? cosa.dias) : cosa.dias);
+  }
 
   const atiende = clase === "atiende";
   const horasIncompletas = rangos.some((r) => !r.inicio || !r.fin);
@@ -127,22 +188,27 @@ export function FormularioFechas({
 
   /** Lo que se guardaría, o `null` mientras falte algo que solo el formulario sabe. */
   const cuerpo = useMemo((): GuardadoFechas | null => {
-    if (dias.length === 0 || horasIncompletas || problema !== null) return null;
+    if (horasIncompletas || problema !== null) return null;
+    if (regla ? regla.dias.length === 0 || !regla.desde || !regla.hasta : dias.length === 0) return null;
     return {
       profesionalId: datos.profesional.id,
       clase,
-      dias,
-      repetir: null,
+      dias: regla ? null : dias,
+      repetir: regla,
       rangos,
       todoElDia: false,
       motivo: null,
       sedeId: atiende ? sedeId : null,
       salaId: atiende ? salaId : null,
-      reemplaza: null,
+      reemplaza: !cosa ? null : toda && serie
+        ? { alcance: "serie", serieId: serie.id }
+        : { alcance: "dia", ids: cosa.ids, ausenciaIds: cosa.ausenciaIds },
     };
-  }, [datos.profesional.id, clase, atiende, dias, rangos, sedeId, salaId, horasIncompletas, problema]);
+  }, [datos.profesional.id, clase, atiende, dias, regla, rangos, sedeId, salaId, horasIncompletas, problema, cosa, toda, serie]);
 
   const llave = JSON.stringify(cuerpo);
+  // Lo que se iba a confirmar ya no es lo que dice el formulario.
+  useEffect(() => setPorConfirmar(null), [llave, toda]);
   useEffect(() => {
     if (llave === "null") return;
     let vigente = true;
@@ -166,12 +232,19 @@ export function FormularioFechas({
   const avisos = sim
     ? [fraseDeOmitidos(sim.dias), salaElegida ? fraseDeSalaOcupada(salaElegida.nombre, sim.dias) : null].filter((x) => x !== null)
     : [];
-  const festivo = atiende ? fraseDeFestivos(dias, festivos) : null;
-  const titulo = "Agregar horario";
+  const festivo = atiende && !regla ? fraseDeFestivos(dias, festivos) : null;
+  const titulo = modo === "copiar"
+    ? "Copiar a otros días"
+    : modo === "crear" ? (atiende ? "Agregar horario" : "Nueva ausencia") : atiende ? "Editar horario" : "Editar ausencia";
+  const dePlural = (n: number) => `${n} ${n === 1 ? "día" : "días"}`;
+  const textoGuardar = cosa ? "Guardar cambios" : regla ? "Guardar la serie" : dias.length <= 1 ? "Guardar" : `Guardar ${dePlural(guardables)}`;
+  const textoQuitar = toda ? (serie?.repite ? "Quitar la serie" : `Quitar los ${dePlural(grupo?.length ?? dias.length)}`) : atiende ? "Quitar día" : "Quitar";
 
-  async function guardar() {
-    if (!cuerpo) return;
+  /** Envía el cambio; con citas que quedarían por fuera, primero se confirma (Y2). */
+  async function guardar(confirmado = false) {
+    if (!cuerpo || !sim) return;
     setErrorGuardar(null);
+    if (!confirmado && sim.afectadas.length > 0) return setPorConfirmar({ accion: "guardar", afectadas: sim.afectadas });
     setGuardando(true);
     const r = await pedir<CambioAplicado & { dias: DiaEvaluado[] }>(RUTA, "POST", cuerpo, "No se pudo guardar");
     setGuardando(false);
@@ -183,6 +256,30 @@ export function FormularioFechas({
       salaElegida ? fraseDeSalaOcupada(salaElegida.nombre, r.json.dias) : null,
     ].filter((x) => x !== null);
     onHecho({ estado: "aplicado", cambio: r.json, notas });
+  }
+
+  async function quitar(confirmado = false) {
+    if (!cosa) return;
+    const que: QuitadoFechas = {
+      profesionalId: datos.profesional.id,
+      ...(toda && serie
+        ? { alcance: "serie", ids: [], ausenciaIds: [], serieId: serie.id }
+        : { alcance: "dia", ids: cosa.ids, ausenciaIds: cosa.ausenciaIds, serieId: null }),
+    };
+    setErrorGuardar(null);
+    setGuardando(true);
+    try {
+      if (!confirmado) {
+        const revision = await pedir<{ afectadas: AfectadaDto[] }>(`${RUTA}/quitar?simular=1`, "POST", que, "No se pudo revisar el cambio");
+        if (!revision.ok) return setErrorGuardar(revision.message);
+        if (revision.json.afectadas.length > 0) return setPorConfirmar({ accion: "quitar", afectadas: revision.json.afectadas });
+      }
+      const r = await pedir<CambioAplicado>(`${RUTA}/quitar`, "POST", que, "No se pudo quitar");
+      if (!r.ok) return setErrorGuardar(r.message);
+      onHecho(r.status === 202 ? { estado: "pendiente" } : { estado: "aplicado", cambio: r.json, notas: [] });
+    } finally {
+      setGuardando(false);
+    }
   }
 
   return (
@@ -210,9 +307,34 @@ export function FormularioFechas({
       </header>
 
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
-        <Dias dias={dias} onDias={onDias} hoy={datos.hoy} />
+        {serie && (
+          <div role="group" aria-label="¿Qué quieres cambiar?" className="space-y-1.5">
+            <p className="text-sm font-medium">¿Qué quieres cambiar?</p>
+            <Segmentos
+              opciones={[
+                { texto: "Solo este día", activa: !toda, onClick: () => elegirAlcance(false) },
+                {
+                  texto: serie.repite ? "Toda la serie" : grupo ? `Los ${dePlural(grupo.length)}` : "Todos los días",
+                  activa: toda,
+                  // Sin saber cuáles son todos, cambiarlos borraría los que no se ven.
+                  inactiva: !serie.repite && grupo === null,
+                  onClick: () => elegirAlcance(true),
+                },
+              ]}
+            />
+          </div>
+        )}
+        {!regla && <Dias dias={dias} onDias={onDias} hoy={datos.hoy} conCalendario={modo === "copiar"} />}
         {festivo && <Aviso>{festivo}</Aviso>}
-        {dias.length === 1 && <YaTiene dia={dias[0]!} datos={datos} />}
+        {!regla && dias.length === 1 && (
+          <YaTiene
+            dia={dias[0]!}
+            datos={datos}
+            abierta={cosa}
+            onEditar={(otra) => onAbrir({ modo: "editar", campos: otra, toda: false }, otra.dias)}
+            onAgregar={cosa ? () => onAbrir({ modo: "crear", campos: camposNuevos(datos, dias[0]!) }, dias) : undefined}
+          />
+        )}
 
         <fieldset className="m-0 min-w-0 space-y-2 border-0 p-0">
           <legend className="mb-1.5 text-sm font-medium">Horas</legend>
@@ -252,6 +374,22 @@ export function FormularioFechas({
           )}
           {problema && <p role="alert" className="text-xs text-danger-text">{problema}</p>}
         </fieldset>
+
+        {!cosa && (
+          <div className="space-y-1.5">
+            <Label htmlFor={`${id}-repetir`}>Repetir</Label>
+            <select
+              id={`${id}-repetir`}
+              className={selectClase}
+              value={regla ? "semana" : "no"}
+              onChange={(e) => setRegla(e.target.value === "semana" ? reglaNueva(dias, manana) : null)}
+            >
+              <option value="no">No se repite</option>
+              <option value="semana">Cada semana</option>
+            </select>
+          </div>
+        )}
+        {regla && <Repeticion regla={regla} onRegla={setRegla} datos={datos} frase={sim?.frase ?? null} />}
 
         {atiende && (
           <>
@@ -303,12 +441,143 @@ export function FormularioFechas({
         {(errorGuardar ?? error) && <p role="alert" className="text-sm text-danger-text">{errorGuardar ?? error}</p>}
       </div>
 
-      <footer className="flex flex-wrap items-center justify-end gap-2 border-t px-4 py-3">
-        <Button type="button" disabled={guardables === 0 || guardando} onClick={() => void guardar()}>
-          {guardando ? "Guardando…" : dias.length <= 1 ? "Guardar" : `Guardar ${guardables} ${guardables === 1 ? "día" : "días"}`}
-        </Button>
-      </footer>
+      {porConfirmar ? (
+        <footer role="alert" className="space-y-3 border-t bg-warning-tint px-4 py-3 text-sm">
+          <p className="font-medium text-warning-text">{textoDeAfectadas(porConfirmar.afectadas.length, datos.puedo)}</p>
+          <ul className="max-h-32 space-y-1 overflow-y-auto text-xs text-text-2">
+            {porConfirmar.afectadas.map((a) => (
+              <li key={a.bookingId}>{`${a.label} · ${a.contactoNombre}`}</li>
+            ))}
+          </ul>
+          <div className="flex justify-end gap-2">
+            <Button type="button" size="sm" variant="ghost" disabled={guardando} onClick={() => setPorConfirmar(null)}>
+              Cancelar
+            </Button>
+            <Button type="button" size="sm" disabled={guardando} onClick={() => void (porConfirmar.accion === "guardar" ? guardar(true) : quitar(true))}>
+              Continuar
+            </Button>
+          </div>
+        </footer>
+      ) : (
+        <footer className="flex flex-wrap items-center gap-2 border-t px-4 py-3">
+          {cosa && (
+            <>
+              <Button type="button" size="sm" variant="ghost" disabled={guardando} onClick={() => onAbrir({ modo: "copiar", campos }, [])}>
+                Copiar
+              </Button>
+              <Button type="button" size="sm" variant="ghost" className="text-danger-text" disabled={guardando} onClick={() => void quitar()}>
+                {textoQuitar}
+              </Button>
+            </>
+          )}
+          <Button type="button" size={cosa ? "sm" : "default"} className="ml-auto" disabled={guardables === 0 || guardando} onClick={() => void guardar()}>
+            {guardando ? "Guardando…" : textoGuardar}
+          </Button>
+        </footer>
+      )}
     </aside>
+  );
+}
+
+/** Lo que un cambio deja sin horario (Y2). */
+function textoDeAfectadas(cuantas: number, puedo: Disponibilidad["puedo"]): string {
+  const [quedan, cada] = cuantas === 1 ? ["1 cita queda por fuera.", "la resuelvas"] : [`${cuantas} citas quedan por fuera.`, "resuelvas cada una"];
+  return puedo === "directo"
+    ? `${quedan} Si continúas, el cambio pasa a Pendientes hasta que ${cada}.`
+    : `${quedan} Si continúas, el cambio se envía al supervisor.`;
+}
+
+/** Una serie que ya empezó se cambia desde mañana: lo pasado no se toca (E3). */
+const reglaDe = (serie: SerieFechaDto, manana: string): Regla => ({
+  dias: serie.dias,
+  desde: serie.desde > manana ? serie.desde : manana,
+  hasta: serie.hasta,
+  omitirFestivos: serie.omitirFestivos,
+});
+
+/** «Cada semana» parte de los días elegidos: los mismos de la semana, desde el primero. */
+function reglaNueva(dias: string[], manana: string): Regla {
+  const desde = dias[0] ?? manana;
+  const ultimo = dias.at(-1) ?? desde;
+  return {
+    dias: WEEKDAYS.filter((d) => dias.some((x) => weekdayKeyOfDate(x) === d)),
+    desde,
+    hasta: ultimo > addDaysISO(desde, 7) ? ultimo : addDaysISO(desde, DIAS_DE_REPETICION),
+    omitirFestivos: true,
+  };
+}
+
+function Repeticion({ regla, onRegla, datos, frase }: { regla: Regla; onRegla: (r: Regla) => void; datos: Disponibilidad; frase: string | null }) {
+  const id = useId();
+  const [min, max] = [addDaysISO(datos.hoy, 1), addDaysISO(datos.hoy, LIMITES_078.diasHaciaAdelante)];
+  const abiertos = WEEKDAYS.filter((d) => (datos.weeklyHours[d] ?? []).length > 0 || regla.dias.includes(d));
+  return (
+    <div className="space-y-3">
+      <div role="group" aria-label="Días de la semana" className="flex flex-wrap gap-1.5">
+        {abiertos.map((dia) => {
+          const puesto = regla.dias.includes(dia);
+          return (
+            <button
+              key={dia}
+              type="button"
+              aria-pressed={puesto}
+              aria-label={ETIQUETA_DIA[dia]}
+              onClick={() => onRegla({ ...regla, dias: WEEKDAYS.filter((d) => (d === dia ? !puesto : regla.dias.includes(d))) })}
+              className={cn(
+                "h-8 min-w-10 rounded-full border px-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                puesto ? "border-brand bg-brand text-brand-fg" : "bg-background text-text-2 hover:bg-accent"
+              )}
+            >
+              {ETIQUETA_DIA[dia].slice(0, 3)}
+            </button>
+          );
+        })}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="space-y-1.5">
+          <Label htmlFor={`${id}-desde`}>Desde</Label>
+          <Input id={`${id}-desde`} type="date" min={min} max={max} value={regla.desde} onChange={(e) => onRegla({ ...regla, desde: e.target.value })} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor={`${id}-hasta`}>Hasta</Label>
+          <Input id={`${id}-hasta`} type="date" min={regla.desde || min} max={max} value={regla.hasta} onChange={(e) => onRegla({ ...regla, hasta: e.target.value })} />
+        </div>
+      </div>
+      <Casilla marcada={regla.omitirFestivos} onCambio={(omitirFestivos) => onRegla({ ...regla, omitirFestivos })}>Omitir festivos</Casilla>
+      {regla.dias.length === 0 ? <p className="text-xs text-text-2">Elige al menos un día de la semana.</p> : frase && <p className="text-xs text-text-2">{frase}</p>}
+    </div>
+  );
+}
+
+function Casilla({ marcada, onCambio, children }: { marcada: boolean; onCambio: (marcada: boolean) => void; children: React.ReactNode }) {
+  return (
+    <label className="flex w-fit items-center gap-2 text-sm">
+      <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={marcada} onChange={(e) => onCambio(e.target.checked)} />
+      {children}
+    </label>
+  );
+}
+
+/** Dos opciones, una puesta. */
+function Segmentos({ opciones }: { opciones: { texto: string; activa: boolean; inactiva?: boolean; onClick: () => void }[] }) {
+  return (
+    <div className="flex rounded-full border bg-secondary p-0.5">
+      {opciones.map((o) => (
+        <button
+          key={o.texto}
+          type="button"
+          aria-pressed={o.activa}
+          disabled={o.inactiva}
+          onClick={o.onClick}
+          className={cn(
+            "h-7 flex-1 rounded-full px-3 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+            o.activa ? "bg-background text-foreground shadow-sm" : "text-text-3 hover:text-foreground"
+          )}
+        >
+          {o.texto}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -323,7 +592,18 @@ function franjaSiguiente(rangos: Rango[]): Rango {
 }
 
 /** Los días: uno se escribe; varios son fichas que se quitan. */
-function Dias({ dias, onDias, hoy }: { dias: string[]; onDias: (dias: string[]) => void; hoy: string }) {
+function Dias({
+  dias,
+  onDias,
+  hoy,
+  conCalendario,
+}: {
+  dias: string[];
+  onDias: (dias: string[]) => void;
+  hoy: string;
+  /** Al copiar: los días se van tocando en el calendario. */
+  conCalendario: boolean;
+}) {
   const id = useId();
   if (dias.length <= 1) {
     return (
@@ -337,6 +617,7 @@ function Dias({ dias, onDias, hoy }: { dias: string[]; onDias: (dias: string[]) 
           value={dias[0] ?? ""}
           onChange={(e) => onDias(e.target.value ? [e.target.value] : [])}
         />
+        {conCalendario && <p className="text-xs text-text-2">Elige uno o varios días en el calendario.</p>}
       </div>
     );
   }
@@ -363,20 +644,37 @@ function Dias({ dias, onDias, hoy }: { dias: string[]; onDias: (dias: string[]) 
   );
 }
 
-/** «Ese día ya tiene»: lo de cada semana y lo ya cargado. */
-function YaTiene({ dia, datos }: { dia: string; datos: Disponibilidad }) {
+/** «Ese día ya tiene»: lo de cada semana y lo ya cargado; un clic lo edita. */
+function YaTiene({
+  dia,
+  datos,
+  abierta,
+  onEditar,
+  onAgregar,
+}: {
+  dia: string;
+  datos: Disponibilidad;
+  /** Lo que se está editando: no se repite aquí. */
+  abierta: CosaDelDia | null;
+  onEditar: (cosa: CosaDelDia) => void;
+  onAgregar?: () => void;
+}) {
   const { semanales } = loDelDia(dia, datos);
-  const cosas = cosasDelDia(dia, datos);
-  if (semanales.length + cosas.length === 0) return null;
+  const llaveDe = (c: CosaDelDia) => [...c.ids, ...c.ausenciaIds].join();
+  const cosas = cosasDelDia(dia, datos).filter((c) => !abierta || llaveDe(c) !== llaveDe(abierta));
+  if (semanales.length + cosas.length === 0 && !onAgregar) return null;
   return (
     <div role="group" aria-label="Ese día ya tiene" className="space-y-1 rounded-md border bg-card px-3 py-2 text-xs">
-      <p className="font-semibold">Ese día ya tiene</p>
+      {semanales.length + cosas.length > 0 && <p className="font-semibold">{abierta ? "Ese día también tiene" : "Ese día ya tiene"}</p>}
       {semanales.map((f) => (
         <p key={f.inicio} className="text-text-2">{`Cada semana ${f.inicio}–${f.fin}`}</p>
       ))}
       {cosas.map((c) => (
-        <p key={[...c.ids, ...c.ausenciaIds].join()} className="text-text-2">{textoDeCosa(c, datos)}</p>
+        <p key={llaveDe(c)}>
+          <BotonDeTexto onClick={() => onEditar(c)}>{textoDeCosa(c, datos)}</BotonDeTexto>
+        </p>
       ))}
+      {onAgregar && <BotonDeTexto onClick={onAgregar}>+ agregar algo más ese día</BotonDeTexto>}
     </div>
   );
 }
@@ -432,7 +730,7 @@ function BotonDeTexto({ onClick, children }: { onClick: () => void; children: Re
     <button
       type="button"
       onClick={onClick}
-      className="text-xs font-semibold text-brand-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="text-left text-xs font-semibold text-brand-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {children}
     </button>

@@ -40,6 +40,7 @@ export function PanelProfesionales({
   datos,
   rango,
   editarSemanal,
+  onEntrada,
 }: {
   lista: ProfesionalDeLaLista[];
   elegido: string | null;
@@ -49,6 +50,8 @@ export function PanelProfesionales({
   datos: DatosDelCalendario | null;
   rango: { from: string; to: string };
   editarSemanal: string | null;
+  /** Abre lo cargado para cambiarlo, o para copiarlo a otros días. */
+  onEntrada: (entrada: Entrada, accion: "editar" | "copiar") => void;
 }) {
   const { profesional } = useVocabulario();
   return (
@@ -80,8 +83,8 @@ export function PanelProfesionales({
       )}
       {datos && (
         <>
-          <Entradas clase="atiende" titulo="Días agregados" vacio="No hay días agregados en estos meses." datos={datos} rango={rango} />
-          <Entradas clase="no_atiende" titulo="No atiende" vacio="No hay ausencias en estos meses." datos={datos} rango={rango} />
+          <Entradas clase="atiende" titulo="Días agregados" vacio="No hay días agregados en estos meses." datos={datos} rango={rango} onEntrada={onEntrada} />
+          <Entradas clase="no_atiende" titulo="No atiende" vacio="No hay ausencias en estos meses." datos={datos} rango={rango} onEntrada={onEntrada} />
           <CadaSemana datos={datos} editar={editarSemanal} />
         </>
       )}
@@ -102,12 +105,14 @@ function Entradas({
   vacio,
   datos,
   rango,
+  onEntrada,
 }: {
   clase: Entrada["clase"];
   titulo: string;
   vacio: string;
   datos: DatosDelCalendario;
   rango: { from: string; to: string };
+  onEntrada: (entrada: Entrada, accion: "editar" | "copiar") => void;
 }) {
   const entradas = entradasDelPanel(datos).filter((e) => e.clase === clase);
   return (
@@ -119,7 +124,20 @@ function Entradas({
         <ul className="space-y-1.5">
           {entradas.map((e) => (
             <li key={e.ids.join()} data-entrada={e.dias[0]} className="rounded-md border bg-card px-3 py-2 text-xs">
-              <TextoDeEntrada entrada={e} datos={datos} rango={rango} />
+              <button
+                type="button"
+                onClick={() => onEntrada(e, "editar")}
+                className="block w-full rounded-sm text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <TextoDeEntrada entrada={e} datos={datos} rango={rango} />
+              </button>
+              <button
+                type="button"
+                onClick={() => onEntrada(e, "copiar")}
+                className="mt-1 rounded-sm font-semibold text-brand-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Copiar a otros días
+              </button>
             </li>
           ))}
         </ul>

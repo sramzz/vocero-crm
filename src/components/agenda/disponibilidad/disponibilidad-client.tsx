@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Plus, UserRound } from "lucide-react";
 import { pedir } from "@/components/agenda/catalogo-ui";
 import { CalendarioMeses, Leyenda, type GestoDelCalendario } from "@/components/agenda/disponibilidad/calendario-meses";
-import { camposNuevos, FormularioFechas, RUTA, type Apertura, type Hecho } from "@/components/agenda/disponibilidad/formulario-fechas";
+import { aperturaDelDia, camposNuevos, FormularioFechas, RUTA, type Apertura, type Hecho } from "@/components/agenda/disponibilidad/formulario-fechas";
 import { PanelProfesionales, type ProfesionalDeLaLista } from "@/components/agenda/disponibilidad/panel-profesionales";
 import { InterruptorDeCitas } from "@/components/bookings/calendar-toolbar";
 import { Button } from "@/components/ui/button";
@@ -18,9 +18,10 @@ import {
   SIN_SELECCION,
   tituloDeMeses,
   type DatosDelCalendario,
+  type Entrada,
 } from "@/lib/calendario-disponibilidad";
 import { LIMITES_078, type DiaEvaluado, type FestivoDto } from "@/lib/disponibilidad-fechas";
-import { fraseDeHecho, fraseDeOmitidos, pasosParaDeshacer, type PasoInverso } from "@/lib/formulario-fechas";
+import { cosasDelDia, fraseDeHecho, fraseDeOmitidos, pasosParaDeshacer, type PasoInverso } from "@/lib/formulario-fechas";
 import { addMonths, coalesce, startOfMonth } from "@/lib/time/calendar";
 import { addDaysISO, eachDateInRange } from "@/lib/time/slots";
 import { enFrase } from "@/lib/vocabulario";
@@ -123,9 +124,11 @@ export function DisponibilidadClient({
     onReconnect: alCambiar.trigger,
   });
 
-  const abrir = useCallback((apertura: Apertura) => {
+  const abrir = useCallback((apertura: Apertura, dias: string[]) => {
     setAviso(null);
     setFormulario({ ...apertura, vez: ++veces.current });
+    // Al copiar, cada clic en el calendario agrega un día.
+    setSeleccion({ dias, ancla: dias.at(-1) ?? null, varios: dias.length > 1 || apertura.modo === "copiar" });
   }, []);
   const cerrar = useCallback(() => {
     setFormulario(null);
@@ -198,12 +201,24 @@ export function DisponibilidadClient({
     const siguiente = seleccionar(seleccion, gesto, elegibles);
     setSeleccion(siguiente);
     // Un día abre su formulario; con varios, primero se terminan de elegir («Seguir»).
-    if (!siguiente.varios && siguiente.dias[0]) abrir({ modo: "crear", campos: camposNuevos(datos, siguiente.dias[0]) });
+    if (siguiente.varios || !siguiente.dias[0]) return;
+    const { apertura, dias } = aperturaDelDia(datos, siguiente.dias[0]);
+    abrir(apertura, dias);
   }, [datos, seleccion, elegibles, abrir]);
   /** Los días que cambia el propio formulario. */
+  const copiando = formulario?.modo === "copiar";
   const ponerDias = useCallback((dias: string[]) => {
-    setSeleccion({ dias, ancla: dias.at(-1) ?? null, varios: dias.length > 1 });
-  }, []);
+    setSeleccion({ dias, ancla: dias.at(-1) ?? null, varios: dias.length > 1 || copiando });
+  }, [copiando]);
+
+  /** Desde el panel: un grupo o una serie se abre entero. */
+  function abrirEntrada(entrada: Entrada, accion: "editar" | "copiar") {
+    if (!datos) return;
+    const cosa = cosasDelDia(entrada.dias[0]!, datos).find((c) => [...c.ids, ...c.ausenciaIds].some((id) => entrada.ids.includes(id)));
+    if (!cosa) return;
+    if (accion === "copiar") abrir({ modo: "copiar", campos: cosa }, []);
+    else abrir({ modo: "editar", campos: cosa, toda: cosa.serie !== null }, cosa.dias);
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -230,9 +245,7 @@ export function DisponibilidadClient({
             size="sm"
             disabled={!deElegido}
             onClick={() => {
-              if (!deElegido) return;
-              setSeleccion(SIN_SELECCION);
-              abrir({ modo: "crear", campos: camposNuevos(deElegido, null) });
+              if (deElegido) abrir({ modo: "crear", campos: camposNuevos(deElegido, null) }, []);
             }}
           >
             <Plus className="h-4 w-4" aria-hidden />
@@ -291,6 +304,7 @@ export function DisponibilidadClient({
             datos={deElegido}
             rango={rango}
             editarSemanal={deElegido?.editarSemanal ?? null}
+            onEntrada={abrirEntrada}
           />
           <div className="min-w-0 flex-1 space-y-4 p-4 min-[800px]:overflow-y-auto sm:px-6">
             {deElegido ? (
@@ -301,7 +315,7 @@ export function DisponibilidadClient({
                   <BarraDeSeleccion
                     cuantos={seleccion.dias.length}
                     onCancelar={cerrar}
-                    onSeguir={() => abrir({ modo: "crear", campos: camposNuevos(deElegido, seleccion.dias[0]!) })}
+                    onSeguir={() => abrir({ modo: "crear", campos: camposNuevos(deElegido, seleccion.dias[0]!) }, seleccion.dias)}
                   />
                 )}
               </>
@@ -317,6 +331,7 @@ export function DisponibilidadClient({
               apertura={formulario}
               dias={seleccion.dias}
               onDias={ponerDias}
+              onAbrir={abrir}
               onCerrar={cerrar}
               onHecho={alTerminar}
             />
