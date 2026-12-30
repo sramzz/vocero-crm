@@ -161,7 +161,7 @@ export type AfectadaDto = {
 export type SolicitudDto = {
   id: string;
   profesional: { id: string; nombre: string };
-  tipo: "horario" | "ausencia";
+  tipo: "horario" | "ausencia" | "fechas";
   estado: "pendiente" | "aprobada" | "rechazada" | "retirada";
   propuesta: PropuestaCambio;
   /** Una frase: «Deja el lunes de 14:00 a 18:00 en Poblado.» */

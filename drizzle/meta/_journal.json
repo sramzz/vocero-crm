@@ -344,6 +344,13 @@
       "when": 1797960961103,
       "tag": "0048_banco_de_imagenes",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798611159946,
+      "tag": "0049_disponibilidad_por_fecha",
+      "breakpoints": true
     }
   ]
 }

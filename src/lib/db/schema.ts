@@ -15,6 +15,7 @@ import {
 import { sql } from "drizzle-orm";
 // Solo tipo: se borra al compilar, así que drizzle-kit (fuera de Next) no la carga.
 import type { VariableCita } from "../recordatorios";
+import type { WeekdayKey } from "../time/slots";
 
 /**
  * Tiempo: todas las columnas son `timestamp without time zone` y el marco es
@@ -1307,6 +1308,105 @@ export const franjaProfesional = pgTable("franja_profesional", {
 ]);
 
 /**
+ * 078 — La regla de una repetición semanal, o el grupo de varios días guardados
+ * juntos. Sus días son filas de `franja_fecha` (clase `atiende`) o bloqueos de
+ * `booking` (clase `no_atiende`). No se borra: una serie sin días por venir es
+ * una fila sin uso.
+ */
+export const serieFecha = pgTable("serie_fecha", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  profesionalId: text("profesional_id").notNull(),
+  clase: text("clase", { enum: ["atiende", "no_atiende"] }).notNull(),
+  /** true = «Cada semana»; false = grupo de días sueltos guardados juntos. */
+  repite: boolean("repite").notNull().default(false),
+  /** Con `repite`: los días de la semana de la regla. Si no, []. */
+  dias: jsonb("dias").$type<WeekdayKey[]>().notNull().default([]),
+  /** «YYYY-MM-DD». Con `repite`, la regla; si no, el primer y el último día del grupo. */
+  desde: text("desde").notNull(),
+  hasta: text("hasta").notNull(),
+  omitirFestivos: boolean("omitir_festivos").notNull().default(true),
+  autorUserId: text("autor_user_id").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("serie_fecha_org_id_uq").on(t.organizationId, t.id),
+  index("serie_fecha_org_prof_idx").on(t.organizationId, t.profesionalId),
+  foreignKey({
+    columns: [t.organizationId, t.profesionalId],
+    foreignColumns: [profesional.organizationId, profesional.id],
+    name: "serie_fecha_prof_fk",
+  }).onDelete("cascade"),
+  check("serie_fecha_rango_ck", sql`${t.desde} ~ '^\\d{4}-\\d{2}-\\d{2}$' and ${t.hasta} ~ '^\\d{4}-\\d{2}-\\d{2}$' and ${t.hasta} >= ${t.desde}`),
+]);
+
+/**
+ * 078 — Una franja de horas de un profesional en UN día concreto: se suma a su
+ * horario semanal. Varias filas el mismo día = turno partido. Que dos no se
+ * crucen lo valida el servidor dentro del turno de la agenda.
+ */
+export const franjaFecha = pgTable("franja_fecha", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  profesionalId: text("profesional_id").notNull(),
+  sedeId: text("sede_id").notNull(),
+  /** «YYYY-MM-DD», día de pared en la zona de la agenda. */
+  fecha: text("fecha").notNull(),
+  /** «HH:mm». */
+  inicio: text("inicio").notNull(),
+  fin: text("fin").notNull(),
+  /** null ⇒ «Cualquier consultorio libre». Con valor: fijo y RESERVADO. */
+  salaId: text("sala_id"),
+  /** La serie o el grupo con que se guardó; null = día suelto o separado de su serie. */
+  serieId: text("serie_id"),
+  autorUserId: text("autor_user_id").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("franja_fecha_org_id_uq").on(t.organizationId, t.id),
+  /** El doble envío del mismo guardado no duplica. */
+  uniqueIndex("franja_fecha_inicio_uq").on(t.organizationId, t.profesionalId, t.fecha, t.inicio),
+  /** La carga del motor: todas las fechas de una ventana. */
+  index("franja_fecha_org_fecha_idx").on(t.organizationId, t.fecha),
+  index("franja_fecha_org_serie_idx").on(t.organizationId, t.serieId),
+  foreignKey({
+    columns: [t.organizationId, t.profesionalId],
+    foreignColumns: [profesional.organizationId, profesional.id],
+    name: "franja_fecha_prof_fk",
+  }).onDelete("cascade"),
+  foreignKey({
+    columns: [t.organizationId, t.sedeId],
+    foreignColumns: [sede.organizationId, sede.id],
+    name: "franja_fecha_sede_fk",
+  }),
+  foreignKey({
+    columns: [t.organizationId, t.salaId],
+    foreignColumns: [sala.organizationId, sala.id],
+    name: "franja_fecha_sala_fk",
+  }),
+  foreignKey({
+    columns: [t.organizationId, t.serieId],
+    foreignColumns: [serieFecha.organizationId, serieFecha.id],
+    name: "franja_fecha_serie_fk",
+  }),
+  check("franja_fecha_formato_ck", sql`${t.fecha} ~ '^\\d{4}-\\d{2}-\\d{2}$' and ${t.inicio} ~ '^\\d{2}:\\d{2}$' and ${t.fin} ~ '^\\d{2}:\\d{2}$' and ${t.fin} > ${t.inicio}`),
+]);
+
+/** 078 — Los festivos del negocio. Avisan y sirven para «Omitir festivos»: no cierran la agenda. */
+export const festivo = pgTable("festivo", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  /** «YYYY-MM-DD». */
+  fecha: text("fecha").notNull(),
+  nombre: text("nombre").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("festivo_org_fecha_uq").on(t.organizationId, t.fecha),
+  check("festivo_fecha_ck", sql`${t.fecha} ~ '^\\d{4}-\\d{2}-\\d{2}$'`),
+]);
+
+/**
  * Un cambio de horario que deja citas fuera: espera al supervisor. Mientras
  * esté `pendiente`, las horas que suelta no se ofrecen.
  */
@@ -1315,7 +1415,8 @@ export const solicitudCambio = pgTable("solicitud_cambio", {
   organizationId: text("organization_id").notNull()
     .references(() => organization.id, { onDelete: "cascade" }),
   profesionalId: text("profesional_id").notNull(),
-  tipo: text("tipo", { enum: ["horario", "ausencia"] }).notNull(),
+  /** 078: `fechas` es un cambio de fechas sueltas o de ausencias desde «Disponibilidad». */
+  tipo: text("tipo", { enum: ["horario", "ausencia", "fechas"] }).notNull(),
   estado: text("estado", { enum: ["pendiente", "aprobada", "rechazada", "retirada"] })
     .notNull().default("pendiente"),
   /** Ver `PropuestaCambio` en `src/lib/agenda-profesionales.ts`. */
@@ -1326,9 +1427,9 @@ export const solicitudCambio = pgTable("solicitud_cambio", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => [
   uniqueIndex("solicitud_cambio_org_id_uq").on(t.organizationId, t.id),
-  /** Una sola abierta por profesional. */
+  /** Una sola abierta de horario semanal o de ausencia por profesional. Las de fechas, varias. */
   uniqueIndex("solicitud_cambio_abierta_uq").on(t.organizationId, t.profesionalId)
-    .where(sql`${t.estado} = 'pendiente'`),
+    .where(sql`${t.estado} = 'pendiente' and ${t.tipo} in ('horario', 'ausencia')`),
   foreignKey({
     columns: [t.organizationId, t.profesionalId],
     foreignColumns: [profesional.organizationId, profesional.id],
@@ -1479,6 +1580,8 @@ export const booking = pgTable(
     salaId: text("sala_id"),
     /** 075 — qué se agenda. */
     servicioId: text("servicio_id"),
+    /** 078 — La serie o el grupo de «No atiende» con que se creó este bloqueo. */
+    serieFechaId: text("serie_fecha_id"),
     /**
      * 075 — minutos que la sala queda ocupada después de la cita. Se COPIA al
      * crear: cambiar la limpieza de la sala no reescribe el pasado.
@@ -1550,6 +1653,11 @@ export const booking = pgTable(
       columns: [t.organizationId, t.servicioId],
       foreignColumns: [servicio.organizationId, servicio.id],
       name: "booking_servicio_fk",
+    }),
+    foreignKey({
+      columns: [t.organizationId, t.serieFechaId],
+      foreignColumns: [serieFecha.organizationId, serieFecha.id],
+      name: "booking_serie_fecha_fk",
     }),
   ]
 );
