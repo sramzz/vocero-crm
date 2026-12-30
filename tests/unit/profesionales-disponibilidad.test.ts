@@ -97,6 +97,7 @@ function cargada(cambios: Partial<EntradaCargada["entrada"]> = {}): EntradaCarga
     nombres: {
       profesional: { pr_ruiz: "Dra. Ruiz", pr_gomez: "Dr. Gómez", pr_perez: "Dra. Pérez" },
       sede: { [POBLADO]: "Poblado", [LAURELES]: "Laureles" },
+      sala: { sa_c1: "Consultorio 1", sa_l1: "Consultorio L1" },
     },
   };
 }

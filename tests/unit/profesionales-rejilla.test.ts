@@ -35,7 +35,7 @@ const RECURSOS: RecursosCalendario = {
     { profesionalId: "pr_gomez", sedeId: "sd_poblado", dia: "mon", inicio: "14:00", fin: "18:00" },
   ],
   fechas: [],
-  avisosAutomaticos: false,
+  avisosAutomaticos: false, puedoAgendar: true,
 };
 
 type Cita = CitaRejilla & { n?: string };

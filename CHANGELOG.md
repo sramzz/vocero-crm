@@ -9,6 +9,24 @@ imagen `ghcr.io/kevinrivm/vocero-crm:X.Y.Z`.
 
 ### Nuevo
 
+- **Agendar desde la semana** (spec 080, con la agenda por doctor encendida). La
+  vista Semana de Citas dice de cada cita el tipo, el doctor y el consultorio, y a
+  la izquierda trae la lista de doctores y consultorios: al tocar uno se ven sus
+  horas libres. Tocar una hora libre abre «Agendar cita», donde se elige a la
+  persona, o se crea ahí mismo, **sin que tenga un chat**; los doctores y
+  consultorios que no pueden a esa hora salen con el motivo. «Buscar hueco» lista
+  las próximas horas libres de un tipo de cita. Si la persona escribe después, sus
+  citas por venir se unen a su chat. Cómo se usa:
+  [`docs/agenda-profesionales.md`](docs/agenda-profesionales.md).
+
+  **Cambia lo que ve recepción**: con `PROFESIONALES=on`, el operador lee todas las
+  citas de sus sedes, con el nombre de la persona (el contacto y el chat siguen
+  cerrados si no los podía ver); también mueve, cancela y marca el resultado de las
+  que no tienen chat. El supervisor marca ese resultado en sus sedes. Con la bandera
+  apagada no cambia nada, salvo una cosa: con `AGENDA=on`, al crearse un chat se le
+  unen las citas por venir de esa persona que no tenían ninguno. El agente no recibe
+  campos nuevos. **Para actualizar no hay que hacer nada**: sin migraciones y sin
+  variables nuevas.
 - **Tipos de cita y preferencia** (spec 079, con la agenda por doctor encendida).
   Ajustes → Tipos de cita agrupa los tipos por especialidad y ahí se crean las
   especialidades. A un doctor se le puede desmarcar un tipo que no hace. Cada tipo

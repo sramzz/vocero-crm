@@ -2,16 +2,19 @@
  * 075 — Quién puede qué en el módulo de profesionales (plan § 7).
  *
  * Las capacidades `agenda.configurar` y `agenda.operar` tienen alcance de
- * organización (propietario) o de sedes (supervisor). Aquí se traducen a lo que
- * pregunta cada pantalla y cada ruta. Nada de esto lee el entorno.
+ * organización (propietario) o de sedes (supervisor); `agenda.agendar` (080), de
+ * organización (propietario) o de sedes (supervisor y operador). Aquí se traducen
+ * a lo que pregunta cada pantalla y cada ruta. Del entorno solo se lee la bandera,
+ * y solo en `sedesDondeAgenda`.
  */
 import { eq } from "drizzle-orm";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
+import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
 import { listarSedes } from "@/server/equipo/acceso";
 
-type CapacidadDeAgenda = "agenda.configurar" | "agenda.operar";
+type CapacidadDeAgenda = "agenda.configurar" | "agenda.operar" | "agenda.agendar";
 
 /** El perfil de profesional vinculado a esta cuenta, si lo hay. */
 export async function perfilDelActor(
@@ -102,4 +105,14 @@ export async function puedeGestionarCita(
   cita: { sedeId: string | null }
 ): Promise<boolean> {
   return puedeGestionarCitaEn(await sedesConCapacidad(actor, "agenda.operar"), cita.sedeId);
+}
+
+/** 080 — Sedes donde el actor agenda desde Citas. Con la bandera apagada, ninguna. */
+export async function sedesDondeAgenda(actor: SessionContext): Promise<"todas" | string[]> {
+  return profesionalesEnabled() ? sedesConCapacidad(actor, "agenda.agendar") : [];
+}
+
+/** 080 — ¿Agenda el actor en esta sede? */
+export async function puedeAgendarEnSede(actor: SessionContext, sedeId: string): Promise<boolean> {
+  return puedeGestionarCitaEn(await sedesDondeAgenda(actor), sedeId);
 }

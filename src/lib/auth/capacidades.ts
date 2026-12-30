@@ -23,7 +23,8 @@ export type Capacidad =
   | "operacion.configurar"
   | "respuestas.editar"
   | "agenda.configurar"
-  | "agenda.operar";
+  | "agenda.operar"
+  | "agenda.agendar";
 
 export type Politica = Readonly<
   Partial<Record<Capacidad, "organizacion" | "sedes" | "numeros">>
@@ -34,6 +35,8 @@ const operacion = {
   "tramo.leer": "sedes",
   "recepcion.enrutar": "numeros",
   "recepcion.leer": "numeros",
+  // 080 — agendar desde Citas en sus sedes, sin llevar el chat.
+  "agenda.agendar": "sedes",
 } satisfies Politica;
 
 const configuracionHeredada = {
@@ -67,6 +70,7 @@ const catalogo = new Map<string, Politica>([
     "recepcion.leer": "organizacion",
     "agenda.configurar": "organizacion",
     "agenda.operar": "organizacion",
+    "agenda.agendar": "organizacion",
   }],
   ["admin", {
     ...configuracionHeredada,

@@ -61,6 +61,8 @@ vi.mock("@/server/agenda/profesionales/flag", () => ({
   profesionalesEnabled: () => state.bandera,
   profesionalesDisabledResponse: () => new Response(null, { status: 404 }),
 }));
+// 080 — sin conversación en el cuerpo, la ruta busca la de la persona: aquí no tiene.
+vi.mock("@/server/agenda/unir-chat", () => ({ conversacionRealDe: async () => null }));
 vi.mock("@/server/agenda/acceso", () => ({
   filtroLecturaCitas: () => undefined,
   puedeOperarContactoCita: async () => true,

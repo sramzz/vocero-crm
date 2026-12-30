@@ -658,7 +658,7 @@ una ausencia de Ruiz `LUN` 16:00–18:00.
 | `V1 el supervisor ve las ausencias de los doctores de su sede y no las de otra` | un doctor con franja solo en Laureles y una ausencia suya; el supervisor de Poblado, `GET /api/bookings` y Día | la ausencia de Ruiz sí (API y «No atiende» en su columna); la del doctor de Laureles no |
 | `V1 por consultorio se ve la limpieza` | «Por consultorio» | una columna por consultorio y «Limpieza» tras una cita |
 | `V1 con dos sedes hay selector de sede` | — | selector «Sede» con Poblado y Laureles |
-| `V2 el filtro de doctor vale en Semana, Mes y Lista` | elegir Dra. Ruiz en cada vista | solo se ven pacientes de Ruiz |
+| `V2 el filtro de doctor vale en Mes y Lista` | elegir Dra. Ruiz en cada vista | solo se ven pacientes de Ruiz |
 | `V1 doce columnas caben sin romper la página` | 9 doctores de relleno con franja `LUN`; vista Día | `ancho(page)` (la rejilla hace scroll propio); después se desactivan |
 | `V1 Citas cabe en 390 px` | — | `ancho(page)` |
 | `R3 con el interruptor apagado Citas es la de siempre` `[ya pasa]` | interruptor apagado | no hay selector «Por doctor»; las citas se ven |

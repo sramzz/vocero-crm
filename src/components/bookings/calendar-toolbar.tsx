@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Plus } from "lucide-react";
+import { CalendarSearch, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Plus } from "lucide-react";
 import { MAX_RANGE_DAYS, type CalendarView } from "@/lib/time/calendar";
 import { Button } from "@/components/ui/button";
 import { numeroDelContador } from "@/lib/pendientes-agenda";
@@ -67,6 +67,7 @@ export function CalendarToolbar({
   onView,
   onListRange,
   onBlock,
+  onBuscarHueco,
   onPendientes,
   pendientes = null,
   conDisponibilidad = false,
@@ -83,6 +84,8 @@ export function CalendarToolbar({
   onListRange: (from: string, to: string) => void;
   /** 075 — sin él, el botón no sale (con el modo encendido, quien no puede bloquear nada). */
   onBlock?: () => void;
+  /** 080 — solo en la Semana por profesional y para quien agenda desde ahí. Sin él, el botón no sale. */
+  onBuscarHueco?: () => void;
   /** 075 — sin él, el botón «Pendientes» no sale (con el modo por profesional apagado, la barra es la de siempre). */
   onPendientes?: () => void;
   /** 075 — cuántos pendientes hay (el de `GET /api/agenda/pendientes/cuenta`); `null` mientras no se sabe. */
@@ -186,6 +189,12 @@ export function CalendarToolbar({
             </button>
           ))}
         </div>
+        {onBuscarHueco && (
+          <Button size="sm" variant="outline" onClick={onBuscarHueco}>
+            <CalendarSearch className="h-4 w-4" aria-hidden />
+            Buscar hueco
+          </Button>
+        )}
         {onPendientes && (
           <Button size="sm" variant="outline" onClick={onPendientes} data-pendientes>
             <ClipboardList className="h-4 w-4" aria-hidden />

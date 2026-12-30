@@ -13,9 +13,11 @@ import { BookingError, createBlock, createSessionBooking } from "@/server/agenda
 import { camposCitaShape } from "@/server/agenda/modalidad";
 import { bookingErrorResponse, bookingPayload } from "@/server/agenda/http";
 import {
+  puedeAgendarDesdeCitas,
   puedeOperarContactoCita,
   puedeOperarConversacionCita,
 } from "@/server/agenda/acceso";
+import { conversacionRealDe } from "@/server/agenda/unir-chat";
 
 export const dynamic = "force-dynamic";
 
@@ -79,6 +81,8 @@ const postSchema = z.discriminatedUnion("kind", [
     /** 075 — qué se agenda y con quién (solo el modo por profesional; si no, se ignoran). */
     servicioId: z.string().min(1).nullish(),
     profesionalId: z.string().min(1).nullish(),
+    /** 080 — la sala elegida al agendar desde Citas; su sede es la de la cita (solo el modo por profesional). */
+    salaId: z.string().min(1).nullish(),
     ...camposCitaShape,
   }),
   z.object({
@@ -103,6 +107,10 @@ const postSchema = z.discriminatedUnion("kind", [
  * A diferencia del agente, el operador NO pasa por `offered_slot`: elige de la
  * disponibilidad que está viendo en pantalla. La re-validación y el candado
  * anti doble-booking sí aplican igual.
+ *
+ * 080 — Con el modo por profesional y `salaId`, agenda también quien ve a la
+ * persona y agenda en la sede de esa sala, lleve quien lleve el chat; y sin
+ * `conversationId` la cita se une al chat de la persona, si existe.
  */
 export const POST = withAuth(async (session, req: Request) => {
   if (!agendaEnabled()) return agendaDisabledResponse();
@@ -156,15 +164,27 @@ export const POST = withAuth(async (session, req: Request) => {
       return Response.json({ booking: { id: block.id } }, { status: 201 });
     }
 
+    const conModo = await modoProfesional(session.organizationId);
+    const salaId = conModo ? (body.data.salaId ?? null) : null;
+    const sala = salaId ? await obtenerSala(session.organizationId, salaId) : null;
+    if (salaId && !sala?.activa) return apiError(422, "invalid_body", "Esa sala no existe.");
+
     if (!(await puedeOperarContactoCita(session, body.data.contactId))) {
-      return apiError(404, "not_found", "Contacto no encontrado");
+      const desdeCitas = sala
+        ? await puedeAgendarDesdeCitas(session, { contactId: body.data.contactId, sedeId: sala.sedeId })
+        : "sin_contacto";
+      if (desdeCitas === "sin_contacto") return apiError(404, "not_found", "Contacto no encontrado");
+      if (desdeCitas === "fuera_de_sede") return apiError(403, "forbidden", "No puedes agendar en esa sede.");
     }
-    const conversationId = body.data.conversationId ?? null;
+    let conversationId = body.data.conversationId ?? null;
     if (
       conversationId &&
       !(await puedeOperarConversacionCita(session, conversationId, body.data.contactId))
     ) {
       return apiError(404, "not_found", "Conversación no encontrada");
+    }
+    if (!conversationId && conModo) {
+      conversationId = await conversacionRealDe(session.organizationId, body.data.contactId);
     }
 
     const result = await createSessionBooking({
@@ -176,9 +196,10 @@ export const POST = withAuth(async (session, req: Request) => {
       includeGoogleMeet: body.data.includeGoogleMeet,
       title: body.data.title,
       location: body.data.location,
-      sedeId: body.data.sedeId,
+      sedeId: sala ? sala.sedeId : body.data.sedeId,
       servicioId: body.data.servicioId,
       profesionalId: body.data.profesionalId,
+      ...(sala ? { salaId: sala.id } : {}),
       source: "manual",
       requireOffer: false,
     });

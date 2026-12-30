@@ -164,7 +164,7 @@ describe("filtroCitasDelActor — quién lee qué", () => {
     expect(await filtroCitasDelActor(actor("admin"))).toBeUndefined();
   });
 
-  it("el operador sin perfil: exactamente el filtro de hoy, sin sede ni profesional", async () => {
+  it("el operador sin sedes ni perfil: exactamente el filtro de hoy", async () => {
     const operador = actor("member");
     const hoy = compilado(filtroLecturaCitas(operador));
     const ahora = compilado(await filtroCitasDelActor(operador));
@@ -173,12 +173,19 @@ describe("filtroCitasDelActor — quién lee qué", () => {
     expect(ahora.sql).not.toContain(PROFESIONAL);
   });
 
-  it("el operador no gana citas por sede aunque alguien le simule sedes: no tiene agenda.operar", async () => {
+  it("080 P7 el operador de Poblado: el filtro de hoy O las citas de Poblado", async () => {
     h.sedes = ["sede_poblado"];
     const operador = actor("member");
+    const hoy = compilado(filtroLecturaCitas(operador));
     const ahora = compilado(await filtroCitasDelActor(operador));
-    expect(ahora.sql).not.toContain(SEDE);
-    expect(ahora.params).not.toContain("sede_poblado");
+    expect(ahora.sql).toContain(SEDE);
+    expect(ahora.sql).toContain(" or ");
+    expect(ahora.params).toContain("sede_poblado");
+    expect(ahora.params).not.toContain("sede_laureles");
+    expect(ahora.sql).not.toContain(PROFESIONAL);
+    // Lo de hoy sigue dentro: la cláusula nueva se SUMA, no sustituye.
+    expect(ahora.sql).toContain(hoy.sql);
+    expect(h.llamadasSedes).toEqual(["agenda.agendar"]);
   });
 
   it("el supervisor de Poblado: el filtro de hoy O las citas de Poblado, y de ninguna otra sede", async () => {
@@ -269,6 +276,14 @@ describe("filtroCitasDelActor — quién lee qué", () => {
     expect(ahora.sql).not.toContain(SEDE);
     expect(ahora.sql).not.toContain(PROFESIONAL);
   });
+
+  it("080 P7 solo el alcance sedes de agenda.agendar suma por sede", async () => {
+    h.sedes = "todas";
+    const rara: Politica = { "agenda.agendar": "organizacion", "tramo.leer": "sedes" };
+    const ahora = compilado(await filtroCitasDelActor(actor("member", { politica: rara })));
+    expect(ahora.sql).not.toContain(SEDE);
+    expect(ahora.sql).not.toContain(PROFESIONAL);
+  });
 });
 
 /* ───────────── las tres consultas usan el filtro nuevo, dentro de scoped() ───────────── */
@@ -306,6 +321,18 @@ describe("con la bandera PROFESIONALES apagada, leer y gestionar citas es lo de 
     expect(ahora.sql).not.toContain(SEDE);
     expect(ahora.sql).not.toContain(PROFESIONAL);
     // Ni siquiera pregunta: sin la feature no hay sedes que operar ni perfil que buscar.
+    expect(h.llamadasSedes).toEqual([]);
+    expect(h.llamadasPerfil).toBe(0);
+  });
+
+  it("080 P7 con la bandera apagada el operador lee exactamente lo de hoy", async () => {
+    h.sedes = ["sede_poblado"];
+    h.perfil = { id: "prof_ruiz", nombre: "Dra. Ruiz" };
+    const operador = actor("member");
+    const ahora = compilado(await filtroCitasDelActor(operador));
+    expect(ahora).toEqual(compilado(filtroLecturaCitas(operador)));
+    expect(ahora.sql).not.toContain(SEDE);
+    expect(ahora.sql).not.toContain(PROFESIONAL);
     expect(h.llamadasSedes).toEqual([]);
     expect(h.llamadasPerfil).toBe(0);
   });
@@ -513,6 +540,21 @@ describe("contactoLegible y conversacionLegible — el filtro de lectura para lo
     expect(await conversacionLegible(actor("profesional"), "cv_1")).toBe(false);
     expect(h.consultas).toHaveLength(2);
   });
+
+  it("080 P8 leer por sede no toca el filtro de contactos ni el de conversaciones", async () => {
+    h.sedes = ["sede_poblado"];
+    h.filas = [];
+    const operador = actor("member");
+    expect(await contactoLegible(operador, "ct_x")).toBe(false);
+    expect(await conversacionLegible(operador, "cv_x")).toBe(false);
+    expect(h.consultas).toHaveLength(2);
+    for (const donde of h.consultas) {
+      expect(donde.sql).not.toContain(SEDE);
+      expect(donde.params).not.toContain("sede_poblado");
+    }
+    // Leer un contacto o un chat no pregunta por las sedes de la agenda.
+    expect(h.llamadasSedes).toEqual([]);
+  });
 });
 
 /* ───────────── T39b · el evento booking.updated llega a quien lee esa cita ───────────── */
@@ -575,14 +617,15 @@ describe("eventoVisible — booking.updated", () => {
     expect(donde.sql).toContain("false");
   });
 
-  it("el operador sigue como hoy: solo lo que ya veía, sin sede ni profesional", async () => {
+  it("080 P7 el operador se entera de las citas de su sede", async () => {
     h.sedes = ["sede_poblado"];
     h.filas = [{ id: "bk_1" }];
     const operador = actor("member");
     expect(await eventoVisible(operador, evento)).toBe(evento);
     const donde = h.consultas[0]!;
     expect(sinNumeros(donde.sql)).toContain(sinNumeros(compilado(filtroLecturaCitas(operador)).sql));
-    expect(donde.sql).not.toContain(SEDE);
+    expect(donde.sql).toContain(`${SEDE} in (`);
+    expect(donde.params).toEqual(expect.arrayContaining(["org_a", "bk_1", "sede_poblado"]));
     expect(donde.sql).not.toContain(PROFESIONAL);
   });
 
@@ -712,11 +755,20 @@ describe("las ausencias de los doctores (filtro con ausenciasDeMisDoctores)", ()
     expect(ahora.params).not.toContain("block");
   });
 
-  it("el operador no gana ausencias, ni con la opción", async () => {
+  it("080 P7 el operador ve las ausencias de los doctores de sus sedes", async () => {
     h.sedes = ["sede_poblado"];
     const operador = actor("member");
+    const hoy = compilado(filtroLecturaCitas(operador));
     const ahora = compilado(await filtroCitasDelActor(operador, { ausenciasDeMisDoctores: true }));
-    expect(ahora).toEqual(compilado(filtroLecturaCitas(operador)));
+    expect(ahora.sql).toContain(hoy.sql);
+    expect(ahora.sql).toContain(`${SEDE} in (`);
+    expect(ahora.sql).toContain('"booking"."kind" = $');
+    expect(ahora.params).toContain("block");
+    expect(ahora.sql).toContain(`"booking"."profesional_id" in (select`);
+    expect(ahora.sql).toContain(FRANJA);
+    expect(ahora.sql).toContain(`${FRANJA}."sede_id" in (`);
+    expect(ahora.params).toContain("sede_poblado");
+    expect(ahora.params).not.toContain("sede_laureles");
   });
 
   it("un supervisor sin sedes no gana ausencias (y no rompe con la lista vacía)", async () => {

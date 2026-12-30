@@ -100,7 +100,7 @@ Ayudantes propios, escritos dentro de cada guion (no en la biblioteca):
 | `quitarFechaSuelta(sesion, profesional, ids)` | `POST /api/agenda/disponibilidad/fechas/quitar { profesionalId, alcance: "dia", ids }`. Va siempre en un `finally`, para que la fecha suelta no siga viva en las filas siguientes de la misma sección. Según el e2e.md de la 078 (§ 1, regla 5), desde esa spec `limpiarEstado()` también borra `franja_fecha` y `festivo`; T00 lo confirma con `grep -n "franja_fecha" scripts/lib/profesionales-e2e.mjs` (si no imprime nada, el `finally` es lo único que limpia). |
 | `encenderRecordatorios()` · `apagarRecordatorios()` | Con el propietario. Encender: guarda `(await api("/api/calendar/recordatorios")).json.ajustes`; `crearPlantilla("rec_080", "Tu cita es el {{1}}. Te esperamos.")` y `aprobar(nombre)` (una vez por corrida); `PUT /api/calendar/recordatorios { activos: true, minutos: [1440], plantillaRecordatorioId: <id>, variablesRecordatorio: ["fecha"] }` → exige `200` (sin plantilla aprobada responde `422 plantilla_requerida`). Apagar: `PUT { activos: false }` y después otro `PUT` con lo guardado (`activos`, `minutos`, `plantillaRecordatorioId`, `variablesRecordatorio`). Modelo: «La dirección de la sede en el recordatorio» en `scripts/e2e-profesionales-gestion.mjs` y el `finally` de la sección `pendientes` de `scripts/e2e-profesionales-pantallas.mjs`. |
 | `ponerPrecio(servicioId, { precioCentavos, sesiones })` · `quitarPrecio(servicioId)` | Con el propietario, ruta de la 079: `PATCH /api/agenda/servicios/{id} { precioCentavos, sesiones }` → exige `200`. `quitarPrecio` manda `{ precioCentavos: null, sesiones: null }` y va en un `finally`. Después del `PATCH`, `ponerPrecio` lee `GET /api/agenda/servicios` y **falla con el cuerpo** si el tipo no trae `precioCentavos: 180000000` (sin la 079 el `PATCH` ignoraría esas llaves en silencio). Si T00 (fila N15) dice que la 079 no está en la rama, las filas `G11 …` se quitan de este documento en ese commit y este ayudante no se escribe. |
-| `temaOscuro()` · `temaDeAntes()` | Con el propietario (cambiar la apariencia del negocio exige propietario o admin). `GET /api/settings/appearance` → `{ apariencia }`, que se guarda; `PUT /api/settings/appearance { tema: "noche", letra, tamano, densidad }` con los otros tres valores de lo guardado. Las cuentas de prueba no eligieron tema propio (va en una cookie), así que ven el del negocio: `<html data-theme="dark" data-tema="noche">`. `temaDeAntes()` hace el `PUT` con lo guardado; va en un `finally`. |
+| `temaOscuro()` · `temaDeAntes()` | Con el propietario (cambiar la apariencia del negocio exige propietario o admin). `GET /api/settings/appearance` → `{ apariencia }`, que se guarda (`null` si el negocio nunca eligió: entonces se parte de la de Vocero, como `e2e-apariencia.mjs`); `PUT /api/settings/appearance { tema: "noche", letra, tamano, densidad }` con los otros tres valores de lo guardado. Las cuentas de prueba no eligieron tema propio (va en una cookie), así que ven el del negocio: `<html data-theme="dark" data-tema="noche">`. `temaDeAntes()` hace el `PUT` con lo guardado; va en un `finally`. |
 | `visitar(page, ruta)` · `ancho(page)` | copiadas de `scripts/e2e-profesionales-pantallas.mjs` |
 | `y(hhmm)` | los píxeles de esa hora (regla de arriba) |
 
@@ -124,10 +124,10 @@ La clínica de prueba de la 075 (`DATOS`), tal como la deja
 
 La 078 corre sus guiones en este mismo entorno y con estos mismos `DATOS`
 (su e2e.md § 1); la 079 usa **otra** base (`vocero_079_e2e`, app en `:3290`)
-y sus tipos de prueba (`DATOS_079`) no existen en esta. **Por comprobar en
-T00**: que ninguna de las dos haya cambiado `DATOS` ni `prepararHorarios()`
-(fila N12). Si cambiaron, los valores esperados de las tablas de abajo se
-recalculan en T00 y se corrigen **aquí** antes de escribir los guiones.
+y sus tipos de prueba (`DATOS_079`) no existen en esta. Comprobado
+en T00 (fila N12): ninguna de las dos cambió `DATOS` ni
+`prepararHorarios()`, así que los valores esperados de las tablas de abajo
+valen como están.
 
 Los guiones de la 078 dejan en la base datos propios con nombre fijo (doctor
 «Dra. Fechas», especialidad y tipo de cita «Periodoncia 078»: su e2e.md § 1,
@@ -180,7 +180,7 @@ Secciones, en este orden: `permisos`, `sala`, `opciones`, `ocupacion`,
 | `P2 el operador no agenda en un consultorio de otra sede` | operador: `p0`, `MAR` 10:00, Valoración, Gómez, L1 | `403 forbidden`; el número de citas de `p0` no cambió |
 | `P2 una persona que el operador no ve es 404` | operador: `pL`, `LUN` 11:00, Valoración, Ruiz, Consultorio 1 | `404`; ninguna cita de `pL` |
 | `P1 sin consultorio pedido el operador sigue con la regla de hoy` | operador: `p0`, `LUN` 11:00, Valoración, sin `salaId` | `404` `// [ya pasa]` |
-| `P6 agendar desde el chat responde como antes` | `pacienteNuevo(0)`; el operador `asumir`; `POST` con `conversationId`, sin `salaId`, `LUN` 11:30 | `201`; la cita tiene esa `conversation_id` `// [ya pasa]` |
+| `P6 agendar desde el chat responde como antes` | `pacienteNuevo(0)`; el propietario le asigna el chat al operador (conectado: por rol no puede tomarlo él); `POST` con `conversationId`, sin `salaId`, `LUN` 11:30 | `201`; la cita tiene esa `conversation_id` `// [ya pasa]` |
 | `P3 la cuenta del doctor recibe 403 en las dos rutas nuevas` | sesión `ruiz080`: `ocupacion` y `opciones` | `403` y `403` |
 
 **`sala`** — propietario; `p2` = `personaSinChat(2)`.
@@ -320,7 +320,7 @@ el `finally` llama a `encenderModo()`. `q` = `personaSinChat(11)`.
 | Etiqueta | Cómo | Esperado |
 |---|---|---|
 | `P5 con el interruptor apagado las dos rutas nuevas son 404` | propietario: `ocupacion` y `opciones` | `404` y `404` |
-| `P5 con el interruptor apagado salaId se ignora` | propietario: `agendar` `q`, `SAB` 09:00, con `salaId` = C2 | `201`; `sala_id` nulo |
+| `P5 con el interruptor apagado salaId se ignora` | propietario: `agendar` `q`, `SAB`, la primera hora libre (la agenda de siempre no va de media en media), con `salaId` = C2 | `201`; `sala_id` nulo |
 | `P5 con el interruptor apagado el operador sigue sin poder` | operador: lo mismo, `SAB` 10:00 | `404` |
 | `V7 con el interruptor apagado las citas no traen recursos` | `GET /api/bookings?from=LUN&to=SAB` | sin la llave `recursos` `// [ya pasa]` |
 

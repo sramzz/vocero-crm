@@ -230,7 +230,7 @@ function recursosDe(extra: Partial<RecursosDeCita> = {}): RecursosDeCita {
     hueco: {
       startUtc: NUEVA, endUtc: "2026-12-22T16:00:00.000Z", label: "mar 22 dic, 10:00",
       profesional: { id: "pr_ruiz", nombre: "Dra. Ruiz" }, sede: { id: "sd_poblado", nombre: "Poblado" },
-      salaId: "sl_c2", motivo: "orden",
+      salaId: "sl_c2", sala: { id: "sl_c2", nombre: "Consultorio 2" }, motivo: "orden",
     },
     ...extra,
   };

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { esSoloProfesional } from "@/lib/auth/roles";
-import type { TipoAvisoCambio } from "@/lib/agenda-profesionales";
+import { textoSinPermiso, type TipoAvisoCambio } from "@/lib/agenda-profesionales";
 import { labelInTz } from "@/lib/time/slots";
 import { agendaDisabledResponse, agendaEnabled } from "@/server/agenda/flag";
 import {
@@ -13,9 +13,9 @@ import {
 } from "@/server/agenda/service";
 import { bookingErrorResponse } from "@/server/agenda/http";
 import { getBookingById } from "@/server/agenda/queries";
-import { puedeOperarCita } from "@/server/agenda/acceso";
+import { gestionaCitaSinChat, puedeOperarCita } from "@/server/agenda/acceso";
 import { enviarEnlaceDeCita } from "@/server/agenda/enviar-enlace";
-import { perfilDelActor, puedeGestionarCita } from "@/server/agenda/profesionales/acceso";
+import { perfilDelActor, puedeGestionarCita, sedesDondeAgenda } from "@/server/agenda/profesionales/acceso";
 import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
 import { modoProfesional } from "@/server/agenda/profesionales/modo";
 import { crearPendiente } from "@/server/agenda/profesionales/pendientes";
@@ -32,9 +32,6 @@ import { MODOS_DE_AVISO, type ModoDeAviso } from "@/server/recordatorios/tipos";
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ id: string }> };
-
-const SIN_LA_CONVERSACION =
-  "Para cambiar esta cita tienes que llevar la conversación del paciente. Ábrela y pulsa «Tomar conversación», o pídele el cambio a quien la lleva.";
 
 /** 070 — avisarle al paciente por WhatsApp una vez hecho el cambio. */
 const notificar = z.boolean().optional();
@@ -129,10 +126,15 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   // La cita se lee una sola vez, con el filtro del actor (solo si hace falta).
   let leida: Awaited<ReturnType<typeof getBookingById>> | undefined;
   const leerCita = async () => (leida === undefined ? (leida = await getBookingById(session.organizationId, id, session)) : leida);
-  const sinPermiso = async () =>
-    (await leerCita())
-      ? apiError(403, "forbidden", SIN_LA_CONVERSACION)
-      : apiError(404, "not_found", "Cita no encontrada");
+  const sinPermiso = async () => {
+    const cita = await leerCita();
+    if (!cita) return apiError(404, "not_found", "Cita no encontrada");
+    return apiError(403, "forbidden", textoSinPermiso({
+      agendaDesdeCitas: conProfesionales && session.politica["agenda.agendar"] !== undefined,
+      action,
+      conversationId: cita.conversationId ?? null,
+    }));
+  };
 
   if (!conProfesionales) {
     // El propietario cancela y mueve cualquier cita de su organización sin tomar
@@ -143,6 +145,8 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
     // 075 — sin llevar el chat: gestionar la sede de la cita (propietario y
     // supervisor) abre mover, reasignar y cancelar; ser el profesional de la
     // cita, solo el resultado. Gestionar la sede NO abre el resultado ni el enlace.
+    // 080 (P4 y P10): la cita SIN conversación de una sede donde el actor agenda
+    // la mueve, reasigna y cancela él, y le marca el resultado.
     const cita = await leerCita();
     const gestiona =
       cita !== null &&
@@ -153,7 +157,14 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
       action === "status" &&
       cita.profesional !== null &&
       (await perfilDelActor(session))?.id === cita.profesional.id;
-    if (!gestiona && !esSuProfesional) return sinPermiso();
+    const sinChatEnSuSede =
+      cita !== null && !gestiona && !esSuProfesional &&
+      (action === "cancel" || action === "reschedule" || action === "reassign" || action === "status") &&
+      gestionaCitaSinChat(await sedesDondeAgenda(session), {
+        conversationId: cita.conversationId ?? null,
+        sedeId: cita.sede?.id ?? null,
+      });
+    if (!gestiona && !esSuProfesional && !sinChatEnSuSede) return sinPermiso();
   }
 
   /** 070 — nunca lanza: el cambio ya está hecho y lo que pase con el aviso va en la respuesta. */

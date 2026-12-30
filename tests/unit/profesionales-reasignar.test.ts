@@ -141,12 +141,14 @@ vi.mock("@/server/agenda/acceso", () => ({
     h.ruta.llamadas.push(`operar ${id}`);
     return h.ruta.opera;
   },
+  gestionaCitaSinChat: () => false,
 }));
 vi.mock("@/server/agenda/profesionales/acceso", () => ({
   puedeGestionarCita: async (_actor: unknown, cita: { sedeId: string | null }) => {
     h.ruta.llamadas.push(`gestionar ${cita.sedeId}`);
     return h.ruta.gestiona;
   },
+  sedesDondeAgenda: async () => [],
 }));
 
 // T61: lo que `reasignarCita` le pide al servicio al terminar. Llama a la verdadera.

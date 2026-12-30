@@ -10,6 +10,7 @@ import { huecosProfesional } from "@/server/agenda/profesionales/disponibilidad"
 import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
 import { modoProfesional } from "@/server/agenda/profesionales/modo";
 import { listarProfesionales } from "@/server/agenda/profesionales/profesionales";
+import { obtenerSala } from "@/server/agenda/profesionales/salas";
 import { listarServicios, servicioPredeterminado } from "@/server/agenda/profesionales/servicios";
 import { getBookingById } from "@/server/agenda/queries";
 import { getSettings } from "@/server/agenda/settings";
@@ -45,6 +46,9 @@ function leerId(url: URL, nombre: string): string | undefined {
  * 079 — cada servicio dice su especialidad y quién lo atiende
  * (`profesionalIds`, en el orden en que se ofrecen), su precio y sus sesiones.
  * Es la lista del personal: incluye los ocultos al agente.
+ *
+ * 080 — cada hora del motor nuevo dice además su sala, y con `salaId` solo
+ * salen horas en esa (una que no existe o está inactiva se ignora).
  */
 export const GET = withAuth(async (session, req: Request) => {
   if (!agendaEnabled()) return agendaDisabledResponse();
@@ -131,6 +135,9 @@ export const GET = withAuth(async (session, req: Request) => {
   const contactId = contactoPedido && (await contactoLegible(session, contactoPedido)) ? contactoPedido : undefined;
   const conversationId = hiloPedido && (await conversacionLegible(session, hiloPedido)) ? hiloPedido : undefined;
 
+  const salaPedida = leerId(url, "salaId");
+  const sala = salaPedida ? await obtenerSala(session.organizationId, salaPedida) : null;
+
   try {
     const resultado = servicioId
       ? await huecosProfesional(session.organizationId, {
@@ -139,6 +146,7 @@ export const GET = withAuth(async (session, req: Request) => {
           contactId,
           conversationId,
           sedeId: leerId(url, "sedeId"),
+          ...(sala?.activa ? { salaId: sala.id } : {}),
           cualquierProfesional: ["1", "true"].includes(url.searchParams.get("cualquiera") ?? ""),
           fromISO,
           toISO,
@@ -159,6 +167,7 @@ export const GET = withAuth(async (session, req: Request) => {
         time: timeInTz(h.startUtc, settings.timezone),
         profesional: h.profesional,
         sede: h.sede,
+        sala: h.sala,
         motivo: h.motivo,
       })),
       preferido: resultado.preferido,

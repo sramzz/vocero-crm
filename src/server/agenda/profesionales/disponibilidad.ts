@@ -53,12 +53,16 @@ export type HuecoProfesional = AvailableSlot & {   // AvailableSlot = { startUtc
   profesional: { id: string; nombre: string };
   sede: { id: string; nombre: string };
   salaId: string;
+  /** 080 — La misma sala, con su nombre. */
+  sala: { id: string; nombre: string };
   motivo: MotivoOferta;
 };
 
 export type ConsultaProfesional = {
   servicioId: string;
   profesionalId?: string | null;       // el pedido
+  /** 080 — Solo horas en esta sala. No se valida aquí: con una que no existe no hay horas. */
+  salaId?: string | null;
   contactId?: string | null;           // para leer el habitual y la sede
   conversationId?: string | null;      // para la sede del hilo
   sedeId?: string | null;              // sede elegida a mano
@@ -82,6 +86,22 @@ async function leerHabitual(organizationId: string, contactId: string): Promise<
     .where(scoped(contact.organizationId, organizationId, eq(contact.id, contactId)))
     .limit(1);
   return fila?.profesionalHabitualId ?? null;
+}
+
+/**
+ * 079 — El doctor anterior de una persona entre los que atienden el servicio
+ * (`doctorAnterior`), leído de la base; `null` sin persona. Sus citas solo se
+ * leen si su habitual no sirve.
+ */
+export async function leerDoctorAnterior(
+  organizationId: string,
+  contactId: string | null | undefined,
+  aptos: string[]
+): Promise<{ id: string; origen: OrigenAnterior } | null> {
+  if (!contactId) return null;
+  const habitualId = await leerHabitual(organizationId, contactId);
+  const citas = habitualId && aptos.includes(habitualId) ? [] : await leerCitasConDoctor(organizationId, contactId);
+  return doctorAnterior({ habitualId, aptos, citas });
 }
 
 /**
@@ -118,12 +138,8 @@ export async function huecosProfesional(organizationId: string, c: ConsultaProfe
   if (cargada === null) return { huecos: [], preferido: null, motivoVacio: "servicio_invalido" };
   const { entrada, nombres } = cargada;
 
-  const habitualId = c.contactId ? await leerHabitual(organizationId, c.contactId) : null;
   const aptos = profesionalesAptos(entrada.servicio, entrada.profesionales).map((p) => p.id);
-  const citas = c.contactId && !(habitualId && aptos.includes(habitualId))
-    ? await leerCitasConDoctor(organizationId, c.contactId)
-    : [];
-  const anterior = doctorAnterior({ habitualId, aptos, citas });
+  const anterior = await leerDoctorAnterior(organizationId, c.contactId, aptos);
   const preferido = resolverPreferido({
     pedidoId: c.profesionalId ?? null, habitualId: anterior?.id ?? null, aptos, cualquiera: c.cualquierProfesional === true,
   });
@@ -144,6 +160,7 @@ export async function huecosProfesional(organizationId: string, c: ConsultaProfe
     sedePreferidaPorHora: c.confirmando === true,
     duracionMinutos: c.duracionMinutos,
     semilla: semillaDeReparto(c.contactId, entrada.servicio.especialidadId),
+    salaPedidaId: c.salaId ?? null,
   });
 
   return {
@@ -154,6 +171,7 @@ export async function huecosProfesional(organizationId: string, c: ConsultaProfe
       profesional: { id: h.profesionalId, nombre: nombres.profesional[h.profesionalId] ?? "" },
       sede: { id: h.sedeId, nombre: nombres.sede[h.sedeId] ?? "" },
       salaId: h.salaId,
+      sala: { id: h.salaId, nombre: nombres.sala[h.salaId] ?? "" },
       motivo: h.motivo,
     })),
     preferido: preferido.preferidoId !== null && preferido.motivo !== null

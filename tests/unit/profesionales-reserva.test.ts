@@ -160,7 +160,7 @@ function huecoDe(extra: Partial<HuecoProfesional> = {}): HuecoProfesional {
     startUtc: SLOT, endUtc: "2026-12-21T15:30:00.000Z", label: "lun 21 dic, 10:00",
     profesional: { id: "pr_ruiz", nombre: "Dra. Ruiz" },
     sede: { id: "sd_poblado", nombre: "Poblado" },
-    salaId: "sl_c1", motivo: "orden",
+    salaId: "sl_c1", sala: { id: "sl_c1", nombre: "Consultorio 1" }, motivo: "orden",
     ...extra,
   };
 }
@@ -361,7 +361,7 @@ function alternativa(minuto: number, profesionalId = "pr_ruiz") {
     label: `lun 21 dic, +${minuto}`,
     profesional: { id: profesionalId, nombre: "Dra. Ruiz" },
     sede: { id: "sd_poblado", nombre: "Poblado" },
-    salaId: "sl_c1", motivo: "orden",
+    salaId: "sl_c1", sala: { id: "sl_c1", nombre: "Consultorio 1" }, motivo: "orden",
   };
 }
 

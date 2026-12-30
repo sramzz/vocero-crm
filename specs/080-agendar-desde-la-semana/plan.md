@@ -103,8 +103,8 @@ Reglas de convivencia con la 078:
   sueltas las crean con la ruta de la 078 (N6) y las quitan en su `finally`;
   el cuerpo está en [e2e.md § 2](e2e.md#2-entorno-y-bibliotecas) (ayudante
   `fechaSuelta`).
-  Por comprobar en T00: que el cuerpo siga siendo el del contrato de la 078
-  § 2.3 (`grep -rn "guardarSchema" -A 22 src/server/agenda/profesionales/ src/app/api/agenda/disponibilidad/`).
+  Comprobado en T00: el cuerpo es el del contrato de la 078 § 2.3
+  (`guardarSchema`, en `src/app/api/agenda/disponibilidad/fechas/route.ts`).
 
 ### 2.2 La 079 («tipos de cita y preferencia»)
 

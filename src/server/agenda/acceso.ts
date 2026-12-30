@@ -2,7 +2,12 @@ import { and, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { perfilDelActor, sedesConCapacidad } from "@/server/agenda/profesionales/acceso";
+import {
+  perfilDelActor,
+  puedeAgendarEnSede,
+  puedeGestionarCitaEn,
+  sedesConCapacidad,
+} from "@/server/agenda/profesionales/acceso";
 import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
 import { contactoVisible, conversacionVisible } from "@/server/inbox/acceso-tramos";
 import { contactoOperable } from "@/server/trabajo/acceso";
@@ -15,7 +20,8 @@ export function filtroLecturaCitas(actor: SessionContext) {
 
 /**
  * 075 — El filtro de hoy, más: las citas de mis sedes (`agenda.operar` de
- * sedes) y las mías (si mi cuenta está vinculada a un profesional activo).
+ * sedes, o `agenda.agendar` de sedes: el operador, 080 P7) y las mías (si mi
+ * cuenta está vinculada a un profesional activo).
  *
  * Es una SUMA: quien ya leía algo no deja de leerlo. Sin cláusula nueva
  * devuelve el mismo filtro de hoy, tal cual. El propietario (que lee todo)
@@ -23,14 +29,14 @@ export function filtroLecturaCitas(actor: SessionContext) {
  * organización nunca depende de este filtro.
  *
  * Solo el alcance «sedes» suma por sede: una política que algún día tenga
- * `agenda.operar` de toda la organización sin leer todos los tramos no gana
- * lectura por eso (ante la duda, no enseñar).
+ * `agenda.operar` o `agenda.agendar` de toda la organización sin leer todos los
+ * tramos no gana lectura por eso (ante la duda, no enseñar).
  *
  * `ausenciasDeMisDoctores` (solo con el modo por profesional encendido, lo
  * decide quien llama): la ausencia de un doctor se guarda con su
  * `profesional_id` y SIN sede, así que «las citas de mis sedes» no la
- * alcanza. Quien ve la columna de un doctor —el supervisor de una sede donde
- * ese doctor tiene franjas— ve sus ausencias. Al propietario no hace falta
+ * alcanza. Quien ve la columna de un doctor —el supervisor o el operador de una
+ * sede donde ese doctor tiene franjas— ve sus ausencias. Al propietario no hace falta
  * (lee todo) y al doctor lo cubre su propio perfil.
  */
 export async function filtroCitasDelActor(
@@ -43,9 +49,14 @@ export async function filtroCitasDelActor(
   // citas por sede ni por perfil, y no se consulta nada de más.
   if (!profesionalesEnabled()) return base;
 
-  const sedes = actor.politica["agenda.operar"] === "sedes"
-    ? await sedesConCapacidad(actor, "agenda.operar")
-    : [];
+  // 075 — las sedes donde opera; 080 — más las sedes donde agenda (P7).
+  // `sedesConCapacidad` devuelve lo mismo para las dos capacidades (las sedes
+  // del actor), así que basta preguntar una vez por la que tenga.
+  const capacidad =
+    actor.politica["agenda.operar"] === "sedes" ? "agenda.operar"
+    : actor.politica["agenda.agendar"] === "sedes" ? "agenda.agendar"
+    : null;
+  const sedes = capacidad ? await sedesConCapacidad(actor, capacidad) : [];
   const enMisSedes = Array.isArray(sedes) && sedes.length > 0
     ? inArray(schema.booking.sedeId, sedes)
     : undefined;
@@ -164,4 +175,27 @@ export async function puedeOperarCita(
   if (!booking) return false;
   if (!booking.contactId) return actor.role === "owner";
   return puedeOperarContactoCita(actor, booking.contactId);
+}
+
+/**
+ * 080 — Agendar desde Citas sin llevar el chat: la persona tiene que ser
+ * visible y la sede, una donde el actor agenda.
+ */
+export async function puedeAgendarDesdeCitas(
+  actor: SessionContext,
+  input: { contactId: string; sedeId: string }
+): Promise<"si" | "sin_contacto" | "fuera_de_sede"> {
+  if (!(await contactoLegible(actor, input.contactId))) return "sin_contacto";
+  return (await puedeAgendarEnSede(actor, input.sedeId)) ? "si" : "fuera_de_sede";
+}
+
+/**
+ * 080 — PURA (P4 y P10): una cita sin conversación la gestiona, y le marca el
+ * resultado, quien agenda en su sede (`sedes`: las de `sedesDondeAgenda`).
+ */
+export function gestionaCitaSinChat(
+  sedes: "todas" | string[],
+  cita: { conversationId: string | null; sedeId: string | null }
+): boolean {
+  return cita.conversationId === null && puedeGestionarCitaEn(sedes, cita.sedeId);
 }

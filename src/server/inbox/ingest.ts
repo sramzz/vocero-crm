@@ -4,6 +4,8 @@ import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { normalizeMx } from "@/lib/meta/client";
+import { agendaEnabled } from "@/server/agenda/flag";
+import { unirCitasSinChat } from "@/server/agenda/unir-chat";
 import { publish } from "@/server/events/bus";
 import { getCredentialsByPhoneNumberId } from "@/server/whatsapp/credentials";
 import { ensureAssetAvailable } from "@/server/whatsapp/media";
@@ -243,7 +245,13 @@ export async function getOrCreateConversation(
     })
     .onConflictDoNothing()
     .returning();
-  if (inserted[0]) return inserted[0];
+  if (inserted[0]) {
+    // 080: las citas que ya tenía agendadas sin chat se unen al que se acaba de crear.
+    if (agendaEnabled() && !inserted[0].isTest) {
+      await unirCitasSinChat(organizationId, contactId, inserted[0].id);
+    }
+    return inserted[0];
+  }
 
   const rows = await db
     .select()
