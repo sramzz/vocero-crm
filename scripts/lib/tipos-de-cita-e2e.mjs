@@ -11,6 +11,7 @@ import {
   CORRIDA,
   PN,
   api,
+  asumir,
   encenderModo,
   limpiarEstado,
   sql,
@@ -156,8 +157,15 @@ export function horaEn(slots, dia, hhmm) {
   return (slots ?? []).find((s) => Date.parse(s.startUtc) === inicio) ?? null;
 }
 
-/** `POST /api/bookings` como propietario, con el contacto y su conversación. */
-export function agendar(paciente, startUtc, extra = {}) {
+/**
+ * `POST /api/bookings` como propietario, con el contacto y su conversación.
+ * Antes toma el hilo: sin él la ruta responde 404 «Contacto no encontrado».
+ * Un paciente con el que el cerebro va a RESERVAR no pasa por aquí antes:
+ * con el hilo tomado el cerebro ya no atiende.
+ */
+export async function agendar(paciente, startUtc, extra = {}) {
+  const tomado = await asumir(paciente.conversationId);
+  if (tomado.status >= 400) throw new Error(`no se tomó el hilo: status=${tomado.status} ${JSON.stringify(tomado.json).slice(0, 200)}`);
   return api("/api/bookings", {
     method: "POST",
     body: {
