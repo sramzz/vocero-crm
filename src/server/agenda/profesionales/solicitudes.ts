@@ -18,11 +18,12 @@ import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
-import type { FranjaFechaDto } from "@/lib/disponibilidad-fechas";
-import { dayIsoInTz, labelInTz, timeInTz, weekdayKeyOf } from "@/lib/time/slots";
+import { diaCorto, enumerar, type FranjaFechaDto } from "@/lib/disponibilidad-fechas";
+import { addDaysISO, dayIsoInTz, labelInTz, timeInTz, weekdayKeyOf } from "@/lib/time/slots";
 import { perfilDelActor, puedeEditarHorario, sedesConCapacidad } from "@/server/agenda/profesionales/acceso";
 import { esViolacionDeLlave, esViolacionUnica } from "@/server/agenda/profesionales/errores";
-import { leerFranjas, reemplazarFranjas, validarFranjas } from "@/server/agenda/profesionales/franjas";
+import { aplicarOperacion, leerFechas } from "@/server/agenda/profesionales/fechas";
+import { cruceConFechas, leerFranjas, reemplazarFranjas, validarFranjas } from "@/server/agenda/profesionales/franjas";
 import { avisarPendientes, crearPendiente } from "@/server/agenda/profesionales/pendientes";
 import { BookingError, createBlock } from "@/server/agenda/service";
 import { esInstanteValido } from "@/server/agenda/profesionales/validacion";
@@ -163,6 +164,60 @@ function fechaEnPalabras(fecha: Date, timezone: string): string {
     .replace(",", "");
 }
 
+/** Cuántos días se nombran uno por uno en una frase. */
+const DIAS_NOMBRADOS = 5;
+
+/** «el 3 mar», «3 días (del 3 al 5 mar)», «2 días (3 mar, 10 mar)». */
+function diasEnPalabras(dias: string[]): string {
+  const primero = dias[0]!;
+  const ultimo = dias[dias.length - 1]!;
+  if (dias.length === 1) return `el ${diaCorto(primero)}`;
+  if (dias.length > 2 && ultimo === addDaysISO(primero, dias.length - 1)) {
+    const mismoMes = primero.slice(0, 7) === ultimo.slice(0, 7);
+    return `${dias.length} días (del ${mismoMes ? Number(primero.slice(8)) : diaCorto(primero)} al ${diaCorto(ultimo)})`;
+  }
+  const nombrados = dias.slice(0, DIAS_NOMBRADOS).map(diaCorto).join(", ");
+  const resto = dias.length - DIAS_NOMBRADOS;
+  return `${dias.length} días (${resto > 0 ? `${nombrados} y ${resto} más` : nombrados})`;
+}
+
+/**
+ * 078 — «Quita 2 días (3 mar, 10 mar).», «Cambia el 3 mar a 09:00–11:00.»,
+ * «No atiende 3 días (del 3 al 5 mar).». Sale solo de la propuesta: una
+ * solicitud ya resuelta se sigue leyendo aunque sus fechas ya no existan.
+ */
+function resumenDeFechas({ operacion, dias }: Extract<PropuestaCambio, { tipo: "fechas" }>, timezone: string): string {
+  const { quitar, poner, quitarAusencias, ausencias } = operacion;
+  const unicos = (lista: string[]) => [...new Set(lista)].sort();
+  const horas = (rangos: string[]) => enumerar([...new Set(rangos)].sort());
+  const puestos = unicos(poner.map((f) => f.fecha));
+  const horasPuestas = horas(poner.map((f) => `${f.inicio}–${f.fin}`));
+  const ausentes = unicos(ausencias.map((a) => dayIsoInTz(new Date(a.desdeUtc), timezone)));
+  const horasAusentes = horas(ausencias.map((a) => {
+    const desde = timeInTz(a.desdeUtc, timezone);
+    const hasta = timeInTz(a.hastaUtc, timezone);
+    return `${desde}–${hasta === "00:00" ? "24:00" : hasta}`;
+  }));
+  // Los días tocados que no reciben nada: se quitan (o pasan a otro día).
+  const soltados = dias.filter((d) => !puestos.includes(d) && !ausentes.includes(d));
+
+  const frases: string[] = [];
+  if (soltados.length > 0) {
+    const soloAusencias = quitar.length === 0 && quitarAusencias.length > 0;
+    frases.push(`Quita ${soloAusencias ? "«No atiende»: " : ""}${diasEnPalabras(soltados)}`);
+  }
+  if (puestos.length > 0) {
+    const cambia = quitar.length + quitarAusencias.length > 0 && soltados.length === 0;
+    frases.push(cambia
+      ? `Cambia ${diasEnPalabras(puestos)} a ${horasPuestas}`
+      : `Atiende ${diasEnPalabras(puestos)} de ${horasPuestas}`);
+  }
+  if (ausentes.length > 0) {
+    frases.push(`No atiende ${diasEnPalabras(ausentes)}${horasAusentes === "00:00–24:00" ? "" : ` de ${horasAusentes}`}`);
+  }
+  return frases.length > 0 ? frases.map((f) => `${f}.`).join(" ") : "Sin cambios en las fechas.";
+}
+
 /**
  * Una frase de lo que cambia, para las solicitudes y los pendientes.
  *
@@ -192,7 +247,7 @@ export function resumenDePropuesta(
     return `No atiende del ${fechaEnPalabras(desde, timezone)} a las ${horaDesde} ` +
       `al ${fechaEnPalabras(hasta, timezone)} a las ${horaHasta}.`;
   }
-  if (propuesta.tipo === "fechas") return "Cambio de fechas."; // 078 T19
+  if (propuesta.tipo === "fechas") return resumenDeFechas(propuesta, timezone);
 
   const iguales = (a: FranjaDto, b: FranjaDto) => mismoHorario(a, b) && mismosServicios(a.servicioIds, b.servicioIds);
   let deja = vigentes.filter((v) => !propuesta.franjas.some((p) => iguales(v, p))).sort(porDiaYHora);
@@ -211,7 +266,7 @@ export function resumenDePropuesta(
   return frases.length > 0 ? frases.join(" ") : "Sin cambios en el horario.";
 }
 
-/** El resumen de lo que toca UNA sede (o todo, si no hay sede o es una ausencia). */
+/** El resumen de lo que toca UNA sede (o todo, si no hay sede, es una ausencia o son fechas). */
 function resumenDeSede(
   vigentes: FranjaDto[],
   propuesta: PropuestaCambio,
@@ -228,13 +283,30 @@ function resumenDeSede(
   );
 }
 
-/** Las sedes cuyo horario cambia (o, en una ausencia, donde atiende; `null` si en ninguna). */
-export function sedesTocadas(vigentes: FranjaDto[], propuesta: PropuestaCambio): (string | null)[] {
-  if (propuesta.tipo === "ausencia") {
-    const sedes = [...new Set(vigentes.map((f) => f.sedeId))].sort();
+/**
+ * Las sedes cuyo horario cambia (o, en una ausencia, donde atiende; `null` si en
+ * ninguna). `fechas`: sus fechas sueltas por venir (078); en una propuesta de
+ * fechas son las que se ponen y las que se quitan.
+ */
+export function sedesTocadas(
+  vigentes: FranjaDto[],
+  propuesta: PropuestaCambio,
+  fechas: FranjaFechaDto[] = []
+): (string | null)[] {
+  if (propuesta.tipo !== "horario") {
+    const donde = [...vigentes, ...fechas].map((f) => f.sedeId);
+    let ids = donde;
+    if (propuesta.tipo === "fechas") {
+      const { quitar, poner, ausencias, quitarAusencias } = propuesta.operacion;
+      ids = [
+        ...poner.map((f) => f.sedeId),
+        ...fechas.filter((f) => quitar.includes(f.id)).map((f) => f.sedeId),
+        ...(ausencias.length + quitarAusencias.length > 0 ? donde : []),
+      ];
+    }
+    const sedes = [...new Set(ids)].sort();
     return sedes.length > 0 ? sedes : [null];
   }
-  if (propuesta.tipo === "fechas") return [null]; // 078 T19
   const huella = (franjas: FranjaDto[], sedeId: string) =>
     franjas.filter((f) => f.sedeId === sedeId).sort(porDiaYHora)
       .map((f) => `${f.dia}|${f.inicio}|${f.fin}|${f.servicioIds === null ? "*" : [...f.servicioIds].sort().join(",")}`)
@@ -341,10 +413,15 @@ type Preparado = {
   profesionalNombre: string;
   permiso: "directo" | "propio";
   vigentes: FranjaDto[];
+  /** Sus fechas sueltas, desde hoy. */
+  fechas: FranjaFechaDto[];
   timezone: string;
   nombres: NombresParaResumen;
   afectadas: CitaDetallada[];
 };
+
+/** Los tipos de los que solo puede haber una solicitud abierta por profesional. */
+const TIPOS_UNICOS = ["horario", "ausencia"] as const;
 
 /** Los pasos 1 a 4 de `proponerCambio` (el 3 solo si `comprobarSolicitud`). */
 async function prepararCambio(
@@ -362,10 +439,15 @@ async function prepararCambio(
     .where(scoped(profesional.organizationId, actor.organizationId, eq(profesional.id, profesionalId))).limit(1);
   if (!prof) return sinPermiso;
 
-  // 1. Permiso, con las sedes de lo vigente y de lo propuesto.
-  const vigentes = await leerFranjas(actor.organizationId, profesionalId);
+  // 1. Permiso, con las sedes de lo vigente (el horario semanal y las fechas sueltas) y de lo propuesto.
+  const { timezone } = await getSettings(actor.organizationId);
+  const [vigentes, fechas] = await Promise.all([
+    leerFranjas(actor.organizationId, profesionalId),
+    leerFechas(actor.organizationId, { profesionalId, desde: dayIsoInTz(ahora, timezone) }),
+  ]);
   const sedeIds = [...new Set([
     ...vigentes.map((f) => f.sedeId),
+    ...fechas.map((f) => f.sedeId),
     ...(propuesta.tipo === "horario" ? propuesta.franjas.map((f) => f.sedeId) : []),
   ])];
   const permiso = await puedeEditarHorario(actor, profesionalId, sedeIds);
@@ -373,29 +455,29 @@ async function prepararCambio(
 
   // 2. Validación.
   if (propuesta.tipo === "horario") {
-    const problema = validarFranjas(propuesta.franjas);
+    const problema = validarFranjas(propuesta.franjas) ?? cruceConFechas(propuesta.franjas, fechas, timezone);
     if (problema) return { rechazo: rechazar("franjas_invalidas", problema) };
   } else if (propuesta.tipo === "ausencia") {
     const problema = problemaDeAusencia(propuesta, ahora);
     if (problema) return { rechazo: rechazar("rango_invalido", problema) };
   }
 
-  // 3. Una sola solicitud abierta por profesional.
+  // 3. Una sola solicitud abierta de horario o de ausencia por profesional; las de fechas no cuentan (078 Y4).
   if (comprobarSolicitud) {
     const [abierta] = await db.select({ id: solicitudCambio.id }).from(solicitudCambio)
       .where(scoped(solicitudCambio.organizationId, actor.organizationId,
-        eq(solicitudCambio.profesionalId, profesionalId), eq(solicitudCambio.estado, "pendiente"))).limit(1);
+        eq(solicitudCambio.profesionalId, profesionalId), eq(solicitudCambio.estado, "pendiente"),
+        inArray(solicitudCambio.tipo, [...TIPOS_UNICOS]))).limit(1);
     if (abierta) return { rechazo: rechazar("ya_hay_solicitud", "Ya hay una solicitud de cambio pendiente de este profesional") };
   }
 
   // 4. Las citas que el cambio deja sin horario.
-  const [{ timezone }, citas, nombres] = await Promise.all([
-    getSettings(actor.organizationId),
+  const [citas, nombres] = await Promise.all([
     citasFuturas(actor.organizationId, profesionalId, ahora),
     nombresDeSedes(actor.organizationId),
   ]);
-  const afectadas = citasAfectadas({ citas, propuesta, timezone });
-  return { rechazo: null, profesionalNombre: prof.nombre, permiso, vigentes, timezone, nombres, afectadas };
+  const afectadas = citasAfectadas({ citas, propuesta, timezone, fechas });
+  return { rechazo: null, profesionalNombre: prof.nombre, permiso, vigentes, fechas, timezone, nombres, afectadas };
 }
 
 /**
@@ -426,7 +508,7 @@ export async function proponerCambio(
 ): Promise<ResultadoPropuesta> {
   const previo = await prepararCambio(actor, profesionalId, propuesta, ahora, true);
   if (previo.rechazo) return previo.rechazo;
-  const { profesionalNombre, permiso, vigentes, timezone, nombres, afectadas } = previo;
+  const { profesionalNombre, permiso, vigentes, fechas, timezone, nombres, afectadas } = previo;
   const organizationId = actor.organizationId;
   const db = getDb();
   const frase = (sedeId: string | null) =>
@@ -461,7 +543,7 @@ export async function proponerCambio(
   }
 
   // 5. Sin afectadas: se aplica. Quien cambia lo suyo deja aviso en cada sede tocada.
-  const tocadas = permiso === "propio" ? sedesTocadas(vigentes, propuesta) : [];
+  const tocadas = permiso === "propio" ? sedesTocadas(vigentes, propuesta, fechas) : [];
   const avisoDe = (sedeId: string | null, tx?: Parameters<typeof crearPendiente>[0]["tx"]) =>
     crearPendiente({
       organizationId, tipo: "cambio_aplicado", sedeId, profesionalId, tx,
@@ -484,7 +566,7 @@ export async function proponerCambio(
     return { estado: "aplicado" };
   }
 
-  if (propuesta.tipo !== "ausencia") throw new Error("las propuestas de fechas se guardan por fechas.ts"); // 078 T19
+  if (propuesta.tipo !== "ausencia") throw new Error("las propuestas de fechas se guardan por fechas.ts");
 
   // `createBlock` usa su propia conexión: va al final y no dentro de una transacción.
   try {
@@ -583,13 +665,16 @@ async function armar(
 ): Promise<Leida> {
   const propuesta = fila.propuesta as PropuestaCambio;
   const pendiente = fila.estado === "pendiente";
-  const [{ timezone }, vigentes, citas, nombres] = await Promise.all([
-    getSettings(organizationId),
+  const { timezone } = await getSettings(organizationId);
+  const [vigentes, fechas, citas, nombres] = await Promise.all([
     leerFranjas(organizationId, profesionalId),
+    pendiente
+      ? leerFechas(organizationId, { profesionalId, desde: dayIsoInTz(ahora, timezone) })
+      : Promise.resolve([] as FranjaFechaDto[]),
     pendiente ? citasFuturas(organizationId, profesionalId, ahora) : Promise.resolve([] as CitaDetallada[]),
     nombresDeSedes(organizationId),
   ]);
-  const afectadas = pendiente ? citasAfectadas({ citas, propuesta, timezone }) : [];
+  const afectadas = pendiente ? citasAfectadas({ citas, propuesta, timezone, fechas, semanales: vigentes }) : [];
 
   let puedoAprobar = false;
   let puedoRetirar = false;
@@ -601,7 +686,7 @@ async function armar(
     const esAutor = fila.autorUserId !== null && fila.autorUserId === actor.userId;
     const esElDoctor = (await perfilDelActor(actor))?.id === profesionalId;
     // Las sedes a las que esta solicitud le importa a alguien.
-    const tocadas = pendiente ? sedesTocadas(vigentes, propuesta) : [];
+    const tocadas = pendiente ? sedesTocadas(vigentes, propuesta, fechas) : [];
     const sedes = [
       ...afectadas.map((c) => c.sedeId),
       ...(await sedesDeLosPendientes(organizationId, fila.id)),
@@ -648,7 +733,9 @@ function dtoDe(
 }
 
 /**
- * La solicitud pendiente de un profesional, o `null`. Con `actor`, calcula
+ * La solicitud pendiente de un profesional, de horario semanal o de ausencia, o
+ * `null`: es la que deja su editor en solo lectura, y las de fechas no lo hacen
+ * (078 Y4; esas las lee `solicitudesDeFechasDe`). Con `actor`, calcula
  * `puedoAprobar` y `puedoRetirar` de verdad; sin él (lectura interna) valen
  * `false`. No comprueba que el actor pueda verla: quien llama ya leyó el
  * horario de ese profesional.
@@ -661,7 +748,8 @@ export async function solicitudPendienteDe(
 ): Promise<SolicitudDto | null> {
   const { solicitudCambio } = schema;
   const fila = await leerFila(organizationId,
-    eq(solicitudCambio.profesionalId, profesionalId), eq(solicitudCambio.estado, "pendiente"));
+    eq(solicitudCambio.profesionalId, profesionalId), eq(solicitudCambio.estado, "pendiente"),
+    inArray(solicitudCambio.tipo, [...TIPOS_UNICOS]));
   if (!fila) return null;
   return (await armar(organizationId, fila, profesionalId, ahora, actor ?? null)).dto;
 }
@@ -709,49 +797,51 @@ export async function listarSolicitud(
 type Escribe = Pick<ReturnType<typeof getDb>, "update">;
 
 /**
- * Reclama UNA solicitud pendiente y resuelve los pendientes que dejó. Va dentro
+ * Reclama las solicitudes pendientes que cumplen `donde` (una por su id; todas
+ * las de un profesional en su baja) y resuelve los pendientes que dejaron. Va dentro
  * de la transacción de quien llama. El `UPDATE … WHERE estado = 'pendiente'` es
  * lo que decide al ganador cuando dos personas resuelven a la vez: la segunda
  * espera el candado de la fila, vuelve a mirar y ya no la encuentra pendiente.
- * Devuelve el id reclamado, o `null` si ya estaba resuelta.
+ * Devuelve los ids reclamados: ninguno si ya estaban resueltas.
  */
 async function reclamarYCerrar(
   tx: Escribe,
   input: { organizationId: string; userId: string; estado: "aprobada" | "rechazada" | "retirada"; donde: SQL },
-): Promise<string | null> {
+): Promise<string[]> {
   const { solicitudCambio, pendienteAgenda } = schema;
   const ahora = new Date();
-  const [reclamada] = await tx
+  const reclamadas = await tx
     .update(solicitudCambio)
     .set({ estado: input.estado, resueltaPorUserId: input.userId, resueltaAt: ahora })
     .where(scoped(solicitudCambio.organizationId, input.organizationId, input.donde, eq(solicitudCambio.estado, "pendiente")))
     .returning({ id: solicitudCambio.id });
-  if (!reclamada) return null;
+  const ids = reclamadas.map((r) => r.id);
+  if (ids.length === 0) return ids;
   await tx
     .update(pendienteAgenda)
     .set({ estado: "resuelto", resueltoPorUserId: input.userId, resueltoAt: ahora })
     .where(scoped(pendienteAgenda.organizationId, input.organizationId,
-      eq(pendienteAgenda.solicitudId, reclamada.id), eq(pendienteAgenda.estado, "abierto")));
-  return reclamada.id;
+      inArray(pendienteAgenda.solicitudId, ids), eq(pendienteAgenda.estado, "abierto")));
+  return ids;
 }
 
 /**
- * La solicitud abierta de un profesional pasa a `retirada` y sus pendientes se
- * resuelven. DENTRO de la transacción que recibe (la baja de un profesional,
+ * Las solicitudes abiertas de un profesional —las de fechas pueden ser varias
+ * (078 Y7)— pasan a `retirada` y sus pendientes se resuelven. DENTRO de la transacción que recibe (la baja de un profesional,
  * `retirarSolicitud`); quien llama publica `agenda.pendientes` después de
- * confirmar. Devuelve `true` si había una.
+ * confirmar. Devuelve `true` si había alguna.
  */
 export async function cerrarSolicitudAbierta(
   tx: Escribe,
   input: { organizationId: string; profesionalId: string; userId: string }
 ): Promise<boolean> {
-  const id = await reclamarYCerrar(tx, {
+  const ids = await reclamarYCerrar(tx, {
     organizationId: input.organizationId,
     userId: input.userId,
     estado: "retirada",
     donde: eq(schema.solicitudCambio.profesionalId, input.profesionalId),
   });
-  return id !== null;
+  return ids.length > 0;
 }
 
 type Cargada = { ok: true; leida: Leida } | { ok: false; resultado: "no_encontrada" | "sin_permiso" };
@@ -781,7 +871,11 @@ class NoAplicable extends Error {}
  * y, en una transacción, reclama la solicitud, aplica la propuesta y resuelve
  * sus pendientes. El reclamo va PRIMERO: quien llega segundo no toca el horario.
  * Una ausencia crea su bloqueo con `createBlock` (su propia conexión) mientras
- * la transacción sigue abierta: si no cabe, nada queda aprobado.
+ * la transacción sigue abierta: si no cabe, nada queda aprobado. Una de fechas
+ * (078 Y3) se aplica igual, con `aplicarOperacion`, que tampoco va en esta
+ * transacción: por eso no falla por un día que ya no cabe —lo omite— y solo lo
+ * hace antes de escribir, si una sede o un consultorio ya no existen. Aprobar no
+ * vuelve a mirar si el consultorio fijo sigue libre.
  */
 export async function aprobarSolicitud(
   actor: SessionContext,
@@ -797,16 +891,25 @@ export async function aprobarSolicitud(
 
   const { organizationId } = actor;
   const propuesta = dto.propuesta;
-  let reclamada: string | null;
+  if (propuesta.tipo === "horario") {
+    // Desde que se pidió pudieron cargarse fechas sueltas que ahora se cruzan (078 Y6).
+    const { timezone } = await getSettings(organizationId);
+    const fechas = await leerFechas(organizationId, { profesionalId: fila.profesionalId, desde: dayIsoInTz(ahora, timezone) });
+    const cruce = cruceConFechas(propuesta.franjas, fechas, timezone);
+    if (cruce) return { resultado: "no_aplicable", mensaje: cruce };
+  }
+  let reclamada: boolean;
   try {
     reclamada = await getDb().transaction(async (tx) => {
-      const id = await reclamarYCerrar(tx, {
+      const ids = await reclamarYCerrar(tx, {
         organizationId, userId: actor.userId, estado: "aprobada", donde: eq(schema.solicitudCambio.id, solicitudId),
       });
-      if (!id) return null;
+      if (ids.length === 0) return false;
       if (propuesta.tipo === "horario") {
         await reemplazarFranjas(tx, organizationId, fila.profesionalId, propuesta.franjas);
-      } else if (propuesta.tipo === "ausencia") { // 078 T19
+      } else if (propuesta.tipo === "fechas") {
+        await aplicarOperacion(organizationId, fila.profesionalId, propuesta.operacion, fila.autorUserId);
+      } else {
         try {
           await createBlock({
             organizationId,
@@ -820,12 +923,17 @@ export async function aprobarSolicitud(
           throw err;
         }
       }
-      return id;
+      return true;
     });
   } catch (err) {
     if (err instanceof NoAplicable) return { resultado: "no_aplicable", mensaje: err.message };
     if (esViolacionDeLlave(err)) {
-      return { resultado: "no_aplicable", mensaje: "Una de las sedes del horario no existe o ya fue eliminada" };
+      return {
+        resultado: "no_aplicable",
+        mensaje: propuesta.tipo === "fechas"
+          ? "La sede o el consultorio de esas fechas ya no existe"
+          : "Una de las sedes del horario no existe o ya fue eliminada",
+      };
     }
     throw err;
   }
@@ -847,10 +955,10 @@ async function cerrarComo(
   const { fila, dto } = cargada.leida;
   if (fila.estado !== "pendiente") return "ya_resuelta";
   if (!(estado === "rechazada" ? dto.puedoAprobar : dto.puedoRetirar)) return "sin_permiso";
-  const reclamada = await getDb().transaction((tx) => reclamarYCerrar(tx, {
+  const reclamadas = await getDb().transaction((tx) => reclamarYCerrar(tx, {
     organizationId: actor.organizationId, userId: actor.userId, estado, donde: eq(schema.solicitudCambio.id, solicitudId),
   }));
-  if (!reclamada) return "ya_resuelta";
+  if (reclamadas.length === 0) return "ya_resuelta";
   avisarPendientes(actor.organizationId);
   return "ok";
 }

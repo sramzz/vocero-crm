@@ -1007,7 +1007,7 @@ async function aplicarOProponer(
   }
   const cuantos = aplicado.creadas.length + aplicado.quitadas.length + aplicado.ausenciasCreadas.length + aplicado.ausenciasQuitadas.length;
   if (cambio.permiso === "propio" && cuantos > 0) {
-    for (const sedeId of sedesTocadas(ctx.semanales, propuesta)) {
+    for (const sedeId of sedesTocadas(ctx.semanales, propuesta, ctx.fechas)) {
       await crearPendiente({
         organizationId, tipo: "cambio_aplicado", sedeId, profesionalId,
         detalle: { tipo: "cambio_aplicado", resumen },
