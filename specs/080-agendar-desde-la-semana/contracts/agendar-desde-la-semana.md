@@ -48,8 +48,8 @@ No es una ruta: es la llave nueva del catálogo
 las de `listarSedes(actor)`. Con la bandera `PROFESIONALES` apagada, ninguna.
 
 Lo que abre, todo con la bandera encendida: agendar desde Citas (§ 4),
-gestionar las citas sin chat de esas sedes (§ 6) y **leer todas las citas de
-esas sedes** (§ 7.1). No abre ningún contacto ni ningún chat.
+gestionar las citas sin chat de esas sedes y marcar su resultado (§ 6) y
+**leer todas las citas de esas sedes** (§ 7.1). No abre ningún contacto ni ningún chat.
 
 ## 2. `GET /api/agenda/ocupacion` (nueva)
 
@@ -318,9 +318,24 @@ bandera `PROFESIONALES` encendida — se añade una tercera vía:
 3. **080**: la cita **no tiene conversación** (`conversation_id` nulo) y la
    sede de la cita es una de las sedes donde el actor agenda (§ 1).
 
-`status` (marcar realizada o no asistió) y `send_link` no cambian. Las
-respuestas y los códigos de error no cambian. Con la bandera apagada, la
-tercera vía no existe.
+**`status` (marcar «realizada» o «no asistió») gana la misma tercera vía**
+(decisión del dueño del 30-dic-2026), y solo esa:
+
+| La cita | Quién marca el resultado |
+|---|---|
+| **Sin conversación**, en una sede donde el actor agenda | **080**: propietario (todas), supervisor y operador (sus sedes). Además, como hoy: el doctor de la cita desde su cuenta, y quien pase `puedeOperarCita` (propietario o `admin`, si la persona no tiene ningún chat). |
+| Sin conversación, en otra sede (o sin sede) | Como hoy: `puedeOperarCita` o el doctor de la cita. |
+| **Con conversación** | Como hoy, sin cambios: quien **lleva el chat** de la persona (`puedeOperarCita`) o el doctor de la cita desde su cuenta. `puedeGestionarCita` (la vía 2) **no** abre el resultado, tampoco para el supervisor ni el propietario. |
+
+El cuerpo (`{ "action": "status", "status": "realizada" | "no_show" }`) y la
+respuesta (`200 { "ok": true }`) son los de hoy, y lo que hace el servidor al
+marcar también ([plan § 7.3](../plan.md#73-marcar-el-resultado-de-una-cita-sin-chat-p10)):
+no envía nada, no mueve la etapa del contacto, y con `realizada` deja al
+doctor de la cita como habitual de la persona.
+
+`send_link`, `retry_link` y `retry_sync` no cambian. Los códigos de error no
+cambian. Con la bandera apagada, la tercera vía no existe para ninguna
+acción. El `admin` y el rol `profesional` no ganan nada.
 
 Mover o cancelar una cita **con** conversación sin llevarla sigue siendo
 solo de las vías 1 y 2: el operador no la gana (decisión del dueño del
@@ -335,7 +350,7 @@ tiene `agenda.agendar` (§ 1), el texto depende del caso:
 |---|---|---|
 | `cancel`, `reschedule`, `reassign` | con conversación | «Para cambiar esta cita tienes que llevar la conversación de esta persona. Tómala con «Tomar conversación» o pídele el cambio a un supervisor de la sede de la cita.» |
 | `cancel`, `reschedule`, `reassign` | sin conversación | «Esta cita no tiene chat y no es de una de tus sedes. Pídele el cambio a un supervisor de la sede de la cita o al propietario.» |
-| `status` | sin conversación | «Esta cita no tiene chat: su resultado lo marca el propietario o el profesional de la cita desde su cuenta.» |
+| `status` | sin conversación (y, por tanto, de una sede que no es del actor: en la suya no hay `403`) | «Esta cita no tiene chat y no es de una de tus sedes. Su resultado lo marca recepción o un supervisor de la sede de la cita, el propietario o el profesional de la cita desde su cuenta.» |
 | cualquier otro caso (`status` de una cita con conversación; `send_link`, `retry_link`, `retry_sync`) | — | el de hoy: «Para cambiar esta cita tienes que llevar la conversación del paciente. Ábrela y pulsa «Tomar conversación», o pídele el cambio a quien la lleva.» |
 
 Para un actor sin `agenda.agendar` (`admin`, cuenta del doctor) y con la

@@ -166,7 +166,8 @@ elegir el tipo de cita y ver las próximas horas libres.
 | **P6** | Agendar desde el chat no cambia: mismo diálogo, mismos permisos, mismas respuestas. |
 | **P7** | Con la bandera `PROFESIONALES` encendida, el operador **lee todas las citas de sus sedes** con todos sus datos (persona, tipo, doctor, consultorio, hora, notas y estado de los recordatorios), igual que el supervisor hoy, y las ausencias de los doctores que atienden en esas sedes. Vale en todas las vistas de Citas, en el detalle de la cita y en la actualización en vivo. Las citas de otras sedes siguen como hoy: solo las de las personas que puede ver. Con la bandera apagada, la lectura es la de hoy. |
 | **P8** | Leer una cita **no abre nada más**. De una persona que el operador no podía ver antes de la 080 sigue sin poder: abrir el contacto (`404`), leer su chat (el botón «Abrir conversación» del detalle lleva a la bandeja, que no abre un chat que no es de los suyos), encontrarla en Contactos o en «Persona» del panel (G2), ni agendarle (`404`, P2). Qué contactos y qué chats ve cada rol no cambia. |
-| **P9** | El `403` de quien lee una cita y no la puede cambiar dice qué hacer, según el caso. Cita **con chat** que no lleva: «Para cambiar esta cita tienes que llevar la conversación de esta persona. Tómala con «Tomar conversación» o pídele el cambio a un supervisor de la sede de la cita.» Cita **sin chat** de una sede que no es suya: «Esta cita no tiene chat y no es de una de tus sedes. Pídele el cambio a un supervisor de la sede de la cita o al propietario.» Marcar el resultado («Realizada», «No asistió») de una cita **sin chat**: «Esta cita no tiene chat: su resultado lo marca el propietario o el profesional de la cita desde su cuenta.» Ninguno de los tres dice «toma la conversación» cuando no hay conversación que tomar. |
+| **P9** | El `403` de quien lee una cita y no la puede cambiar dice qué hacer, según el caso. **Mover, cambiar o cancelar** una cita **con chat** que no lleva: «Para cambiar esta cita tienes que llevar la conversación de esta persona. Tómala con «Tomar conversación» o pídele el cambio a un supervisor de la sede de la cita.» Mover, cambiar o cancelar una cita **sin chat** de una sede que no es suya: «Esta cita no tiene chat y no es de una de tus sedes. Pídele el cambio a un supervisor de la sede de la cita o al propietario.» **Marcar el resultado** («Realizada», «No asistió») de una cita **sin chat** de una sede que no es suya: «Esta cita no tiene chat y no es de una de tus sedes. Su resultado lo marca recepción o un supervisor de la sede de la cita, el propietario o el profesional de la cita desde su cuenta.» Marcar el resultado de una cita **con chat** que no lleva: el texto de hoy, que en ese caso es verdad («Para cambiar esta cita tienes que llevar la conversación del paciente. Ábrela y pulsa «Tomar conversación», o pídele el cambio a quien la lleva.»). Quien no tiene la capacidad de agendar desde Citas (el `admin`, la cuenta del doctor) y toda instancia con la bandera apagada reciben siempre el texto de hoy. Ningún texto dice «toma la conversación» cuando no hay conversación que tomar, ni nombra a alguien que no puede hacerlo. En la cita sin chat de una sede **propia** ya no hay `403` al marcar el resultado (P10). |
+| **P10** | **El resultado de una cita sin chat.** Con la bandera `PROFESIONALES` encendida, «Realizada» y «No asistió» de una cita **sin chat** (la cita no tiene conversación unida) los marca también quien agenda en la sede de la cita: el propietario (cualquiera) y el supervisor y el operador (las de sus sedes). Siguen pudiendo quienes ya podían: el doctor de la cita desde su cuenta, y el propietario y el `admin` cuando la persona no tiene ningún chat. Una cita **con chat** no cambia: su resultado lo marca quien **lleva el chat** de la persona o el doctor de la cita desde su cuenta; gestionar la sede no lo abre, tampoco al supervisor ni al propietario (regla de la 075). El `admin` y la cuenta del doctor no ganan nada. Marcar el resultado hace lo mismo que hoy, haya chat o no: no envía ningún mensaje, no mueve la etapa del contacto, y con «Realizada» el doctor de la cita queda como doctor habitual de la persona. Con la bandera apagada, la regla es la de hoy. |
 
 ### X · Teclado, lector de pantalla y temas
 
@@ -244,6 +245,7 @@ elegir el tipo de cita y ver las próximas horas libres.
 | 30-dic-2026 | **Mover o cancelar una cita sin llevar el chat de la persona**: solo el propietario y el supervisor. Recepción sigue con la regla de hoy: gestiona las citas sin chat de su sede y las de los chats que lleva; para las demás, toma el chat o se lo pide a un supervisor. El mensaje del `403` se lo dice así, con un texto para cada caso (P4, P9). |
 | 30-dic-2026 | **Qué ve recepción: todo el detalle.** El operador lee todas las citas de sus sedes con el nombre de la persona, como el supervisor. Sustituye a la lectura anónima «Ocupado» que traía el borrador (P7, P8; [enmienda a la 068](#enmiendas-a-otras-specs)). |
 | 30-dic-2026 | **El panel muestra el precio y las sesiones** del tipo de cita elegido (solo para el personal), en una línea bajo el tipo, vacía si el tipo no los tiene cargados (G11). Los doctores que no atienden el tipo siguen **listados y deshabilitados**, con el motivo (G5). La línea «por qué se ofrece este doctor» de la 079 sale para el doctor sugerido (G12). |
+| 30-dic-2026 | **El resultado de una cita sin chat**: «Realizada» y «No asistió» los marcan también recepción (operadores) y los supervisores, cada uno en sus sedes, además del propietario y del doctor desde su cuenta. Solo en citas **sin chat**: en una cita con chat sigue la regla de hoy (lo marca quien lleva el chat o el doctor de la cita). El `admin` y la cuenta del doctor no cambian (P10; el `403` que queda, en P9). Era la última pregunta abierta. |
 
 ## Supuestos
 
@@ -261,7 +263,7 @@ quieres, se cambia antes de construir.
 Decisiones que hubo que tomar para que la spec cerrara. Cada una se puede
 cambiar sin rehacer el resto. Las marcadas con ★ tocan permisos o mensajes:
 D1, D2 y D3 las **confirmó el dueño el 30 de diciembre de 2026** (tabla de
-arriba); D12 a D17 son de esa misma fecha y siguen siendo corregibles.
+arriba); D12 a D18 son de esa misma fecha y siguen siendo corregibles.
 
 | # | Decisión | Por qué |
 |---|---|---|
@@ -281,29 +283,18 @@ arriba); D12 a D17 son de esa misma fecha y siguen siendo corregibles.
 | D14 | **De un doctor que atiende en varias sedes, cada quien recibe solo los tramos de las sedes que ve.** Para un operador de Poblado, un doctor que martes y jueves atiende en Laureles sale esos días como «No atiende». | Es el filtro que ya aplican `recursos.franjas` (075) y `recursos.fechas` (078). Sin él, el operador vería franjas libres en una sede donde no puede agendar. |
 | D15 ★ | **La lectura por sede del operador (P7) la da la capacidad `agenda.agendar` y depende de la bandera `PROFESIONALES`, no del interruptor.** No se crea una capacidad aparte para leer. | Así funciona ya la del supervisor (`agenda.operar`, 075): `filtroCitasDelActor` mira la bandera y la capacidad. Quien agenda en una sede necesita ver qué hay en ella; una capacidad «solo leer» no la pidió nadie. **Consecuencia**: en una instancia con la bandera encendida y el interruptor apagado, el operador también lee las citas de sus sedes (las citas llevan sede aunque el interruptor esté apagado: `resolverSedeDeCita`), igual que ya le pasa al supervisor; la pantalla de Citas no gana ningún elemento. Atarlo al interruptor obligaría a leer los ajustes del negocio en cada consulta de citas y en cada evento en vivo. |
 | D16 | **La línea de precio y sesiones (G11) sigue la regla de la 079 al pie de la letra**: sale la parte que exista (un tipo con sesiones y sin precio dice solo «{n} sesiones») y usa su mismo formato de dinero. | Que el panel y el «Agendar» del chat digan lo mismo del mismo tipo. El dueño pidió «vacía si el tipo no tiene precio cargado»: se cumple cuando no hay ninguno de los dos datos; si solo quiere el precio, se quita la segunda parte. |
-| D17 ★ | **Los textos nuevos del `403` (P9) solo los recibe quien agenda desde Citas** (propietario, supervisor y operador), con la bandera encendida. El `admin`, la cuenta del doctor, cualquier otra acción (marcar el resultado o mandar el enlace de una cita **con** chat) y toda la instancia con la bandera apagada siguen recibiendo el texto de hoy. | Los textos de hoy los fijan pruebas de la 075 y el guion sin bandera; cambiarlos solo donde la 080 cambia algo deja esas pruebas como están. El tercer texto (resultado de una cita sin chat) **no cambia quién puede marcarlo**: solo deja de decir «toma la conversación» donde no la hay (ver [lo que queda por decidir](#lo-que-queda-por-decidir)). |
+| D17 ★ | **Los textos nuevos del `403` (P9) solo los recibe quien agenda desde Citas** (propietario, supervisor y operador), con la bandera encendida. El `admin`, la cuenta del doctor, cualquier otra acción (marcar el resultado o mandar el enlace de una cita **con** chat) y toda la instancia con la bandera apagada siguen recibiendo el texto de hoy. | Los textos de hoy los fijan pruebas de la 075 y el guion sin bandera; cambiarlos solo donde la 080 cambia algo deja esas pruebas como están. El texto del resultado queda solo para la cita sin chat de **otra** sede: en la propia el resultado ya se puede marcar (P10, decisión del dueño). |
+| D18 ★ | **El resultado de una cita sin chat (P10) lo abre la misma regla que P4**: la capacidad `agenda.agendar` sobre la sede de la cita y que la cita no tenga conversación (`gestionaCitaSinChat`). Depende de la bandera `PROFESIONALES`, no del interruptor. No se añade ninguna condición de estado ni de hora: marcar es la operación de hoy (`markBookingStatus`), sin cambios. | Quienes nombró el dueño (propietario; supervisor y recepción, cada uno en sus sedes) son exactamente quienes tienen `agenda.agendar`; `agenda.operar` dejaría fuera a recepción y una capacidad nueva no aporta nada. «Sin chat» se mide en **la cita**, no en la persona: una cita ya pasada que nunca se unió a un chat (M4 solo une las futuras) la sigue marcando la sede aunque la persona haya escrito después. **Consecuencia**: si la persona escribe **antes** de la cita, la cita se une a su chat (M4) y desde entonces su resultado lo marca quien lleve ese chat o el doctor, como en cualquier cita con chat. |
 
 ## Lo que queda por decidir
 
-Las seis preguntas del borrador se respondieron el 30 de diciembre de 2026
-(arriba: [dueño](#decidido-por-el-dueño) y [D12 a D17](#decidido-por-claude-corregibles)).
-Al aplicarlas apareció una que no estaba en la lista. No bloquea construir:
-
-1. **Marcar «Realizada» o «No asistió» en una cita sin chat.** Hoy el
-   resultado de una cita lo marca quien **lleva el chat** de la persona o el
-   doctor de la cita desde su cuenta; gestionar la sede no lo abre, tampoco
-   para el supervisor (075). Con la 080 las citas sin chat pasan a ser
-   frecuentes (recepción agenda a quien llama por teléfono) y su resultado
-   solo lo pueden marcar el propietario, el `admin` y el doctor. Recepción y
-   el supervisor ven los botones en el detalle y reciben `403` con el tercer
-   texto de P9.
-   - (a) Dejarlo así (lo que se construye): el resultado de esas citas lo
-     marca el doctor desde su cuenta, o el propietario.
-   - (b) Que quien gestiona una cita sin chat (P4) marque también su
-     resultado: una condición más en `PATCH /api/bookings/{id}` y el tercer
-     texto de P9 deja de hacer falta.
-   Recomendación: (b) si los doctores no usan su cuenta a diario; si no,
-   las citas agendadas por teléfono se quedan en «Agendada» para siempre.
+**Nada pendiente.** Las seis preguntas del borrador, y la que apareció al
+aplicarlas (quién marca «Realizada» o «No asistió» en una cita sin chat), se
+respondieron el 30 de diciembre de 2026: están arriba, en
+[«Decidido por el dueño»](#decidido-por-el-dueño) y en
+[D12 a D18](#decidido-por-claude-corregibles). De la última se construye lo
+que el dueño eligió (P10), no la opción «dejarlo como hoy» que traía el
+borrador.
 
 ## Enmiendas a otras specs
 
@@ -315,6 +306,7 @@ Al aplicarlas apareció una que no estaba en la lista. No bloquea construir:
 | 068 · Matriz de permisos | Fila nueva «Agendar desde Citas»: organización / sus sedes / sus sedes. La fila «Cancelar o mover una cita» queda: propietario, organización; supervisor, las de sus sedes (075) o como responsable actual; operador, **como responsable actual, o la cita no tiene chat y es de una de sus sedes** (P4). |
 | 068 · Lectura de citas | **Enmienda a la regla de lectura.** La matriz de la 068 no tiene fila para leer citas: la regla vive en su código (`filtroLecturaCitas`, `src/server/agenda/acceso.ts`) y la 075 la amplió para el supervisor (`filtroCitasDelActor`). Queda así, y se añade como fila «Leer citas» a la matriz. **Antes**: el operador lee las citas de las personas que puede ver (las de su sede y las de los chats que ve). **Desde la 080, con la bandera `PROFESIONALES` encendida**: el operador lee, además, **toda cita cuya sede es una de las suyas**, con todos sus datos, y las ausencias de los doctores que atienden en esas sedes: lo mismo que el supervisor desde la 075. Propietario y `admin` (leen todo), supervisor y cuenta del doctor no cambian. **Lo que no cambia**: qué contactos y qué conversaciones ve cada rol (`contactoVisible`, `conversacionVisible`); leer una cita no da acceso al contacto ni al chat (P8). Con la bandera apagada, la regla es la de antes. Función que cambia: `filtroCitasDelActor`; la usan sin cambiar `listBookings`, `getBookingById` y `listBookingsInRange` (`src/server/agenda/queries.ts`) y `eventoVisible` (`src/server/events/visibilidad.ts`). Detalle en [plan § 7.1](plan.md#71-qué-citas-lee-cada-rol). |
 | 075 · Texto del `403` al cambiar una cita | Con la bandera encendida y para quien agenda desde Citas, el texto depende del caso (P9). Con la bandera apagada es el de siempre. |
+| 075 · Quién marca el resultado de una cita | La matriz de la 068 no tiene fila para esto: la regla vive en el código (`puedeOperarCita`) y la 075 le sumó al doctor de la cita y dejó escrito que «gestionar la sede no abre el resultado». **Desde la 080, con la bandera encendida**, se suma un caso: la cita **no tiene conversación** y es de una sede donde el actor agenda (`agenda.agendar`: propietario, supervisor, operador). Para las citas **con** chat, la frase de la 075 sigue valiendo (P10). |
 | 070 · Recordatorios | No cambia ninguna regla de envío. Cambia cuándo una cita tiene conversación (M3, M4). |
 
 ## Para el constructor

@@ -196,7 +196,7 @@ Q06 ─ O01 ─ O02                                                            (
 | Hito | Se puede enseñar |
 |---|---|
 | H1 | La semana dice doctor, consultorio y tipo; riel y foco. |
-| H2 | Franjas libres y el panel: se agenda desde la semana a cualquiera; recepción ve todas las citas de su sede. |
+| H2 | Franjas libres y el panel: se agenda desde la semana a cualquiera; recepción ve todas las citas de su sede y marca el resultado de las que no tienen chat. |
 | H3 | Buscar hueco. |
 | H4 | Todo verde, con bandera y modo apagados, y documentado. |
 | H5 | En Oral 10. |
@@ -552,7 +552,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
      `grep -c "  OK  V2 el filtro de doctor vale en Mes y Lista" scratch/q02-citas-1.log` → `1`;
      `grep -c "  OK  V1 Citas cabe en 390 px" scratch/q02-citas-1.log` → `1`.
 
-## Fase 2 · Agendar [L1–L4, G1–G12, M1–M5, P1–P9, R1–R8] — hito H2
+## Fase 2 · Agendar [L1–L4, G1–G12, M1–M5, P1–P10, R1–R8] — hito H2
 
 ### Servidor
 
@@ -849,14 +849,21 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
        el arranque de `tests/unit/profesionales-bot-availability.test.ts`.
   - **Hecho cuando**: gate verde; `git diff --stat -- src/app/api/bot docs/openapi.json | wc -l | tr -d ' '` → `0`.
 
-- [ ] **T17** · Una cita sin chat la gestiona la sede. *Necesita: T08b*
-  - **Entrega** · archivos: `src/app/api/bookings/[id]/route.ts`, `src/app/api/bookings/[id]/opciones/route.ts`, `src/server/agenda/queries.ts`, `tests/unit/agendar-semana-rutas.test.ts`, y **solo el objeto del `vi.mock`** de `tests/unit/profesionales-patch-cita.test.ts`, `profesionales-reasignar.test.ts` y `profesionales-mis-citas.test.ts` (paso 4) · commit `feat(080): quien agenda en la sede gestiona sus citas sin chat`
-  - **Casos con nombre**: `080 P4 PATCH acepta la tercera vía` · `080 P4 puedoGestionar es verdadero en la cita sin chat de mi sede` · `080 P4 el operador no cambia una cita con chat que no lleva`
+- [ ] **T17** · Una cita sin chat la gestiona la sede, que también marca su resultado. *Necesita: T08b*
+  - **Entrega** · archivos: `src/app/api/bookings/[id]/route.ts`, `src/app/api/bookings/[id]/opciones/route.ts`, `src/server/agenda/queries.ts`, `tests/unit/agendar-semana-rutas.test.ts`, y **solo el objeto del `vi.mock`** de `tests/unit/profesionales-patch-cita.test.ts`, `profesionales-reasignar.test.ts` y `profesionales-mis-citas.test.ts` (paso 4) · commit `feat(080): quien agenda en la sede gestiona sus citas sin chat y marca su resultado`
+  - **Casos con nombre**: `080 P4 PATCH acepta la tercera vía` · `080 P4 puedoGestionar es verdadero en la cita sin chat de mi sede` · `080 P4 el operador no cambia una cita con chat que no lleva` · `080 P10 operador y supervisor marcan el resultado de una cita sin chat de su sede` · `080 P10 con chat el resultado sigue siendo de quien lleva el chat` · `080 P10 admin, la cuenta del doctor y la bandera apagada siguen como hoy`
   - **Qué hacer**
     1. `[id]/route.ts`: localiza la condición de permiso de `cancel`,
        `reschedule` y `reassign` (`grep -n "puedeGestionarCita" "src/app/api/bookings/[id]/route.ts"`).
-       Añade la tercera vía con `gestionaCitaSinChat(await sedesDondeAgenda(session), { conversationId, sedeId })`.
-       `status` y `send_link` no cambian.
+       Añade la tercera vía con `gestionaCitaSinChat(await sedesDondeAgenda(session), { conversationId, sedeId })`,
+       tal como está escrita en
+       [plan § 7.3](plan.md#73-marcar-el-resultado-de-una-cita-sin-chat-p10)
+       (`sinChatEnSuSede`). Vale para **cuatro** acciones: `cancel`,
+       `reschedule`, `reassign` y —decisión del dueño del 30-dic— `status`
+       (P10). `send_link`, `retry_link` y `retry_sync` quedan fuera. No
+       toques `puedeOperarCita`, ni el `case "status"`, ni
+       `markBookingStatus` (`src/server/agenda/service.ts`): lo que pasa al
+       marcar es lo de hoy.
     2. `[id]/opciones/route.ts`: la misma tercera vía en `puede`.
     3. `queries.ts`: donde hoy pone
        `puedoGestionar: puedeGestionarCitaEn(gestionables, r.booking.sedeId)`,
@@ -887,10 +894,32 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
          `perfilDelActor`, `sedesDondeAgenda: async () => []`.
        En la ruta, calcula la tercera vía **solo** cuando las dos primeras
        dieron falso (así las pruebas que cuentan las llamadas no cambian).
-  - **Prueba**: los tres casos; más: bandera apagada → la tercera vía no
+  - **Prueba**: los seis casos; más: bandera apagada → la tercera vía no
     existe. `080 P4 el operador no cambia…`: operador con `agenda.agendar`,
     cita **con** conversación en su sede, sin llevar el chat → `403` para
     `cancel`, `reschedule` y `reassign`, y `cancelBooking` no se llama.
+    En los tres de **P10**, `puedeOperarCita` simulada en `false` (nadie
+    lleva el chat) y `markBookingStatus` simulada, para ver si se llama y
+    con qué:
+    - `080 P10 operador y supervisor marcan…`: cita sin conversación en
+      Poblado; con la política del operador y con la del supervisor (las
+      dos del catálogo, `politicaDelRol`) y `sedesDondeAgenda` → `["sede_poblado"]`:
+      `status: "realizada"` → `200` y `markBookingStatus` recibe
+      `{ organizationId, bookingId, status: "realizada" }`; `status: "no_show"`
+      → `200`. Con `sedesDondeAgenda` → `"todas"` (propietario) → `200`.
+      La misma cita en Laureles → `403` y no se llama. Una cita sin sede
+      (`sede: null`) → `403` para la lista y `200` para `"todas"`.
+    - `080 P10 con chat…`: la misma cita **con** `conversationId`, en su
+      sede: operador, supervisor y propietario → `403` los tres y
+      `markBookingStatus` no se llama (gestionar la sede no abre el
+      resultado de una cita con chat).
+    - `080 P10 admin, la cuenta del doctor y la bandera apagada…`: cita sin
+      conversación en Poblado. (a) política del `admin` (sin
+      `agenda.agendar`; usa la función real `sedesDondeAgenda`, que le da
+      `[]`) → `403`; (b) rol `profesional` que **no** es el doctor de la
+      cita → `403`, y que **sí** lo es → `200` (la vía de la 075, intacta);
+      (c) bandera apagada y política del operador → `403`, y
+      `sedesDondeAgenda` no se llega a llamar.
   - **Hecho cuando**: gate verde;
     `pnpm test tests/unit/profesionales-patch-cita.test.ts tests/unit/profesionales-reasignar.test.ts tests/unit/profesionales-mis-citas.test.ts`
     verde; `git diff HEAD~1 -- tests/unit/profesionales-patch-cita.test.ts tests/unit/profesionales-reasignar.test.ts tests/unit/profesionales-mis-citas.test.ts | grep -c '^[-+] .*\(it(\|expect(\)'`
@@ -918,8 +947,11 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     `agendaDesdeCitas: true` → el de hoy). Ruta — operador con
     `agenda.agendar` y la bandera encendida: (a) cita con chat que no lleva,
     `cancel` → `403` y `error.message === SIN_EL_CHAT`; (b) cita sin chat de
-    otra sede, `reschedule` → `DE_OTRA_SEDE`; (c) cita sin chat de su sede,
-    `status` → `RESULTADO_SIN_CHAT`; (d) la misma (a) con una política sin
+    otra sede, `reschedule` → `DE_OTRA_SEDE`; (c) cita sin chat de **otra**
+    sede, `status` → `RESULTADO_DE_OTRA_SEDE` (en la suya ya no hay `403`:
+    P10, T17); (c2) cita **con** chat que no lleva, `status` →
+    `SIN_LA_CONVERSACION` (el de hoy, que ahí es verdad: plan § 7.2); (d) la
+    misma (a) con una política sin
     `agenda.agendar` → `SIN_LA_CONVERSACION`; (e) la misma (a) con la
     bandera apagada → `SIN_LA_CONVERSACION`; (f) una cita que no lee →
     `404`.
@@ -968,10 +1000,20 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
        cuenta» y lo nota.
     3. Las filas de las cuatro secciones de
        [e2e.md § 4.1](e2e.md#41-scriptse2e-agendar-semanamjs--api), con esas
-       etiquetas exactas. Los tres textos del `403` de `gestion` (`P9 …`)
-       se declaran como constantes al principio del guion, copiadas de
-       [e2e.md § 5](e2e.md#5-textos-de-pantalla), y se comparan con `===`
-       contra `error.message` (no con `includes`).
+       etiquetas exactas. Los tres textos nuevos del `403` de `gestion`
+       (`P9 …`) y el de hoy (`SIN_LA_CONVERSACION`, fila `P10 el resultado
+       de una cita con chat…`) se declaran como constantes al principio del
+       guion, copiadas de [e2e.md § 5](e2e.md#5-textos-de-pantalla), y se
+       comparan con `===` contra `error.message` (no con `includes`).
+    4. `gestion` marca el resultado de `A2` y de `Z2` (filas `P10 …`). Una
+       cita `realizada` sigue ocupando su hora y `limpiarEstado()` no la
+       cancela: el `finally` de la sección hace
+       un `UPDATE booking SET status = 'cancelada' WHERE id IN (…)` con
+       la función `sql` de la biblioteca y esos dos ids (modelo: el `finally` de la sección que marca
+       «realizada» en `scripts/e2e-profesionales-cerebro.mjs`,
+       `grep -n "sigue ocupando" -A 3 scripts/e2e-profesionales-cerebro.mjs`).
+       Respeta el orden de las filas de e2e.md: la de la cuenta del doctor
+       usa `A2` **antes** de que el operador la marque.
   - **Hecho cuando**: `node --check scripts/e2e-agendar-semana.mjs` sale 0.
 
 - [ ] **T20** · Guion de API: `opciones`, `ocupacion`, `mensajes`, `hueco`. *Necesita: T13, T15, T16, T18, T19*
@@ -995,8 +1037,10 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
   7. Cada etiqueta de e2e.md § 4.1 está en el log:
      `awk '/^### 4.1/,/^### 4.2/' specs/080-agendar-desde-la-semana/e2e.md | grep -o '^| `[A-Z]*[0-9]* [^`]*`' | sed 's/^| `//; s/`$//' | while read -r e; do grep -qF "  OK  $e" scratch/q03-1.log || echo "FALTA $e"; done`
      → no imprime nada. Y lo que decidió el dueño el 30-dic, por nombre:
-     `for e in "P7 el operador lee con nombre la cita de su sede de una persona que no ve" "P8 leer la cita no le abre el contacto" "P9 el 403 de una cita con chat dice que tome el chat o se lo pida a un supervisor" "P4 el supervisor de la sede sí cancela la cita con chat que no lleva"; do grep -qF "  OK  $e" scratch/q03-1.log && echo ok || echo "FALTA $e"; done`
-     → cuatro `ok`.
+     `for e in "P7 el operador lee con nombre la cita de su sede de una persona que no ve" "P8 leer la cita no le abre el contacto" "P9 el 403 de una cita con chat dice que tome el chat o se lo pida a un supervisor" "P4 el supervisor de la sede sí cancela la cita con chat que no lleva" "P10 el operador marca Realizada en una cita sin chat de su sede" "P10 el resultado de una cita con chat sigue siendo de quien lleva el chat"; do grep -qF "  OK  $e" scratch/q03-1.log && echo ok || echo "FALTA $e"; done`
+     → seis `ok`. (La segunda corrida en `fallos=0` del paso 5 prueba
+     además que el `finally` de `gestion` canceló las citas que marcó: una
+     cita `realizada` que siguiera ocupando su hora haría fallar la segunda.)
   8. El cerebro no se entera (sobre base nueva, como en la línea base):
      `sh scratch/parar-075.sh; sh scratch/base-075.sh > /dev/null; sh scratch/app-075.sh scratch/app-q03-cerebro.log; sh scratch/correr-075.sh e2e-profesionales-cerebro q03-cerebro`
      → `0`, `health=200` y las dos corridas con el mismo número de fallos
@@ -1264,6 +1308,10 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     precio en su preparación y lo quita en un `finally` (si se queda
     puesto, la segunda corrida y los guiones de la 079 parten de otro
     estado). Las filas que T00 marcó como «se quitan» no se escriben.
+    `franjas` marca `Z` como realizada (fila `P10 el operador marca
+    Realizada desde el detalle…`): su `finally` la cancela por `sql`, igual
+    que en T19 (paso 4). La cita `Y` (con chat, miércoles) se agenda en la
+    preparación de `franjas` con el propietario.
   - **Hecho cuando**: `node --check` sale 0.
 
 - [ ] **Q04** · Hito H2: se agenda desde la semana. *Necesita: T21–T27*
@@ -1272,12 +1320,12 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
      `pnpm build > /dev/null 2>&1; echo "build=$?"` → `build=0` (app parada).
   2. `sh scratch/base-075.sh` → base nueva.
      `sh scratch/pantallas-080.sh q04 ver,franjas,panel` → dos líneas con `exit=0 fallos=0`.
-  3. `grep -c "  OK  " scratch/q04-1.log` ≥ `49` (14 de `ver`, 11 de `franjas`, 24 de `panel`; menos las filas que T00 quitó por N15 o N16).
+  3. `grep -c "  OK  " scratch/q04-1.log` ≥ `50` (14 de `ver`, 12 de `franjas`, 24 de `panel`; menos las filas que T00 quitó por N15 o N16).
      `grep -c "  SKIP" scratch/q04-1.log` → `0` (con `SECCIONES`, las que
      no se piden no se registran: un `SKIP` aquí es una fila sin escribir).
   4. Lo esencial, por nombre:
-     `for e in "G8 Agendar cita crea la cita en el consultorio elegido" "M2 con una persona sin chat el panel avisa que no le llegará nada" "G9 si alguien ocupa la hora, el panel lo dice y no crea nada" "P7 el operador ve con nombre la cita de su sede de una persona que no ve" "P9 el detalle dice quién marca el resultado de una cita sin chat" "G11 el panel muestra el precio y las sesiones del tipo" "G12 el panel dice por qué se sugiere al doctor"; do grep -qF "  OK  $e" scratch/q04-1.log && echo ok || echo "FALTA $e"; done`
-     → siete `ok` (cinco si T00 quitó las filas `G11 …` y `G12 …`).
+     `for e in "G8 Agendar cita crea la cita en el consultorio elegido" "M2 con una persona sin chat el panel avisa que no le llegará nada" "G9 si alguien ocupa la hora, el panel lo dice y no crea nada" "P7 el operador ve con nombre la cita de su sede de una persona que no ve" "P10 el operador marca Realizada desde el detalle de una cita sin chat de su sede" "P10 con chat el detalle dice que el resultado es de quien lleva la conversación" "G11 el panel muestra el precio y las sesiones del tipo" "G12 el panel dice por qué se sugiere al doctor"; do grep -qF "  OK  $e" scratch/q04-1.log && echo ok || echo "FALTA $e"; done`
+     → ocho `ok` (seis si T00 quitó las filas `G11 …` y `G12 …`).
      `grep -rn "ocupadoAnonimo\|data-ocupado" src | wc -l | tr -d ' '` → `0`.
   5. La API sigue verde tras el cliente:
      `sh scratch/base-075.sh > /dev/null; sh scratch/app-075.sh scratch/app-q04.log; sh scratch/correr-075.sh e2e-agendar-semana q04-api; sh scratch/parar-075.sh`
@@ -1388,8 +1436,13 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
        con el nombre de la persona (ver una cita no le abre el contacto ni
        el chat); **agenda** desde Citas en sus sedes; **mueve o cancela**
        las citas de los chats que lleva y las citas sin chat de sus sedes;
-       para las demás toma el chat o se lo pide a un supervisor. Y una
-       frase con los tres textos del `403`
+       para las demás toma el chat o se lo pide a un supervisor; y **marca
+       «Realizada» o «No asistió»** en las citas sin chat de sus sedes (en
+       las citas con chat, lo marca quien lleva el chat o el doctor). En la
+       línea del **Supervisor**, añade esa misma última frase: hoy no marca
+       el resultado de ninguna cita cuyo chat no lleve, y desde la 080 sí el
+       de las citas sin chat de sus sedes. Y una frase con los tres textos
+       nuevos del `403`
        ([plan § 7.2](plan.md#72-el-texto-del-403-al-cambiar-una-cita)).
     2. `tests/e2e/us-agendar-semana.md`: el guion en prosa (una historia por
        letra de la spec), con el comando de cada guion.
@@ -1544,10 +1597,10 @@ Cada paso que toca producción lo **confirma el dueño** antes de hacerse.
 
 ## Trazabilidad
 
-Una fila por criterio: los 48 de las [historias](spec.md#historias-y-criterios)
-(con G11, G12, P7, P8 y P9, de las decisiones del dueño del 30-dic-2026),
+Una fila por criterio: los 49 de las [historias](spec.md#historias-y-criterios)
+(con G11, G12, P7, P8, P9 y P10, de las decisiones del dueño del 30-dic-2026),
 las ocho [reglas](spec.md#reglas-y-garantías) y los cinco
-[anti-objetivos](spec.md#fuera-de-alcance): 61 en total. «API» es
+[anti-objetivos](spec.md#fuera-de-alcance): 62 en total. «API» es
 `scripts/e2e-agendar-semana.mjs`; «Pantallas»,
 `scripts/e2e-agendar-semana-pantallas.mjs`. La Q06 comprueba **cada** caso y
 **cada** etiqueta de esta tabla con `scratch/trazabilidad-080.mjs`. Los
@@ -1599,7 +1652,8 @@ casos de P7 y P8 son los únicos que no están en un archivo
 | P6 | `rutas` · `080 P6 sin salaId el permiso es el de hoy` | API · `P6 agendar desde el chat responde como antes` | T11 |
 | P7 | `profesionales-lectura.test.ts` · `080 P7 el operador de Poblado: el filtro de hoy O las citas de Poblado`, `080 P7 el operador se entera de las citas de su sede`, `080 P7 el operador ve las ausencias de los doctores de sus sedes`, `080 P7 con la bandera apagada el operador lee exactamente lo de hoy`, `080 P7 solo el alcance sedes de agenda.agendar suma por sede` | API · `P7 el operador lee con nombre la cita de su sede de una persona que no ve`, `P7 el operador no lee la cita de otra sede de una persona que no ve`; Pantallas · `P7 el operador ve con nombre la cita de su sede de una persona que no ve`, `P7 una cita nueva de la sede aparece sin recargar` | T08b, T19, T27 |
 | P8 | `profesionales-lectura.test.ts` · `080 P8 leer por sede no toca el filtro de contactos ni el de conversaciones` | API · `P8 leer la cita no le abre el contacto`, `P8 leer la cita no le deja agendarle`; Pantallas · `P8 una persona que el operador no ve no sale al buscarla`; Q03 paso 3 y Q06 paso 4 (`acceso-tramos.ts` sin cambios) | T08b, T19, T27 |
-| P9 | `capacidad` · `080 P9 textoSinPermiso elige el texto de cada caso`, `080 P9 sin agenda.agendar o con la bandera apagada el texto es el de hoy`; `rutas` · `080 P9 PATCH responde 403 con el texto de su caso` | API · `P9 el 403 de una cita sin chat de otra sede no manda a tomar ninguna conversación`, `P9 el 403 de una cita con chat dice que tome el chat o se lo pida a un supervisor`, `P9 marcar el resultado de una cita sin chat dice quién puede`; Pantallas · `P9 el detalle dice quién marca el resultado de una cita sin chat` | T17b, T19, T27 |
+| P9 | `capacidad` · `080 P9 textoSinPermiso elige el texto de cada caso`, `080 P9 sin agenda.agendar o con la bandera apagada el texto es el de hoy`; `rutas` · `080 P9 PATCH responde 403 con el texto de su caso` | API · `P9 el 403 de una cita sin chat de otra sede no manda a tomar ninguna conversación`, `P9 el 403 de una cita con chat dice que tome el chat o se lo pida a un supervisor`, `P9 marcar el resultado de una cita sin chat de otra sede dice quién puede` | T17b, T19 |
+| P10 | `rutas` · `080 P10 operador y supervisor marcan el resultado de una cita sin chat de su sede`, `080 P10 con chat el resultado sigue siendo de quien lleva el chat`, `080 P10 admin, la cuenta del doctor y la bandera apagada siguen como hoy` | API · `P10 el operador marca Realizada en una cita sin chat de su sede`, `P10 el supervisor marca No asistió en una cita sin chat de su sede`, `P10 el resultado de una cita con chat sigue siendo de quien lleva el chat`, `P10 marcar Realizada deja al doctor de la cita como habitual de la persona`, `P10 marcar el resultado no envía nada ni mueve la etapa`; Pantallas · `P10 el operador marca Realizada desde el detalle de una cita sin chat de su sede`, `P10 con chat el detalle dice que el resultado es de quien lleva la conversación` | T17, T19, T27 |
 | X1 | — | Pantallas · `X1 una franja abre el panel con Enter y el cursor queda en Persona` | T25, T26, T31 |
 | X2 | — | Pantallas · `X2 cada franja tiene su nombre accesible` | T22, T31 |
 | X3 | — | Pantallas · `X3 en tema oscuro la semana tiene todo y no se desborda`; Q06 paso 5 | T31 |
@@ -1619,7 +1673,7 @@ casos de P7 y P8 son los únicos que no están en un archivo
 | AO4 | — | Q06 paso 5 | — |
 | AO5 | `opciones` · `080 R2 puede coincide con calcularHuecos en todo el día` | — | T12 |
 
-Resumen: 61 criterios; 44 con prueba unitaria con nombre; 58 con etiqueta de
+Resumen: 62 criterios; 45 con prueba unitaria con nombre; 59 con etiqueta de
 guion o comprobación de `Q`; ninguno sin al menos una de las dos. Los que no
 tienen prueba unitaria son de pantalla (lo que se ve), de carrera (R3) o de
 «no se tocó» (R7, AO2, AO4).
@@ -1631,23 +1685,22 @@ quedan **solo**:
 
 **Antes de construir**
 
-El dueño contestó el 30 de diciembre de 2026 las decisiones que estaban
-abiertas (quién agenda, quién mueve o cancela sin llevar el chat, qué ve
-recepción, y el precio y las sesiones en el panel): están en
-[«Decidido por el dueño»](spec.md#decidido-por-el-dueño). Queda:
+El dueño contestó el 30 de diciembre de 2026 todas las decisiones que
+estaban abiertas (quién agenda, quién mueve o cancela sin llevar el chat,
+qué ve recepción, el precio y las sesiones en el panel, y quién marca el
+resultado de una cita sin chat): están en
+[«Decidido por el dueño»](spec.md#decidido-por-el-dueño). **No queda
+ninguna pregunta abierta.** Queda solo:
 
-1. **Una pregunta nueva**, que salió al aplicar esas decisiones
-   ([«Lo que queda por decidir»](spec.md#lo-que-queda-por-decidir)): quién
-   marca «Realizada» o «No asistió» en una cita **sin chat**. Hoy solo lo
-   pueden hacer el propietario, el administrador o el doctor desde su
-   cuenta; recepción y el supervisor reciben un `403` que se lo dice (P9). No bloquea: si no se
-   contesta, se construye así.
-2. Mirar, si quiere, las decisiones marcadas con ★ en
+1. Mirar, si quiere, las decisiones marcadas con ★ en
    [«Decidido por Claude»](spec.md#decidido-por-claude-corregibles) que
    salieron de las suyas: que el `admin` no agenda desde la semana (D12),
    que recepción lee por sede también con el interruptor «Agendar por
-   doctor» apagado (D15) y a quién le llegan los textos nuevos del `403`
-   (D17).
+   doctor» apagado (D15), a quién le llegan los textos nuevos del `403`
+   (D17) y cómo se mide «sin chat» al marcar el resultado (D18): una cita
+   agendada por teléfono que **se une al chat** porque la persona escribe
+   antes de la cita pasa a la regla de las citas con chat, y su resultado
+   lo marca quien lleve ese chat o el doctor, no recepción por sede.
 
 **Al salir**
 

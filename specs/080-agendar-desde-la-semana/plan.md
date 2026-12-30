@@ -17,9 +17,10 @@ El 30 de diciembre de 2026 el dueño respondió las preguntas abiertas
 cambió en este plan: el operador lee todas las citas de sus sedes (§ 7.1),
 el `403` de quien no puede cambiar una cita tiene un texto por caso (§ 7.2),
 el panel muestra el precio y las sesiones del tipo y por qué se sugiere al
-doctor (§ 6.3, § 8.2), y desaparece el bloque «Ocupado» (§ 6.4, § 8.1). Lo
-que se citó del código para esos cambios se abrió ese día en el commit
-`16f83d0`.
+doctor (§ 6.3, § 8.2), y desaparece el bloque «Ocupado» (§ 6.4, § 8.1). Ese
+mismo día respondió la última: el resultado de una cita sin chat lo marcan
+también recepción y el supervisor en sus sedes (§ 7.3). Lo que se citó del
+código para esos cambios se abrió ese día en el commit `16f83d0`.
 
 ## 1. Resumen técnico
 
@@ -33,7 +34,7 @@ que se citó del código para esos cambios se abrió ese día en el commit
 | Consultorio pedido | `motor.ts`, `disponibilidad.ts`, `reserva.ts`, `service.ts` | Una entrada más del motor (`salaPedidaId`) que `calcularHuecos` pasa a `elegirSala` por el `soloSalaId` que ya trae la 078; llega desde `POST /api/bookings`. |
 | Opciones de una hora | `src/server/agenda/profesionales/opciones-hora.ts` (nuevo) + `GET /api/agenda/opciones-de-hora` | Quién y dónde puede a esa hora, con el motivo cuando no. |
 | Ocupación de la semana | `src/server/agenda/profesionales/ocupacion-semana.ts` (nuevo) + `GET /api/agenda/ocupacion` | Horario por fecha y tramos ocupados, sin datos de nadie. |
-| Permiso | `src/lib/auth/capacidades.ts`, `src/server/agenda/acceso.ts`, `src/server/agenda/profesionales/acceso.ts` | Capacidad `agenda.agendar`: agendar, gestionar las citas sin chat de la sede y **leer todas las citas de la sede** (`filtroCitasDelActor`). |
+| Permiso | `src/lib/auth/capacidades.ts`, `src/server/agenda/acceso.ts`, `src/server/agenda/profesionales/acceso.ts` | Capacidad `agenda.agendar`: agendar, gestionar las citas sin chat de la sede y marcar su resultado (§ 7.3), y **leer todas las citas de la sede** (`filtroCitasDelActor`). |
 | Texto del `403` | `src/app/api/bookings/[id]/route.ts` | Un texto por caso para quien lee una cita y no la puede cambiar (§ 7.2). |
 | Unir al chat | `src/server/agenda/unir-chat.ts` (nuevo), `src/server/inbox/ingest.ts` | La cita se une a la conversación de la persona. |
 
@@ -222,7 +223,7 @@ columna, la tarea se detiene y se avisa: no se elige número.
 | `src/lib/agenda-profesionales.ts` | `textoSinPermiso` y sus cuatro textos (§ 7.2). |
 | `src/lib/agenda-profesionales.ts` · `src/server/agenda/profesionales/contexto.ts` | `RecursosCalendario` gana `puedoAgendar: boolean`; `armarRecursos` lo recibe y lo copia; `recursosParaCalendario` lo calcula (`actor.politica["agenda.agendar"] !== undefined`). |
 | `src/app/api/bookings/route.ts` | `POST`: `salaId`, permiso nuevo, unión al chat. |
-| `src/app/api/bookings/[id]/route.ts` · `[id]/opciones/route.ts` | Permiso P4. En la primera, además, el texto del `403` por caso (§ 7.2). |
+| `src/app/api/bookings/[id]/route.ts` · `[id]/opciones/route.ts` | Permiso P4. En la primera, además, el resultado de la cita sin chat (P10, § 7.3) y el texto del `403` por caso (§ 7.2). |
 | `src/app/(app)/bookings/page.tsx` | Le pasa a `BookingsClient` la moneda del negocio (`moneda`), para la línea de precio del panel (§ 8.3). |
 | `tests/unit/profesionales-lectura.test.ts` | Tres casos de la 075 afirman que el operador **no** lee por sede: se reescriben a propósito, y a un cuarto se le corrige el título (§ 7.1). |
 | `tests/unit/profesionales-patch-cita.test.ts` · `profesionales-reasignar.test.ts` · `profesionales-mis-citas.test.ts` | Solo el objeto de su `vi.mock` de los módulos de acceso: gana las funciones nuevas con su valor neutro (§ 7.2). Ningún caso ni afirmación cambia. |
@@ -304,7 +305,7 @@ export async function puedeAgendarDesdeCitas(
   input: { contactId: string; sedeId: string }
 ): Promise<"si" | "sin_contacto" | "fuera_de_sede">;
 
-/** PURA — P4: una cita sin conversación la gestiona quien agenda en su sede. */
+/** PURA — P4 y P10: una cita sin conversación la gestiona, y le marca el resultado, quien agenda en su sede. */
 export function gestionaCitaSinChat(
   sedes: "todas" | string[],
   cita: { conversationId: string | null; sedeId: string | null }
@@ -672,7 +673,7 @@ Detalle en el [contrato](contracts/agendar-desde-la-semana.md).
 | `GET /api/agenda/opciones-de-hora` | Nueva. |
 | `POST /api/bookings` | `salaId` en `kind: "session"`; permiso de § 7; unión al chat. |
 | `GET /api/calendar/availability` | `salaId`; cada hora trae `sala`. |
-| `PATCH /api/bookings/{id}` · `GET /api/bookings/{id}/opciones` | P4. En el `PATCH`, el texto del `403` por caso (§ 7.2). |
+| `PATCH /api/bookings/{id}` · `GET /api/bookings/{id}/opciones` | P4. En el `PATCH`, además, `action: "status"` en la cita sin chat de la sede (P10, § 7.3) y el texto del `403` por caso (§ 7.2). |
 | `GET /api/bookings` | `puedoGestionar` con P4; `recursos.puedoAgendar`. |
 | `GET /api/bookings` (la lista y el rango) · `GET /api/bookings/{id}` · `GET /api/calendar/availability?excludeBookingId=` · `GET /api/events` (`booking.updated`) | No cambia ni una línea de las rutas: al operador le llegan más citas porque todas leen con `filtroCitasDelActor` (§ 7.1). |
 | `GET /api/contacts?q=` · `POST /api/contacts` · `GET /api/agenda/servicios` | Sin cambios: el panel las usa como están. De la tercera lee además `precioCentavos` y `sesiones` (los añade la 079: N15). |
@@ -709,7 +710,8 @@ Con las dos banderas encendidas y el interruptor encendido:
 | **Leer** las citas | todas | las de las personas que ve y todas las de sus sedes (regla de hoy) | **las de las personas que ve y todas las de sus sedes (P7)** | todas | las suyas |
 | Mover / cambiar / cancelar una cita **sin chat** | sí | sus sedes | **sus sedes (P4)** | regla de hoy | no |
 | Mover / cambiar / cancelar una cita **con chat** | sí (regla de hoy) | sus sedes (regla de hoy) | solo si lleva el chat (regla de hoy); si no, `403` con el texto de § 7.2 | regla de hoy | regla de hoy |
-| Marcar el resultado de una cita | regla de hoy | regla de hoy | regla de hoy | regla de hoy | regla de hoy |
+| Marcar el resultado de una cita **sin chat** | **sí (P10)**; hoy solo si la persona no tiene ningún chat | **sus sedes (P10)** | **sus sedes (P10)** | regla de hoy | regla de hoy (las suyas) |
+| Marcar el resultado de una cita **con chat** | regla de hoy (solo si lleva el chat) | regla de hoy (solo si lleva el chat) | regla de hoy (solo si lleva el chat) | regla de hoy | regla de hoy (las suyas) |
 | Abrir el contacto o el chat de una persona | regla de hoy | regla de hoy | regla de hoy (P8) | regla de hoy | — |
 | Agendar desde el chat | regla de hoy | regla de hoy | regla de hoy | regla de hoy | — |
 
@@ -731,6 +733,8 @@ Con las dos banderas encendidas y el interruptor encendido:
 | Crear una cita a una persona con chat que **lleva otro** (o nadie) | **no**: `404` | no: `404` | no: `404` | no: `404` | no |
 | Mover / cancelar / reasignar una cita **sin chat** | sí | sí, en sus sedes (`agenda.operar`) | **no**: `403` si la lee, `404` si no | sí (persona sin chat) | no |
 | Mover / cancelar / reasignar una cita **con chat** | sí (`agenda.operar`) | sí, en sus sedes | solo si lleva el chat | solo si lleva el chat | no (solo marca el resultado de las suyas) |
+| **Marcar el resultado** de una cita de una persona **sin ningún chat** | sí | **no**: `403` | **no**: `403` | sí | solo las suyas |
+| Marcar el resultado de una cita de una persona **con chat** | solo si lleva el chat | solo si lleva el chat | solo si lleva el chat | solo si lleva el chat | solo las suyas |
 
 La «regla de hoy» para crear es, pues: la persona es visible
 (`contactoVisible`) **y** quien agenda lleva su chat (`trabajoPropio` sobre
@@ -751,8 +755,10 @@ tabla. En la práctica, lo nuevo es (1) crear con `salaId` a una persona
 visible en una sede propia, para propietario, supervisor y operador, lleve
 quien lleve el chat; (2) gestionar una cita sin chat de una sede propia,
 que solo es nuevo para el operador (el supervisor ya podía por
-`agenda.operar` y el propietario por las dos vías); y (3) que el operador
-lea todas las citas de sus sedes (§ 7.1). Nada cambia sin `salaId` al crear,
+`agenda.operar` y el propietario por las dos vías); (3) que el operador
+lea todas las citas de sus sedes (§ 7.1); y (4) marcar el resultado de una
+cita sin chat de una sede propia, nuevo para el supervisor y el operador
+(§ 7.3). Nada cambia sin `salaId` al crear,
 ni para el `admin`, ni para la cuenta del doctor. Mover o cancelar una cita
 con chat sin llevarlo sigue siendo del propietario y del supervisor
 (decisión del dueño del 30-dic); el operador recibe `403` con un texto que
@@ -843,7 +849,7 @@ avisos.
 | Buscarla en Contactos o en «Persona» del panel | No sale. | `GET /api/contacts?q=` filtra por contactos visibles. |
 | Agendarle otra cita | `404` «Contacto no encontrado» (P2). | `puedeAgendarDesdeCitas` exige contacto visible. |
 | Mover, cancelar o cambiar de doctor | Sin chat y en su sede: sí (P4). Con chat: `403` con el texto de § 7.2. | — |
-| «Realizada» / «No asistió» | `403` (regla de hoy: lo marca quien lleva el chat o el doctor de la cita). | Spec, «Lo que queda por decidir». |
+| «Realizada» / «No asistió» | Sin chat y en su sede: sí (P10). Con chat que no lleva: `403` con el texto de hoy (lo marca quien lleva el chat o el doctor de la cita). | § 7.3. |
 
 No se oculta «Abrir conversación» cuando el chat no es visible: haría falta
 una llave nueva en cada cita de `GET /api/bookings` y tocar
@@ -893,8 +899,8 @@ export const SIN_EL_CHAT =
   "Para cambiar esta cita tienes que llevar la conversación de esta persona. Tómala con «Tomar conversación» o pídele el cambio a un supervisor de la sede de la cita.";
 export const DE_OTRA_SEDE =
   "Esta cita no tiene chat y no es de una de tus sedes. Pídele el cambio a un supervisor de la sede de la cita o al propietario.";
-export const RESULTADO_SIN_CHAT =
-  "Esta cita no tiene chat: su resultado lo marca el propietario o el profesional de la cita desde su cuenta.";
+export const RESULTADO_DE_OTRA_SEDE =
+  "Esta cita no tiene chat y no es de una de tus sedes. Su resultado lo marca recepción o un supervisor de la sede de la cita, el propietario o el profesional de la cita desde su cuenta.";
 
 /** 080 P9 — qué decirle a quien lee la cita y no la puede cambiar. */
 export function textoSinPermiso(input: {
@@ -910,8 +916,14 @@ export function textoSinPermiso(input: {
 | `false` | cualquiera | cualquiera | `SIN_LA_CONVERSACION` (el de hoy) |
 | `true` | `cancel`, `reschedule`, `reassign` | con conversación | `SIN_EL_CHAT` |
 | `true` | `cancel`, `reschedule`, `reassign` | sin conversación | `DE_OTRA_SEDE` |
-| `true` | `status` | sin conversación | `RESULTADO_SIN_CHAT` |
+| `true` | `status` | sin conversación | `RESULTADO_DE_OTRA_SEDE` |
 | `true` | cualquier otro caso (`status` o el enlace de una cita con chat; `send_link`, `retry_link`, `retry_sync`) | — | `SIN_LA_CONVERSACION` |
+
+La función no recibe la sede: no le hace falta. Quien tiene
+`agendaDesdeCitas` y llega al `403` con una cita **sin** conversación es
+porque la cita no es de una sede suya (o no tiene sede): si lo fuera, la
+tercera vía le habría dejado pasar, tanto para mover o cancelar (P4) como
+para marcar el resultado (P10, § 7.3).
 
 Por qué cada uno es verdad:
 
@@ -923,9 +935,14 @@ Por qué cada uno es verdad:
   puede cambiar es porque la cita no es de una sede suya (la lee porque ve
   a la persona) o porque la cita no tiene sede. En los dos casos la cambia
   el supervisor de esa sede o el propietario.
-- `RESULTADO_SIN_CHAT`: el resultado no lo abre la gestión por sede (075);
-  de una cita sin chat lo marcan quien lee toda la organización o el doctor
-  de la cita desde su cuenta.
+- `RESULTADO_DE_OTRA_SEDE`: el resultado de una cita sin chat lo marca quien
+  agenda en la sede de la cita —recepción y el supervisor de esa sede, y el
+  propietario— (P10) o el doctor de la cita desde su cuenta (075). No dice
+  «toma la conversación»: no hay ninguna.
+- `SIN_LA_CONVERSACION` para el **resultado de una cita con chat**: sigue
+  siendo verdad palabra por palabra. Ese resultado lo marca quien lleva la
+  conversación (la toma, o se lo pide a quien la lleva); el supervisor de la
+  sede **no** puede, y por eso ahí no vale `SIN_EL_CHAT`, que lo nombra.
 
 En la ruta, `sinPermiso` pasa a usarla. La cita ya está leída en ese punto
 (`leerCita()`); `BookingListItem` trae `conversationId`:
@@ -971,6 +988,105 @@ sabe devolver citas. Es el único cambio permitido en esas pruebas: ningún
 `@/server/agenda/acceso` entero (`agenda-permisos-api`, `agenda-meet-api`,
 `profesionales-api-interna`) ejercitan `POST /api/bookings`: si T11 las
 pone rojas, se arreglan igual (tasks, regla 15).
+
+### 7.3 Marcar el resultado de una cita sin chat (P10)
+
+Decisión del dueño del 30 de diciembre de 2026: «Realizada» y «No asistió»
+de una cita **sin chat** los marcan también recepción y el supervisor, cada
+uno en sus sedes.
+
+**Quién lo decide hoy** (código del commit `16f83d0`). Una sola ruta:
+`PATCH /api/bookings/{id}` con `{ action: "status", status: "realizada" | "no_show" }`
+(`src/app/api/bookings/[id]/route.ts`). Antes de ejecutar nada, la ruta
+exige una de estas dos cosas:
+
+| Vía | Función | Qué pide |
+|---|---|---|
+| Operar la cita | `puedeOperarCita(session, id)` (`src/server/agenda/acceso.ts`) → `puedeOperarContactoCita` → `contactoOperable` (`src/server/trabajo/acceso.ts`) | La persona es visible **y** el actor **lleva** su chat (`trabajoPropio` sobre la conversación real), **o** el actor lee toda la organización (propietario, `admin`) y la persona **no tiene ninguna conversación real**. |
+| Ser el doctor de la cita (075, solo con la bandera) | `perfilDelActor(session)?.id === cita.profesional.id`, y solo para `action === "status"` | La cuenta está vinculada al doctor de esa cita. No reabre una cancelada (`409 estado_incompatible`). |
+
+Gestionar la sede (`puedeGestionarCita`, `agenda.operar`) abre mover,
+reasignar y cancelar, pero **no** el resultado: la ruta lo dice en un
+comentario y lo fija `tests/unit/profesionales-patch-cita.test.ts`
+(«gestionar la sede tampoco abre el resultado…»). Por eso hoy, de una cita
+sin chat, ni el supervisor ni el operador marcan nada.
+
+**El cambio.** La tercera vía de P4 (`gestionaCitaSinChat`, § 6.1) pasa a
+valer también para `status`. En la rama de la bandera encendida:
+
+```ts
+} else if (!(await puedeOperarCita(session, id))) {
+  const cita = await leerCita();
+  const gestiona = /* como hoy: cancel | reschedule | reassign, con puedeGestionarCita */;
+  const esSuProfesional = /* como hoy: status, y es su doctor */;
+  // 080 P4 y P10 — la cita SIN conversación de una sede donde el actor agenda:
+  // moverla, reasignarla, cancelarla y marcar su resultado. Se calcula solo
+  // si las dos vías de arriba dieron falso.
+  const sinChatEnSuSede =
+    cita !== null && !gestiona && !esSuProfesional &&
+    (action === "cancel" || action === "reschedule" || action === "reassign" || action === "status") &&
+    gestionaCitaSinChat(await sedesDondeAgenda(session), {
+      conversationId: cita.conversationId ?? null,
+      sedeId: cita.sede?.id ?? null,
+    });
+  if (!gestiona && !esSuProfesional && !sinChatEnSuSede) return sinPermiso();
+}
+```
+
+Nada más se toca: ni `puedeOperarCita`, ni `contactoOperable`, ni
+`markBookingStatus`, ni el `case "status"` de la ruta, ni la rama de la
+bandera apagada. `send_link`, `retry_link` y `retry_sync` siguen fuera de la
+tercera vía. `GET /api/bookings/{id}/opciones` (reasignar) conserva la
+tercera vía de P4 y no sabe nada del resultado.
+
+Alcance exacto, caso por caso (bandera encendida):
+
+| La cita | Propietario | Supervisor | Operador | `admin` | Cuenta del doctor |
+|---|---|---|---|---|---|
+| Sin conversación, en una sede del actor | sí (**nuevo** cuando la persona ya tiene chat y la cita no se unió; lo demás ya podía) | **sí (nuevo)** | **sí (nuevo)** | como hoy: solo si la persona no tiene ningún chat | como hoy: solo si es su cita |
+| Sin conversación, en otra sede (o sin sede) | sí (para él todas son suyas) | `403` `RESULTADO_DE_OTRA_SEDE` | `403` `RESULTADO_DE_OTRA_SEDE` | como hoy | como hoy |
+| Con conversación | como hoy: solo si lleva el chat | como hoy | como hoy | como hoy | como hoy |
+| Un bloqueo o una ausencia | como hoy | como hoy (no tienen sede: `puedeGestionarCitaEn` con una lista da falso) | como hoy | como hoy | como hoy |
+
+Por qué `agenda.agendar` y no otra capacidad: los que nombró el dueño
+(propietario; supervisor y recepción en sus sedes) son exactamente quienes
+la tienen, con ese alcance. `agenda.operar` dejaría fuera a recepción, y el
+`admin` y la cuenta del doctor no tienen ninguna de las dos, así que «no
+cambian» sin escribir nada.
+
+«Sin chat» es `booking.conversation_id IS NULL`: se mira **la cita**. No es
+lo mismo que «la persona no tiene chat» (lo que mira `contactoOperable`).
+Se cruzan así:
+
+- La persona escribe **antes** de la cita → la cita futura se une al chat
+  (M4, § 6.5) → es una cita con chat: su resultado lo marca quien lleve ese
+  chat o el doctor. Recepción deja de poder marcarla por sede.
+- La persona escribe **después** de la hora de la cita → M4 no une citas
+  pasadas → la cita sigue sin conversación → la sigue marcando la sede.
+
+**Lo que hace marcar el resultado** (`markBookingStatus`,
+`src/server/agenda/service.ts`; no se toca). Nada de esto mira si hay chat,
+así que con una cita sin chat pasa exactamente lo mismo:
+
+| Efecto | Dónde | ¿Cambia algo sin chat? |
+|---|---|---|
+| Escribe `booking.status`. No comprueba el estado anterior ni la hora: quien puede marcar puede, por la API, marcar una cita futura o volver a `realizada` una cancelada (si el hueco está ocupado, `409 slot_taken`). La pantalla solo ofrece los botones en una cita «Agendada» (`booking-drawer.tsx`). | `markBookingStatus` | No. Es lo de hoy para quien lleva el chat; la 080 no añade ni quita condiciones (spec D18). |
+| `no_show` deja libres al doctor y al consultorio; `realizada` los sigue ocupando. | `ESTADOS_QUE_OCUPAN` (`carga.ts`), `availability.ts` | No. La semana lo refleja al recargar la ocupación. |
+| Con `realizada`, el doctor de la cita pasa a ser el **habitual** de la persona (`contact.profesional_habitual_id`), si la cita es una sesión real, tiene doctor y contacto, y el doctor sigue activo. Un fallo aquí no tumba la acción. | `fijarHabitualAlAsistir` (`src/server/agenda/profesionales/habitual.ts`) | No: lee la cita y el contacto, no la conversación. Lo nuevo es **quién** puede provocarlo: recepción y el supervisor, para personas agendadas por teléfono. Es lo que se quiere (la próxima vez el motor ofrece primero a ese doctor; con la 079, con el origen `"asistio"`). |
+| Publica `booking.updated`. | `markBookingStatus` | No. Le llega también al operador de la sede (P7). |
+| **Etapa del contacto**: no se mueve. El lead solo avanza al **crear** la cita (`advanceLeadStage`, desde `createSessionBooking`). | `service.ts` | No. |
+| **Mensajes**: ninguno. El `case "status"` no llama a `avisarCambioDeCita`; el barrido de recordatorios solo mira citas `agendada` (`src/server/recordatorios/barrido.ts`), así que una cita marcada deja de esperar recordatorios. | ruta, `barrido.ts` | No. Además, sin chat no había nada que enviar. |
+| **Resultados**: las citas del periodo se cuentan por estado, sin mirar el chat (`src/server/analytics/bot.ts`). | — | No en el código. En la práctica, las citas agendadas por teléfono dejan de quedarse para siempre en «Agendada» y pasan a contar como asistidas o no. |
+| **Lo que ve el cerebro**: el contexto del contacto distingue la cita que ya empezó y nadie cerró (`unresolved`, hasta 7 días) de la última cerrada (`lastClosed`) (`src/server/agenda/context.ts`). | — | No. Si la persona escribe después, el agente la ve cerrada en vez de «sin resolver». |
+| Conector de reunión (Zoom, Meet), atribución y CAPI | — | `markBookingStatus` no los toca. |
+
+Pruebas: `agendar-semana-rutas.test.ts` (los casos `080 P10 …` de
+[T17](tasks.md)) y las filas `P10 …` del guion de API y del de pantallas
+([e2e.md](e2e.md)). Las dos pruebas de la 075 que fijan «gestionar la sede
+no abre el resultado» siguen verdes sin tocarlas: en
+`profesionales-patch-cita.test.ts` la tercera vía está apagada por el valor
+neutro del `vi.mock` (§ 7.2), y siguen siendo ciertas para las citas con
+chat.
 
 ## 8. Cliente
 
@@ -1313,7 +1429,7 @@ servidor: muestra `sin_conversacion` de inmediato.
 | `agendar-semana-reserva.test.ts` | `resolverRecursos` con `salaId` (los tres errores) |
 | `agendar-semana-opciones.test.ts` | `opcionesDelInstante`: cada motivo, sugerencias, `sugerencia` (motivo y origen) y R2 |
 | `agendar-semana-ocupacion.test.ts` | `armarOcupacion`: ventanas por fecha, sin datos de nadie |
-| `agendar-semana-rutas.test.ts` | las dos rutas nuevas, `POST /api/bookings` y el `403` de `PATCH /api/bookings/{id}`: banderas, permisos, códigos y textos |
+| `agendar-semana-rutas.test.ts` | las dos rutas nuevas, `POST /api/bookings`, y de `PATCH /api/bookings/{id}` la tercera vía (P4), el resultado de la cita sin chat (P10, § 7.3) y el `403`: banderas, permisos, códigos y textos |
 | `agendar-semana-unir-chat.test.ts` | `getOrCreateConversation` llama a `unirCitasSinChat` solo al crear; un fallo no se propaga |
 | `agendar-semana-panel.test.ts` | todo `src/lib/agendar-semana.ts`, incluidas `textoDelDetalleDelTipo` y `textoDeLaSugerencia` |
 | `agendar-semana-cerebro.test.ts` | R6: las respuestas de `/api/bot/availability` y `/api/bot/bookings` no ganan llaves |
@@ -1335,7 +1451,8 @@ sus tablas están en [e2e.md](e2e.md).
 | Ampliar la lectura del operador más de lo decidido (que leer una cita le abra el contacto o el chat). | Solo cambia `filtroCitasDelActor`; `contactoVisible`, `conversacionVisible`, `contactoLegible` y `filtroLecturaCitas` no se tocan. Lo fijan la prueba `080 P8 …` y las filas `P8 …` del guion (el contacto sigue en `404`). |
 | Queda tiempo ocupado sin bloque que lo explique (ausencia pedida sin aprobar, limpieza, la cita de un doctor compartido en otra sede). | No es franja libre y el panel dice el motivo al elegir esa hora (L2). Si recepción lo echa de menos, dibujarlo es un cambio de pantalla: la ocupación ya trae el dato. |
 | El texto nuevo del `403` rompe una prueba que afirma el de hoy. | Los textos nuevos solo salen para quien tiene `agenda.agendar` y con la bandera encendida (§ 7.2); las pruebas de la 075 arman la política sin esa capacidad. A esas pruebas T17 solo les añade funciones neutras al `vi.mock` (§ 7.2), y la Q de la fase 2 las corre por nombre. |
-| Las citas sin chat se quedan en «Agendada»: recepción no puede marcar su resultado. | Es la regla de hoy; queda como pregunta para el dueño (spec, «Lo que queda por decidir»). El `403` dice quién puede. |
+| Abrir el resultado más de lo decidido (que la sede marque citas **con** chat, o que el `admin` o el doctor ganen algo). | La vía nueva exige `conversationId === null` y sede propia (`gestionaCitaSinChat`, pura y con prueba); los casos `080 P10 …` y las filas `P10 …` del guion fijan que con chat sigue en `403`. Las dos pruebas de la 075 sobre «gestionar la sede no abre el resultado» no se tocan. |
+| Una cita agendada por teléfono se une al chat cuando la persona escribe (M4) y recepción deja de poder marcar su resultado por sede. | Es la regla decidida: con chat, lo marca quien lleva el chat o el doctor. El `403` lo dice (texto de hoy). Queda anotado para el dueño ([tasks](tasks.md#lo-que-queda-para-el-dueño)). |
 
 ## 15. Salida a Oral 10
 

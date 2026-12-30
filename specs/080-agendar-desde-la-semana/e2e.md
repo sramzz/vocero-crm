@@ -157,7 +157,7 @@ comparte entre `personaSinChat` y `pacienteNuevo`: son teléfonos distintos):
 | Guion | `personaSinChat(n)` | `pacienteNuevo(n)` |
 |---|---|---|
 | API | `permisos`: 0 · `sala`: 2 y 3 · `opciones`: 4 y 1 · `ocupacion`: 5 · `mensajes`: 6, 7 y 8 · `gestion`: 9 · `apagado`: 11 · **con `laureles080`**: 10 (`permisos`, `ocupacion`, `mensajes` y `gestion`) | `permisos`: 0 · `mensajes`: 1 · `gestion`: 2 · `hueco`: 3 |
-| Pantallas | `ver`: 0, 1 y 2 · `panel`: 3 · `franjas`: 4 · `accesible`: 6 · **con `laureles080`**: 5 (`franjas` y `panel`) | `panel`: 2 |
+| Pantallas | `ver`: 0, 1 y 2 · `panel`: 3 · `franjas`: 4 · `accesible`: 6 · **con `laureles080`**: 5 (`franjas` y `panel`) | `panel`: 2 · `franjas`: 4 |
 
 ## 4. Los guiones y sus comprobaciones
 
@@ -269,9 +269,17 @@ propietario le agenda `Z2` (`LUN` 17:00, Valoración, Ruiz, C1: en Poblado) y
 `B2` (`MAR` 10:00, Valoración, Gómez, L1: en Laureles).
 La cuenta `ruiz080` se vincula a Dra. Ruiz al empezar (§ 3).
 
-Los tres textos del `403` (contrato § 6), como constantes del guion:
+Esta sección **marca el resultado** de dos citas (`A2` y `Z2`). Una cita
+`realizada` sigue ocupando a su doctor y a su consultorio y
+`limpiarEstado()` no la toca (solo cancela las `agendada`): el `finally` de
+la sección las cancela por `sql`
+(`UPDATE booking SET status = 'cancelada' WHERE id IN (A2, Z2)`), como hace
+`scripts/e2e-profesionales-cerebro.mjs` con la suya. Sin eso, la segunda
+corrida y la sección siguiente encuentran ocupadas esas horas.
+
+Los tres textos nuevos del `403` (contrato § 6), como constantes del guion:
 `SIN_EL_CHAT` = «Para cambiar esta cita tienes que llevar la conversación de esta persona. Tómala con «Tomar conversación» o pídele el cambio a un supervisor de la sede de la cita.» · `DE_OTRA_SEDE` = «Esta cita no tiene chat y no es de una de tus sedes. Pídele el cambio a un supervisor de la sede de la cita o al propietario.» ·
-`RESULTADO_SIN_CHAT` = «Esta cita no tiene chat: su resultado lo marca el propietario o el profesional de la cita desde su cuenta.» (sin las comillas « » de fuera).
+`RESULTADO_DE_OTRA_SEDE` = «Esta cita no tiene chat y no es de una de tus sedes. Su resultado lo marca recepción o un supervisor de la sede de la cita, el propietario o el profesional de la cita desde su cuenta.» (sin las comillas « » de fuera). Y el de hoy, que la 080 no cambia: `SIN_LA_CONVERSACION` = «Para cambiar esta cita tienes que llevar la conversación del paciente. Ábrela y pulsa «Tomar conversación», o pídele el cambio a quien la lleva.»
 
 | Etiqueta | Cómo | Esperado |
 |---|---|---|
@@ -284,12 +292,17 @@ Los tres textos del `403` (contrato § 6), como constantes del guion:
 | `P9 el 403 de una cita sin chat de otra sede no manda a tomar ninguna conversación` | la respuesta de la fila anterior | `error.message === DE_OTRA_SEDE` |
 | `P4 el operador no gestiona una cita con chat que no lleva` | operador: `PATCH C { action: "cancel", aviso: "ninguno" }` | `403`; `C` sigue `agendada` `// [ya pasa]` |
 | `P9 el 403 de una cita con chat dice que tome el chat o se lo pida a un supervisor` | la respuesta de la fila anterior | `error.message === SIN_EL_CHAT` |
-| `P9 marcar el resultado de una cita sin chat dice quién puede` | operador: `PATCH A2 { action: "status", status: "realizada" }` | `403 forbidden`; `error.message === RESULTADO_SIN_CHAT`; `A2` sigue `agendada` |
+| `P9 marcar el resultado de una cita sin chat de otra sede dice quién puede` | operador: `PATCH B { action: "status", status: "realizada" }` | `403 forbidden`; `error.message === RESULTADO_DE_OTRA_SEDE`; `B` sigue `agendada` |
+| `P10 el resultado de una cita con chat sigue siendo de quien lleva el chat` | operador y supervisor (ninguno lleva el chat de `C`): `PATCH C { action: "status", status: "realizada" }` | `403` los dos, con `error.message === SIN_LA_CONVERSACION` (el texto de hoy); `C` sigue `agendada` `// [ya pasa] el código` |
 | `P4 la cuenta del doctor no gana nada` | `ruiz080`: `PATCH A2 { action: "cancel", aviso: "ninguno" }` | `403` o `404`, nunca `2xx`; `A2` sigue `agendada` `// [ya pasa]` |
+| `P10 el operador marca Realizada en una cita sin chat de su sede` | antes: `outbox()`, y por `sql` `profesional_habitual_id` de `p9` (`contact`) y `stage_id` de su `lead`. Operador: `PATCH A2 { action: "status", status: "realizada" }` | `200 { ok: true }`; `cita(A2).status === "realizada"` |
+| `P10 marcar Realizada deja al doctor de la cita como habitual de la persona` | `sql`: `SELECT profesional_habitual_id FROM contact WHERE id = p9.contactId` | antes era `null`; ahora es el id de Dra. Ruiz (como en `A5 marcar Asistió deja al doctor como habitual`, de la 075) |
+| `P10 marcar el resultado no envía nada ni mueve la etapa` | `outbox()` 3 s después; `sql`: `SELECT stage_id FROM lead WHERE contact_id = p9.contactId` | los mismos envíos que antes; el mismo `stage_id` |
 | `P7 el operador lee con nombre la cita de su sede de una persona que no ve` | operador: `GET /api/bookings?from=LUN&to=SAB` y `GET /api/bookings/Z2` | la lista trae `Z2` con `contact.name === pL.nombre` y `puedoGestionar === true` (sin chat y en su sede: P4); el detalle responde `200` |
 | `P7 el operador no lee la cita de otra sede de una persona que no ve` | la misma lista; `GET /api/bookings/B2` | la lista no trae `B2`; el detalle responde `404` `// [ya pasa]` |
 | `P8 leer la cita no le abre el contacto` | operador: `GET /api/contacts/{pL.contactId}` y `GET /api/contacts?q=` + el nombre de `pL` | `404`; `contacts` no trae a `pL` `// [ya pasa]` |
 | `P8 leer la cita no le deja agendarle` | operador: `agendar` `pL`, `LUN` 17:30, Valoración, Ruiz, Consultorio 2 | `404`; `pL` sigue con dos citas `// [ya pasa]` |
+| `P10 el supervisor marca No asistió en una cita sin chat de su sede` | supervisor (tampoco ve a `pL` como contacto; lee `Z2` por su sede): `PATCH Z2 { action: "status", status: "no_show" }` | `200`; `cita(Z2).status === "no_show"` |
 | `P4 el supervisor de la sede sí cancela la cita con chat que no lleva` | **la última fila.** supervisor: `PATCH C { action: "cancel", aviso: "ninguno" }` | `200`; `C` queda `cancelada` `// [ya pasa]` |
 
 **`hueco`** — operador.
@@ -344,7 +357,13 @@ Ruiz `MAR` 10:00 Diseño de sonrisa C1 (`Persona …-2`).
 Valoración C1 (`personaSinChat(4)`, de Poblado); `Z` = Ruiz `LUN` 15:00
 Valoración C1 para `personaSinChat(5, laureles080)` (`Persona …-5`: es de
 Laureles y el operador **no** la ve como contacto, pero la cita es de
-Poblado y **sí** la lee, con nombre: P7).
+Poblado y **sí** la lee, con nombre: P7); `Y` = Ruiz `MIE` 10:00 Valoración
+C1 para `pacienteNuevo(4)` (tiene chat y nadie lo lleva; la agenda el
+propietario, y queda unida a ese chat: M3). `Y` va en miércoles para no
+mover las franjas del lunes que cuentan las filas de abajo. La sección marca
+`Z` como realizada: su `finally` la cancela por `sql`
+(`UPDATE booking SET status = 'cancelada' WHERE id = Z`), porque
+`limpiarEstado()` no toca una cita `realizada` y seguiría ocupando esa hora.
 
 | Etiqueta | Cómo | Esperado |
 |---|---|---|
@@ -353,7 +372,8 @@ Poblado y **sí** la lee, con nombre: P7).
 | `V5 la cabecera suma las horas libres` | `[data-resumen-dia="LUN"]` | «7 h libres» (8 h menos dos citas de 30 min) |
 | `L1 las franjas libres del doctor rodean sus citas` | `[data-day="LUN"] [data-libre]` | exactamente `LUN|08:00|10:00`, `LUN|10:30|12:00`, `LUN|14:00|15:00`, `LUN|15:30|18:00` |
 | `P7 el operador ve con nombre la cita de su sede de una persona que no ve` | `[data-day="LUN"] [data-cita="Z"]` | visible, fuera de `[data-tira]`; su `aria-label` contiene «Persona …-5», «con Dra. Ruiz» y «Consultorio 1»; en toda la página no hay ningún `[data-ocupado]` |
-| `P9 el detalle dice quién marca el resultado de una cita sin chat` | clic en `[data-cita="Z"]`; en el detalle (`getByRole("dialog")` con el nombre de la persona), botón «Realizada»; después, cerrar el detalle con «Cerrar el panel de la cita» | `getByRole("alert")` con «Esta cita no tiene chat: su resultado lo marca el propietario o el profesional de la cita desde su cuenta.»; `cita(Z).status` sigue `agendada`; en el detalle no hay enlace «Abrir conversación» (la cita no tiene chat) |
+| `P10 el operador marca Realizada desde el detalle de una cita sin chat de su sede` | clic en `[data-cita="Z"]`; en el detalle (`getByRole("dialog")` con el nombre de la persona) no hay enlace «Abrir conversación» (la cita no tiene chat); botón «Realizada»; después, si el detalle sigue abierto, cerrarlo con «Cerrar el panel de la cita» | `until`: `cita(Z).status === "realizada"`; ningún `getByRole("alert")` en el detalle. (Las filas siguientes no cambian: una cita realizada sigue ocupando de 15:00 a 15:30.) |
+| `P10 con chat el detalle dice que el resultado es de quien lleva la conversación` | clic en `[data-cita="Y"]` (foco en «Dra. Ruiz»); botón «Realizada»; después, cerrar el detalle | `getByRole("alert")` con «Para cambiar esta cita tienes que llevar la conversación del paciente. Ábrela y pulsa «Tomar conversación», o pídele el cambio a quien la lleva.»; `cita(Y).status` sigue `agendada` `// [ya pasa]` |
 | `L1 con foco en un consultorio se ven sus franjas` | foco en «Consultorio 2» | `LUN|08:00|13:00`, `LUN|14:00|15:00` y `LUN|15:30|18:00` (de 13:00 a 14:00 nadie atiende; de 15:00 a 15:30 Ruiz está ocupada) |
 | `L4 tocar una franja abre el panel en esa hora` | foco en Ruiz; clic 2 px bajo el borde de `LUN|14:00|15:00` | `getByRole("dialog", { name: "Agendar cita" })` visible; «Día» = `LUN`; «Hora» = `14:00`; «Dra. Ruiz» marcada |
 | `L4 una hora pasada no abre el panel` | sin foco; `?fecha=` de ayer; clic en la columna de ayer a las 10:00 | `getByRole("status")` con «Esa hora ya pasó. Elige una desde ahora.»; ningún diálogo |
@@ -484,6 +504,18 @@ la Q01):
 - El texto del `403` para el `admin` y con la bandera apagada: lo fijan las
   pruebas unitarias `080 P9 …` y la fila `A6 el supervisor que no lleva el
   chat recibe lo de siempre…` que ya tiene el guion sin bandera.
+- Los tres textos nuevos del `403` **en pantalla**: su texto exacto lo
+  afirma el guion de API; en pantalla se afirma que el detalle de la cita
+  pinta el mensaje del servidor (fila `P10 con chat el detalle dice…`, con
+  el texto de hoy). El detalle no se toca.
+- Que el `admin` y la cuenta del doctor no ganan nada al marcar el
+  resultado (P10): no hay cuenta `admin` en estos guiones; lo fija la
+  prueba unitaria `080 P10 admin, la cuenta del doctor y la bandera apagada
+  siguen como hoy`. Que el doctor marca las suyas ya lo afirma
+  `scripts/e2e-profesionales-cuenta.mjs` (regresión).
+- Marcar por la API una cita futura o una ya cancelada: el servidor no lo
+  impide hoy a quien puede marcar y la 080 no lo cambia (plan § 7.3). Los
+  guiones marcan citas `agendada`, que es lo único que ofrece la pantalla.
 - Que con la bandera apagada el operador lee lo de hoy: prueba unitaria
   `080 P7 con la bandera apagada el operador lee lo de hoy`. (Con la bandera
   encendida y el interruptor apagado **sí** lee por sede: spec, D15.)
@@ -588,14 +620,19 @@ genéricas, como los que ya existen): «Ese horario acaba de ocuparse.» ·
 «Esa sala no se puede usar a esa hora.» · «Esa sala no existe.» · «No puedes
 agendar en esa sede.»
 
-Los tres del `403` al cambiar una cita (los muestra el detalle de la cita en
+Los tres nuevos del `403` al cambiar una cita (los muestra el detalle de la cita en
 su alerta; cuándo sale cada uno: [contrato § 6](contracts/agendar-desde-la-semana.md#6-patch-apibookingsid-y-get-apibookingsidopciones-cambian)):
 
 | Caso | Texto |
 |---|---|
 | Cita con chat que no llevas | «Para cambiar esta cita tienes que llevar la conversación de esta persona. Tómala con «Tomar conversación» o pídele el cambio a un supervisor de la sede de la cita.» |
 | Cita sin chat que no es de tus sedes | «Esta cita no tiene chat y no es de una de tus sedes. Pídele el cambio a un supervisor de la sede de la cita o al propietario.» |
-| Resultado de una cita sin chat | «Esta cita no tiene chat: su resultado lo marca el propietario o el profesional de la cita desde su cuenta.» |
+| Resultado de una cita sin chat que no es de tus sedes | «Esta cita no tiene chat y no es de una de tus sedes. Su resultado lo marca recepción o un supervisor de la sede de la cita, el propietario o el profesional de la cita desde su cuenta.» |
+
+El resultado de una cita **con** chat que no llevas conserva el texto de
+hoy («Para cambiar esta cita tienes que llevar la conversación del paciente.
+Ábrela y pulsa «Tomar conversación», o pídele el cambio a quien la lleva.»).
+En una cita sin chat de una sede tuya no hay `403`: se marca (P10).
 
 ### Buscar hueco
 
