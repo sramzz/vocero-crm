@@ -12,12 +12,13 @@ const h = vi.hoisted(() => ({
   servicios: [] as unknown[],
   profesionales: [] as unknown[],
   lecturas: { servicios: 0, profesionales: 0 },
+  ajustes: [] as unknown[],
 }));
 
 vi.mock("@/lib/auth/session", () => ({
   UnauthorizedError: class UnauthorizedError extends Error {},
   requireSession: async () => ({
-    userId: "u_1", memberId: "mem_1", organizationId: "org_1", role: "owner", politica: {},
+    userId: "u_1", memberId: "mem_1", organizationId: "org_1", role: "owner", politica: { "negocio.configurar": "organizacion" },
   }),
 }));
 vi.mock("@/server/agenda/flag", () => ({
@@ -38,7 +39,17 @@ vi.mock("@/server/agenda/settings", () => ({
     timezone: "America/Bogota", connector: "enlace-fijo", googleMeetPorDefecto: false,
     slotMinutes: 30, agendarPorProfesional: h.modo,
   }),
+  upsertSettings: async (_org: string, cambios: unknown) => {
+    h.ajustes.push(cambios);
+    return cambios;
+  },
+  CalendarSettingsError: class CalendarSettingsError extends Error {},
 }));
+vi.mock("@/lib/db", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/db")>();
+  const { dbFalsa } = await import("./helpers/db-falsa-075");
+  return { ...original, getDb: () => dbFalsa() };
+});
 vi.mock("@/server/agenda/availability", () => ({ computeAvailability: async () => [] }));
 vi.mock("@/server/agenda/sede", () => ({ sedesActivas: async () => [] }));
 vi.mock("@/server/agenda/queries", () => ({ getBookingById: async () => null }));
@@ -60,7 +71,10 @@ vi.mock("@/server/agenda/profesionales/profesionales", () => ({
   },
 }));
 
+import { schema } from "@/lib/db";
 import { GET } from "@/app/api/calendar/availability/route";
+import { PUT } from "@/app/api/calendar/settings/route";
+import { falsa } from "./helpers/db-falsa-075";
 
 const SONRISA = { id: "esp_sonrisa", nombre: "Diseño de sonrisa" };
 const ORTODONCIA = { id: "esp_orto", nombre: "Ortodoncia" };
@@ -82,6 +96,7 @@ const opciones = async () =>
 beforeEach(() => {
   h.modo = true;
   h.lecturas = { servicios: 0, profesionales: 0 };
+  h.ajustes = [];
   h.servicios = [
     servicio("srv_libre", { predeterminado: true }),
     servicio("srv_resina", { especialidad: SONRISA }),
@@ -128,5 +143,25 @@ describe("GET /api/calendar/availability → opciones", () => {
     expect(apagado).toMatchObject({ modoProfesional: false, servicios: [], profesionales: [] });
     expect(apagado).not.toHaveProperty("moneda");
     expect(h.lecturas).toEqual({ servicios: 0, profesionales: 0 });
+  });
+});
+
+describe("la regla de a quién se ofrece una hora", () => {
+  const guardar = (reglaProfesional: string) =>
+    PUT(new Request("http://localhost/api/calendar/settings", { method: "PUT", body: JSON.stringify({ reglaProfesional }) }));
+
+  it("079 PF7 la regla acepta azar y reparto y una desconocida se degrada a orden", async () => {
+    for (const regla of ["azar", "reparto"]) expect((await guardar(regla)).status).toBe(200);
+    expect(h.ajustes).toMatchObject([{ reglaProfesional: "azar" }, { reglaProfesional: "reparto" }]);
+    expect((await guardar("loteria")).status).toBe(422);
+    expect(h.ajustes).toHaveLength(2);
+
+    // Lo que ya esté guardado en la base, leído de verdad.
+    const { getSettings } = await vi.importActual<typeof import("@/server/agenda/settings")>("@/server/agenda/settings");
+    const leida = async (reglaProfesional: string) => {
+      falsa.con(schema.calendarSettings, [{ weeklyHours: {}, connector: "enlace-fijo", reglaProfesional }]);
+      return (await getSettings("org_1")).reglaProfesional;
+    };
+    expect([await leida("azar"), await leida("reparto"), await leida("loteria")]).toEqual(["azar", "reparto", "orden"]);
   });
 });

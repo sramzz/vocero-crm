@@ -62,7 +62,7 @@ const putSchema = z.object({
   // 075: el interruptor «Agendar por doctor», la regla de a quién se ofrece
   // una hora y si los avisos de cambio salen solos.
   agendarPorProfesional: z.boolean().optional(),
-  reglaProfesional: z.enum(["orden", "menos_citas"]).optional(),
+  reglaProfesional: z.enum(["orden", "menos_citas", "azar", "reparto"]).optional(),
   avisosAutomaticos: z.boolean().optional(),
 });
 

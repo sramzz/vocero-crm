@@ -1530,7 +1530,7 @@ export const calendarSettings = pgTable(
     /** 075 — el motor agenda por profesional + sala + servicio. */
     agendarPorProfesional: boolean("agendar_por_profesional").notNull().default(false),
     /** 075 — a quién se ofrece cuando hay varios libres. */
-    reglaProfesional: text("regla_profesional", { enum: ["orden", "menos_citas"] })
+    reglaProfesional: text("regla_profesional", { enum: ["orden", "menos_citas", "azar", "reparto"] })
       .notNull().default("orden"),
     /** 075 — los avisos de cambio salen sin preguntar. */
     avisosAutomaticos: boolean("avisos_automaticos").notNull().default(false),

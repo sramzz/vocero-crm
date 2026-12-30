@@ -27,7 +27,7 @@ export const LIMITES_079 = {
   peso: { min: 0, max: 100 },
 } as const;
 
-export type ReglaProfesional = "orden" | "menos_citas";
+export type ReglaProfesional = "orden" | "menos_citas" | "azar" | "reparto";
 
 /** Una franja tal como viaja entre pantalla y servidor. */
 export type FranjaDto = {
@@ -120,7 +120,7 @@ export type DetallePendiente =
   | { tipo: "cambio_aplicado"; resumen: string };
 
 /** Por qué se ofrece ese profesional a esa hora (regla M2). */
-export type MotivoOferta = "pedido" | "habitual" | "unico" | "orden" | "menos_citas";
+export type MotivoOferta = "pedido" | "habitual" | "unico" | "orden" | "menos_citas" | "azar" | "reparto";
 
 /** 079 — De dónde sale el doctor anterior: asistió (o se puso a mano), o su última cita. */
 export type OrigenAnterior = "asistio" | "ultima_cita";
