@@ -34,7 +34,6 @@ import {
   guardias,
   navegador,
   ok,
-  omitir,
   pacienteNuevo,
   prepararBase,
   prepararCatalogo,
@@ -51,6 +50,7 @@ import {
   horaEn,
   horasDe,
   limpiarEstado079,
+  pacienteExtra,
   prepararCatalogo079,
 } from "./lib/tipos-de-cita-e2e.mjs";
 
@@ -675,6 +675,100 @@ async function seccionAnterior() {
 }
 
 // ---------------------------------------------------------------------------
+// reparto
+// ---------------------------------------------------------------------------
+
+async function seccionReparto() {
+  console.log("== reparto ==");
+  await limpiarEstado079();
+  const { LUN } = FECHAS;
+  const { esp, prof } = C;
+  const { resina } = C79.srv;
+  const P = [await pacienteExtra(0), await pacienteExtra(1), await pacienteExtra(2)];
+  const horas = (paciente) => horasDe(`from=${LUN}&to=${LUN}&servicioId=${resina}&contactId=${paciente.contactId}`);
+  const pesos = (ruiz, gomez) =>
+    guardarOrden(esp.sonrisa, [{ profesionalId: prof.ruiz, peso: ruiz }, { profesionalId: prof.gomez, peso: gomez }]);
+  const alas9 = (r) => horaEn(r.slots, LUN, "09:00");
+
+  try {
+    const regla = await ponerRegla("reparto");
+    if (regla.status !== 200) throw new Error(`no se puso la regla del reparto: ${visto(regla)}`);
+    const guardados = await pesos(100, 0);
+    const leidos = await lugaresEn(esp.sonrisa);
+    ok(
+      "PF5 guardar pesos responde 200",
+      es(guardados, 200) && leidos[prof.ruiz]?.peso === 100 && leidos[prof.gomez]?.peso === 0,
+      `${visto(guardados)} ${JSON.stringify(leidos)}`
+    );
+    const todas = [await horas(P[0]), await horas(P[1]), await horas(P[2])];
+    ok(
+      "PF5 con pesos 100 y 0 todas las personas ven al de 100",
+      todas.every((r) => alas9(r)?.profesional?.id === prof.ruiz && alas9(r).motivo === "reparto"),
+      JSON.stringify(todas.map((r) => quien(alas9(r))))
+    );
+    const alas12 = horaEn(todas[0].slots, LUN, "12:00");
+    ok("PF5 al de peso 0 se le ofrece cuando nadie más puede", alas12?.profesional?.id === prof.gomez, `a las 12:00 ${quien(alas12)}`);
+    const alReves = await pesos(0, 100);
+    const otras = [await horas(P[0]), await horas(P[1]), await horas(P[2])];
+    ok(
+      "PF5 al cambiar los pesos cambia a quién ven",
+      es(alReves, 200) && otras.every((r) => alas9(r)?.profesional?.id === prof.gomez),
+      `${visto(alReves)} ${JSON.stringify(otras.map((r) => quien(alas9(r))))}`
+    );
+    const ceros = await pesos(0, 0);
+    ok("PF5 todos los pesos en 0 responde 422", es(ceros, 422, "invalid_body"), visto(ceros));
+
+    // -- Al azar (PF4, AN5) ---------------------------------------------------
+    const alAzar = await ponerRegla("azar");
+    if (alAzar.status !== 200) throw new Error(`no se puso la regla del azar: ${visto(alAzar)}`);
+    const pares = (r) => r.slots.map((s) => [s.startUtc, s.profesional?.id]);
+    const [una, dos] = [await horas(P[0]), await horas(P[0])];
+    ok(
+      "PF4 la misma persona ve lo mismo al preguntar dos veces",
+      una.slots.length > 0 && igual(pares(una), pares(dos)),
+      `${una.slots.length} y ${dos.slots.length} horas`
+    );
+    ok("PF4 el motivo es azar", alas9(una)?.motivo === "azar", quien(alas9(una)));
+    // El cerebro recibe una muestra repartida de las horas, no todas: vale la primera que traiga.
+    const oferta = await cerebro(`/api/bot/availability?conversationId=${P[0].conversationId}&servicioId=${resina}&date=${LUN}`);
+    const ofrecida = oferta.json?.slots?.[0] ?? null;
+    const laDeRecepcion = una.slots.find((s) => s.startUtc === ofrecida?.startUtc) ?? null;
+    ok(
+      "PF4 el cerebro ofrece al mismo doctor que recepción",
+      Boolean(ofrecida?.agenda?.id) && ofrecida.agenda.id === laDeRecepcion?.profesional?.id,
+      `${visto(oferta)} ${JSON.stringify(ofrecida?.agenda)} / ${quien(laDeRecepcion)}`
+    );
+    const delAgente = ofrecida
+      ? await cerebro("/api/bot/bookings", { method: "POST", body: { conversationId: P[0].conversationId, startUtc: ofrecida.startUtc } })
+      : null;
+    const filaDelAgente = await filaDeCita(delAgente?.json?.bookingId);
+    ok(
+      "AN5 la cita del agente queda con el doctor ofrecido",
+      delAgente?.status === 201 && Boolean(filaDelAgente) && filaDelAgente.profesional_id === ofrecida.agenda.id,
+      `${delAgente ? visto(delAgente) : "sin horas"} ${JSON.stringify(filaDelAgente)}`
+    );
+    const suya = (await horas(P[1])).slots[0] ?? null;
+    const deRecepcion = suya
+      ? await agendar(P[1], suya.startUtc, { servicioId: resina, profesionalId: suya.profesional.id })
+      : null;
+    const filaDeRecepcion = await filaDeCita(deRecepcion?.json?.booking?.id);
+    ok(
+      "AN5 la cita de recepción queda con el doctor de la hora",
+      deRecepcion?.status === 201 && Boolean(filaDeRecepcion) && filaDeRecepcion.profesional_id === suya.profesional.id,
+      `${deRecepcion ? visto(deRecepcion) : "sin horas"} ${JSON.stringify(filaDeRecepcion)}`
+    );
+    // Sin persona no hay sorteo. La agenda de P0 y P1 puede ocupar las 09:00: se cancelan antes.
+    await sql`UPDATE booking SET status = 'cancelada' WHERE organization_id = ${C.organizationId}
+      AND contact_id IN (${P[0].contactId}, ${P[1].contactId})`;
+    const sinPersona = alas9(await horasDe(`from=${LUN}&to=${LUN}&servicioId=${resina}`));
+    ok("PF4 sin persona se usa el orden", sinPersona?.profesional?.id === prof.ruiz && sinPersona.motivo === "orden", quien(sinPersona));
+  } finally {
+    await ponerRegla("orden");
+    await limpiarEstado079();
+  }
+}
+
+// ---------------------------------------------------------------------------
 
 const SECCION = {
   grupos: seccionGrupos,
@@ -684,7 +778,7 @@ const SECCION = {
   oculto: seccionOculto,
   orden: seccionOrden,
   anterior: seccionAnterior,
-  reparto: () => omitir("reparto: fase posterior"),
+  reparto: seccionReparto,
 };
 
 async function main() {
