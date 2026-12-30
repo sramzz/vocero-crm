@@ -275,10 +275,10 @@ function problemaDeAusencia(propuesta: Extract<PropuestaCambio, { tipo: "ausenci
   return null;
 }
 
-type CitaDetallada = CitaParaRevisar & { servicioNombre: string | null };
+export type CitaDetallada = CitaParaRevisar & { servicioNombre: string | null };
 
 /** Las citas futuras, agendadas y reales de ese profesional. */
-async function citasFuturas(organizationId: string, profesionalId: string, ahora: Date): Promise<CitaDetallada[]> {
+export async function citasFuturas(organizationId: string, profesionalId: string, ahora: Date): Promise<CitaDetallada[]> {
   const { booking, contact, servicio } = schema;
   const filas = await getDb()
     .select({
@@ -329,7 +329,7 @@ async function nombresDeSedes(organizationId: string): Promise<NombresParaResume
   return { sede: Object.fromEntries(filas.map((f) => [f.id, f.nombre])) };
 }
 
-const aAfectadaDto = (cita: CitaDetallada, timezone: string): AfectadaDto => {
+export const aAfectadaDto = (cita: CitaDetallada, timezone: string): AfectadaDto => {
   const startUtc = cita.scheduledAt.toISOString();
   return {
     bookingId: cita.id, label: labelInTz(startUtc, timezone), startUtc,

@@ -138,6 +138,7 @@ describe("075 P1 las mutaciones y la cuenta profesional", () => {
       "PATCH /api/agenda/solicitudes/[id]",
       "PATCH /api/bookings/[id]",
       "POST /api/agenda/ausencias",
+      "POST /api/agenda/disponibilidad/fechas",
       "PUT /api/agenda/profesionales/[id]/franjas",
     ]);
   });

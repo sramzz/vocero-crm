@@ -1,15 +1,45 @@
 /**
  * 078 — Disponibilidad por fecha en el servidor (plan §§ 6 y 8): leer las
  * fechas sueltas, las series y las ausencias de un profesional, y guardarlas.
+ *
+ * `armarGuardado` es PURA: con lo leído en `leerContextoDeGuardado` decide qué
+ * días entran, cuáles se omiten y por qué, y la operación que se aplica.
  */
-import { asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
-import type { FranjaDto } from "@/lib/agenda-profesionales";
+import { and, asc, eq, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
+import type { AfectadaDto, FranjaDto } from "@/lib/agenda-profesionales";
 import { esSoloProfesional } from "@/lib/auth/roles";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
+import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
-import type { AusenciaDto, FestivoDto, FranjaFechaDto, SerieFechaDto } from "@/lib/disponibilidad-fechas";
-import { addDaysISO, dayIsoInTz, WEEKDAYS, zonedWallClockToUtc, type WeekdayKey } from "@/lib/time/slots";
+import {
+  estadoDeSala,
+  evaluarDia,
+  expandirSerie,
+  fraseDeSerie,
+  LIMITES_078,
+  MOTIVO_CITA,
+  notaDelAgente,
+  validarRangos,
+  type AusenciaDto,
+  type DiaEvaluado,
+  type FestivoDto,
+  type FranjaFechaDto,
+  type OperacionFechas,
+  type Rango,
+  type SerieFechaDto,
+  type TramoDeDia,
+} from "@/lib/disponibilidad-fechas";
+import {
+  addDaysISO,
+  dayIsoInTz,
+  esDiaDelCalendario,
+  MAX_DIAS_VENTANA,
+  timeInTz,
+  WEEKDAYS,
+  zonedWallClockToUtc,
+  type WeekdayKey,
+} from "@/lib/time/slots";
 import {
   perfilDelActor,
   permisoSobreHorario,
@@ -22,7 +52,14 @@ import { leerFranjas } from "@/server/agenda/profesionales/franjas";
 import { buscarProfesional, sedesDe } from "@/server/agenda/profesionales/horario-http";
 import { listarProfesionales } from "@/server/agenda/profesionales/profesionales";
 import { listarSalas } from "@/server/agenda/profesionales/salas";
-import { solicitudesDeFechasDe, solicitudPendienteDe } from "@/server/agenda/profesionales/solicitudes";
+import {
+  aAfectadaDto,
+  citasAfectadas,
+  citasFuturas,
+  solicitudesDeFechasDe,
+  solicitudPendienteDe,
+  type CitaDetallada,
+} from "@/server/agenda/profesionales/solicitudes";
 import { sedesActivas } from "@/server/agenda/sede";
 import { getSettings, type WeeklyHours } from "@/server/agenda/settings";
 
@@ -264,4 +301,490 @@ export async function listarParaDisponibilidad(
       puedo,
     }];
   });
+}
+
+// ── preparar un guardado ────────────────────────────────────────────────────
+
+/** Lo que se pide guardar (contrato § 2.3), ya con la forma que da Zod. */
+export type GuardadoFechas = {
+  profesionalId: string;
+  clase: "atiende" | "no_atiende";
+  /** Exactamente uno de `dias` y `repetir`. */
+  dias: string[] | null;
+  repetir: { dias: WeekdayKey[]; desde: string; hasta: string; omitirFestivos: boolean } | null;
+  rangos: Rango[];
+  /** Solo `no_atiende`. */
+  todoElDia: boolean;
+  motivo: string | null;
+  /** Solo `atiende`. */
+  sedeId: string | null;
+  salaId: string | null;
+  reemplaza:
+    | { alcance: "dia"; ids: string[]; ausenciaIds: string[] }
+    | { alcance: "serie"; serieId: string }
+    | null;
+};
+
+export type RechazoFechas = {
+  estado: "rechazado";
+  codigo: "sin_permiso" | "no_encontrado" | "datos_invalidos" | "sin_dias_validos" | "ya_hay_solicitud";
+  mensaje: string;
+  dias?: DiaEvaluado[];
+};
+const rechazar = (codigo: RechazoFechas["codigo"], mensaje: string, dias?: DiaEvaluado[]): RechazoFechas =>
+  ({ estado: "rechazado", codigo, mensaje, ...(dias ? { dias } : {}) });
+
+const SIN_PERMISO = "No tienes permiso para cambiar este horario";
+
+/** Lo que ocupa un consultorio y no es del profesional que se carga. */
+type OcupacionDeSala = TramoDeDia & {
+  salaId: string;
+  motivo: string;
+  /** Una cita puede moverse; un bloqueo o una reserva dejan el consultorio fuera esas horas. */
+  esCita: boolean;
+};
+
+/** Todo lo que `armarGuardado` necesita de la base. */
+export type ContextoDeGuardado = {
+  profesionalId: string;
+  timezone: string;
+  weeklyHours: WeeklyHours;
+  sedesActivas: string[];
+  /** Los consultorios activos. */
+  salas: { id: string; nombre: string; sedeId: string }[];
+  /** El horario semanal del profesional. */
+  semanales: FranjaDto[];
+  /** Sus fechas sueltas, desde hoy. */
+  fechas: FranjaFechaDto[];
+  /** Sus ausencias que no han terminado. */
+  ausencias: AusenciaDto[];
+  /** La serie que se reemplaza, si es de él. */
+  serie: SerieFechaDto | null;
+  festivos: FestivoDto[];
+  /** Los días que ya están en una solicitud de fechas pendiente (Y4). */
+  diasEnPendientes: string[];
+  ocupaciones: OcupacionDeSala[];
+};
+
+/** Parte `[desde, hasta)` en tramos de un día, en hora de pared; el fin a medianoche es «24:00». */
+export function enTramosDeDia(desde: Date, hasta: Date, timezone: string): TramoDeDia[] {
+  const tramos: TramoDeDia[] = [];
+  if (hasta <= desde) return tramos;
+  const primero = dayIsoInTz(desde, timezone);
+  const ultimo = dayIsoInTz(new Date(hasta.getTime() - 1), timezone);
+  for (let dia = primero; dia <= ultimo; dia = addDaysISO(dia, 1)) {
+    tramos.push({
+      fecha: dia,
+      inicio: dia === primero ? timeInTz(desde.toISOString(), timezone) : "00:00",
+      fin: dia === ultimo && dayIsoInTz(hasta, timezone) === dia ? timeInTz(hasta.toISOString(), timezone) : "24:00",
+    });
+  }
+  return tramos;
+}
+
+/** Los días que pide un guardado, en orden y sin repetir; los festivos que la serie se salta van aparte. */
+function diasPedidos(
+  entrada: Pick<GuardadoFechas, "dias" | "repetir">,
+  festivos: FestivoDto[]
+): { fechas: string[]; festivosOmitidos: string[] } {
+  if (entrada.repetir) return expandirSerie(entrada.repetir, new Set(festivos.map((f) => f.fecha)));
+  return { fechas: [...new Set(entrada.dias ?? [])].sort(), festivosOmitidos: [] };
+}
+
+/** Las reglas que el esquema no expresa (contrato § 2.3), o `null`. */
+function problemaDeForma(ctx: ContextoDeGuardado, entrada: GuardadoFechas): string | null {
+  const { dias, repetir, clase, sedeId, salaId } = entrada;
+  if ((dias === null) === (repetir === null)) return "Elige los días o una repetición, no las dos cosas.";
+  const inexistente = [...(dias ?? []), ...(repetir ? [repetir.desde, repetir.hasta] : [])].find((d) => !esDiaDelCalendario(d));
+  if (inexistente) return `La fecha ${inexistente} no existe.`;
+  if (repetir) {
+    if (repetir.dias.length === 0) return "Elige al menos un día de la semana.";
+    if (repetir.hasta < repetir.desde) return "La fecha final debe ser igual o posterior a la inicial.";
+    if (repetir.hasta >= addDaysISO(repetir.desde, MAX_DIAS_VENTANA)) return "La repetición es demasiado larga: elige una fecha final más cercana.";
+  }
+
+  if (clase === "atiende") {
+    if (entrada.todoElDia) return "«Todo el día» solo vale para «No atiende».";
+    if (sedeId === null) return "Elige la sede.";
+    if (!ctx.sedesActivas.includes(sedeId)) return "La sede no existe o ya fue eliminada.";
+    if (salaId !== null && !ctx.salas.some((s) => s.id === salaId && s.sedeId === sedeId)) {
+      return "Ese consultorio no existe, está desactivado o es de otra sede.";
+    }
+  } else if (sedeId !== null || salaId !== null) {
+    return "Una ausencia no lleva sede ni consultorio.";
+  }
+  if (entrada.todoElDia) return null;
+  return validarRangos(entrada.rangos);
+}
+
+/** Lo que el guardado reemplaza: sale de «lo vigente» antes de evaluar. */
+function loQueReemplaza(
+  ctx: ContextoDeGuardado,
+  entrada: GuardadoFechas,
+  hoy: string
+): { fechas: FranjaFechaDto[]; ausencias: AusenciaDto[] } | RechazoFechas {
+  const { reemplaza } = entrada;
+  if (reemplaza === null) return { fechas: [], ausencias: [] };
+  const enPendientes = new Set(ctx.diasEnPendientes);
+  const diaDe = (a: AusenciaDto) => dayIsoInTz(new Date(a.desdeUtc), ctx.timezone);
+
+  if (reemplaza.alcance === "dia") {
+    const fechas = ctx.fechas.filter((f) => reemplaza.ids.includes(f.id));
+    const ausencias = ctx.ausencias.filter((a) => reemplaza.ausenciaIds.includes(a.id));
+    if (fechas.length !== new Set(reemplaza.ids).size || ausencias.length !== new Set(reemplaza.ausenciaIds).size) {
+      return rechazar("datos_invalidos", "Lo que quieres cambiar ya no existe. Actualiza la vista.");
+    }
+    // Mover un día que está en Pendientes a otro lo soltaría por detrás de su solicitud (Y4).
+    if ([...fechas.map((f) => f.fecha), ...ausencias.map(diaDe)].some((dia) => enPendientes.has(dia))) {
+      return rechazar("ya_hay_solicitud", "Ese día tiene un cambio en Pendientes.");
+    }
+    return { fechas, ausencias };
+  }
+
+  if (ctx.serie === null || ctx.serie.clase !== entrada.clase) {
+    return rechazar("datos_invalidos", "La serie que quieres cambiar ya no existe. Actualiza la vista.");
+  }
+  // «Toda la serie» son los días por venir; uno con un cambio en Pendientes se queda como está.
+  const porVenir = (dia: string) => dia > hoy && !enPendientes.has(dia);
+  return {
+    fechas: ctx.fechas.filter((f) => f.serieId === reemplaza.serieId && porVenir(f.fecha)),
+    ausencias: ctx.ausencias.filter((a) => a.serieId === reemplaza.serieId && porVenir(diaDe(a))),
+  };
+}
+
+/** ¿Los tramos cubren el rango de punta a punta? */
+function cubre(tramos: Rango[], rango: Rango): boolean {
+  let hasta = rango.inicio;
+  for (const t of [...tramos].sort((a, b) => a.inicio.localeCompare(b.inicio))) {
+    if (t.inicio > hasta) break;
+    if (t.fin > hasta) hasta = t.fin;
+  }
+  return hasta >= rango.fin;
+}
+
+export type EstadoDeSala = { id: string; nombre: string; libres: number; de: number; ocupados: string[]; motivos: string[] };
+
+export type GuardadoArmado = {
+  estado: "armado";
+  /** Todos los días pedidos, también los omitidos, en orden (AO7). */
+  dias: DiaEvaluado[];
+  salas: EstadoDeSala[];
+  operacion: OperacionFechas;
+  /** Los días que la operación toca: el candado de Y4 y el resumen de la solicitud. */
+  diasTocados: string[];
+};
+
+/**
+ * PURA — los pasos 3 a 8 de plan § 6: la forma, los días, lo que reemplaza,
+ * qué día entra y cuál no, el consultorio de cada uno y la operación.
+ */
+export function armarGuardado(
+  ctx: ContextoDeGuardado,
+  entrada: GuardadoFechas,
+  ahora: Date
+): GuardadoArmado | RechazoFechas {
+  const { timezone } = ctx;
+  const hoy = dayIsoInTz(ahora, timezone);
+  const { clase, sedeId, salaId, rangos, todoElDia, repetir, reemplaza } = entrada;
+
+  const problema = problemaDeForma(ctx, entrada);
+  if (problema) return rechazar("datos_invalidos", problema);
+
+  const { fechas: pedidas, festivosOmitidos } = diasPedidos(entrada, ctx.festivos);
+  if (pedidas.length + festivosOmitidos.length === 0) {
+    return rechazar("datos_invalidos", "Ningún día cumple esa repetición.");
+  }
+  if (pedidas.length > LIMITES_078.diasPorGuardado) {
+    return rechazar("datos_invalidos", `Se guardan como mucho ${LIMITES_078.diasPorGuardado} días a la vez.`);
+  }
+
+  const quitado = loQueReemplaza(ctx, entrada, hoy);
+  if ("estado" in quitado) return quitado;
+  const quitar = new Set(quitado.fechas.map((f) => f.id));
+  const quitarAusencias = new Set(quitado.ausencias.map((a) => a.id));
+
+  // Qué pasa con cada día.
+  const fechasQueQuedan = ctx.fechas.filter((f) => !quitar.has(f.id));
+  const ausenciasQueQuedan = ctx.ausencias
+    .filter((a) => !quitarAusencias.has(a.id))
+    .flatMap((a) => enTramosDeDia(new Date(a.desdeUtc), new Date(a.hastaUtc), timezone).map((t) => ({ ...t, motivo: a.motivo })));
+  const evaluados: DiaEvaluado[] = pedidas.map((fecha) => ({
+    ...evaluarDia({
+      fecha, clase, rangos, todoElDia, hoy,
+      horarioNegocio: ctx.weeklyHours,
+      semanales: ctx.semanales,
+      fechas: fechasQueQuedan,
+      ausencias: ausenciasQueQuedan,
+      diasEnPendientes: new Set(ctx.diasEnPendientes),
+    }),
+    sala: null,
+  }));
+
+  // El consultorio de cada día.
+  const salas: EstadoDeSala[] = [];
+  if (clase === "atiende") {
+    const deLaSede = ctx.salas.filter((s) => s.sedeId === sedeId);
+    const validos = evaluados.filter((d) => d.estado === "ok");
+    const estados = deLaSede.map((s) => ({
+      ...s,
+      ...estadoDeSala({ salaId: s.id, dias: validos.map((d) => ({ fecha: d.fecha, rangos })), ocupaciones: ctx.ocupaciones }),
+    }));
+    salas.push(...estados.map(({ id, nombre, libres, de, ocupados, motivos }) => ({ id, nombre, libres, de, ocupados, motivos })));
+    const ocupadosDelFijo = new Set(estados.find((s) => s.id === salaId)?.ocupados ?? []);
+    for (const dia of validos) {
+      if (salaId !== null && !ocupadosDelFijo.has(dia.fecha)) {
+        dia.sala = "fija";
+        continue;
+      }
+      // Con «cualquiera libre», el día no sirve si todos los consultorios están reservados para
+      // otros o fuera de servicio durante TODAS sus horas. Una cita no cuenta: puede moverse.
+      const fuera = (id: string) => ctx.ocupaciones.filter((o) => o.salaId === id && o.fecha === dia.fecha && !o.esCita);
+      if (deLaSede.every((s) => rangos.every((r) => cubre(fuera(s.id), r)))) {
+        Object.assign(dia, { estado: "omitido", motivo: "sin_consultorio", detalle: "no hay consultorio libre" });
+      } else {
+        dia.sala = "cualquiera";
+      }
+    }
+  }
+
+  const dias = [
+    ...evaluados,
+    ...festivosOmitidos.map((fecha): DiaEvaluado => ({ fecha, estado: "omitido", motivo: "festivo", detalle: "es festivo", sala: null })),
+  ].sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const validos = dias.filter((d) => d.estado === "ok");
+
+  // La serie: la que se reemplaza conserva su id con la regla nueva; si no, una
+  // para una repetición o un grupo de días. «Solo este día» sale de su serie.
+  const reemplazaSerie = reemplaza?.alcance === "serie";
+  const series: SerieFechaDto[] = [];
+  if (validos.length > 0 && (reemplazaSerie || repetir || validos.length > 1)) {
+    series.push({
+      id: reemplazaSerie ? reemplaza.serieId : newId("serieFecha"),
+      clase,
+      repite: repetir !== null,
+      dias: repetir ? WEEKDAYS.filter((d) => repetir.dias.includes(d)) : [],
+      desde: repetir ? repetir.desde : validos[0]!.fecha,
+      hasta: repetir ? repetir.hasta : validos[validos.length - 1]!.fecha,
+      omitirFestivos: repetir ? repetir.omitirFestivos : false,
+    });
+  }
+  const serieId = series[0]?.id ?? null;
+  const motivo = entrada.motivo?.trim() || null;
+  const instante = (fecha: string, hora: string) =>
+    (zonedWallClockToUtc(fecha, hora, timezone) ?? new Date(`${fecha}T${hora}:00Z`)).toISOString();
+
+  const operacion: OperacionFechas = {
+    quitar: [...quitar],
+    quitarAusencias: [...quitarAusencias],
+    poner: clase !== "atiende" ? [] : validos.flatMap((d) => rangos.map((r) => ({
+      sedeId: sedeId!, fecha: d.fecha, inicio: r.inicio, fin: r.fin,
+      salaId: d.sala === "fija" ? salaId : null, serieId,
+    }))),
+    ausencias: clase !== "no_atiende" ? [] : validos.flatMap((d) => (todoElDia
+      ? [{ desdeUtc: instante(d.fecha, "00:00"), hastaUtc: instante(addDaysISO(d.fecha, 1), "00:00"), motivo, serieId }]
+      : rangos.map((r) => ({ desdeUtc: instante(d.fecha, r.inicio), hastaUtc: instante(d.fecha, r.fin), motivo, serieId })))),
+    series,
+  };
+  return { estado: "armado", dias, salas, operacion, diasTocados: diasDeLaOperacion(ctx, operacion) };
+}
+
+/** Los días que una operación quita o pone, en orden. */
+function diasDeLaOperacion(
+  ctx: Pick<ContextoDeGuardado, "fechas" | "ausencias" | "timezone">,
+  operacion: OperacionFechas
+): string[] {
+  const deAusencia = (a: { desdeUtc: string; hastaUtc: string }) =>
+    enTramosDeDia(new Date(a.desdeUtc), new Date(a.hastaUtc), ctx.timezone).map((t) => t.fecha);
+  return [...new Set([
+    ...ctx.fechas.filter((f) => operacion.quitar.includes(f.id)).map((f) => f.fecha),
+    ...operacion.poner.map((f) => f.fecha),
+    ...ctx.ausencias.filter((a) => operacion.quitarAusencias.includes(a.id)).flatMap(deAusencia),
+    ...operacion.ausencias.flatMap(deAusencia),
+  ])].sort();
+}
+
+/**
+ * Lo que ocupa los consultorios de una sede entre dos días y no es del
+ * profesional: citas activas de otros con su limpieza, bloqueos del consultorio
+ * y las reservas de otros profesionales activos.
+ */
+async function leerOcupaciones(
+  organizationId: string,
+  profesionalId: string,
+  salaIds: string[],
+  desde: string,
+  hasta: string,
+  timezone: string
+): Promise<OcupacionDeSala[]> {
+  if (salaIds.length === 0) return [];
+  const { booking, franjaFecha, profesional } = schema;
+  const db = getDb();
+  const desdeUtc = medianoche(desde, timezone).toISOString();
+  const hastaUtc = medianoche(addDaysISO(hasta, 1), timezone).toISOString();
+  const [citas, reservas] = await Promise.all([
+    db.select({
+      kind: booking.kind, salaId: booking.salaId, scheduledAt: booking.scheduledAt,
+      durationMinutes: booking.durationMinutes, limpiezaMinutos: booking.limpiezaMinutos, notes: booking.notes,
+    })
+      .from(booking)
+      .where(scoped(booking.organizationId, organizationId,
+        inArray(booking.salaId, salaIds), inArray(booking.status, ["agendada", "realizada"]), eq(booking.isTest, false),
+        or(isNull(booking.profesionalId), ne(booking.profesionalId, profesionalId)),
+        sql`${booking.scheduledAt} < ${hastaUtc}::timestamp`,
+        sql`${booking.scheduledAt} + make_interval(mins => ${booking.durationMinutes} + ${booking.limpiezaMinutos}) > ${desdeUtc}::timestamp`)),
+    db.select({
+      salaId: franjaFecha.salaId, fecha: franjaFecha.fecha, inicio: franjaFecha.inicio, fin: franjaFecha.fin,
+      nombre: profesional.nombre,
+    })
+      .from(franjaFecha)
+      .innerJoin(profesional, and(
+        eq(profesional.organizationId, franjaFecha.organizationId), eq(profesional.id, franjaFecha.profesionalId)))
+      .where(scoped(franjaFecha.organizationId, organizationId,
+        inArray(franjaFecha.salaId, salaIds), ne(franjaFecha.profesionalId, profesionalId), eq(profesional.activo, true),
+        gte(franjaFecha.fecha, desde), lte(franjaFecha.fecha, hasta))),
+  ]);
+  return [
+    ...citas.flatMap((c) => {
+      const esCita = c.kind === "session";
+      const fin = new Date(c.scheduledAt.getTime() + (c.durationMinutes + c.limpiezaMinutos) * MS_POR_MINUTO);
+      const motivo = esCita ? MOTIVO_CITA : c.notes ? `bloqueado: ${c.notes}` : "bloqueado";
+      return enTramosDeDia(c.scheduledAt, fin, timezone).map((t) => ({ ...t, salaId: c.salaId!, motivo, esCita }));
+    }),
+    ...reservas.map((f) => ({
+      fecha: f.fecha, inicio: f.inicio, fin: f.fin, salaId: f.salaId!, motivo: `reservado para ${f.nombre}`, esCita: false,
+    })),
+  ];
+}
+
+/** Las lecturas de un guardado. `hoy` es el de la zona de la agenda. */
+async function leerContextoDeGuardado(
+  organizationId: string,
+  entrada: Pick<GuardadoFechas, "profesionalId" | "clase" | "dias" | "repetir" | "sedeId" | "reemplaza">,
+  settings: { timezone: string; weeklyHours: WeeklyHours },
+  hoy: string
+): Promise<ContextoDeGuardado> {
+  const { profesionalId, reemplaza } = entrada;
+  const { timezone } = settings;
+  const { serieFecha } = schema;
+  const serieId = reemplaza?.alcance === "serie" ? reemplaza.serieId : null;
+  const [sedes, salas, semanales, fechas, ausencias, series, festivos, solicitudes] = await Promise.all([
+    sedesActivas(organizationId),
+    listarSalas(organizationId, { incluirInactivas: false }),
+    leerFranjas(organizationId, profesionalId),
+    leerFechas(organizationId, { profesionalId, desde: hoy }),
+    leerAusencias(organizationId, profesionalId, medianoche(hoy, timezone), medianoche(addDaysISO(hoy, LIMITES_078.diasHaciaAdelante + 366), timezone)),
+    serieId === null ? Promise.resolve([]) : getDb()
+      .select({
+        id: serieFecha.id, clase: serieFecha.clase, repite: serieFecha.repite, dias: serieFecha.dias,
+        desde: serieFecha.desde, hasta: serieFecha.hasta, omitirFestivos: serieFecha.omitirFestivos,
+      })
+      .from(serieFecha)
+      .where(scoped(serieFecha.organizationId, organizationId,
+        eq(serieFecha.id, serieId), eq(serieFecha.profesionalId, profesionalId)))
+      .limit(1),
+    leerFestivos(organizationId),
+    solicitudesDeFechasDe(organizationId, profesionalId),
+  ]);
+
+  // El consultorio solo importa al cargar horas, y solo en los días que se pueden cargar.
+  const pedidas = diasPedidos(entrada, festivos).fechas
+    .filter((d) => esDiaDelCalendario(d) && d > hoy && d <= addDaysISO(hoy, LIMITES_078.diasHaciaAdelante));
+  const deLaSede = salas.filter((s) => s.sedeId === entrada.sedeId).map((s) => s.id);
+  const ocupaciones = entrada.clase === "atiende" && pedidas.length > 0
+    ? await leerOcupaciones(organizationId, profesionalId, deLaSede, pedidas[0]!, pedidas[pedidas.length - 1]!, timezone)
+    : [];
+
+  return {
+    profesionalId,
+    timezone,
+    weeklyHours: settings.weeklyHours,
+    sedesActivas: sedes.map((s) => s.id),
+    salas: salas.map((s) => ({ id: s.id, nombre: s.nombre, sedeId: s.sedeId })),
+    semanales,
+    fechas,
+    ausencias,
+    serie: series[0] ?? null,
+    festivos,
+    diasEnPendientes: [...new Set(solicitudes.flatMap((s) => s.dias))],
+    ocupaciones,
+  };
+}
+
+type GuardadoPreparado = GuardadoArmado & {
+  profesionalNombre: string;
+  permiso: "directo" | "propio";
+  ctx: ContextoDeGuardado;
+  hoy: string;
+  maxDaysAhead: number;
+  afectadas: CitaDetallada[];
+};
+
+/** Los nueve pasos de plan § 6: quién, si puede, qué entra, qué se aplica y a qué citas toca. */
+async function prepararGuardado(
+  actor: SessionContext,
+  entrada: GuardadoFechas,
+  ahora: Date
+): Promise<GuardadoPreparado | RechazoFechas> {
+  const { organizationId } = actor;
+  const profesional = await buscarProfesional(organizationId, entrada.profesionalId);
+  if (!profesional) return rechazar("sin_permiso", SIN_PERMISO);
+
+  const settings = await getSettings(organizationId);
+  const hoy = dayIsoInTz(ahora, settings.timezone);
+  const suyas = await sedesDelProfesional(organizationId, entrada.profesionalId, hoy);
+  const permiso = await puedeEditarHorario(actor, entrada.profesionalId,
+    [...new Set([...suyas, ...(entrada.sedeId ? [entrada.sedeId] : [])])]);
+  if (permiso === "no") return rechazar("sin_permiso", SIN_PERMISO);
+
+  const ctx = await leerContextoDeGuardado(organizationId, entrada, settings, hoy);
+  const armado = armarGuardado(ctx, entrada, ahora);
+  if (armado.estado === "rechazado") return armado;
+  const afectadas = await citasQueQuedanFuera(organizationId, ctx, armado, ahora);
+  return { ...armado, profesionalNombre: profesional.nombre, permiso, ctx, hoy, maxDaysAhead: settings.maxDaysAhead, afectadas };
+}
+
+/** Las citas por venir que la operación deja sin horario. */
+async function citasQueQuedanFuera(
+  organizationId: string,
+  ctx: ContextoDeGuardado,
+  { operacion, diasTocados }: Pick<GuardadoArmado, "operacion" | "diasTocados">,
+  ahora: Date
+): Promise<CitaDetallada[]> {
+  return citasAfectadas({
+    citas: await citasFuturas(organizationId, ctx.profesionalId, ahora),
+    propuesta: { tipo: "fechas", operacion, dias: diasTocados },
+    timezone: ctx.timezone,
+    fechas: ctx.fechas,
+    semanales: ctx.semanales,
+  });
+}
+
+export type SimulacionFechas = {
+  estado: "simulado";
+  dias: DiaEvaluado[];
+  guardables: number;
+  salas: EstadoDeSala[];
+  afectadas: AfectadaDto[];
+  frase: string | null;
+  nota: string;
+};
+
+/** `?simular=1`: qué pasaría con cada día, sin escribir nada. */
+export async function simularFechas(
+  actor: SessionContext,
+  entrada: GuardadoFechas,
+  ahora: Date = new Date()
+): Promise<SimulacionFechas | RechazoFechas> {
+  const previo = await prepararGuardado(actor, entrada, ahora);
+  if (previo.estado === "rechazado") return previo;
+  const validos = previo.dias.filter((d) => d.estado === "ok").map((d) => d.fecha);
+  return {
+    estado: "simulado",
+    dias: previo.dias,
+    guardables: validos.length,
+    salas: previo.salas,
+    afectadas: previo.afectadas.map((c) => aAfectadaDto(c, previo.ctx.timezone)),
+    frase: entrada.repetir ? fraseDeSerie(entrada.repetir, 0) : null,
+    nota: notaDelAgente({ fechas: validos, hoy: previo.hoy, maxDaysAhead: previo.maxDaysAhead, clase: entrada.clase }),
+  };
 }
