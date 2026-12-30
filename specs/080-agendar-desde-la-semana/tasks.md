@@ -693,7 +693,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
   - **Hecho cuando**: gate verde;
     `pnpm test tests/unit/profesionales-reserva.test.ts tests/unit/profesionales-disponibilidad.test.ts tests/unit/profesionales-carga.test.ts` verde sin tocar esos archivos (salvo añadir `sala` a un `toEqual` de nombres, si lo hay).
 
-- [ ] **T11** · `POST /api/bookings` desde la semana. *Necesita: T08, T10*
+- [x] **T11** · `POST /api/bookings` desde la semana. *Necesita: T08, T10*
   - **Entrega** · archivos: `src/app/api/bookings/route.ts`, `src/server/agenda/unir-chat.ts` (nuevo, solo `conversacionRealDe`), `tests/unit/agendar-semana-rutas.test.ts` · commit `feat(080): agendar desde Citas a cualquiera, en el consultorio elegido`
   - **Casos con nombre**: `080 P1 con salaId agenda quien ve a la persona y tiene la sede` · `080 P2 sede ajena es 403 y persona invisible es 404` · `080 P5 con el modo apagado salaId se ignora` · `080 P6 sin salaId el permiso es el de hoy` · `080 M3 sin conversationId la cita se une a la conversación real del contacto`
   - **Qué hacer**
