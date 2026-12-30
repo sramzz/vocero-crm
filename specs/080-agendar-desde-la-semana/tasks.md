@@ -1118,7 +1118,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
   - **Hecho cuando**: `pnpm typecheck && pnpm lint` verdes; el `grep` de colores de T03 → `0`;
     `grep -rn "ocupadoAnonimo\|data-ocupado" src | wc -l | tr -d ' '` → `0`.
 
-- [ ] **T23** [P] · Reglas puras del panel. *Necesita: Q03*
+- [x] **T23** [P] · Reglas puras del panel. *Necesita: Q03*
   - **Entrega** · archivos: `src/lib/agendar-semana.ts` (nuevo), `tests/unit/agendar-semana-panel.test.ts` · commit `feat(080): textos y reglas del panel Agendar cita`
   - **Casos con nombre**: `080 G2 no se busca con menos de dos caracteres` · `080 G3 un teléfono válido son de 7 a 15 dígitos` · `080 G4 horasDelDia va de paso en paso dentro del horario` · `080 G4 diasParaAgendar quita los pasados y los que pasan de hastaDia` · `080 G5 textoDelMotivoProfesional de cada código` · `080 G6 textoDelMotivoSala de cada código` · `080 G7 textoDelProblema de cada código` · `080 G8 cuerpoDeAgendar manda persona, hora, tipo, doctor y consultorio` · `080 G10 consultaDeOpciones cambia cuando cambia cualquier campo` · `080 G11 textoDelDetalleDelTipo dice precio y sesiones, una sola parte o nada` · `080 G12 textoDeLaSugerencia solo habla cuando el elegido es el sugerido` · `080 M2 avisoDeMensajes de cada impedimento y nada sin impedimento` · `080 R4 ningún texto nuevo promete un mensaje` · `080 X5 los textos usan el vocabulario que reciben`
   - **Qué hacer**
