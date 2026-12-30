@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  DE_OTRA_SEDE, RESULTADO_DE_OTRA_SEDE, SIN_EL_CHAT, SIN_LA_CONVERSACION, textoSinPermiso,
+} from "@/lib/agenda-profesionales";
 import { politicaDelRol } from "@/lib/auth/capacidades";
 import type { SessionContext } from "@/lib/auth/session";
 import { schema } from "@/lib/db";
@@ -93,5 +96,28 @@ describe("la cita sin chat", () => {
     expect(gestionaCitaSinChat([], cita(null, "sede_poblado"))).toBe(false);
     expect(gestionaCitaSinChat("todas", cita(null, null))).toBe(true);
     expect(gestionaCitaSinChat("todas", cita("cv_1", "sede_poblado"))).toBe(false);
+  });
+});
+
+describe("qué dice el 403 de una cita", () => {
+  const texto = (agendaDesdeCitas: boolean, action: string, conversationId: string | null) =>
+    textoSinPermiso({ agendaDesdeCitas, action, conversationId });
+
+  it.each([
+    ["cancel", "cv_1", SIN_EL_CHAT], ["reschedule", "cv_1", SIN_EL_CHAT], ["reassign", "cv_1", SIN_EL_CHAT],
+    ["cancel", null, DE_OTRA_SEDE], ["reschedule", null, DE_OTRA_SEDE], ["reassign", null, DE_OTRA_SEDE],
+    ["status", null, RESULTADO_DE_OTRA_SEDE],
+    ["status", "cv_1", SIN_LA_CONVERSACION], ["send_link", "cv_1", SIN_LA_CONVERSACION], ["retry_link", null, SIN_LA_CONVERSACION],
+  ] as const)("080 P9 textoSinPermiso elige el texto de cada caso: %s, chat %s", (action, chat, esperado) => {
+    expect(texto(true, action, chat)).toBe(esperado);
+  });
+
+  it("080 P9 sin agenda.agendar o con la bandera apagada el texto es el de hoy", () => {
+    for (const action of ["cancel", "reschedule", "reassign", "status", "send_link"]) {
+      for (const chat of ["cv_1", null]) expect(texto(false, action, chat)).toBe(SIN_LA_CONVERSACION);
+    }
+    expect(SIN_LA_CONVERSACION).toBe(
+      "Para cambiar esta cita tienes que llevar la conversación del paciente. Ábrela y pulsa «Tomar conversación», o pídele el cambio a quien la lleva."
+    );
   });
 });

@@ -661,3 +661,33 @@ export function cuentasParaVincular(entrada: {
     .map(({ id, name }) => ({ id, name }))
     .sort((a, b) => a.name.localeCompare(b.name, "es"));
 }
+
+/** El `403` de siempre al cambiar una cita: también con la bandera apagada, para el administrador y la cuenta del doctor. */
+export const SIN_LA_CONVERSACION =
+  "Para cambiar esta cita tienes que llevar la conversación del paciente. Ábrela y pulsa «Tomar conversación», o pídele el cambio a quien la lleva.";
+export const SIN_EL_CHAT =
+  "Para cambiar esta cita tienes que llevar la conversación de esta persona. Tómala con «Tomar conversación» o pídele el cambio a un supervisor de la sede de la cita.";
+export const DE_OTRA_SEDE =
+  "Esta cita no tiene chat y no es de una de tus sedes. Pídele el cambio a un supervisor de la sede de la cita o al propietario.";
+export const RESULTADO_DE_OTRA_SEDE =
+  "Esta cita no tiene chat y no es de una de tus sedes. Su resultado lo marca recepción o un supervisor de la sede de la cita, el propietario o el profesional de la cita desde su cuenta.";
+
+/**
+ * 080 P9 — Qué decirle a quien lee la cita y no la puede cambiar. PURA. No recibe
+ * la sede: quien agenda desde Citas y llega al `403` con una cita SIN conversación
+ * es porque no es de una sede suya (si lo fuera, la gestionaría).
+ */
+export function textoSinPermiso(input: {
+  /** La bandera `PROFESIONALES` está encendida y el actor tiene `agenda.agendar`. */
+  agendaDesdeCitas: boolean;
+  action: string;
+  conversationId: string | null;
+}): string {
+  const { agendaDesdeCitas, action, conversationId } = input;
+  if (!agendaDesdeCitas) return SIN_LA_CONVERSACION;
+  if (action === "cancel" || action === "reschedule" || action === "reassign") {
+    return conversationId === null ? DE_OTRA_SEDE : SIN_EL_CHAT;
+  }
+  // El resultado de una cita CON chat lo marca quien lleva el chat, no el supervisor: el texto de siempre.
+  return action === "status" && conversationId === null ? RESULTADO_DE_OTRA_SEDE : SIN_LA_CONVERSACION;
+}

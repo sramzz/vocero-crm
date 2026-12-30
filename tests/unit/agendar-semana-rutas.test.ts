@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DE_OTRA_SEDE, RESULTADO_DE_OTRA_SEDE, SIN_EL_CHAT, SIN_LA_CONVERSACION } from "@/lib/agenda-profesionales";
 import { politicaDelRol, type Politica } from "@/lib/auth/capacidades";
 import { schema } from "@/lib/db";
 import { falsa } from "./helpers/db-falsa-075";
@@ -615,5 +616,31 @@ describe("PATCH /api/bookings/{id}: la cita sin chat de mi sede", () => {
     for (const cuerpo of [RESULTADO("realizada"), CANCELAR, MOVER]) expect((await cambiar(cuerpo)).status).toBe(403);
     expect(h.preguntasSedes).toBe(0);
     expect(h.cambios).toEqual([]);
+  });
+});
+
+describe("080 P9 PATCH responde 403 con el texto de su caso", () => {
+  const rechazo = (message: string) => ({ status: 403, json: { error: { code: "forbidden", message } } });
+  const CON_CHAT = { conversationId: "cv_1" };
+
+  it("080 P9 PATCH responde 403 con el texto de su caso", async () => {
+    h.cita = citaDe(CON_CHAT);
+    expect(await cambiar(CANCELAR)).toEqual(rechazo(SIN_EL_CHAT));
+    expect(await cambiar(RESULTADO("realizada"))).toEqual(rechazo(SIN_LA_CONVERSACION));
+    h.cita = citaDe(EN_LAURELES);
+    expect(await cambiar(MOVER)).toEqual(rechazo(DE_OTRA_SEDE));
+    expect(await cambiar(RESULTADO("realizada"))).toEqual(rechazo(RESULTADO_DE_OTRA_SEDE));
+  });
+
+  it("sin agenda.agendar o con la bandera apagada, el de hoy; y una cita que no lee es 404", async () => {
+    h.cita = citaDe(CON_CHAT);
+    comoRol("admin");
+    expect(await cambiar(CANCELAR)).toEqual(rechazo(SIN_LA_CONVERSACION));
+    comoRol("member");
+    h.bandera = false;
+    expect(await cambiar(CANCELAR)).toEqual(rechazo(SIN_LA_CONVERSACION));
+    h.bandera = true;
+    h.cita = null;
+    expect(await cambiar(CANCELAR)).toEqual({ status: 404, json: { error: { code: "not_found", message: "Cita no encontrada" } } });
   });
 });

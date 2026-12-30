@@ -925,7 +925,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     verde; `git diff HEAD~1 -- tests/unit/profesionales-patch-cita.test.ts tests/unit/profesionales-reasignar.test.ts tests/unit/profesionales-mis-citas.test.ts | grep -c '^[-+] .*\(it(\|expect(\)'`
     → `0` (no se tocó ningún caso).
 
-- [ ] **T17b** · El `403` dice qué hacer. *Necesita: T17*
+- [x] **T17b** · El `403` dice qué hacer. *Necesita: T17*
   - **Entrega** · archivos: `src/lib/agenda-profesionales.ts`, `src/app/api/bookings/[id]/route.ts`, `tests/unit/agendar-semana-capacidad.test.ts`, `tests/unit/agendar-semana-rutas.test.ts` · commit `feat(080): el 403 de una cita dice quién la puede cambiar`
   - **Casos con nombre**: `080 P9 textoSinPermiso elige el texto de cada caso` · `080 P9 sin agenda.agendar o con la bandera apagada el texto es el de hoy` · `080 P9 PATCH responde 403 con el texto de su caso`
   - **Qué hacer**
