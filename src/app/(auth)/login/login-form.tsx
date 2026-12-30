@@ -1,20 +1,34 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signIn } from "@/lib/auth/client";
+import { debeAvisarExpirada, huboSesionPrevia, TEXTO_SESION_EXPIRADA } from "@/lib/sesion";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-export default function LoginForm({ registroAbierto }: { registroAbierto: boolean }) {
+export default function LoginForm({
+  registroAbierto,
+  haySesion,
+}: {
+  registroAbierto: boolean;
+  /** 077 — ¿El servidor reconoce una sesión en esta petición? */
+  haySesion: boolean;
+}) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [expirada, setExpirada] = useState(false);
+
+  // 077 — En el efecto y no al pintar: el servidor no conoce `localStorage`.
+  useEffect(() => {
+    setExpirada(debeAvisarExpirada({ hubo: huboSesionPrevia(), haySesion }));
+  }, [haySesion]);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -42,6 +56,11 @@ export default function LoginForm({ registroAbierto }: { registroAbierto: boolea
         <CardTitle>Iniciar sesión</CardTitle>
       </CardHeader>
       <CardContent>
+        {expirada && (
+          <p role="status" className="mb-4 text-sm text-text-2">
+            {TEXTO_SESION_EXPIRADA}
+          </p>
+        )}
         <form onSubmit={onSubmit} className="space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="email">Correo</Label>

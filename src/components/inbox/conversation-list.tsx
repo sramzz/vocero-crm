@@ -15,7 +15,14 @@ import { emptyInboxDescription, formatTime, previewText } from "./helpers";
 import { EVENTO_BORRADOR, leerBorrador } from "@/lib/borradores";
 import { atajoBandeja, esCampoDeTexto, sirveEscribiendo, vecina } from "@/lib/atajos";
 import { hayDialogoAbierto } from "@/components/atajos-globales";
-import { etiquetaVence, porVencer } from "@/lib/filtros-bandeja";
+import {
+  conLaIa,
+  enColaSinAsignar,
+  estaAbierta,
+  etiquetaVence,
+  porVencer,
+  sinResponsable,
+} from "@/lib/filtros-bandeja";
 
 /* Puntos de etapa: los tokens del tema, no hex copiados del tema claro —
    así siguen al acento white-label y se recalculan en oscuro. */
@@ -81,21 +88,6 @@ function InboxEmptyState({
       }
     />
   );
-}
-
-/** La lleva la IA: nunca pasó a una persona, o quien la llevaba se la devolvió. */
-function conLaIa(hilo: ConversationDto): boolean {
-  return (!hilo.trabajo || hilo.trabajo.estado === "finalizado") && hilo.aiEnabled && !hilo.handoffAt;
-}
-
-function estaAbierta(hilo: ConversationDto): boolean {
-  return Boolean(hilo.tramo && !hilo.soloHistorial &&
-    (hilo.trabajo && !conLaIa(hilo) ? hilo.trabajo.estado !== "finalizado" : hilo.lastMessageAt));
-}
-
-function sinResponsable(hilo: ConversationDto): boolean {
-  const trabajo = hilo.trabajo;
-  return estaAbierta(hilo) && !trabajo?.propio && !trabajo?.responsable && trabajo?.estado !== "atencion";
 }
 
 export function ConversationList({
@@ -203,8 +195,7 @@ export function ConversationList({
   // búsqueda de mensajes a medias: solo el último de cada hilo, no el historial.
   const enSede = conversations.filter((c) => !sedeId || c.tramo?.sedeId === sedeId);
   const propias = enSede.filter((c) => c.trabajo?.propio);
-  const sinAsignar = enSede.filter((c) => sinResponsable(c) &&
-    Boolean(c.tramo?.sedeId || (puedeRecepcion && c.tramo?.phoneNumberId)));
+  const sinAsignar = enSede.filter((c) => enColaSinAsignar(c, puedeRecepcion));
   const vistas: { id: VistaDeTrabajo; nombre: string; cantidad?: number }[] = [
     { id: "sede", nombre: "Toda la sede" },
     { id: "propias", nombre: "A mi cargo", cantidad: propias.length },
@@ -401,7 +392,9 @@ export function ConversationList({
             </div>
           )}
         {modo === "cola" && (
-          <p className="text-xs text-text-2">Conversaciones abiertas sin responsable humano.</p>
+          <p className="text-xs text-text-2">
+            Conversaciones abiertas sin una persona asignada. Incluye las que atiende la IA; no las finalizadas.
+          </p>
         )}
         {modo === "recepcion" && !loading && (
           <p className="text-xs text-text-2">Sin asignar en Recepción: {sinAsignarRecepcion}</p>
@@ -549,7 +542,7 @@ export function ConversationList({
             !conversations.some((c) => c.channel === inbox)
               ? `Nadie ha escrito por ${CHANNEL_LABEL[inbox]} todavía.`
               : modo === "cola" && sinAsignar.length === 0
-                ? "No hay conversaciones abiertas sin responsable humano."
+                ? "No hay conversaciones abiertas sin una persona asignada."
                 : modo === "colaHumana" && enModo.length === 0
                   ? "No hay conversaciones pendientes de atención humana."
                 : "Sin resultados para este filtro."}

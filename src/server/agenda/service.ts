@@ -12,6 +12,7 @@ import {
 import { getSettings, type CalendarSettings } from "@/server/agenda/settings";
 import {
   clearOffers,
+  esDeOtroServicio,
   findOffered,
   getOffers,
   replaceOffers,
@@ -58,15 +59,21 @@ import { servicioPredeterminado } from "@/server/agenda/profesionales/servicios"
 export type BookingErrorCode =
   | "slot_taken"
   | "slot_not_offered"
+  | "servicio_distinto"
   | "not_found"
   | "invalid";
+
+/** 077 · A3 — Fijo: de qué servicio es la oferta lo dice `booking.ofertaVigente` del contexto. */
+export const MENSAJE_SERVICIO_DISTINTO =
+  "Ese horario se ofreció para otro servicio, no para el que mandas. " +
+  "Vuelve a consultar los horarios con el servicio correcto.";
 
 export class BookingError extends Error {
   code: BookingErrorCode;
   /**
    * Horarios para re-ofrecer. En `slot_taken` son alternativas frescas YA
    * registradas como la nueva oferta de la conversación; en `slot_not_offered`
-   * es lo que sí se había ofrecido.
+   * y `servicio_distinto` es lo que sí se había ofrecido (la oferta no cambia).
    */
   slots: OfferedSlot[];
 
@@ -133,6 +140,12 @@ export async function createSessionBooking(input: {
    */
   servicioId?: string | null;
   profesionalId?: string | null;
+  /**
+   * 077 — solo con `requireOffer`; lo que el cerebro dice estar reservando. No
+   * elige el servicio: si no es el de la oferta, `servicio_distinto`. Con el
+   * modo por profesional apagado se ignora.
+   */
+  servicioEsperado?: string | null;
   /**
    * true ⇒ exige que el instante figure entre los ofrecidos a la conversación
    * (agente/bot). El operador elige de la disponibilidad que está viendo, así
@@ -202,6 +215,7 @@ export async function createSessionBooking(input: {
 
   // REGLA 1: solo se reserva lo que se ofreció.
   let oferta: OfferedSlot | null = null;
+  let ofrecidas: OfferedSlot[] = [];
   if (input.requireOffer) {
     if (!input.conversationId) {
       throw new BookingError(
@@ -209,13 +223,13 @@ export async function createSessionBooking(input: {
         "Se necesita la conversación para validar la oferta"
       );
     }
-    const offers = await getOffers(input.organizationId, input.conversationId);
-    oferta = findOffered(offers, input.startUtc);
+    ofrecidas = await getOffers(input.organizationId, input.conversationId);
+    oferta = findOffered(ofrecidas, input.startUtc);
     if (!oferta) {
       throw new BookingError(
         "slot_not_offered",
         "Ese horario no se ofreció en esta conversación",
-        offers
+        ofrecidas
       );
     }
   }
@@ -224,6 +238,10 @@ export async function createSessionBooking(input: {
   // (servicio y profesional salen de la oferta, no del cuerpo) y el operador
   // lo que eligió. El modo apagado es la agenda de hoy, sin tocar nada.
   const porProfesional = await modoProfesional(input.organizationId, settings);
+  // 077 · A3: y reserva lo que dice reservar. La oferta no se toca: sigue valiendo.
+  if (porProfesional && oferta && esDeOtroServicio(oferta, input.servicioEsperado ?? null)) {
+    throw new BookingError("servicio_distinto", MENSAJE_SERVICIO_DISTINTO, ofrecidas);
+  }
   const servicioPedido = (input.requireOffer ? oferta?.servicioId : input.servicioId) ?? null;
   const profesionalPedido = (input.requireOffer ? oferta?.profesionalId : input.profesionalId) ?? null;
   // Para re-ofrecer tras un choque: el operador conserva al profesional que

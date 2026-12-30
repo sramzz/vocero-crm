@@ -14,7 +14,14 @@ vi.mock("@/lib/db", async (importOriginal) => {
   return { ...original, getDb: () => dbFalsa() };
 });
 
-import { findOffered, getOffers, replaceOffers, type OfferedSlot } from "@/server/agenda/offers";
+import {
+  esDeOtroServicio,
+  findOffered,
+  getOffers,
+  leerServicioEsperado,
+  replaceOffers,
+  type OfferedSlot,
+} from "@/server/agenda/offers";
 
 const diez = "2026-12-21T15:00:00.000Z"; // 10:00 en Bogotá
 const once = "2026-12-21T16:00:00.000Z";
@@ -78,6 +85,24 @@ describe("getOffers", () => {
 
   it("sin oferta, una lista vacía", async () => {
     expect(await getOffers("org_1", "cv_1")).toEqual([]);
+  });
+});
+
+describe("077 — el servicio que el cerebro dice reservar", () => {
+  it("077 A3 esDeOtroServicio: solo con los dos ids y distintos", () => {
+    expect(esDeOtroServicio({ servicioId: "sv_a" }, "sv_b")).toBe(true);
+    expect(esDeOtroServicio({ servicioId: "sv_a" }, "sv_a")).toBe(false);
+    expect(esDeOtroServicio({ servicioId: "sv_a" }, null)).toBe(false);
+    expect(esDeOtroServicio({ servicioId: null }, "sv_b")).toBe(false);
+    expect(esDeOtroServicio({}, "sv_b")).toBe(false);
+  });
+
+  it("077 A4 leerServicioEsperado: vacío, espacios o lo que no es texto cuenta como ausente", () => {
+    expect(leerServicioEsperado("sv_a")).toBe("sv_a");
+    expect(leerServicioEsperado("  sv_a ")).toBe("sv_a");
+    for (const ausente of ["", "   ", null, undefined, 42, {}, ["sv_a"]]) {
+      expect(leerServicioEsperado(ausente), JSON.stringify(ausente)).toBeNull();
+    }
   });
 });
 

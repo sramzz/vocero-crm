@@ -7,6 +7,7 @@ import {
   createSessionBooking,
   rescheduleForConversation,
 } from "@/server/agenda/service";
+import { leerServicioEsperado } from "@/server/agenda/offers";
 import { ofertaParaCerebro } from "@/server/agenda/profesionales/oferta-cerebro";
 import { camposCitaShape } from "@/server/agenda/modalidad";
 import { bookingErrorResponse, bookingPayload } from "@/server/agenda/http";
@@ -34,6 +35,8 @@ const createSchema = z.object({
   notes: z.string().nullish(),
   /** 070 — `false` ⇒ el paciente no quiere recordatorios de esta cita; omitido ⇒ los recibe. */
   recordatoriosAceptados: z.boolean().optional(),
+  /** 077 — no se valida: solo se lee. Ningún cuerpo que hoy vale pasa a ser un 422. */
+  servicioId: z.unknown().optional(),
   ...camposCitaShape,
 });
 
@@ -60,6 +63,8 @@ export const POST = conErroresDelCerebro(async (req: Request) => {
       location: body.data.location,
       sinRecordatorios: body.data.recordatoriosAceptados === false,
       source: "ai",
+      // 077: no elige el servicio (sale de la oferta); si no coincide, 409.
+      servicioEsperado: leerServicioEsperado(body.data.servicioId),
       // La regla innegociable: el agente solo reserva lo que ya ofreció.
       requireOffer: true,
     });

@@ -133,6 +133,15 @@ describe("el service worker no guarda nada", () => {
     expect(codigo).toMatch(/event\.request\.mode !== "navigate"\) return;/);
   });
 
+  it("077 X1 la página sin conexión reintenta sola", () => {
+    expect(codigo).toMatch(/fetch\("\/api\/health"/);
+    expect(codigo).toMatch(/location\.reload\(\)/);
+    expect(codigo).toMatch(/addEventListener\("online", probar\)/);
+    expect(codigo).toMatch(/setInterval\(probar, 5000\)/);
+    // La página vive en UNA plantilla: su guion no la cerró por accidente.
+    expect(codigo.split("\u0060")).toHaveLength(3);
+  });
+
   it("la página sin conexión no lleva el nombre de nadie (white-label)", () => {
     expect(codigo).toMatch(/Sin conexión/);
     expect(codigo).not.toMatch(/vocero/i);

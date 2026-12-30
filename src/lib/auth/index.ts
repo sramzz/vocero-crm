@@ -6,6 +6,7 @@ import { after } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { getEnv } from "@/lib/env";
+import { SESION_DURA_S, SESION_RENUEVA_CADA_S } from "@/lib/sesion";
 import { AUTH_RATE_LIMIT, checkRateLimit, clientIp } from "@/lib/rate-limit";
 import {
   onUserCreated,
@@ -71,6 +72,9 @@ function createAuth(transaccionEquipo?: TransaccionEquipo) {
         });
       } : undefined,
     },
+    // 077 — La renueva el navegador al preguntar por ella (`MantenerSesion`), que
+    // es quien puede recibir la cookie nueva. El servidor la lee con `leerSesion`.
+    session: { expiresIn: SESION_DURA_S, updateAge: SESION_RENUEVA_CADA_S },
     verification: { storeIdentifier: "hashed" },
     disabledPaths: recuperacion ? MUTACIONES_ORGANIZACION
       : [...MUTACIONES_ORGANIZACION, "/request-password-reset", "/reset-password", "/reset-password/:token"],

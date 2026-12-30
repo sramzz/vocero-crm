@@ -1,7 +1,5 @@
 import { redirect } from "next/navigation";
-import { headers } from "next/headers";
-import { getAuth } from "@/lib/auth";
-import { getSessionOrNull } from "@/lib/auth/session";
+import { getSessionOrNull, leerSesion } from "@/lib/auth/session";
 import { esSoloProfesional } from "@/lib/auth/roles";
 import { cuentaPendientesDelMenu } from "@/lib/nav";
 import { aparienciaActual } from "@/server/apariencia";
@@ -23,9 +21,7 @@ export default async function AppLayout({
   const session = await getSessionOrNull();
   if (!session) redirect("/login");
   const branding = await getBranding(session.organizationId);
-  const authSession = await getAuth().api.getSession({
-    headers: await headers(),
-  });
+  const authSession = await leerSesion();
   // 062 — Para el botón de sol y luna: salta a la pareja del tema actual.
   const { apariencia } = await aparienciaActual(session.organizationId);
   // El agente encendido y sin con qué pensar se ve desde fuera igual que un

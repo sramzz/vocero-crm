@@ -3,16 +3,52 @@
 [Spec](spec.md) · [Plan, firmas y guion](plan.md) ·
 [Contrato](contracts/correcciones-piloto.md) · [Encargo Nea](nea.md)
 
-> **Estado (29 de diciembre de 2026): diseño; nada construido.** Son
-> **22 `T`, 7 `Q` y 5 `O`**. Las construyen y verifican agentes, sin una
+> **Estado (29 de diciembre de 2026): construido y verificado; faltan las `O`.**
+> Son **22 `T`, 7 `Q` y 5 `O`**. Las construyen y verifican agentes, sin una
 > persona en el bucle: ninguna `Q` pide mirar la pantalla. Cada criterio de
 > la spec tiene una prueba unitaria con nombre o una comprobación de guion
 > con etiqueta ([Trazabilidad](#trazabilidad)).
 >
-> Las referencias al código se comprobaron contra `ad2088c`. Los ayudantes de
-> `scratch/` y los guiones **no se ejecutaron** al escribir estas tareas
-> (escribirlas no incluía arrancar la app): si un paso de un ayudante falla,
-> corrige el ayudante (vive en `scratch/`, ignorado por git) y anótalo aquí.
+> **Números de la Q07**: 258 archivos y 4150 pruebas unitarias (antes, 256 y
+> 4098); `e2e-correcciones-piloto` 27/27, dos veces seguidas; `e2e-pwa` 37/37,
+> con X1; `e2e-avisos-y-conexion` 24/24; `e2e-profesionales-cerebro`
+> 28/28, dos veces; `e2e-profesionales-gestion` 75/75;
+> `e2e-profesionales-sin-bandera` 79/79.
+>
+> **«Por comprobar» de [plan § 13](plan.md#13-riesgos-y-por-comprobar)**:
+>
+> - **1 y 2: el diseño no servía; se construyó el plan B.** El `POST` del
+>   cliente de Better Auth responde 415 en Next (nota en
+>   [plan § 6.2](plan.md#62-el-cambio)). Con el plan B, las dos filas `S2` están
+>   en verde.
+> - **3: confirmado.** `useSession()` en toda la app no rompe los avisos, la
+>   banda ni los borradores.
+> - **4: confirmado.** `page.clock` mueve el reloj del vigilante; las dos filas
+>   `X4 tras 80 s…` están en verde.
+> - **5, 6 y 7: sin comprobar aquí.** Son de producción o de Nea (O01, O02).
+>
+> **Lo que se hizo distinto de estas tareas**:
+>
+> - Hay tres commits de más: el del plan B (`fix(077): la sesión la renueva el
+>   GET…`), el que hace que el guion resista una conexión cortada sin dejar la
+>   cookie en su salida, y `fix(077): al volver la red siempre hay puesta al
+>   día…` (nota en [plan § 7.3](plan.md#73-useevents); lo encontró
+>   `e2e-avisos-y-conexion` en la Q07). Por el primero, el paso 4 de la Q04 da `0` en
+>   `deferSessionRefresh: true` y `0` en `api.getSession(` fuera de
+>   `session.ts`, y `sesion.test.ts` tiene 10 casos.
+> - `e2e-borradores` **ya fallaba antes de la 077**: la caja de texto solo
+>   aparece con el chat tomado, y ese guion no lo toma. Sigue igual (no es de
+>   esta spec). Para no perder la cobertura se corrió una copia que primero toma
+>   los dos chats: 21/21, antes y después. Por lo mismo, la sección
+>   `borrador` del guion nuevo toma el chat.
+> - Los guiones `avisos-y-conexion`, `pwa` y `borradores` no leen
+>   `PLAYWRIGHT_CHROMIUM_EXECUTABLE`: `scratch/regresion-077.sh` los corre con un
+>   preámbulo que lo pone.
+> - `sesion` y `conexion` corren a la vez, al final del guion.
+> - El `CHANGELOG` ya usaba «Nuevo» y «Arreglado»: las entradas van ahí, y no en
+>   «Añadido» y «Corregido».
+> - `grep -c '"077 '` da 3 en `profesionales-ofertas.test.ts`: dos casos y el
+>   título de su grupo.
 
 ## Cómo leer esta lista
 
@@ -163,7 +199,7 @@ ven el aviso, la banda y la página sin conexión.
 
 ## Fase 0 · Entorno
 
-- [ ] **Q01** · Entorno de verificación y línea base. *Necesita: —*
+- [x] **Q01** · Entorno de verificación y línea base. *Necesita: —*
   1. `git branch --show-current` → `077-correcciones-piloto-oral10`.
      `git status --short` → vacío. `git rev-parse HEAD > scratch/077-base.txt`
      (crea `scratch/` si falta: `mkdir -p scratch .tmp`).
@@ -246,7 +282,7 @@ ven el aviso, la banda y la página sin conexión.
 Diseño: [plan § 4](plan.md#4-el-tipo-de-cita-en-el-crm-a1a5) y
 [§ 9](plan.md#9-el-contrato-y-docsopenapijson).
 
-- [ ] **T01** [P] · La especialidad de cada servicio. *Necesita: Q01* [A1]
+- [x] **T01** [P] · La especialidad de cada servicio. *Necesita: Q01* [A1]
   - **Archivos**: `src/server/agenda/profesionales/contexto.ts`,
     `tests/unit/profesionales-contexto.test.ts`, `docs/openapi.json`.
   - **Qué hacer**: [plan § 4.1](plan.md#41-especialidad-en-cada-servicio-a1).
@@ -271,7 +307,7 @@ Diseño: [plan § 4](plan.md#4-el-tipo-de-cita-en-el-crm-a1a5) y
     y `pnpm test tests/unit/openapi.test.ts` pasan.
   - **Commit**: `feat(077): cada servicio del contexto dice su especialidad`
 
-- [ ] **T02** · La oferta vigente en el contexto. *Necesita: T01* [A2, A5]
+- [x] **T02** · La oferta vigente en el contexto. *Necesita: T01* [A2, A5]
   - **Archivos**: `src/server/agenda/profesionales/contexto.ts`,
     `src/server/agenda/context.ts`, `src/app/api/bot/context/route.ts`,
     `tests/unit/profesionales-contexto.test.ts`, `docs/openapi.json`.
@@ -336,7 +372,7 @@ Diseño: [plan § 4](plan.md#4-el-tipo-de-cita-en-el-crm-a1a5) y
     archivo siguen pasando **sin tocarlos**.
   - **Commit**: `feat(077): el contexto dice de qué servicio es la oferta vigente`
 
-- [ ] **T03** [P] · La guarda en el dominio. *Necesita: Q01* [A3, A4, A5]
+- [x] **T03** [P] · La guarda en el dominio. *Necesita: Q01* [A3, A4, A5]
   - **Archivos**: `src/server/agenda/offers.ts`,
     `src/server/agenda/service.ts`, `src/server/agenda/http.ts`,
     `tests/unit/profesionales-ofertas.test.ts`,
@@ -384,7 +420,7 @@ Diseño: [plan § 4](plan.md#4-el-tipo-de-cita-en-el-crm-a1a5) y
     `switch` de `bookingErrorStatus` es exhaustivo).
   - **Commit**: `feat(077): reservar no acepta un servicio distinto del ofrecido`
 
-- [ ] **T04** · `servicioId` en `POST /api/bot/bookings`. *Necesita: T02, T03* [A3, A4]
+- [x] **T04** · `servicioId` en `POST /api/bot/bookings`. *Necesita: T02, T03* [A3, A4]
   - **Archivos**: `src/app/api/bot/bookings/route.ts`,
     `tests/unit/profesionales-bot-bookings.test.ts`, `docs/openapi.json`,
     `scripts/e2e-profesionales-cerebro.mjs`,
@@ -434,7 +470,7 @@ Diseño: [plan § 4](plan.md#4-el-tipo-de-cita-en-el-crm-a1a5) y
     `node --check scripts/e2e-profesionales-cerebro.mjs` sale 0.
   - **Commit**: `feat(077): servicioId opcional en POST /api/bot/bookings`
 
-- [ ] **Q02** · Verificar la fase 1. *Necesita: T01–T04*
+- [x] **Q02** · Verificar la fase 1. *Necesita: T01–T04*
   1. ```bash
      for m in "feat(077): cada servicio del contexto dice su especialidad" \
        "feat(077): el contexto dice de qué servicio es la oferta vigente" \
@@ -480,7 +516,7 @@ Diseño: [plan § 4](plan.md#4-el-tipo-de-cita-en-el-crm-a1a5) y
 
 ## Fase 2 · La bandeja [B1, B2]
 
-- [ ] **T05** [P] · La regla de «Sin asignar», pura y con su tabla. *Necesita: Q01* [B1, B2]
+- [x] **T05** [P] · La regla de «Sin asignar», pura y con su tabla. *Necesita: Q01* [B1, B2]
   - **Archivos**: `src/lib/filtros-bandeja.ts`,
     `src/components/inbox/conversation-list.tsx`,
     `tests/unit/filtros-bandeja.test.ts`.
@@ -528,7 +564,7 @@ Diseño: [plan § 4](plan.md#4-el-tipo-de-cita-en-el-crm-a1a5) y
     `pnpm typecheck` pasa.
   - **Commit**: `refactor(077): la regla de «Sin asignar» es pura, con su tabla, y el texto dice qué muestra`
 
-- [ ] **Q03** · Verificar la fase 2. *Necesita: T05*
+- [x] **Q03** · Verificar la fase 2. *Necesita: T05*
   1. `git log --format=%s "$(cat scratch/077-base.txt)"..HEAD | grep -cxF "refactor(077): la regla de «Sin asignar» es pura, con su tabla, y el texto dice qué muestra"` → `1`.
   2. `pnpm test tests/unit/filtros-bandeja.test.ts` → salida 0, con 14
      casos de la tabla (B2) y 1 del texto (B1).
@@ -545,7 +581,7 @@ Diseño: [plan § 4](plan.md#4-el-tipo-de-cita-en-el-crm-a1a5) y
 
 Diseño: [plan § 6](plan.md#6-la-sesión-s1s4).
 
-- [ ] **T06** [P] · Lo puro de la sesión. *Necesita: Q01* [S3, S4, X5]
+- [x] **T06** [P] · Lo puro de la sesión. *Necesita: Q01* [S3, S4, X5]
   - **Archivos**: `src/lib/sesion.ts` (nuevo), `tests/unit/sesion.test.ts`
     (nuevo).
   - **Qué hacer**: el archivo de [plan § 6.2](plan.md#62-el-cambio), con
@@ -576,7 +612,7 @@ Diseño: [plan § 6](plan.md#6-la-sesión-s1s4).
     no devuelve nada.
   - **Commit**: `feat(077): duración de la sesión y marca de sesión previa`
 
-- [ ] **T07** · La sesión dura 30 días. *Necesita: T06* [S1, S2]
+- [x] **T07** · La sesión dura 30 días. *Necesita: T06* [S1, S2]
   - **Archivos**: `src/lib/auth/index.ts`, `tests/unit/sesion.test.ts`.
   - **Qué hacer**: el bloque `session: { … }` de
     [plan § 6.2](plan.md#62-el-cambio) dentro de `betterAuth({ … })`, con
@@ -592,7 +628,7 @@ Diseño: [plan § 6](plan.md#6-la-sesión-s1s4).
     Auth no es la comprobada, 1.6.23).
   - **Commit**: `feat(077): la sesión dura 30 días y la renueva el navegador`
 
-- [ ] **T08** · La app mantiene la sesión. *Necesita: T07* [S2, S3, X5]
+- [x] **T08** · La app mantiene la sesión. *Necesita: T07* [S2, S3, X5]
   - **Archivos**: `src/lib/auth/client.ts`,
     `src/components/mantener-sesion.tsx` (nuevo),
     `src/components/app-shell.tsx`, `tests/unit/sesion.test.ts`.
@@ -609,7 +645,7 @@ Diseño: [plan § 6](plan.md#6-la-sesión-s1s4).
   - **Hecho cuando**: el caso pasa; `pnpm typecheck && pnpm lint` pasan.
   - **Commit**: `feat(077): la app mantiene la sesión y sale sola cuando vence`
 
-- [ ] **T09** · Cerrar sesión y el 401 de la bandeja. *Necesita: T08* [S4, X5]
+- [x] **T09** · Cerrar sesión y el 401 de la bandeja. *Necesita: T08* [S4, X5]
   - **Archivos**: `src/components/app-nav.tsx`,
     `src/components/inbox/inbox-client.tsx`, `tests/unit/sesion.test.ts`.
   - **Qué hacer**: en `salir()` de `app-nav.tsx`, `olvidarSesionPrevia();`
@@ -624,7 +660,7 @@ Diseño: [plan § 6](plan.md#6-la-sesión-s1s4).
   - **Hecho cuando**: los dos pasan; `pnpm typecheck && pnpm lint` pasan.
   - **Commit**: `feat(077): cerrar sesión olvida la marca y un 401 de la bandeja sale a iniciar sesión`
 
-- [ ] **T10** · La pantalla de inicio. *Necesita: T09* [S3, S4]
+- [x] **T10** · La pantalla de inicio. *Necesita: T09* [S3, S4]
   - **Archivos**: `src/app/(auth)/login/page.tsx`,
     `src/app/(auth)/login/login-form.tsx`, `tests/unit/sesion.test.ts`.
   - **Qué hacer**: [plan § 6.2](plan.md#62-el-cambio), «La pantalla de
@@ -639,7 +675,7 @@ Diseño: [plan § 6](plan.md#6-la-sesión-s1s4).
   - **Hecho cuando**: el caso pasa; `pnpm typecheck && pnpm lint` pasan.
   - **Commit**: `feat(077): la pantalla de inicio dice que la sesión expiró`
 
-- [ ] **Q04** · Verificar la fase 3. *Necesita: T06–T10*
+- [x] **Q04** · Verificar la fase 3. *Necesita: T06–T10*
   1. Los cinco commits (mismo bucle que Q02, paso 1, con los mensajes de
      T06 a T10) → no imprime nada.
   2. `pnpm test tests/unit/sesion.test.ts` → salida 0;
@@ -658,7 +694,7 @@ Diseño: [plan § 6](plan.md#6-la-sesión-s1s4).
 
 Diseño: [plan § 7](plan.md#7-la-conexión-x1x6).
 
-- [ ] **T11** [P] · Lo puro del tiempo real y de la banda. *Necesita: Q01* [X2, X3, X4, X5]
+- [x] **T11** [P] · Lo puro del tiempo real y de la banda. *Necesita: Q01* [X2, X3, X4, X5]
   - **Archivos**: `src/lib/tiempo-real.ts` (nuevo),
     `src/lib/avisos-sistema.ts`, `tests/unit/tiempo-real.test.ts` (nuevo),
     `tests/unit/avisos-sistema.test.ts`.
@@ -689,7 +725,7 @@ Diseño: [plan § 7](plan.md#7-la-conexión-x1x6).
     `grep -c "^import" src/lib/tiempo-real.ts` → `0`.
   - **Commit**: `feat(077): lo puro del latido, el silencio y la banda`
 
-- [ ] **T12** · El latido como evento. *Necesita: T11* [X3, X4]
+- [x] **T12** · El latido como evento. *Necesita: T11* [X3, X4]
   - **Archivos**: `src/app/api/events/route.ts`,
     `specs/001-vocero-core/contracts/sse.md`,
     `tests/unit/tiempo-real.test.ts`.
@@ -703,7 +739,7 @@ Diseño: [plan § 7](plan.md#7-la-conexión-x1x6).
   - **Hecho cuando**: el caso pasa; `pnpm typecheck` pasa.
   - **Commit**: `feat(077): el latido del tiempo real también es un evento`
 
-- [ ] **T13** · `useEvents` vigila el silencio y el 401. *Necesita: T12, T06* [X3, X4, X5]
+- [x] **T13** · `useEvents` vigila el silencio y el 401. *Necesita: T12, T06* [X3, X4, X5]
   - **Archivos**: `src/components/use-events.ts`,
     `tests/unit/tiempo-real.test.ts`.
   - **Qué hacer**: los seis puntos de [plan § 7.3](plan.md#73-useevents),
@@ -720,7 +756,7 @@ Diseño: [plan § 7](plan.md#7-la-conexión-x1x6).
     `useEffect` de hoy, con `[]`).
   - **Commit**: `feat(077): el tiempo real vigila el silencio y sale con 401`
 
-- [ ] **T14** · La banda. *Necesita: T13* [X2, X3]
+- [x] **T14** · La banda. *Necesita: T13* [X2, X3]
   - **Archivos**: `src/components/banda-sin-conexion.tsx`,
     `tests/unit/avisos-sistema.test.ts`.
   - **Qué hacer**: [plan § 7.4](plan.md#74-la-banda). Actualiza el
@@ -732,7 +768,7 @@ Diseño: [plan § 7](plan.md#7-la-conexión-x1x6).
   - **Hecho cuando**: el caso pasa; `pnpm typecheck && pnpm lint` pasan.
   - **Commit**: `feat(077): la banda sigue al tiempo real y siempre trae Reintentar`
 
-- [ ] **T15** [P] · La página «Sin conexión» reintenta sola. *Necesita: Q01* [X1]
+- [x] **T15** [P] · La página «Sin conexión» reintenta sola. *Necesita: Q01* [X1]
   - **Archivos**: `public/sw.js`, `tests/unit/pwa.test.ts`.
   - **Qué hacer**: [plan § 7.5](plan.md#75-la-página-sin-conexión), tal
     cual. Actualiza el comentario de cabecera del archivo («Hace cuatro
@@ -748,7 +784,7 @@ Diseño: [plan § 7](plan.md#7-la-conexión-x1x6).
     tres casos de hoy incluidos) y `node --check public/sw.js` sale 0.
   - **Commit**: `feat(077): la página sin conexión reintenta sola`
 
-- [ ] **Q05** · Verificar la fase 4. *Necesita: T11–T15*
+- [x] **Q05** · Verificar la fase 4. *Necesita: T11–T15*
   1. Los cinco commits (bucle de Q02, paso 1, con los mensajes de T11 a
      T15) → no imprime nada.
   2. `pnpm test tests/unit/tiempo-real.test.ts && pnpm test tests/unit/avisos-sistema.test.ts && pnpm test tests/unit/pwa.test.ts`
@@ -778,7 +814,7 @@ SECCIONES=cerebro node --env-file=.env.e2e-075 scripts/e2e-correcciones-piloto.m
 sh scratch/parar-075.sh
 ```
 
-- [ ] **T16** · El guion: esqueleto y sección `cerebro`. *Necesita: Q02* [A1–A5]
+- [x] **T16** · El guion: esqueleto y sección `cerebro`. *Necesita: Q02* [A1–A5]
   - **Archivos**: `scripts/e2e-correcciones-piloto.mjs` (nuevo),
     `package.json`.
   - **Qué hacer**:
@@ -802,7 +838,7 @@ sh scratch/parar-075.sh
     termina en `12/12 comprobaciones OK` dos veces seguidas.
   - **Commit**: `test(077): guion E2E, sección cerebro`
 
-- [ ] **T17** · Secciones `bandeja` y `borrador`. *Necesita: T16, Q03* [B1, X6]
+- [x] **T17** · Secciones `bandeja` y `borrador`. *Necesita: T16, Q03* [B1, X6]
   - **Archivos**: `scripts/e2e-correcciones-piloto.mjs`.
   - **Qué hacer**: [plan § 11.2 y § 11.3](plan.md#112-bandeja). Las páginas
     se abren con `goto(..., { waitUntil: "domcontentloaded" })` y
@@ -814,7 +850,7 @@ sh scratch/parar-075.sh
     `2/2 comprobaciones OK` dos veces seguidas.
   - **Commit**: `test(077): guion E2E, secciones bandeja y borrador`
 
-- [ ] **T18** · Sección `sesion`. *Necesita: T17, Q04* [S1–S4, X5]
+- [x] **T18** · Sección `sesion`. *Necesita: T17, Q04* [S1–S4, X5]
   - **Archivos**: `scripts/e2e-correcciones-piloto.mjs`.
   - **Qué hacer**: [plan § 11.4](plan.md#114-sesion), las siete filas en
     ese orden. Detalles:
@@ -839,7 +875,7 @@ sh scratch/parar-075.sh
     avisa**.
   - **Commit**: `test(077): guion E2E, sección sesion`
 
-- [ ] **T19** · Sección `conexion`. *Necesita: T18, Q05* [X2, X3, X4]
+- [x] **T19** · Sección `conexion`. *Necesita: T18, Q05* [X2, X3, X4]
   - **Archivos**: `scripts/e2e-correcciones-piloto.mjs`.
   - **Qué hacer**: [plan § 11.5](plan.md#115-conexion), las seis filas en
     ese orden. El contexto es uno nuevo con la sesión del propietario
@@ -850,7 +886,7 @@ sh scratch/parar-075.sh
     `27/27 comprobaciones OK`.
   - **Commit**: `test(077): guion E2E, sección conexion`
 
-- [ ] **T20** · X1 en el guion de la app instalable. *Necesita: Q05* [X1]
+- [x] **T20** · X1 en el guion de la app instalable. *Necesita: Q05* [X1]
   - **Archivos**: `scripts/e2e-pwa.mjs`, `tests/e2e/us-pwa.md`.
   - **Qué hacer**: [plan § 11.6](plan.md#116-x1-en-scriptse2e-pwamjs). La
     espera es un bucle propio (el guion no tiene `until`): hasta 40 vueltas
@@ -865,7 +901,7 @@ sh scratch/parar-075.sh
     y no tiene más líneas `FALLA` que `scratch/q01-pwa.fallos`. Para la app.
   - **Commit**: `test(077): la página sin conexión vuelve sola, en el guion de la app instalable`
 
-- [ ] **Q06** · El guion en vivo. *Necesita: T16–T20*
+- [x] **Q06** · El guion en vivo. *Necesita: T16–T20*
   1. `pmset -g batt | head -1` → `AC Power`.
      `lsof -tiTCP:3260 -sTCP:LISTEN | wc -l` → `0`.
   2. ```bash
@@ -923,7 +959,7 @@ sh scratch/parar-075.sh
 
 ## Fase 6 · Cierre
 
-- [ ] **T21** [P] · Guion en prosa, changelog y enmiendas. *Necesita: Q06*
+- [x] **T21** [P] · Guion en prosa, changelog y enmiendas. *Necesita: Q06*
   - **Archivos**: `tests/e2e/us-correcciones-piloto.md` (nuevo),
     `CHANGELOG.md`,
     `specs/075-agenda-por-profesional/contracts/agenda-profesionales.md`.
@@ -949,7 +985,7 @@ sh scratch/parar-075.sh
     → `1` o más; `grep -c "077" CHANGELOG.md` → `1` o más.
   - **Commit**: `docs(077): guion en prosa, changelog y enmiendas a los contratos`
 
-- [ ] **Q07** · Verificación final. *Necesita: T21*
+- [x] **Q07** · Verificación final. *Necesita: T21*
   1. `pmset -g batt | head -1` → `AC Power`. `git status --short` → vacío.
   2. Los 21 commits de T01 a T21 están (bucle de Q02, paso 1, con todos los
      mensajes) → no imprime nada.
@@ -990,7 +1026,7 @@ sh scratch/parar-075.sh
      `DATOS` (Ruiz, Gómez, Pérez) y «Paciente <corrida>».
   9. `lsof -tiTCP:3260 -sTCP:LISTEN | wc -l` → `0`.
 
-- [ ] **T22** · Casillas y estado. *Necesita: Q07*
+- [x] **T22** · Casillas y estado. *Necesita: Q07*
   - **Archivos**: `specs/077-correcciones-piloto-oral10/tasks.md`,
     `specs/077-correcciones-piloto-oral10/spec.md`.
   - **Qué hacer**: marca las casillas hechas; en la nota de estado de este

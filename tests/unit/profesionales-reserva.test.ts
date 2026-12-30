@@ -128,7 +128,7 @@ vi.mock("@/lib/db", async (importOriginal) => {
 });
 
 import { resolverRecursos } from "@/server/agenda/profesionales/reserva";
-import { BookingError, createSessionBooking } from "@/server/agenda/service";
+import { BookingError, createSessionBooking, MENSAJE_SERVICIO_DISTINTO } from "@/server/agenda/service";
 import { turnosEnCola } from "@/server/agenda/profesionales/turno";
 
 const SLOT = "2026-12-21T15:00:00.000Z";
@@ -384,6 +384,39 @@ describe("createSessionBooking — el modo por profesional", () => {
       id: "bk_1", organizationId: "org_1", scheduledAt: new Date(SLOT), meetingLink: null,
       linkPending: false, isTest: false, durationMinutes: 60,
     }]);
+  });
+
+  it("077 A3 un servicio distinto del de la oferta no reserva: servicio_distinto", async () => {
+    falsa.con(schema.offeredSlot, [ofrecida()]);
+    const error = await falla(agendar({ source: "ai", requireOffer: true, servicioEsperado: "sv_dis" }));
+    expect(error.code).toBe("servicio_distinto");
+    expect(error.message).toBe(MENSAJE_SERVICIO_DISTINTO);
+    // Lo que sí está ofrecido, para volver a ofrecer.
+    expect(error.slots).toHaveLength(1);
+    expect(falsa.de(schema.booking, "insert")).toHaveLength(0);
+    // Ni se buscó el hueco.
+    expect(h.llamadasHueco).toHaveLength(0);
+  });
+
+  it("077 A4 con el mismo servicio, o sin decirlo, reserva como hoy", async () => {
+    falsa.con(schema.profesional, [{ id: "pr_ruiz", nombre: "Dra. Ruiz", orden: 1, activo: true }]);
+    falsa.con(schema.offeredSlot, [ofrecida()]);
+    await agendar({ source: "ai", requireOffer: true, servicioEsperado: "sv_val" });
+    expect(insertada()).toMatchObject({ servicioId: "sv_val", profesionalId: "pr_ruiz" });
+  });
+
+  it("077 A4 con el mismo servicio, o sin decirlo, reserva como hoy (sin decirlo)", async () => {
+    falsa.con(schema.profesional, [{ id: "pr_ruiz", nombre: "Dra. Ruiz", orden: 1, activo: true }]);
+    falsa.con(schema.offeredSlot, [ofrecida()]);
+    await agendar({ source: "ai", requireOffer: true });
+    expect(insertada()).toMatchObject({ servicioId: "sv_val", profesionalId: "pr_ruiz" });
+  });
+
+  it("077 A4 si la oferta no recuerda servicio, no se compara", async () => {
+    falsa.con(schema.offeredSlot, [ofrecida({ servicioId: null, profesionalId: null })]);
+    await agendar({ source: "ai", requireOffer: true, servicioEsperado: "sv_dis" });
+    // Se reserva como hoy: con el predeterminado, no con el que dijo el cerebro.
+    expect(insertada()).toMatchObject({ servicioId: "sv_val" });
   });
 
   it("075 A1 la cita del operador lleva profesional, sala, servicio y duración", async () => {
@@ -704,6 +737,15 @@ describe("createSessionBooking — con el modo apagado es la agenda de hoy", () 
     sinRecursos(insertada());
     expect(insertada()).toMatchObject({ durationMinutes: ajustes.slotMinutes, sedeId: "sd_poblado" });
     expect(resultado.label).toBe("lun 21 dic, 10:00");
+  });
+
+  it("077 A5 con el modo apagado el servicio esperado se ignora", async () => {
+    h.ajustes = { ...ajustes, agendarPorProfesional: false };
+    // La oferta recuerda un servicio (se hizo antes de apagar el modo): tampoco se compara.
+    falsa.con(schema.offeredSlot, [ofrecida()]);
+    await agendar({ source: "ai", requireOffer: true, servicioEsperado: "sv_dis" });
+    expect(h.llamadasHoy.findSlot).toBe(1);
+    sinRecursos(insertada());
   });
 
   it("con la bandera apagada, el interruptor encendido se ignora", async () => {

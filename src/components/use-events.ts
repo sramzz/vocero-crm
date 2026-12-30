@@ -2,6 +2,8 @@
 
 import { useEffect, useRef } from "react";
 import { esperaReintento } from "@/lib/avisos-sistema";
+import { salirPorSesionVencida } from "@/lib/sesion";
+import { canalMudo, estadoDelCanal, REVISAR_CADA_MS } from "@/lib/tiempo-real";
 import { registrarConexion } from "./estado-conexion";
 
 export type EventHandlers = {
@@ -54,6 +56,11 @@ export type EventHandlers = {
  * se rinde para siempre si el servidor responde con error (401, 502…). Aquí se
  * vuelve a abrir con espera creciente, y en el momento al volver la red o la
  * página al frente. El estado se reporta a la banda «sin conexión» (D5).
+ *
+ * 077 — Una conexión puede quedar «abierta» y muda (el equipo durmió, un proxy
+ * la soltó): si pasa demasiado sin una señal, se tira y se abre otra. Y como
+ * `EventSource` no dice por qué se cerró, se pregunta aparte: con 401, a
+ * iniciar sesión.
  */
 export function useEvents(handlers: EventHandlers): void {
   const handlersRef = useRef(handlers);
@@ -65,9 +72,24 @@ export function useEvents(handlers: EventHandlers): void {
     let intento = 0;
     let espera: ReturnType<typeof setTimeout> | null = null;
     let cerrado = false;
+    let ultimaSenal = Date.now();
+
+    // Cualquier cosa que llegue prueba que el canal vive, aunque el navegador
+    // haya dicho que no había red: si se daba por caído, ya no lo está.
+    const senal = (es: EventSource) => {
+      if (es !== source) return;
+      ultimaSenal = Date.now();
+      if (hadError && es.readyState === EventSource.OPEN) {
+        hadError = false;
+        intento = 0;
+        estado.abierta();
+        handlersRef.current.onReconnect?.();
+      }
+    };
 
     const listen = <T,>(es: EventSource, type: string, handler: (data: T) => void) => {
       es.addEventListener(type, (ev) => {
+        senal(es);
         try {
           handler(JSON.parse((ev as MessageEvent).data) as T);
         } catch {
@@ -83,7 +105,9 @@ export function useEvents(handlers: EventHandlers): void {
       source?.close();
       const es = new EventSource("/api/events");
       source = es;
+      ultimaSenal = Date.now();
 
+      es.addEventListener("ping", () => senal(es));
       listen(es, "message.new", (d) => handlersRef.current.onMessageNew?.(d as never));
       listen(es, "message.status", (d) =>
         handlersRef.current.onMessageStatus?.(d as never)
@@ -115,6 +139,9 @@ export function useEvents(handlers: EventHandlers): void {
         // CLOSED: el navegador ya no va a reintentar. Se reabre con espera.
         if (es.readyState === EventSource.CLOSED && !espera) {
           espera = setTimeout(conectar, esperaReintento(intento++));
+          void estadoDelCanal().then((estadoHttp) => {
+            if (estadoHttp === 401 && es === source && !cerrado) salirPorSesionVencida();
+          });
         }
       };
       es.onopen = () => {
@@ -125,6 +152,7 @@ export function useEvents(handlers: EventHandlers): void {
           hadError = false;
           handlersRef.current.onReconnect?.();
         }
+        senal(es);
       };
     };
 
@@ -148,6 +176,12 @@ export function useEvents(handlers: EventHandlers): void {
     const alVolverAlFrente = () => {
       if (document.visibilityState === "visible") reabrirSiHaceFalta();
     };
+    // Durante el corte pudo llegar una señal por la conexión que sobrevivió, y
+    // con ella una puesta al día que falló por falta de red: aquí se repite.
+    const alVolverLaRed = () => {
+      hadError = true;
+      reabrirSiHaceFalta();
+    };
     const sinRed = () => {
       hadError = true;
       estado.caida();
@@ -155,16 +189,25 @@ export function useEvents(handlers: EventHandlers): void {
 
     const estado = registrarConexion(reabrirSiHaceFalta);
     conectar();
-    window.addEventListener("online", reabrirSiHaceFalta);
+    const vigia = setInterval(() => {
+      if (cerrado || source?.readyState !== EventSource.OPEN) return;
+      if (!canalMudo(ultimaSenal, Date.now())) return;
+      hadError = true;
+      estado.caida();
+      intento = 0;
+      conectar();
+    }, REVISAR_CADA_MS);
+    window.addEventListener("online", alVolverLaRed);
     window.addEventListener("offline", sinRed);
     document.addEventListener("visibilitychange", alVolverAlFrente);
 
     return () => {
       cerrado = true;
       if (espera) clearTimeout(espera);
+      clearInterval(vigia);
       source?.close();
       estado.quitar();
-      window.removeEventListener("online", reabrirSiHaceFalta);
+      window.removeEventListener("online", alVolverLaRed);
       window.removeEventListener("offline", sinRed);
       document.removeEventListener("visibilitychange", alVolverAlFrente);
     };

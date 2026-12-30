@@ -3,9 +3,12 @@ import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { dayLabelInTz, timeInTz } from "@/lib/time/slots";
 import { agendaEnabled } from "@/server/agenda/flag";
+import { getOffers } from "@/server/agenda/offers";
 import {
   catalogoParaCerebro,
+  ofertaVigenteDe,
   type CatalogoParaCerebro,
+  type OfertaVigente,
 } from "@/server/agenda/profesionales/contexto";
 import { getSettings } from "@/server/agenda/settings";
 import { recordatoriosEnviadosParaBot } from "@/server/recordatorios/estado";
@@ -115,8 +118,12 @@ type Citas<Vigente> = {
  * 075 — Con el modo por profesional encendido, `booking` gana las agendas
  * (profesionales activos), los servicios activos y el habitual del contacto.
  * Con el modo apagado FALTAN las tres llaves: ni `null` ni vacías.
+ *
+ * 077 — Y `ofertaVigente`: de qué servicio son las horas ya ofrecidas a la
+ * conversación, o `null`. Falta con el modo apagado y si no se pudo leer.
  */
-export type CitasEnContexto = Citas<CitaEnContexto> & Partial<CatalogoParaCerebro>;
+export type CitasEnContexto = Citas<CitaEnContexto> &
+  Partial<CatalogoParaCerebro> & { ofertaVigente?: OfertaVigente | null };
 
 /** La cita tal cual sale de la base, antes de elegir y dar forma. */
 export type FilaCita = {
@@ -243,11 +250,13 @@ export function citasEnContexto(
 export async function citasParaContexto(
   organizationId: string,
   contactId: string,
-  now = new Date()
+  now = new Date(),
+  /** 077 — la conversación de la que se dice la oferta vigente; sin ella, la llave falta. */
+  conversationId: string | null = null
 ): Promise<CitasEnContexto | null> {
   if (!agendaEnabled()) return null;
   try {
-    return await leerCitas(organizationId, contactId, now);
+    return await leerCitas(organizationId, contactId, now, conversationId);
   } catch (err) {
     console.error(
       `[agenda] no pude leer las citas del contacto ${contactId} para el contexto:`,
@@ -260,7 +269,8 @@ export async function citasParaContexto(
 async function leerCitas(
   organizationId: string,
   contactId: string,
-  now: Date
+  now: Date,
+  conversationId: string | null
 ): Promise<CitasEnContexto> {
   const db = getDb();
   const desdeSinCerrar = new Date(now.getTime() - DIAS_SIN_CERRAR * DIA_MS);
@@ -331,13 +341,18 @@ async function leerCitas(
   // 075: con el modo por profesional, el catálogo y los recursos de cada cita.
   const catalogo = await catalogoSeguro(organizationId, contactId, settings);
   const citas = citasEnContexto(filas.map(aFilaCita), settings.timezone, now, catalogo !== null);
-  const [next, unresolved] = await Promise.all([
+  const [next, unresolved, ofertaVigente] = await Promise.all([
     conRecordatorios(organizationId, citas.next),
     conRecordatorios(organizationId, citas.unresolved),
+    // 077: de qué servicio son las horas que esta conversación ya tiene.
+    catalogo && conversationId
+      ? ofertaVigenteSegura(organizationId, conversationId, catalogo.servicios, now)
+      : undefined,
   ]);
   return {
     timezone: citas.timezone,
     ...(catalogo ?? {}),
+    ...(ofertaVigente === undefined ? {} : { ofertaVigente }),
     next,
     unresolved,
     lastClosed: citas.lastClosed,
@@ -384,6 +399,27 @@ async function catalogoSeguro(
       `[agenda] no pude leer el catálogo del contacto ${contactId} para el contexto: ${err instanceof Error ? err.name : typeof err}`
     );
     return null;
+  }
+}
+
+/**
+ * 077 — La oferta vigente, o `undefined` si no se pudo leer: la llave falta y
+ * el resto del bloque sale igual. `null` diría «no hay horas ofrecidas», que es
+ * otra cosa.
+ */
+async function ofertaVigenteSegura(
+  organizationId: string,
+  conversationId: string,
+  servicios: CatalogoParaCerebro["servicios"],
+  now: Date
+): Promise<OfertaVigente | null | undefined> {
+  try {
+    return ofertaVigenteDe(await getOffers(organizationId, conversationId), servicios, now);
+  } catch (err) {
+    console.error(
+      `[agenda] no pude leer la oferta de la conversación ${conversationId} para el contexto: ${err instanceof Error ? err.name : typeof err}`
+    );
+    return undefined;
   }
 }
 

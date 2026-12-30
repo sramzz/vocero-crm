@@ -163,9 +163,29 @@ imagen `ghcr.io/kevinrivm/vocero-crm:X.Y.Z`.
   etapa, monto, prioridad, nombre, notas, ficha y recordatorios. El supervisor,
   los contactos de sus sedes; el operador sigue necesitando llevar la
   conversación, igual que pausar o reactivar a la IA para cualquier rol.
+- **Para el cerebro, el tipo de cita** (spec 077, campos opcionales y aditivos en
+  `docs/openapi.json`; solo con «Agendar por doctor» encendido). En
+  `GET /api/bot/context`, cada servicio trae su `especialidad` y `booking` trae
+  `ofertaVigente`: de qué servicio son las horas que la conversación tiene
+  ofrecidas. `POST /api/bot/bookings` acepta `servicioId`.
 
 ### Arreglado
 
+- **El tipo de cita al reservar** (077): si el cerebro dice qué servicio reserva y
+  no es el de las horas ofrecidas, el CRM responde `409 servicio_distinto` en vez
+  de crear la cita con otro tipo.
+- **«Sin asignar»** en la bandeja dice qué muestra: las conversaciones abiertas sin
+  una persona asignada, incluidas las que atiende la IA (077). Qué conversaciones
+  entran no cambia.
+- **La sesión ya no se cierra con la app en uso** (077): dura 30 días desde la
+  última vez que se renovó, el navegador la renueva mientras Vocero está abierto
+  y, si venció, la pantalla de inicio lo dice y las páginas abiertas llegan ahí
+  solas.
+- **La conexión vuelve sola** (077): la página «Sin conexión» reintenta sin tocar
+  nada, la banda siempre trae «Reintentar ahora» y desaparece en cuanto el tiempo
+  real da señales, y una conexión que se quedó muda se abre de nuevo.
+- **El latido de `/api/events` también es un evento** `ping`, además del comentario
+  de siempre (077). Un cliente que no lo escuche no nota nada.
 - Ninguna llamada a Meta espera sin límite (15 s; 60 s los adjuntos). Si Meta
   no contesta, cancelar o mover una cita con aviso termina, el envío desde la
   bandeja lo dice y el barrido de recordatorios no se detiene (072).

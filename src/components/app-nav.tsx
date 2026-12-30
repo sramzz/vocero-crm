@@ -8,6 +8,7 @@ import { BrandTile } from "@/components/brand-mark";
 import { BotonInstalar } from "@/components/pwa";
 import { BotonActivarAvisos } from "@/components/activar-avisos";
 import { limpiarBorradores } from "@/lib/borradores";
+import { olvidarSesionPrevia } from "@/lib/sesion";
 import {
   alDesmontarBandeja,
   alPublicarLista,
@@ -279,6 +280,8 @@ export function AppNav({
   const salir = async () => {
     // 051 — Los borradores no se quedan en una computadora compartida.
     limpiarBorradores();
+    // 077 — Salir a propósito no es que la sesión venza: la pantalla de inicio no dice nada.
+    olvidarSesionPrevia();
     await signOut();
     router.push("/login");
     router.refresh();

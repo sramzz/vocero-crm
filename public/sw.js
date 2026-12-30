@@ -7,7 +7,8 @@
  *
  * Hace cuatro cosas:
  *   1. se activa enseguida, sin esperar a que se cierren las pestañas viejas;
- *   2. si una NAVEGACIÓN falla por falta de red, responde la página de abajo;
+ *   2. si una NAVEGACIÓN falla por falta de red, responde la página de abajo,
+ *      que (077) vuelve a intentarlo sola cada 5 s y al volver la red;
  *   3. todo lo demás (API, SSE, adjuntos, assets) ni lo toca: va a la red;
  *   4. (056) al tocar un aviso del sistema, trae Vocero al frente con esa
  *      conversación abierta.
@@ -30,6 +31,7 @@ const PAGINA_SIN_CONEXION = `<!doctype html>
   main { max-width: 22rem; text-align: center; }
   h1 { font-size: 1.25rem; margin: 0 0 .5rem; }
   p { margin: 0 0 1.25rem; color: var(--muted); }
+  #estado { font-size: .875rem; margin: 1rem 0 0; }
   button { font: inherit; font-weight: 600; padding: .6rem 1.2rem; border-radius: 10px; border: 0;
            /* El mismo azul en los dos temas: con blanco encima pasa AA (5,3:1). */
            background: #0d5bff; color: #ffffff; cursor: pointer; }
@@ -40,6 +42,22 @@ const PAGINA_SIN_CONEXION = `<!doctype html>
   <h1>Sin conexión</h1>
   <p>No hay internet en este momento. Tus conversaciones siguen guardadas en el servidor y aparecen en cuanto vuelva la red.</p>
   <button type="button" onclick="location.reload()">Reintentar</button>
+  <p id="estado" role="status">Se vuelve a intentar sola cada pocos segundos.</p>
+  <script>
+  (function () {
+    var probando = false;
+    function probar() {
+      if (probando) return;
+      probando = true;
+      fetch("/api/health", { cache: "no-store" })
+        .then(function (r) { if (r.ok) location.reload(); })
+        .catch(function () {})
+        .then(function () { probando = false; });
+    }
+    addEventListener("online", probar);
+    setInterval(probar, 5000);
+  })();
+  </script>
 </main>
 </body>
 </html>`;

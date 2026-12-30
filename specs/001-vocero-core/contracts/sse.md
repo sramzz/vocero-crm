@@ -12,8 +12,10 @@ X-Accel-Buffering: no
 Connection: keep-alive
 ```
 
-- **Heartbeat**: comentario `: ping\n\n` cada ~25s (mantiene vivo el stream detrás de
-  Caddy/Traefik y proxies intermedios).
+- **Heartbeat**: cada ~25 s, en un solo bloque, el comentario `: ping` (mantiene vivo el
+  stream detrás de Caddy/Traefik y proxies intermedios) **y** el evento `ping` con
+  `data: {}` (es lo que el navegador sí entrega a la página). Ver
+  [077 § 3](../../077-correcciones-piloto-oral10/contracts/correcciones-piloto.md#3-get-apievents--el-latido-también-es-un-evento).
 - **Eventos** (`event: <tipo>`, `data: <json>`, `id: <epoch_ms>`):
   - `message.new` — `{ conversationId, message: {...} }` (nunca de conversaciones `is_test`)
   - `message.status` — `{ conversationId, messageId, status }`

@@ -177,7 +177,15 @@ try {
   });
   ok("la API sin red falla como siempre (el service worker no inventa respuestas)", apiSinRed === "falló", apiSinRed);
   await ctx.setOffline(false);
-  await page.getByRole("button", { name: "Reintentar" }).click().catch(() => {});
+  let solaVuelve = false;
+  for (let i = 0; i < 40 && !solaVuelve; i++) {
+    await page.waitForTimeout(500);
+    const cuerpo = await page.locator("body").innerText().catch(() => "Sin conexión");
+    solaVuelve = page.url().includes("/pipeline") && !cuerpo.includes("Sin conexión");
+  }
+  ok("X1 al volver la red la página se recarga sola, sin tocar nada (20 s)", solaVuelve, page.url());
+  // Si volvió sola, el botón ya no está: no se espera por él.
+  await page.getByRole("button", { name: "Reintentar" }).click({ timeout: 2000 }).catch(() => {});
   await page.waitForLoadState("load");
   ok("al volver la red, Reintentar carga la pantalla", (await page.locator("body").innerText()).includes("Pipeline") || page.url().includes("/pipeline"), page.url());
 

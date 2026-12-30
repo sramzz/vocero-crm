@@ -15,6 +15,10 @@ const h = vi.hoisted(() => ({
   profesionales: [] as unknown[],
   servicios: [] as unknown[],
   pidioInactivos: [] as boolean[],
+  /** 077 — lo que `getOffers` devuelve, si falla, y cuántas veces se pidió. */
+  ofertas: [] as unknown[],
+  ofertaFalla: false,
+  pidioOfertas: 0,
 }));
 
 vi.mock("@/server/agenda/flag", () => ({
@@ -55,8 +59,16 @@ vi.mock("@/server/agenda/profesionales/servicios", () => ({
     return h.servicios;
   },
 }));
+vi.mock("@/server/agenda/offers", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/agenda/offers")>()),
+  getOffers: async () => {
+    h.pidioOfertas++;
+    if (h.ofertaFalla) throw new Error("sin base");
+    return h.ofertas;
+  },
+}));
 
-import { catalogoParaCerebro, descripcionDeAgenda } from "@/server/agenda/profesionales/contexto";
+import { catalogoParaCerebro, descripcionDeAgenda, ofertaVigenteDe } from "@/server/agenda/profesionales/contexto";
 import { citasEnContexto, citasParaContexto, type FilaCita } from "@/server/agenda/context";
 
 const doctor = (id: string, nombre: string, esp: string[], sedes: string[]): ProfesionalDto => ({
@@ -136,10 +148,20 @@ describe("catalogoParaCerebro", () => {
     ];
     const r = await catalogoParaCerebro("org_1", "ct_1");
     expect(r?.servicios).toEqual([
-      { id: "sv_v", name: "Valoración", description: "Primera visita.", durationMinutes: 30, bookable: true, default: true },
-      { id: "sv_e", name: "Endodoncia", description: null, durationMinutes: 90, bookable: false, default: false },
-      { id: "sv_x", name: "Limpieza", description: null, durationMinutes: 30, bookable: true, default: false },
+      { id: "sv_v", name: "Valoración", description: "Primera visita.", durationMinutes: 30, bookable: true, default: true, especialidad: null },
+      { id: "sv_e", name: "Endodoncia", description: null, durationMinutes: 90, bookable: false, default: false, especialidad: null },
+      { id: "sv_x", name: "Limpieza", description: null, durationMinutes: 30, bookable: true, default: false, especialidad: null },
     ]);
+  });
+
+  it("077 A1 cada servicio dice su especialidad, o null", async () => {
+    h.servicios = [
+      servicio("sv_v"),
+      servicio("sv_d", { especialidad: { id: "esp_s", nombre: "Diseño de sonrisa" } }),
+    ];
+    const r = await catalogoParaCerebro("org_1", "ct_1");
+    expect(r?.servicios[0]).toHaveProperty("especialidad", null);
+    expect(r?.servicios[1]?.especialidad).toEqual({ id: "esp_s", name: "Diseño de sonrisa" });
   });
 
   it("agendaHabitual: el profesional que atendió al contacto, solo id y nombre", async () => {
@@ -186,6 +208,38 @@ const conDoctor = {
   servicio: { id: "sv_v", nombre: "Valoración" },
   lugar: { nombre: "Poblado", direccion: "Cra 43A # 1-50", mapsUrl: "https://maps.app.goo.gl/x" },
 };
+
+// 077 — Una hora ofrecida que aún no pasó, y una que sí (respecto de AHORA).
+const FUTURA = "2026-12-22T15:00:00.000Z";
+const PASADA = "2026-12-01T15:00:00.000Z";
+
+describe("ofertaVigenteDe", () => {
+  const diseno = {
+    id: "sv_d", name: "Diseño", description: null, durationMinutes: 60, bookable: true, default: false,
+    especialidad: null,
+  };
+
+  it("077 A2 ofertaVigenteDe: el servicio de las horas ofrecidas", () => {
+    expect(ofertaVigenteDe([{ startUtc: FUTURA, servicioId: "sv_d" }], [diseno], AHORA)).toEqual({
+      servicio: { id: "sv_d", name: "Diseño", durationMinutes: 60 },
+    });
+    // Que una hora ya haya pasado no esconde las que siguen en pie.
+    expect(
+      ofertaVigenteDe(
+        [{ startUtc: PASADA, servicioId: "sv_d" }, { startUtc: FUTURA, servicioId: "sv_d" }], [diseno], AHORA
+      )
+    ).toEqual({ servicio: { id: "sv_d", name: "Diseño", durationMinutes: 60 } });
+  });
+
+  it("077 A2 ofertaVigenteDe: null sin horas, sin servicio, con el servicio inactivo o con horas pasadas", () => {
+    expect(ofertaVigenteDe([], [diseno], AHORA)).toBeNull();
+    expect(ofertaVigenteDe([{ startUtc: FUTURA }], [diseno], AHORA)).toBeNull();
+    expect(ofertaVigenteDe([{ startUtc: FUTURA, servicioId: null }], [diseno], AHORA)).toBeNull();
+    // `servicios` solo trae los activos: uno que no está es uno que el CRM rechazaría.
+    expect(ofertaVigenteDe([{ startUtc: FUTURA, servicioId: "sv_x" }], [diseno], AHORA)).toBeNull();
+    expect(ofertaVigenteDe([{ startUtc: PASADA, servicioId: "sv_d" }], [diseno], AHORA)).toBeNull();
+  });
+});
 
 describe("citasEnContexto con recursos", () => {
   it("075 N3 con conRecursos cada cita vigente trae agenda, servicio y lugar", () => {
@@ -254,6 +308,9 @@ const filaDeBase = (extra: Record<string, unknown> = {}) => ({
 describe("citasParaContexto con el catálogo", () => {
   beforeEach(() => {
     vi.stubEnv("AGENDA", "on");
+    h.ofertas = [];
+    h.ofertaFalla = false;
+    h.pidioOfertas = 0;
     h.profesionales = [doctor("pr_a", "Dra. Ruiz", ["Odontología general"], ["Poblado"])];
     h.servicios = [servicio("sv_v", { nombre: "Valoración", predeterminado: true })];
     falsa.con(schema.booking, [filaDeBase()]);
@@ -315,6 +372,39 @@ describe("citasParaContexto con el catálogo", () => {
     consola.mockRestore();
   });
 
+  it("077 A2 el contexto trae ofertaVigente cuando recibe la conversación", async () => {
+    h.ofertas = [{ startUtc: FUTURA, label: "x", servicioId: "sv_v" }];
+    const r = await citasParaContexto("org_1", "ct_1", AHORA, "cv_1");
+    expect(r?.ofertaVigente).toEqual({ servicio: { id: "sv_v", name: "Valoración", durationMinutes: 30 } });
+
+    h.ofertas = [];
+    const sinOferta = await citasParaContexto("org_1", "ct_1", AHORA, "cv_1");
+    expect(sinOferta).toHaveProperty("ofertaVigente", null);
+  });
+
+  it("077 A2 sin conversación, o si la oferta no se puede leer, la llave falta", async () => {
+    expect(await citasParaContexto("org_1", "ct_1", AHORA)).not.toHaveProperty("ofertaVigente");
+    expect(h.pidioOfertas).toBe(0);
+
+    h.ofertaFalla = true;
+    const consola = vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await citasParaContexto("org_1", "ct_1", AHORA, "cv_1");
+    expect(r).not.toHaveProperty("ofertaVigente");
+    // El resto del bloque sigue: callar las citas sería peor.
+    expect(r?.next?.id).toBe("bk_1");
+    expect(r?.servicios).toHaveLength(1);
+    expect(consola).toHaveBeenCalled();
+    consola.mockRestore();
+  });
+
+  it("077 A5 con el modo apagado no hay ofertaVigente ni se lee la oferta", async () => {
+    h.modo = false;
+    h.ofertas = [{ startUtc: FUTURA, label: "x", servicioId: "sv_v" }];
+    const r = await citasParaContexto("org_1", "ct_1", AHORA, "cv_1");
+    expect(Object.keys(r!).sort()).toEqual(["lastClosed", "next", "timezone", "unresolved"]);
+    expect(h.pidioOfertas).toBe(0);
+  });
+
   it("la ruta del contexto devuelve `booking` entero, sin quitarle nada", () => {
     const fuente = readFileSync("src/app/api/bot/context/route.ts", "utf8");
     expect(fuente).toMatch(/\.\.\.\(booking \? \{ booking \} : \{\}\)/);
@@ -333,6 +423,17 @@ describe("el OpenAPI describe lo que devuelve el contexto", () => {
     const r = await catalogoParaCerebro("org_1", "ct_1");
     expect(Object.keys(r!.agendas[0]!).sort()).toEqual(llaves("AgendaEnContexto"));
     expect(Object.keys(r!.servicios[0]!).sort()).toEqual(llaves("ServicioEnContexto"));
+  });
+
+  it("077 A1 A2 el OpenAPI declara especialidad y ofertaVigente", () => {
+    expect(esquemas.ServicioEnContexto!.properties).toHaveProperty("especialidad");
+    const booking = esquemas.Contexto!.properties.booking as {
+      properties: Record<string, unknown>;
+      required?: string[];
+    };
+    expect(booking.properties).toHaveProperty("ofertaVigente");
+    // Falta con el modo apagado: nunca es obligatoria.
+    expect(booking.required ?? []).not.toContain("ofertaVigente");
   });
 
   it("booking declara agendas, servicios y agendaHabitual; la cita, agenda, servicio y lugar", () => {
