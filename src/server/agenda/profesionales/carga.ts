@@ -253,7 +253,7 @@ export async function cargarEntrada(organizationId: string, opts: {
     db.select({
       id: servicio.id, duracionMinutos: servicio.duracionMinutos,
       especialidadId: servicio.especialidadId, equipamientoRequerido: servicio.equipamientoRequerido,
-      activo: servicio.activo,
+      salaIds: servicio.salaIds, activo: servicio.activo,
     })
       .from(servicio)
       .where(scoped(servicio.organizationId, organizationId, eq(servicio.id, opts.servicioId)))
@@ -399,6 +399,7 @@ export async function cargarEntrada(organizationId: string, opts: {
       servicio: {
         id: elServicio.id, duracionMinutos: elServicio.duracionMinutos,
         especialidadId: elServicio.especialidadId, equipamientoRequerido: elServicio.equipamientoRequerido,
+        salaIds: elServicio.salaIds,
       },
       profesionales: profesionalesMotor,
       franjas: franjasMotor,

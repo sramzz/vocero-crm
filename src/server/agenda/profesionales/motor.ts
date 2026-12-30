@@ -310,15 +310,19 @@ export function elegirSala(input: {
   reservasSala?: Record<string, ReservaSala[]>;
   /** 078 — Solo este consultorio sirve (consultorio fijo). null o ausente = cualquiera. */
   soloSalaId?: string | null;
+  /** 079 — Los consultorios donde se puede hacer el servicio. null o ausente = cualquiera. */
+  salaIds?: string[] | null;
 }): SalaMotor | null {
   const { salas, sedeId, equipamientoRequerido, ocupadoSala, inicioMs, duracionMinutos } = input;
   const profesionalId = input.profesionalId ?? null;
   const soloSalaId = input.soloSalaId ?? null;
+  const permitidas = input.salaIds ?? null;
   const exigido = equipamientoRequerido === null ? null : claveEquipamiento(equipamientoRequerido);
   const ordenadas = salas
     .filter((s) => s.sedeId === sedeId)
     .filter((s) => exigido === null || s.equipamiento.some((e) => claveEquipamiento(e) === exigido))
     .filter((s) => soloSalaId === null || s.id === soloSalaId)
+    .filter((s) => permitidas === null || permitidas.includes(s.id))
     .sort((a, b) => a.orden - b.orden || compararTexto(a.id, b.id));
   for (const sala of ordenadas) {
     const finMs = inicioMs + (duracionMinutos + sala.limpiezaMinutos) * MS_POR_MINUTO;
@@ -432,6 +436,7 @@ export function calcularHuecos(e: EntradaMotor): HuecoMotor[] {
             salas: e.salas, sedeId: tramo.sedeId, equipamientoRequerido: e.servicio.equipamientoRequerido,
             ocupadoSala: e.ocupadoSala, inicioMs: t, duracionMinutos: duracion,
             profesionalId: profesional.id, reservasSala: e.reservasSala, soloSalaId: tramo.salaId,
+            salaIds: e.servicio.salaIds,
           });
           if (sala === null) continue;
           candidatos.push({ t, diaISO, profesional, sedeId: tramo.sedeId, sala });

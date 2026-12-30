@@ -75,4 +75,12 @@ describe("cargarEntrada", () => {
       [gomez.id, 1, 70, []],
     ]);
   });
+
+  it("los consultorios del tipo llegan al motor", async () => {
+    expect((await cargar())?.entrada.servicio.salaIds).toBeUndefined();
+    falsa.con(schema.servicio, [{
+      id: "srv_1", duracionMinutos: 60, especialidadId: "esp_a", equipamientoRequerido: null, activo: true, salaIds: ["sala_2"],
+    }]);
+    expect((await cargar())?.entrada.servicio).toMatchObject({ id: "srv_1", salaIds: ["sala_2"] });
+  });
 });
