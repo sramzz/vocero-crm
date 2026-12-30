@@ -41,7 +41,7 @@ const recursos: RecursosCalendario = {
     { profesionalId: GOMEZ.id, sedeId: "sede_p", fecha: "2027-01-06", inicio: "09:00", fin: "11:00", salaId: null },
     { profesionalId: GOMEZ.id, sedeId: "sede_p", fecha: "2027-02-06", inicio: "09:00", fin: "11:00", salaId: null },
   ],
-  avisosAutomaticos: false,
+  avisosAutomaticos: false, puedoAgendar: true,
 };
 
 const cita = (id: string, extra: Partial<CitaSemana> = {}): CitaSemana => ({

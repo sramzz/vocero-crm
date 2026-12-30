@@ -84,9 +84,11 @@ vi.mock("@/lib/db", async (importOriginal) => {
 });
 vi.mock("@/server/agenda/profesionales/carga", () => ({
   cargarEntrada: async () => (h.tipoActivo ? CARGADA : null),
+  cargarAgenda: async () => ({ agenda: CARGADA.entrada, profesionales: [], nombres: CARGADA.nombres }),
 }));
 vi.mock("@/server/agenda/profesionales/contexto", () => ({
   recursosParaCalendario: async () => ({ profesionales: [{ id: "pr_ruiz", nombre: "Dra. Ruiz", especialidades: "" }], salas: [] }),
+  sedesDelCalendario: async () => h.sedes,
 }));
 vi.mock("@/server/agenda/profesionales/servicios", () => ({ listarServicios: async () => h.servicios }));
 vi.mock("@/server/recordatorios/planificar", async (importOriginal) => {
@@ -124,6 +126,7 @@ const CARGADA = {
 
 const { POST } = await import("@/app/api/bookings/route");
 const { GET: GET_OPCIONES } = await import("@/app/api/agenda/opciones-de-hora/route");
+const { GET: GET_OCUPACION } = await import("@/app/api/agenda/ocupacion/route");
 
 function comoRol(role: string) {
   h.sesion = { ...h.sesion, role, politica: politicaDelRol(role)! };
@@ -256,6 +259,7 @@ const consultar = async (ruta: (req: Request, ctx: never) => Promise<Response>, 
 /** Las rutas nuevas de lectura, con una consulta que vale. */
 const RUTAS_NUEVAS = [
   { nombre: "opciones-de-hora", pedir: () => consultar(GET_OPCIONES, { startUtc: "2027-01-04T14:00:00.000Z", servicioId: "sv_val" }) },
+  { nombre: "ocupacion", pedir: () => consultar(GET_OCUPACION, { from: "2027-01-04", to: "2027-01-10" }) },
 ];
 
 describe("las rutas nuevas: quién entra", () => {
@@ -340,5 +344,46 @@ describe("GET /api/agenda/opciones-de-hora", () => {
     expect(await pedir()).toEqual({
       status: 422, json: { error: { code: "invalid_body", message: "Ese servicio no está disponible." } },
     });
+  });
+});
+
+/* ───────────── GET /api/agenda/ocupacion ───────────── */
+
+describe("GET /api/agenda/ocupacion", () => {
+  const pedir = (from: string, to: string) => consultar(GET_OCUPACION, { from, to });
+
+  it("080 L2 la ruta de ocupación responde solo con agenda.agendar y el modo encendido", async () => {
+    for (const rol of ["owner", "supervisor", "member"]) {
+      comoRol(rol);
+      const { status, json } = await pedir("2027-01-04", "2027-01-10");
+      expect(status, rol).toBe(200);
+      expect(json).toMatchObject({
+        timezone: "America/Bogota", pasoMinutos: 30, hastaDia: "2027-01-13",
+        ventanas: [{ profesionalId: "pr_ruiz", sedeId: "sede_poblado", dia: "2027-01-04", inicio: "08:00", fin: "12:00", salaId: null }],
+      });
+    }
+    for (const rol of ["admin", "profesional"]) {
+      comoRol(rol);
+      expect((await pedir("2027-01-04", "2027-01-10")).status, rol).toBe(403);
+    }
+    comoRol("owner");
+    h.modo = false;
+    expect((await pedir("2027-01-04", "2027-01-10")).status).toBe(404);
+  });
+
+  it("no se guarda en ninguna caché", async () => {
+    const res = await GET_OCUPACION(new Request("http://localhost/api?from=2027-01-04&to=2027-01-04"));
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+  });
+
+  it.each([
+    ["mal formada", "2027-1-4", "2027-01-10"], ["que no existe", "2027-02-30", "2027-03-01"],
+    ["al revés", "2027-01-10", "2027-01-04"], ["de 32 días", "2027-01-01", "2027-02-01"],
+  ])("una consulta %s es 422", async (_caso, from, to) => {
+    expect(await pedir(from, to)).toMatchObject({ status: 422, json: { error: { code: "invalid_body" } } });
+  });
+
+  it("31 días justos sí", async () => {
+    expect((await pedir("2027-01-01", "2027-01-31")).status).toBe(200);
   });
 });

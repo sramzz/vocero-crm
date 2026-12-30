@@ -81,7 +81,7 @@ const fecha = (profesionalId: string, sedeId: string, dia = "2027-03-09"): Franj
 describe("armarRecursos — qué columnas llegan a cada quien", () => {
   const entrada = (extra: Partial<Parameters<typeof armarRecursos>[0]> = {}) => ({
     profesionales: [RUIZ, GOMEZ, PEREZ], salas: SALAS, franjas: FRANJAS, fechas: [],
-    sedes: "todas" as const, soloPerfilId: undefined, avisosAutomaticos: false, ...extra,
+    sedes: "todas" as const, soloPerfilId: undefined, avisosAutomaticos: false, puedoAgendar: false, ...extra,
   });
 
   it("con todas las sedes: todos los profesionales, salas y franjas, con las especialidades en un texto", () => {
@@ -199,6 +199,13 @@ describe("recursosParaCalendario — de dónde sale y para quién", () => {
     expect(r.salas.map((s) => s.sedeId)).toEqual(["sd_poblado"]);
     expect(r.profesionales.map((p) => p.id)).toEqual(["pr_ruiz", "pr_gomez"]);
     expect(r.franjas.every((f) => f.sedeId === "sd_poblado")).toBe(true);
+  });
+
+  it("080 P1 puedoAgendar sigue a la capacidad agenda.agendar", async () => {
+    h.perfil = { id: "pr_ruiz", nombre: "Dra. Ruiz" };
+    const puede = async (rol: string) => (await recursosParaCalendario("org_a", actor(rol), ajustes(), RANGO)).puedoAgendar;
+    for (const rol of ["owner", "supervisor", "member"]) expect(await puede(rol), rol).toBe(true);
+    for (const rol of ["admin", "profesional"]) expect(await puede(rol), rol).toBe(false);
   });
 
   it("el administrador (lee toda la organización) recibe todo", async () => {

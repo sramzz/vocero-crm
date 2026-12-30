@@ -163,6 +163,8 @@ export function armarRecursos(entrada: {
   sedes: "todas" | string[];
   soloPerfilId: string | null | undefined;
   avisosAutomaticos: boolean;
+  /** 080 — El actor agenda desde la semana. */
+  puedoAgendar: boolean;
 }): RecursosCalendario {
   const { sedes, soloPerfilId } = entrada;
   const veSede = (sedeId: string) => sedes === "todas" || sedes.includes(sedeId);
@@ -197,7 +199,20 @@ export function armarRecursos(entrada: {
         profesionalId: f.profesionalId, sedeId: f.sedeId, fecha: f.fecha, inicio: f.inicio, fin: f.fin, salaId: f.salaId,
       })),
     avisosAutomaticos: entrada.avisosAutomaticos,
+    puedoAgendar: entrada.puedoAgendar,
   };
+}
+
+/**
+ * Qué sedes ve el actor en el calendario lo dice su política (`sedes.leer` /
+ * `tramo.leer`), la misma que ya limita las citas. El rol `profesional` no se
+ * limita por sede: solo recibe su perfil.
+ */
+export async function sedesDelCalendario(actor: SessionContext): Promise<"todas" | string[]> {
+  return esSoloProfesional(actor.role)
+    || actor.politica["tramo.leer"] === "organizacion" || actor.politica["sedes.leer"] === "organizacion"
+    ? "todas"
+    : (await listarSedes(actor)).map((s) => s.id);
 }
 
 /**
@@ -208,8 +223,8 @@ export function armarRecursos(entrada: {
  * `GET /api/calendar/settings`). Se llama solo con el modo por profesional
  * encendido (la ruta lo decide).
  *
- * Qué sedes lee el actor lo dice su política (`sedes.leer` / `tramo.leer`),
- * la misma que ya limita las citas. El rol `profesional` recibe solo su perfil.
+ * Qué sedes lee el actor lo dice `sedesDelCalendario`. El rol `profesional`
+ * recibe solo su perfil. `puedoAgendar` (080): tiene `agenda.agendar`.
  */
 export async function recursosParaCalendario(
   organizationId: string,
@@ -225,10 +240,7 @@ export async function recursosParaCalendario(
     soloProfesional ? Promise.resolve([] as SalaDto[]) : listarSalas(organizationId, { incluirInactivas: false }),
   ]);
 
-  const sedes: "todas" | string[] =
-    soloProfesional || actor.politica["tramo.leer"] === "organizacion" || actor.politica["sedes.leer"] === "organizacion"
-      ? "todas"
-      : (await listarSedes(actor)).map((s) => s.id);
+  const sedes = await sedesDelCalendario(actor);
 
   const { franjaProfesional } = schema;
   const ids = profesionales.map((p) => p.id);
@@ -254,5 +266,6 @@ export async function recursosParaCalendario(
     sedes,
     soloPerfilId: soloProfesional ? (perfil?.id ?? null) : undefined,
     avisosAutomaticos: settings.avisosAutomaticos === true,
+    puedoAgendar: !soloProfesional && actor.politica["agenda.agendar"] !== undefined,
   });
 }

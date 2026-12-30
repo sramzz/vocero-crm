@@ -805,7 +805,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     en la ventana (N3); el horario semanal sale con `salaId: null`.
   - **Hecho cuando**: gate verde; `pnpm test tests/unit/profesionales-carga.test.ts` verde **sin tocar ese archivo**.
 
-- [ ] **T15** · `GET /api/agenda/ocupacion` y `recursos.puedoAgendar`. *Necesita: T08, T14*
+- [x] **T15** · `GET /api/agenda/ocupacion` y `recursos.puedoAgendar`. *Necesita: T08, T14*
   - **Entrega** · archivos: `src/server/agenda/profesionales/ocupacion-semana.ts`, `src/app/api/agenda/ocupacion/route.ts` (nuevo), `src/lib/agenda-profesionales.ts`, `src/server/agenda/profesionales/contexto.ts`, `scripts/lib/profesionales-rutas.mjs`, `tests/unit/agendar-semana-rutas.test.ts`, `tests/unit/profesionales-recursos-calendario.test.ts` · commit `feat(080): ruta de la ocupación de la semana`
   - **Casos con nombre**: `080 L2 la ruta de ocupación responde solo con agenda.agendar y el modo encendido`
   - **Qué hacer**

@@ -8,9 +8,12 @@
  *
  * `armarOcupacion` es pura.
  */
+import type { SessionContext } from "@/lib/auth/session";
 import { addDaysISO, dayIsoInTz, eachDateInRange, timeInTz, zonedWallClockToUtc } from "@/lib/time/slots";
-import type { AgendaCargada } from "@/server/agenda/profesionales/carga";
+import { cargarAgenda, type AgendaCargada } from "@/server/agenda/profesionales/carga";
+import { recursosParaCalendario, sedesDelCalendario } from "@/server/agenda/profesionales/contexto";
 import { ventanasDelDia, type IntervaloUtc } from "@/server/agenda/profesionales/motor";
+import { getSettings } from "@/server/agenda/settings";
 
 export type OcupacionSemana = {
   timezone: string;
@@ -81,4 +84,25 @@ export function armarOcupacion(entrada: {
       cierres: recortar(agenda.cierres),
     },
   };
+}
+
+/** La ocupación que ve el actor: los mismos profesionales y salas que `recursos` de `GET /api/bookings`. */
+export async function ocupacionDeLaSemana(
+  organizationId: string,
+  actor: SessionContext,
+  rango: { fromISO: string; toISO: string; now?: Date }
+): Promise<OcupacionSemana> {
+  const now = rango.now ?? new Date();
+  const settings = await getSettings(organizationId);
+  const [recursos, sedes, { agenda }] = await Promise.all([
+    recursosParaCalendario(organizationId, actor, settings, { from: rango.fromISO, to: rango.toISO }),
+    sedesDelCalendario(actor),
+    cargarAgenda(organizationId, { fromISO: rango.fromISO, toISO: rango.toISO, now, settings }),
+  ]);
+  return armarOcupacion({
+    agenda, fromISO: rango.fromISO, toISO: rango.toISO, sedes,
+    profesionalIds: recursos.profesionales.map((p) => p.id),
+    salaIds: recursos.salas.map((s) => s.id),
+    ahoraMs: now.getTime(), maxDiasAdelante: settings.maxDaysAhead,
+  });
 }

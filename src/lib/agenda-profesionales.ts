@@ -118,6 +118,8 @@ export type RecursosCalendario = {
   fechas: { profesionalId: string; sedeId: string; fecha: string; inicio: string; fin: string; salaId: string | null }[];
   /** Los avisos de cambio salen solos (ajuste de la organización): las pantallas preeligen con él. */
   avisosAutomaticos: boolean;
+  /** 080 — el actor puede agendar desde la semana (tiene `agenda.agendar`). */
+  puedoAgendar: boolean;
 };
 
 export type TipoAvisoCambio = "cancelacion" | "reprogramacion" | "cambio_profesional";
