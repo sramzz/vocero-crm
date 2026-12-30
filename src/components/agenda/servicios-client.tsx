@@ -629,7 +629,7 @@ export function ServiciosClient({ moneda }: { moneda: string }) {
 
   function tabla(nombre: string, suyos: ServicioDto[]) {
     return (
-      <div className="overflow-x-auto border-t">
+      <div className="relative overflow-x-auto border-t">
         <table aria-label={nombre} className="w-full min-w-[46rem] table-fixed text-left text-sm">
           <thead className="border-b text-xs text-text-3">
             <tr>

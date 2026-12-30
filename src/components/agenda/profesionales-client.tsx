@@ -415,7 +415,7 @@ export function ProfesionalesClient({
       );
     }
     return (
-      <div className="overflow-x-auto rounded-lg border bg-card">
+      <div className="relative overflow-x-auto rounded-lg border bg-card">
         <table className="w-full min-w-[40rem] text-left text-sm">
           <thead className="border-b text-xs text-text-3">
             <tr>
