@@ -49,7 +49,7 @@ function FormularioProfesional({
   servicio: { varios: string };
   existente: ProfesionalDto | null;
   especialidades: EspecialidadDto[];
-  /** 079 — Los activos: debajo de cada especialidad marcada se ve lo que trae. */
+  /** 079 — Los activos: debajo de cada especialidad marcada se elige lo que no hace. */
   servicios: ServicioDto[];
   /** Solo el propietario vincula la cuenta (el servidor lo exige: `equipo.editar`). */
   puedeVincular: boolean;
@@ -64,6 +64,9 @@ function FormularioProfesional({
   const [marcadas, setMarcadas] = useState<Set<string>>(
     () => new Set(existente?.especialidades.map((e) => e.id) ?? [])
   );
+  // 079 — Lo que NO atiende. Se manda entero: también lo de especialidades sin
+  // marcar y lo desactivado, que siguen excluidos si vuelven.
+  const [excluidos, setExcluidos] = useState<Set<string>>(() => new Set(existente?.serviciosExcluidos ?? []));
   const [orden, setOrden] = useState(existente ? String(existente.orden) : "");
   const cuentaInicial = existente?.cuenta?.memberId ?? "";
   const [cuenta, setCuenta] = useState(cuentaInicial);
@@ -72,14 +75,14 @@ function FormularioProfesional({
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  function marcar(id: string, valor: boolean) {
-    setMarcadas((previas) => {
-      const siguientes = new Set(previas);
-      if (valor) siguientes.add(id);
-      else siguientes.delete(id);
-      return siguientes;
-    });
-  }
+  const con = (previas: Set<string>, id: string, valor: boolean) => {
+    const siguientes = new Set(previas);
+    if (valor) siguientes.add(id);
+    else siguientes.delete(id);
+    return siguientes;
+  };
+  const marcar = (id: string, valor: boolean) => setMarcadas((previas) => con(previas, id, valor));
+  const atender = (servicioId: string, valor: boolean) => setExcluidos((previos) => con(previos, servicioId, !valor));
 
   async function agregarEspecialidad() {
     const texto = otra.trim();
@@ -109,6 +112,7 @@ function FormularioProfesional({
     const cuerpo = {
       nombre: nombre.trim(),
       especialidadIds: [...marcadas],
+      serviciosExcluidos: [...excluidos],
       ...(orden.trim() !== "" ? { orden: Number(orden) } : {}),
       // Solo el propietario manda la cuenta, y al editar solo si cambió: un
       // supervisor que guarda no toca el vínculo (y el servidor le diría 403).
@@ -129,6 +133,25 @@ function FormularioProfesional({
   const tiposDe = (especialidadId: string | null) =>
     servicios.filter((s) => (s.especialidad?.id ?? null) === especialidadId);
   const sinEspecialidad = tiposDe(null);
+  const casillas = (grupo: string, suyos: ServicioDto[]) => (
+    <ul className="mt-1 space-y-1">
+      {suyos.map((s) => (
+        <li key={s.id}>
+          <label className="flex items-center gap-2 text-sm text-text-2">
+            <input
+              type="checkbox"
+              className="size-4 accent-[var(--brand)]"
+              aria-label={`${grupo}: ${s.nombre}`}
+              disabled={guardando}
+              checked={!excluidos.has(s.id)}
+              onChange={(ev) => atender(s.id, ev.target.checked)}
+            />
+            {s.nombre}
+          </label>
+        </li>
+      ))}
+    </ul>
+  );
 
   return (
     <>
@@ -150,7 +173,7 @@ function FormularioProfesional({
 
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">Especialidades</legend>
-          <p className="text-xs text-text-3">Atiende todo lo de sus especialidades.</p>
+          <p className="text-xs text-text-3">Atiende todo lo de sus especialidades. Desmarca lo que no hace.</p>
           {especialidades.length === 0 ? (
             <p className="text-sm text-text-3">Todavía no hay especialidades.</p>
           ) : (
@@ -168,20 +191,23 @@ function FormularioProfesional({
                     {e.nombre}
                   </label>
                   {marcadas.has(e.id) && (
-                    <p className="ml-6 mt-0.5 text-xs text-text-3">
-                      {tiposDe(e.id).length
-                        ? `Atiende: ${tiposDe(e.id).map((s) => s.nombre).join(", ")}`
-                        : `Todavía no tiene ${enFrase(servicio.varios)}.`}
-                    </p>
+                    <div className="ml-6">
+                      {tiposDe(e.id).length ? (
+                        casillas(e.nombre, tiposDe(e.id))
+                      ) : (
+                        <p className="mt-0.5 text-xs text-text-3">{`Todavía no tiene ${enFrase(servicio.varios)}.`}</p>
+                      )}
+                    </div>
                   )}
                 </li>
               ))}
             </ul>
           )}
           {sinEspecialidad.length > 0 && (
-            <p className="text-xs text-text-3">
-              {`Sin especialidad: ${sinEspecialidad.map((s) => s.nombre).join(", ")}`}
-            </p>
+            <div className="text-sm">
+              <p>Sin especialidad</p>
+              <div className="ml-6">{casillas("Sin especialidad", sinEspecialidad)}</div>
+            </div>
           )}
           <div className="space-y-1.5 pt-1">
             <Label htmlFor="profesional-otra-especialidad">Otra especialidad</Label>
