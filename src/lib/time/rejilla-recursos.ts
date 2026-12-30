@@ -52,6 +52,8 @@ export type ColumnaDelDia<T extends CitaRejilla> = {
   sombras: Banda[];
   /** Por consultorio: lo que la limpieza retiene tras cada cita. */
   limpiezas: { bookingId: string; startMin: number; endMin: number }[];
+  /** 078 — Por consultorio: las horas de una fecha suelta que lo tiene fijo (K5). */
+  reservas: { profesionalId: string; nombre: string; startMin: number; endMin: number }[];
 };
 
 /** El id de la columna «Sin {profesional}» / «Sin {sala}». */
@@ -94,28 +96,38 @@ export function columnasDelDia<T extends CitaRejilla>(entrada: {
   const { citas, recursos, modo, sedeId, dia, timezone } = entrada;
   const palabras = entrada.vocabulario ?? VOCABULARIO_POR_DEFECTO;
   const diaSemana: WeekdayKey = weekdayKeyOfDate(dia);
+  const enMinutos = (f: { inicio: string; fin: string }): Banda => ({ startMin: aMinutos(f.inicio), endMin: aMinutos(f.fin) });
+  const fechasDelDia = recursos.fechas.filter((f) => f.fecha === dia);
 
-  type Base = { id: string; titulo: string; subtitulo: string; sombras: Banda[] };
+  type Base = { id: string; titulo: string; subtitulo: string; sombras: Banda[]; reservas: ColumnaDelDia<T>["reservas"] };
   const bases: Base[] = [];
 
   if (modo === "profesional") {
     for (const p of recursos.profesionales) {
-      const propias = recursos.franjas.filter((f) => f.profesionalId === p.id);
+      const semanales = recursos.franjas.filter((f) => f.profesionalId === p.id);
+      const fechas = recursos.fechas.filter((f) => f.profesionalId === p.id);
       // «Con sede, Ruiz (que no atiende ahí) no tiene columna».
-      if (sedeId && !propias.some((f) => f.sedeId === sedeId)) continue;
-      const delDia = propias.filter((f) => f.dia === diaSemana && (!sedeId || f.sedeId === sedeId));
+      if (sedeId && ![...semanales, ...fechas].some((f) => f.sedeId === sedeId)) continue;
+      // Ese día atiende lo de cada semana más sus fechas sueltas (078).
+      const delDia = [...semanales.filter((f) => f.dia === diaSemana), ...fechas.filter((f) => f.fecha === dia)]
+        .filter((f) => !sedeId || f.sedeId === sedeId);
       bases.push({
         id: p.id,
         titulo: p.nombre,
         subtitulo: p.especialidades,
-        sombras: fueraDe(delDia.map((f) => ({ startMin: aMinutos(f.inicio), endMin: aMinutos(f.fin) }))),
+        sombras: fueraDe(delDia.map(enMinutos)),
+        reservas: [],
       });
     }
   } else {
     const fuera = entrada.weeklyHours ? offHoursBands(entrada.weeklyHours, dia) : [];
     for (const s of recursos.salas) {
       if (sedeId && s.sedeId !== sedeId) continue;
-      bases.push({ id: s.id, titulo: s.nombre, subtitulo: s.sedeNombre, sombras: fuera });
+      const reservas = fechasDelDia.filter((f) => f.salaId === s.id).flatMap((f) => {
+        const quien = recursos.profesionales.find((p) => p.id === f.profesionalId);
+        return quien ? [{ profesionalId: quien.id, nombre: quien.nombre, ...enMinutos(f) }] : [];
+      });
+      bases.push({ id: s.id, titulo: s.nombre, subtitulo: s.sedeNombre, sombras: fuera, reservas });
     }
   }
 
@@ -168,12 +180,12 @@ export function columnasDelDia<T extends CitaRejilla>(entrada: {
   }
 
   for (const e of extras.values()) {
-    columnas.set(e.id, { ...e, citas: [], sombras: [], limpiezas: [] });
+    columnas.set(e.id, { ...e, citas: [], sombras: [], limpiezas: [], reservas: [] });
   }
   if (haySinRecurso) {
     const palabra = modo === "profesional" ? palabras.profesional.uno : palabras.sala.uno;
     columnas.set(COLUMNA_SIN_RECURSO, {
-      id: COLUMNA_SIN_RECURSO, titulo: `Sin ${enFrase(palabra)}`, subtitulo: "", citas: [], sombras: [], limpiezas: [],
+      id: COLUMNA_SIN_RECURSO, titulo: `Sin ${enFrase(palabra)}`, subtitulo: "", citas: [], sombras: [], limpiezas: [], reservas: [],
     });
   }
 
