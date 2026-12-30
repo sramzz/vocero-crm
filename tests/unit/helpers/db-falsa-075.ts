@@ -78,6 +78,7 @@ function escrituraFalsa(op: Escritura["op"], tabla: unknown, valores?: unknown, 
 export function dbFalsa() {
   const db: Record<string, unknown> = {
     select: () => selectFalso(),
+    selectDistinct: () => selectFalso(),
     insert: (tabla: unknown) => ({
       values: (v: unknown) =>
         escrituraFalsa("insert", tabla, v, () => (Array.isArray(v) ? v : [v])),

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FranjaDto, ProfesionalDto, SalaDto } from "@/lib/agenda-profesionales";
 import { schema } from "@/lib/db";
+import type { FranjaFechaDto } from "@/lib/disponibilidad-fechas";
 import { falsa } from "./helpers/db-falsa-075";
 
 /**
@@ -72,9 +73,13 @@ const FRANJAS = [
   franja("pr_perez", "sd_laureles"),
 ];
 
+const fecha = (profesionalId: string, sedeId: string, dia = "2027-03-09"): FranjaFechaDto => ({
+  id: `ff_${profesionalId}_${sedeId}`, profesionalId, sedeId, fecha: dia, inicio: "09:00", fin: "12:00", salaId: "sl_c1", serieId: null,
+});
+
 describe("armarRecursos — qué columnas llegan a cada quien", () => {
   const entrada = (extra: Partial<Parameters<typeof armarRecursos>[0]> = {}) => ({
-    profesionales: [RUIZ, GOMEZ, PEREZ], salas: SALAS, franjas: FRANJAS,
+    profesionales: [RUIZ, GOMEZ, PEREZ], salas: SALAS, franjas: FRANJAS, fechas: [],
     sedes: "todas" as const, soloPerfilId: undefined, avisosAutomaticos: false, ...extra,
   });
 
@@ -129,6 +134,21 @@ describe("armarRecursos — qué columnas llegan a cada quien", () => {
     expect(r.franjas).toHaveLength(1);
   });
 
+  it("078 AO3 un doctor con solo fechas es visible para el supervisor de esa sede", () => {
+    // Sin ninguna franja semanal: su sede sale solo de sus fechas por venir.
+    const deFechas = pro("pr_fechas", "Dra. Fechas", ["sede-a"]);
+    const conFechas = { profesionales: [deFechas], franjas: [], fechas: [fecha("pr_fechas", "sede-a"), fecha("pr_fechas", "sede-b")] };
+    const r = armarRecursos(entrada({ ...conFechas, sedes: ["sede-a"] }));
+    expect(r.profesionales.map((p) => p.id)).toEqual(["pr_fechas"]);
+    expect(r.fechas).toEqual([
+      { profesionalId: "pr_fechas", sedeId: "sede-a", fecha: "2027-03-09", inicio: "09:00", fin: "12:00", salaId: "sl_c1" },
+    ]);
+    expect(armarRecursos(entrada({ ...conFechas, sedes: ["sede-c"] }))).toMatchObject({ profesionales: [], fechas: [] });
+    // Su propia cuenta recibe las dos; la de otro doctor, ninguna.
+    expect(armarRecursos(entrada({ ...conFechas, soloPerfilId: "pr_fechas" })).fechas).toHaveLength(2);
+    expect(armarRecursos(entrada({ ...conFechas, soloPerfilId: "pr_ruiz" })).fechas).toEqual([]);
+  });
+
   it("un profesional sin perfil activo (soloPerfilId: null) no recibe nada", () => {
     const r = armarRecursos(entrada({ soloPerfilId: null }));
     expect(r.profesionales).toEqual([]);
@@ -142,6 +162,7 @@ describe("recursosParaCalendario — de dónde sale y para quién", () => {
     userId: `usr_${role}`, memberId: `mem_${role}`, organizationId: "org_a", role,
     politica: politicaDelRol(role)!,
   });
+  const RANGO = { from: "2027-03-01", to: "2027-03-31" };
   const ajustes = (avisos = false) => ({ avisosAutomaticos: avisos }) as never;
 
   beforeEach(() => {
@@ -155,7 +176,7 @@ describe("recursosParaCalendario — de dónde sale y para quién", () => {
   });
 
   it("el propietario lee todo y pide solo lo activo", async () => {
-    const r = await recursosParaCalendario("org_a", actor("owner"), ajustes(true));
+    const r = await recursosParaCalendario("org_a", actor("owner"), ajustes(true), RANGO);
     expect(r.profesionales).toHaveLength(3);
     expect(r.salas).toHaveLength(2);
     expect(r.franjas).toHaveLength(4);
@@ -163,29 +184,37 @@ describe("recursosParaCalendario — de dónde sale y para quién", () => {
     expect(h.pidioInactivos.every((x) => x === false)).toBe(true);
   });
 
+  it("078 K5 los recursos traen las fechas del rango", async () => {
+    falsa.con(schema.franjaFecha, [fecha("pr_ruiz", "sd_poblado"), fecha("pr_perez", "sd_laureles")]);
+    h.sedesDelActor = [{ id: "sd_poblado", nombre: "Poblado" }];
+    expect((await recursosParaCalendario("org_a", actor("owner"), ajustes(), RANGO)).fechas).toHaveLength(2);
+    expect((await recursosParaCalendario("org_a", actor("supervisor"), ajustes(), RANGO)).fechas)
+      .toEqual([{ profesionalId: "pr_ruiz", sedeId: "sd_poblado", fecha: "2027-03-09", inicio: "09:00", fin: "12:00", salaId: "sl_c1" }]);
+  });
+
   it("075 V1 el supervisor ve solo las sedes que su política le abre", async () => {
     h.sedesDelActor = [{ id: "sd_poblado", nombre: "Poblado" }];
-    const r = await recursosParaCalendario("org_a", actor("supervisor"), ajustes());
+    const r = await recursosParaCalendario("org_a", actor("supervisor"), ajustes(), RANGO);
     expect(r.salas.map((s) => s.sedeId)).toEqual(["sd_poblado"]);
     expect(r.profesionales.map((p) => p.id)).toEqual(["pr_ruiz", "pr_gomez"]);
     expect(r.franjas.every((f) => f.sedeId === "sd_poblado")).toBe(true);
   });
 
   it("el administrador (lee toda la organización) recibe todo", async () => {
-    const r = await recursosParaCalendario("org_a", actor("admin"), ajustes());
+    const r = await recursosParaCalendario("org_a", actor("admin"), ajustes(), RANGO);
     expect(r.profesionales).toHaveLength(3);
   });
 
   it("075 P1 el rol profesional con perfil activo recibe solo el suyo y sin salas", async () => {
     h.perfil = { id: "pr_ruiz", nombre: "Dra. Ruiz" };
-    const r = await recursosParaCalendario("org_a", actor("profesional"), ajustes());
+    const r = await recursosParaCalendario("org_a", actor("profesional"), ajustes(), RANGO);
     expect(r.profesionales.map((p) => p.id)).toEqual(["pr_ruiz"]);
     expect(r.salas).toEqual([]);
   });
 
   it("un profesional dado de baja (sin perfil activo) no recibe nada", async () => {
     h.perfil = null;
-    const r = await recursosParaCalendario("org_a", actor("profesional"), ajustes());
+    const r = await recursosParaCalendario("org_a", actor("profesional"), ajustes(), RANGO);
     expect(r.profesionales).toEqual([]);
     expect(r.franjas).toEqual([]);
   });

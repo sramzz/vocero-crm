@@ -7,10 +7,11 @@
  * `agendarPorProfesional` (que el motor cambie). Con la bandera apagada el
  * ajuste se ignora: la agenda es la de siempre.
  */
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, gte, inArray, sql } from "drizzle-orm";
 import { LIMITES_075 } from "@/lib/agenda-profesionales";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
+import { dayIsoInTz } from "@/lib/time/slots";
 import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
 import { getSettings, type CalendarSettings } from "@/server/agenda/settings";
 
@@ -53,8 +54,9 @@ export async function requisitosDelModo(organizationId: string): Promise<string[
     faltan.push("La base de datos no tiene las restricciones de la agenda por profesional. Revisa el arranque de la app.");
   }
 
-  // «Profesional activo con horario»: al menos uno activo con alguna franja.
-  const { profesional, franjaProfesional, sala, servicio } = schema;
+  // «Profesional activo con horario»: al menos uno activo con alguna
+  // franja semanal o alguna fecha suelta por venir (078).
+  const { profesional, franjaProfesional, franjaFecha, sala, servicio } = schema;
   const activos = await db
     .select({ id: profesional.id })
     .from(profesional)
@@ -62,6 +64,7 @@ export async function requisitosDelModo(organizationId: string): Promise<string[
     .limit(LIMITES_075.porCatalogo);
   let conHorario = false;
   if (activos.length > 0) {
+    const ids = activos.map((p) => p.id);
     const franjas = await db
       .select({ id: franjaProfesional.id })
       .from(franjaProfesional)
@@ -69,11 +72,27 @@ export async function requisitosDelModo(organizationId: string): Promise<string[
         scoped(
           franjaProfesional.organizationId,
           organizationId,
-          inArray(franjaProfesional.profesionalId, activos.map((p) => p.id))
+          inArray(franjaProfesional.profesionalId, ids)
         )
       )
       .limit(1);
     conHorario = franjas.length > 0;
+    if (!conHorario) {
+      const { timezone } = await getSettings(organizationId);
+      const fechas = await db
+        .select({ id: franjaFecha.id })
+        .from(franjaFecha)
+        .where(
+          scoped(
+            franjaFecha.organizationId,
+            organizationId,
+            inArray(franjaFecha.profesionalId, ids),
+            gte(franjaFecha.fecha, dayIsoInTz(new Date(), timezone))
+          )
+        )
+        .limit(1);
+      conHorario = fechas.length > 0;
+    }
   }
   if (!conHorario) faltan.push("Falta un profesional activo con horario.");
 

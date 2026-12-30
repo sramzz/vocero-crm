@@ -61,7 +61,7 @@ export const GET = withAuth(async (session, req: Request) => {
     range: query.range,
     truncated,
     ...(porProfesional
-      ? { recursos: await recursosParaCalendario(session.organizationId, session, settings) }
+      ? { recursos: await recursosParaCalendario(session.organizationId, session, settings, query.range) }
       : {}),
   });
 });

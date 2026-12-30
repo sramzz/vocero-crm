@@ -4,8 +4,10 @@ import { apiError, parseBody, withAuth } from "@/lib/api";
 import { DIAS, type FranjaDto } from "@/lib/agenda-profesionales";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
+import { dayIsoInTz } from "@/lib/time/slots";
 import { puedeEditarHorario } from "@/server/agenda/profesionales/acceso";
 import { respuestaDeError } from "@/server/agenda/profesionales/errores";
+import { sedesDelProfesional } from "@/server/agenda/profesionales/fechas";
 import { fueraDelHorario, leerFranjas } from "@/server/agenda/profesionales/franjas";
 import {
   profesionalesDisabledResponse,
@@ -80,12 +82,15 @@ export const GET = withAuth(async (session, _req: Request, { params }: Params) =
   const profesional = await buscarProfesional(session.organizationId, id);
   if (!profesional) return respuestaDeError("not_found");
 
-  const franjas = await leerFranjas(session.organizationId, id);
-  const puedo = await puedeEditarHorario(session, id, sedesDe(franjas));
+  const settings = await getSettings(session.organizationId);
+  const [franjas, suyas] = await Promise.all([
+    leerFranjas(session.organizationId, id),
+    sedesDelProfesional(session.organizationId, id, dayIsoInTz(new Date(), settings.timezone)),
+  ]);
+  const puedo = await puedeEditarHorario(session, id, suyas);
   if (puedo === "no") return apiError(403, "forbidden", SIN_PERMISO);
 
-  const [settings, ausencias, solicitud, sedes] = await Promise.all([
-    getSettings(session.organizationId),
+  const [ausencias, solicitud, sedes] = await Promise.all([
     ausenciasFuturas(session.organizationId, id, new Date()),
     solicitudPendienteDe(session.organizationId, id, new Date(), session),
     // 075 · P3 — La cuenta del doctor no lee Ajustes → Sedes (su política es
@@ -118,8 +123,9 @@ export const PUT = withAuth(async (session, req: Request, { params }: Params) =>
   const propuesta = { tipo: "horario" as const, franjas: body.data.franjas };
 
   if (!(await buscarProfesional(session.organizationId, id))) return respuestaDeError("not_found");
-  const vigentes = await leerFranjas(session.organizationId, id);
-  if ((await puedeEditarHorario(session, id, [...sedesDe(vigentes), ...sedesDe(propuesta.franjas)])) === "no") {
+  const { timezone, weeklyHours } = await getSettings(session.organizationId);
+  const suyas = await sedesDelProfesional(session.organizationId, id, dayIsoInTz(new Date(), timezone));
+  if ((await puedeEditarHorario(session, id, [...suyas, ...sedesDe(propuesta.franjas)])) === "no") {
     return apiError(403, "forbidden", SIN_PERMISO);
   }
   const mala = await referenciasInvalidas(session.organizationId, propuesta.franjas);
@@ -132,7 +138,6 @@ export const PUT = withAuth(async (session, req: Request, { params }: Params) =>
   }
 
   const resultado = await proponerCambio(session, id, propuesta);
-  const { weeklyHours } = await getSettings(session.organizationId);
   return respuestaDePropuesta(resultado, {
     fueraDelHorarioDelNegocio: fueraDelHorario(propuesta.franjas, weeklyHours),
   });
