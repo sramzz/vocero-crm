@@ -633,11 +633,11 @@ export function ServiciosClient({ moneda }: { moneda: string }) {
         <table aria-label={nombre} className="w-full min-w-[46rem] table-fixed text-left text-sm">
           <thead className="border-b text-xs text-text-3">
             <tr>
-              <th scope="col" className="w-[34%] px-3 py-2 font-medium">Nombre</th>
-              <th scope="col" className="w-[12%] px-3 py-2 font-medium">Duración</th>
+              <th scope="col" className="w-[30%] px-3 py-2 font-medium">Nombre</th>
+              <th scope="col" className="w-[5.5rem] px-3 py-2 font-medium">Duración</th>
               <th scope="col" className="px-3 py-2 font-medium">Dónde se hace</th>
               <th scope="col" className="px-3 py-2 font-medium">Quién agenda</th>
-              <th scope="col" className="w-[17rem] px-3 py-2"><span className="sr-only">Acciones</span></th>
+              <th scope="col" className="w-[12.5rem] px-3 py-2"><span className="sr-only">Acciones</span></th>
             </tr>
           </thead>
           <tbody className="divide-y">
