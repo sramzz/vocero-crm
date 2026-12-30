@@ -42,6 +42,7 @@ vi.mock("@/server/agenda/settings", () => ({
 vi.mock("@/server/agenda/availability", () => ({ computeAvailability: async () => [] }));
 vi.mock("@/server/agenda/sede", () => ({ sedesActivas: async () => [] }));
 vi.mock("@/server/agenda/queries", () => ({ getBookingById: async () => null }));
+vi.mock("@/server/branding", () => ({ getBranding: async () => ({ currency: "COP" }) }));
 vi.mock("@/server/agenda/profesionales/disponibilidad", () => ({
   huecosProfesional: async () => ({ huecos: [], preferido: null, motivoVacio: null }),
 }));
@@ -107,9 +108,25 @@ describe("GET /api/calendar/availability → opciones", () => {
     expect(h.lecturas).toEqual({ servicios: 1, profesionales: 1 });
   });
 
+  it("079 TC1 recepción recibe precio, sesiones y moneda", async () => {
+    h.servicios = [
+      servicio("srv_resina", { precioCentavos: 180_000_000, sesiones: 2 }),
+      // Oculto al agente, no a recepción.
+      servicio("srv_oculto", { ocultoAlAgente: true, agendablePorAgente: false }),
+    ];
+    const r = await opciones();
+    expect(r.moneda).toBe("COP");
+    expect(r.servicios).toMatchObject([
+      { id: "srv_resina", precioCentavos: 180_000_000, sesiones: 2 },
+      { id: "srv_oculto", precioCentavos: null, sesiones: null },
+    ]);
+  });
+
   it("con el interruptor apagado no se lee el catálogo y las listas van vacías", async () => {
     h.modo = false;
-    expect(await opciones()).toMatchObject({ modoProfesional: false, servicios: [], profesionales: [] });
+    const apagado = await opciones();
+    expect(apagado).toMatchObject({ modoProfesional: false, servicios: [], profesionales: [] });
+    expect(apagado).not.toHaveProperty("moneda");
     expect(h.lecturas).toEqual({ servicios: 0, profesionales: 0 });
   });
 });

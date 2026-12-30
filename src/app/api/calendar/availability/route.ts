@@ -14,6 +14,7 @@ import { listarServicios, servicioPredeterminado } from "@/server/agenda/profesi
 import { getBookingById } from "@/server/agenda/queries";
 import { getSettings } from "@/server/agenda/settings";
 import { sedesActivas } from "@/server/agenda/sede";
+import { getBranding } from "@/server/branding";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +43,8 @@ function leerId(url: URL, nombre: string): string | undefined {
  * respuesta es la de siempre y los parámetros nuevos se ignoran.
  *
  * 079 — cada servicio dice su especialidad y quién lo atiende
- * (`profesionalIds`, en el orden en que se ofrecen).
+ * (`profesionalIds`, en el orden en que se ofrecen), su precio y sus sesiones.
+ * Es la lista del personal: incluye los ocultos al agente.
  */
 export const GET = withAuth(async (session, req: Request) => {
   if (!agendaEnabled()) return agendaDisabledResponse();
@@ -80,10 +82,13 @@ export const GET = withAuth(async (session, req: Request) => {
     ...(conProfesionales
       ? {
           modoProfesional: modo,
+          // La moneda en que van los precios; con el modo apagado no hay ninguno.
+          ...(modo ? { moneda: (await getBranding(session.organizationId)).currency } : {}),
           servicios: servicios.map((s) => ({
             id: s.id, nombre: s.nombre, duracionMinutos: s.duracionMinutos, predeterminado: s.predeterminado,
             especialidad: s.especialidad ?? null,
             profesionalIds: profesionalesDelServicio(s, profesionales),
+            precioCentavos: s.precioCentavos, sesiones: s.sesiones,
           })),
           profesionales: profesionales.map((p) => ({ id: p.id, nombre: p.nombre })),
         }

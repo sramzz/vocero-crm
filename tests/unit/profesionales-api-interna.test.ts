@@ -106,6 +106,7 @@ vi.mock("@/server/agenda/profesionales/servicios", () => ({
 vi.mock("@/server/agenda/profesionales/profesionales", () => ({
   listarProfesionales: async () => state.profesionales,
 }));
+vi.mock("@/server/branding", () => ({ getBranding: async () => ({ currency: "COP" }) }));
 vi.mock("@/server/agenda/queries", () => ({
   getBookingById: async (...args: unknown[]) => {
     state.llamadasCita.push(args);
@@ -161,8 +162,8 @@ beforeEach(() => {
   state.llamadasMotor = [];
   state.errorMotor = null;
   state.servicios = [
-    { id: "sv_val", nombre: "Valoración", descripcion: "x", duracionMinutos: 30, predeterminado: true, activo: true, orden: 1 },
-    { id: "sv_dis", nombre: "Diseño de sonrisa", descripcion: null, duracionMinutos: 60, predeterminado: false, activo: true, orden: 2 },
+    { id: "sv_val", nombre: "Valoración", descripcion: "x", duracionMinutos: 30, predeterminado: true, activo: true, orden: 1, precioCentavos: null, sesiones: null },
+    { id: "sv_dis", nombre: "Diseño de sonrisa", descripcion: null, duracionMinutos: 60, predeterminado: false, activo: true, orden: 2, precioCentavos: null, sesiones: null },
   ];
   state.profesionales = [
     { id: "pr_ruiz", nombre: "Dra. Ruiz", orden: 1, activo: true, especialidades: [], sedes: [], cuenta: null, solicitudPendiente: false },
@@ -250,6 +251,7 @@ describe("GET /api/calendar/availability — con el modo por profesional", () =>
   it("opciones lleva modoProfesional, los servicios y los profesionales activos", async () => {
     const { opciones } = await (await horas()).json();
     expect(opciones).toEqual({
+      moneda: "COP",
       connector: "enlace-fijo",
       googleMeetPorDefecto: false,
       sedes: [{ id: "sd_poblado", nombre: "Poblado" }],
@@ -257,11 +259,11 @@ describe("GET /api/calendar/availability — con el modo por profesional", () =>
       servicios: [
         {
           id: "sv_val", nombre: "Valoración", duracionMinutos: 30, predeterminado: true,
-          especialidad: null, profesionalIds: ["pr_ruiz"],
+          especialidad: null, profesionalIds: ["pr_ruiz"], precioCentavos: null, sesiones: null,
         },
         {
           id: "sv_dis", nombre: "Diseño de sonrisa", duracionMinutos: 60, predeterminado: false,
-          especialidad: null, profesionalIds: ["pr_ruiz"],
+          especialidad: null, profesionalIds: ["pr_ruiz"], precioCentavos: null, sesiones: null,
         },
       ],
       profesionales: [{ id: "pr_ruiz", nombre: "Dra. Ruiz" }],

@@ -15,6 +15,8 @@ export const opcionesAgenda = z.object({
   sedes: z.array(z.object({ id: z.string(), nombre: z.string() })),
   /** 075 — con la bandera PROFESIONALES; ausentes en una instancia sin ella. */
   modoProfesional: z.boolean().optional(),
+  /** 079 — la del negocio: en ella van los precios. */
+  moneda: z.string().optional(),
   servicios: z
     .array(z.object({
       id: z.string(),
@@ -24,6 +26,8 @@ export const opcionesAgenda = z.object({
       /** 079 — su especialidad y quién lo atiende, en el orden en que se ofrecen. */
       especialidad: z.object({ id: z.string(), nombre: z.string() }).nullish(),
       profesionalIds: z.array(z.string()).optional(),
+      precioCentavos: z.number().nullish(),
+      sesiones: z.number().nullish(),
     }))
     .optional(),
   profesionales: z.array(z.object({ id: z.string(), nombre: z.string() })).optional(),

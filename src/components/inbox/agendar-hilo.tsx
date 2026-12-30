@@ -15,6 +15,7 @@ import {
   armarConsulta,
   mensajeDeAgendar,
   recursosDelPost,
+  textoDelDetalleDelTipo,
   textoHabitual,
   textoServicioDeLista,
   textoSinHoras,
@@ -72,6 +73,8 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
   const profesionales = (modoProfesional ? (opciones?.profesionales ?? []) : [])
     .filter((p) => !quienesLoHacen || quienesLoHacen.includes(p.id));
   const profesionalElegido = profesionales.find((p) => p.id === profesionalId);
+  // 079: lo que cuesta y cuántas sesiones lleva. Solo lo ve el equipo.
+  const detalle = servicioElegido && opciones?.moneda ? textoDelDetalleDelTipo(servicioElegido, opciones.moneda) : null;
   // Hasta saber el modo (la primera lectura) la consulta es la de siempre.
   const consulta = servicioElegido
     ? armarConsulta({
@@ -196,6 +199,7 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
                 onChange={(e) => cambiarServicio(e.target.value)} className={CLASE_SELECT}>
                 {servicios.map((s) => <option key={s.id} value={s.id}>{textoServicioDeLista(s)}</option>)}
               </select>
+              {detalle && <p data-testid="agendar-detalle" className="text-xs text-text-2">{detalle}</p>}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="agendar-profesional">{vocabulario.profesional.uno}</Label>
