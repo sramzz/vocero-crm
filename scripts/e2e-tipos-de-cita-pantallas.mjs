@@ -30,7 +30,6 @@ import {
   guardias,
   navegador,
   ok,
-  omitir,
   pacienteNuevo,
   prepararBase,
   prepararCatalogo,
@@ -41,9 +40,11 @@ import {
   sql,
   until,
 } from "./lib/profesionales-e2e.mjs";
-import { C79, DATOS_079, limpiarEstado079, prepararCatalogo079 } from "./lib/tipos-de-cita-e2e.mjs";
+import { semana, utcDe } from "./lib/profesionales-fechas.mjs";
+import { C79, DATOS_079, agendar, limpiarEstado079, prepararCatalogo079 } from "./lib/tipos-de-cita-e2e.mjs";
 
 const SECCIONES = ["tipos", "ficha", "horario", "agendar", "preferencia"];
+const FECHAS = semana(new Date());
 
 /** Los nombres de la clínica de prueba, como salen en pantalla. */
 const { ruiz: RUIZ, gomez: GOMEZ, perez: PEREZ } = Object.fromEntries(
@@ -371,12 +372,17 @@ async function seccionAgendar() {
   const { resina } = C79.srv;
   const { limpieza } = C79.srv;
   const page = await sesionDelPropietario().newPage();
-  const paciente = await pacienteNuevo(0);
-  const tomado = await asumir(paciente.conversationId);
-  if (tomado.status >= 400) throw new Error(`no se tomó el hilo de ${paciente.telefono}: ${tomado.status}`);
+  const { LUN } = FECHAS;
+  const pacientes = [];
+  for (let n = 0; n < 2; n++) {
+    const p = await pacienteNuevo(n);
+    const r = await asumir(p.conversationId);
+    if (r.status >= 400) throw new Error(`no se tomó el hilo de ${p.telefono}: ${r.status}`);
+    pacientes.push(p);
+  }
 
   try {
-    const dialogo = await abrirDialogoAgendar(page, paciente.contactId);
+    let dialogo = await abrirDialogoAgendar(page, pacientes[0].contactId);
     const tipo = dialogo.locator("#agendar-servicio");
     const doctor = dialogo.locator("#agendar-profesional");
     await tipo.waitFor({ timeout: 60000 });
@@ -401,8 +407,123 @@ async function seccionAgendar() {
     ok("TC1 al agendar se ve el precio y las sesiones", conPrecio, (await detalle.count()) ? await textoDe(detalle) : "sin la línea");
     await tipo.selectOption(limpieza);
     ok("TC1 un tipo sin precio no muestra la línea", await until(async () => (await tipo.inputValue()) === limpieza && (await detalle.count()) === 0));
+
+    // -- Por qué ese doctor (PF6, PF2) ------------------------------------------
+    const motivo = () => dialogo.getByTestId("agendar-motivo");
+    const elegirPrimera = async () => {
+      await dialogo.locator(`[data-day="${LUN}"]`).click({ timeout: 60000 });
+      await dialogo.locator("[data-start]").first().click({ timeout: 20000 });
+    };
+    await tipo.selectOption(resina);
+    await elegirPrimera();
+    const porOrden = await dice(motivo(), (t) => t === `Se ofrece a ${RUIZ} porque va primero en el orden.`);
+    ok("PF6 al elegir una hora se dice por qué ese doctor", porOrden, (await motivo().count()) ? await textoDe(motivo()) : "sin la línea");
+    await doctor.selectOption(prof.gomez);
+    // Al cambiar de doctor las horas se vuelven a pedir: se espera a que todas sean suyas.
+    await until(async () => (await dialogo.locator("[data-start]").count()) > 0 &&
+      (await dialogo.locator("[data-start]").allInnerTexts()).every((t) => t.includes(GOMEZ)));
+    await elegirPrimera();
+    const porPedido = await dice(motivo(), (t) => t === `Se ofrece a ${GOMEZ} porque lo elegiste.`);
+    ok("PF6 con un doctor elegido dice que lo elegiste", porPedido, (await motivo().count()) ? await textoDe(motivo()) : "sin la línea");
+
+    const cita = await agendar(pacientes[1], utcDe(LUN, "10:00"), { servicioId: resina, profesionalId: prof.gomez });
+    if (cita.status !== 201) throw new Error(`no se agendó la cita de B: ${cita.status} ${JSON.stringify(cita.json?.error)}`);
+    dialogo = await abrirDialogoAgendar(page, pacientes[1].contactId);
+    await dialogo.locator("#agendar-servicio").selectOption(resina);
+    ok(
+      "PF2 la línea nombra la última cita",
+      await until(() => dialogo.getByText(`Se ofrece primero a ${GOMEZ}, con quien tuvo su última cita.`, { exact: false }).isVisible(), 30000)
+    );
   } finally {
     await page.close().catch(() => {});
+    await limpiarEstado079();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// preferencia
+// ---------------------------------------------------------------------------
+
+async function seccionPreferencia() {
+  console.log("== preferencia ==");
+  await limpiarEstado079();
+  const { esp, prof } = C;
+  const page = await sesionDelPropietario().newPage();
+  const bloque = (id) => page.locator(`[data-testid="orden-especialidad"][data-especialidad="${id}"]`);
+  const nombres = async () => (await bloque(esp.sonrisa).locator("ol > li").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+  const enOrden = async (primero, segundo) => {
+    const lista = await nombres();
+    return lista.length === 2 && lista[0].startsWith(primero) && lista[1].startsWith(segundo);
+  };
+  const enLaBase = async (columna) => Object.fromEntries(
+    (await sql`SELECT profesional_id, orden, peso FROM profesional_especialidad
+      WHERE organization_id = ${C.organizationId} AND especialidad_id = ${esp.sonrisa}`).map((f) => [f.profesional_id, f[columna]])
+  );
+  const guardarOrden = () => conRespuesta(page, "PUT", `/api/agenda/especialidades/${esp.sonrisa}/orden`, () =>
+    bloque(esp.sonrisa).getByRole("button", { name: "Guardar orden", exact: true }).click());
+
+  try {
+    await visitar(page, "/settings/profesionales");
+    await bloque(esp.sonrisa).waitFor({ timeout: 60000 });
+    ok("PF3 hay una lista por especialidad con sus doctores en orden", await enOrden(RUIZ, GOMEZ), JSON.stringify(await nombres()));
+    ok("PF7 la sección dice la regla vigente", await page.getByText("Regla: Seguir el orden de la lista.", { exact: false }).first().isVisible());
+    const deOrtodoncia = await textoDe(bloque(esp.ortodoncia));
+    ok(
+      "PF3 con un solo doctor no hay botones",
+      deOrtodoncia.includes(`Solo ${PEREZ} la atiende.`) && (await bloque(esp.ortodoncia).getByRole("button", { name: /^Subir/ }).count()) === 0,
+      deOrtodoncia
+    );
+    ok("PF5 los pesos no se ven con la regla del orden", (await page.getByLabel(/^Peso de /).count()) === 0);
+
+    // -- Cambiar el orden (PF3) -------------------------------------------------
+    await page.getByRole("button", { name: `Bajar a ${RUIZ} en Diseño de sonrisa`, exact: true }).click();
+    const guardado = await guardarOrden();
+    await visitar(page, "/settings/profesionales");
+    const cambiado = await until(() => enOrden(GOMEZ, RUIZ), 60000);
+    const orden = await enLaBase("orden");
+    ok(
+      "PF3 bajar al primero y guardar cambia el orden",
+      guardado === 200 && cambiado && orden[prof.gomez] === 1 && orden[prof.ruiz] === 2,
+      `PUT=${guardado} pantalla=${cambiado} base=${JSON.stringify(orden)}`
+    );
+
+    // -- La regla (PF7) ---------------------------------------------------------
+    await visitar(page, "/settings/calendar");
+    const regla = page.locator("#regla-profesional");
+    await regla.waitFor({ timeout: 60000 });
+    const opciones = await regla.evaluate((el) => [...el.options].map((o) => o.textContent?.trim()));
+    ok(
+      "PF7 el selector tiene las cuatro reglas",
+      JSON.stringify(opciones) === JSON.stringify([
+        "Seguir el orden de la lista", "Quien tenga menos citas ese día", "Repartir al azar", "Repartir por porcentaje",
+      ]),
+      JSON.stringify(opciones)
+    );
+    const elegida = await conRespuesta(page, "PUT", "/api/calendar/settings", () => regla.selectOption({ label: "Repartir por porcentaje" }));
+    const [ajustes] = await sql`SELECT regla_profesional FROM calendar_settings WHERE organization_id = ${C.organizationId}`;
+    ok("PF7 elegir el reparto se guarda", elegida === 200 && ajustes?.regla_profesional === "reparto", `PUT=${elegida} ${ajustes?.regla_profesional}`);
+
+    // -- Los pesos (PF5) --------------------------------------------------------
+    await visitar(page, "/settings/profesionales");
+    const peso = (nombre) => page.getByLabel(`Peso de ${nombre} en Diseño de sonrisa`, { exact: true });
+    await peso(GOMEZ).waitFor({ timeout: 60000 });
+    await peso(GOMEZ).fill("70");
+    await peso(RUIZ).fill("30");
+    ok(
+      "PF5 con el reparto aparecen los pesos y su porcentaje",
+      await dice(bloque(esp.sonrisa), (t) => t.includes("≈ 70 %") && t.includes("≈ 30 %")),
+      await textoDe(bloque(esp.sonrisa))
+    );
+    const conPesos = await guardarOrden();
+    const pesos = await enLaBase("peso");
+    ok("PF5 guardar los pesos los deja en la base", conPesos === 200 && pesos[prof.gomez] === 70 && pesos[prof.ruiz] === 30, `PUT=${conPesos} ${JSON.stringify(pesos)}`);
+
+    await page.setViewportSize({ width: 390, height: 800 });
+    const ancho = () => page.evaluate(() => document.documentElement.scrollWidth);
+    ok("PF7 a 390 px la sección no se sale", await until(async () => (await ancho()) <= 390, 5000), `ancho=${await ancho()}`);
+  } finally {
+    await page.close().catch(() => {});
+    await api("/api/calendar/settings", { method: "PUT", body: { reglaProfesional: "orden" } });
     await limpiarEstado079();
   }
 }
@@ -414,7 +535,7 @@ const SECCION = {
   ficha: seccionFicha,
   horario: seccionHorario,
   agendar: seccionAgendar,
-  preferencia: () => omitir("preferencia: fase posterior"),
+  preferencia: seccionPreferencia,
 };
 
 async function main() {
