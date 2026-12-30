@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, UserRound } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, UserRound } from "lucide-react";
 import { pedir } from "@/components/agenda/catalogo-ui";
 import { CalendarioMeses, Leyenda, type GestoDelCalendario } from "@/components/agenda/disponibilidad/calendario-meses";
+import { camposNuevos, FormularioFechas, type Apertura } from "@/components/agenda/disponibilidad/formulario-fechas";
 import { PanelProfesionales, type ProfesionalDeLaLista } from "@/components/agenda/disponibilidad/panel-profesionales";
 import { InterruptorDeCitas } from "@/components/bookings/calendar-toolbar";
 import { Button } from "@/components/ui/button";
@@ -18,7 +19,7 @@ import {
   tituloDeMeses,
   type DatosDelCalendario,
 } from "@/lib/calendario-disponibilidad";
-import { LIMITES_078 } from "@/lib/disponibilidad-fechas";
+import { LIMITES_078, type FestivoDto } from "@/lib/disponibilidad-fechas";
 import { addMonths, coalesce, startOfMonth } from "@/lib/time/calendar";
 import { addDaysISO, eachDateInRange } from "@/lib/time/slots";
 import { enFrase } from "@/lib/vocabulario";
@@ -59,7 +60,10 @@ export function DisponibilidadClient({
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [seleccion, setSeleccion] = useState(SIN_SELECCION);
-  const [abierto, setAbierto] = useState(false);
+  /** El formulario abierto. `vez` lo monta de nuevo: cada apertura parte de sus propios campos. */
+  const [formulario, setFormulario] = useState<(Apertura & { vez: number }) | null>(null);
+  const [festivos, setFestivos] = useState<FestivoDto[]>([]);
+  const veces = useRef(0);
   const seq = useRef(0);
   const rango = useMemo(() => rangoDeMeses(mes, MESES), [mes]);
 
@@ -94,6 +98,10 @@ export function DisponibilidadClient({
   }, [cargarLista, cargarDatos]);
 
   useEffect(() => void cargarLista(), [cargarLista]);
+  // Los de todo el año: el formulario avisa de un festivo aunque su mes no esté a la vista (G2).
+  useEffect(() => {
+    void pedir<{ festivos: FestivoDto[] }>("/api/agenda/festivos").then((r) => r.ok && setFestivos(r.json.festivos));
+  }, []);
   useEffect(() => {
     // La lista dice a quién se puede ver: hasta tenerla no se pide nada de nadie.
     if (lista) void cargarDatos();
@@ -108,8 +116,9 @@ export function DisponibilidadClient({
     onReconnect: alCambiar.trigger,
   });
 
+  const abrir = useCallback((apertura: Apertura) => setFormulario({ ...apertura, vez: ++veces.current }), []);
   const cerrar = useCallback(() => {
-    setAbierto(false);
+    setFormulario(null);
     setSeleccion(SIN_SELECCION);
   }, []);
   // Escape cierra el formulario y suelta los días (L6).
@@ -136,11 +145,16 @@ export function DisponibilidadClient({
     [datos]
   );
   const alGesto = useCallback((gesto: GestoDelCalendario) => {
-    if (gesto.tipo !== "arrastre" && !elegibles.includes(gesto.fecha)) return;
+    if (!datos || (gesto.tipo !== "arrastre" && !elegibles.includes(gesto.fecha))) return;
     const siguiente = seleccionar(seleccion, gesto, elegibles);
     setSeleccion(siguiente);
-    if (!siguiente.varios) setAbierto(siguiente.dias.length > 0);
-  }, [seleccion, elegibles]);
+    // Un día abre su formulario; con varios, primero se terminan de elegir («Seguir»).
+    if (!siguiente.varios && siguiente.dias[0]) abrir({ modo: "crear", campos: camposNuevos(datos, siguiente.dias[0]) });
+  }, [datos, seleccion, elegibles, abrir]);
+  /** Los días que cambia el propio formulario. */
+  const ponerDias = useCallback((dias: string[]) => {
+    setSeleccion({ dias, ancla: dias.at(-1) ?? null, varios: dias.length > 1 });
+  }, []);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -161,7 +175,21 @@ export function DisponibilidadClient({
         {cargando && deElegido && (
           <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-border-strong border-t-brand" aria-label="Cargando" />
         )}
-        <div className="ml-auto flex items-center gap-2">{!fijo && <InterruptorDeCitas activa="disponibilidad" />}</div>
+        <div className="ml-auto flex items-center gap-2">
+          {!fijo && <InterruptorDeCitas activa="disponibilidad" />}
+          <Button
+            size="sm"
+            disabled={!deElegido}
+            onClick={() => {
+              if (!deElegido) return;
+              setSeleccion(SIN_SELECCION);
+              abrir({ modo: "crear", campos: camposNuevos(deElegido, null) });
+            }}
+          >
+            <Plus className="h-4 w-4" aria-hidden />
+            Agregar
+          </Button>
+        </div>
       </header>
 
       {error && (
@@ -196,14 +224,29 @@ export function DisponibilidadClient({
               <>
                 <Leyenda />
                 <CalendarioMeses datos={deElegido} mes={mes} cuantos={MESES} cargando={cargando} elegibles={elegibles} seleccion={seleccion} onGesto={alGesto} />
-                {seleccion.varios && !abierto && seleccion.dias.length > 0 && (
-                  <BarraDeSeleccion cuantos={seleccion.dias.length} onCancelar={cerrar} onSeguir={() => setAbierto(true)} />
+                {seleccion.varios && !formulario && seleccion.dias.length > 0 && (
+                  <BarraDeSeleccion
+                    cuantos={seleccion.dias.length}
+                    onCancelar={cerrar}
+                    onSeguir={() => abrir({ modo: "crear", campos: camposNuevos(deElegido, seleccion.dias[0]!) })}
+                  />
                 )}
               </>
             ) : (
               !error && <p className="text-sm text-text-3">Cargando…</p>
             )}
           </div>
+          {formulario && deElegido && (
+            <FormularioFechas
+              key={formulario.vez}
+              datos={deElegido}
+              festivos={festivos}
+              apertura={formulario}
+              dias={seleccion.dias}
+              onDias={ponerDias}
+              onCerrar={cerrar}
+            />
+          )}
         </div>
       )}
     </div>
