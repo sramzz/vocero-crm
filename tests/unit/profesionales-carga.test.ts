@@ -260,8 +260,8 @@ describe("cargarEntrada", () => {
     ]);
     const r = await cargar();
     expect(r!.entrada.profesionales).toEqual([
-      { id: "pr_a", nombre: "Dr. pr_a", orden: 1, especialidadIds: ["es_1", "es_2"] },
-      { id: "pr_b", nombre: "Dr. pr_b", orden: 2, especialidadIds: ["es_2"] },
+      { id: "pr_a", nombre: "Dr. pr_a", orden: 1, especialidadIds: ["es_1", "es_2"], serviciosExcluidos: [], peso: 1 },
+      { id: "pr_b", nombre: "Dr. pr_b", orden: 2, especialidadIds: ["es_2"], serviciosExcluidos: [], peso: 1 },
     ]);
     expect(r!.nombres.profesional).toEqual({ pr_a: "Dr. pr_a", pr_b: "Dr. pr_b" });
     expect(r!.nombres.sede).toEqual({ sd_p: "Poblado" });
