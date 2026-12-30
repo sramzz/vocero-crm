@@ -37,17 +37,24 @@ import { cn } from "@/lib/utils";
  * precio, sus sesiones, en qué salas se hace y si el agente no debe verlo.
  */
 
-type Formulario = { modo: "crear"; especialidadId: string } | { modo: "editar"; servicio: ServicioDto } | null;
+type Formulario = { modo: "crear"; especialidadId: string } | { modo: "duplicar"; servicio: ServicioDto } | { modo: "editar"; servicio: ServicioDto } | null;
 
 /** El precio guardado, como se escribe en el campo («1800000» o «1800000.50»). */
 const precioEscrito = (centavos: number | null) =>
   centavos === null ? "" : centavos % 100 === 0 ? String(centavos / 100) : (centavos / 100).toFixed(2);
+
+/** «Resina (copia)», sin pasarse del largo permitido: se recorta el nombre, no la marca. */
+function nombreDeLaCopia(nombre: string) {
+  const marca = " (copia)";
+  return nombre.slice(0, LIMITES_075.nombre - marca.length).trimEnd() + marca;
+}
 
 function FormularioServicio({
   servicio,
   sala,
   salas,
   existente,
+  original,
   especialidadInicial,
   especialidades,
   equipamientoConocido,
@@ -59,6 +66,8 @@ function FormularioServicio({
   /** Las activas: entre ellas se elige dónde se hace. */
   salas: SalaDto[];
   existente: ServicioDto | null;
+  /** Al duplicar: de aquí sale todo menos el nombre y la marca de por defecto. */
+  original: ServicioDto | null;
   /** Al crear desde el grupo de una especialidad, la suya ya va puesta. */
   especialidadInicial: string;
   especialidades: EspecialidadDto[];
@@ -67,21 +76,24 @@ function FormularioServicio({
   alGuardar: () => void;
   alCancelar: () => void;
 }) {
-  const [nombre, setNombre] = useState(existente?.nombre ?? "");
-  const [descripcion, setDescripcion] = useState(existente?.descripcion ?? "");
-  const [duracion, setDuracion] = useState(existente ? String(existente.duracionMinutos) : "30");
-  const [especialidadId, setEspecialidadId] = useState(existente ? (existente.especialidad?.id ?? "") : especialidadInicial);
-  const [equipamiento, setEquipamiento] = useState(existente?.equipamientoRequerido ?? "");
-  const [agendable, setAgendable] = useState(existente?.agendablePorAgente ?? true);
+  const base = existente ?? original;
+  const [nombre, setNombre] = useState(
+    existente?.nombre ?? (original ? nombreDeLaCopia(original.nombre) : "")
+  );
+  const [descripcion, setDescripcion] = useState(base?.descripcion ?? "");
+  const [duracion, setDuracion] = useState(base ? String(base.duracionMinutos) : "30");
+  const [especialidadId, setEspecialidadId] = useState(base ? (base.especialidad?.id ?? "") : especialidadInicial);
+  const [equipamiento, setEquipamiento] = useState(base?.equipamientoRequerido ?? "");
+  const [agendable, setAgendable] = useState(base?.agendablePorAgente ?? true);
   const [predeterminado, setPredeterminado] = useState(existente?.predeterminado ?? false);
-  const [precio, setPrecio] = useState(precioEscrito(existente?.precioCentavos ?? null));
-  const [sesiones, setSesiones] = useState(existente?.sesiones ? String(existente.sesiones) : "");
-  const [soloAlgunas, setSoloAlgunas] = useState(Boolean(existente?.salaIds));
+  const [precio, setPrecio] = useState(precioEscrito(base?.precioCentavos ?? null));
+  const [sesiones, setSesiones] = useState(base?.sesiones ? String(base.sesiones) : "");
+  const [soloAlgunas, setSoloAlgunas] = useState(Boolean(base?.salaIds));
   // Una sala de la lista que ya se desactivó no se puede volver a guardar: sale.
   const [salaIds, setSalaIds] = useState<string[]>(
-    () => (existente?.salaIds ?? []).filter((id) => salas.some((s) => s.id === id))
+    () => (base?.salaIds ?? []).filter((id) => salas.some((s) => s.id === id))
   );
-  const [oculto, setOculto] = useState(existente?.ocultoAlAgente ?? false);
+  const [oculto, setOculto] = useState(base?.ocultoAlAgente ?? false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -109,7 +121,12 @@ function FormularioServicio({
     };
     const r = existente
       ? await pedir(`/api/agenda/servicios/${encodeURIComponent(existente.id)}`, "PATCH", cuerpo, "No se pudo guardar")
-      : await pedir("/api/agenda/servicios", "POST", cuerpo, "No se pudo guardar");
+      : await pedir(
+          "/api/agenda/servicios", "POST",
+          // La copia nace sin los mismos profesionales que el original.
+          original ? { ...cuerpo, copiarExclusionesDe: original.id } : cuerpo,
+          "No se pudo guardar"
+        );
     setGuardando(false);
     if (!r.ok) {
       setError(r.message);
@@ -121,7 +138,7 @@ function FormularioServicio({
   return (
     <>
       <h3 className="mb-4 font-semibold">
-        {existente ? `Editar ${enFrase(servicio.uno)}` : `Agregar ${enFrase(servicio.uno)}`}
+        {`${existente ? "Editar" : original ? "Duplicar" : "Agregar"} ${enFrase(servicio.uno)}`}
       </h3>
       <form className="space-y-4" onSubmit={guardar}>
         <div className="space-y-1.5">
@@ -613,14 +630,14 @@ export function ServiciosClient({ moneda }: { moneda: string }) {
   function tabla(nombre: string, suyos: ServicioDto[]) {
     return (
       <div className="overflow-x-auto border-t">
-        <table aria-label={nombre} className="w-full min-w-[42rem] table-fixed text-left text-sm">
+        <table aria-label={nombre} className="w-full min-w-[46rem] table-fixed text-left text-sm">
           <thead className="border-b text-xs text-text-3">
             <tr>
               <th scope="col" className="w-[34%] px-3 py-2 font-medium">Nombre</th>
               <th scope="col" className="w-[12%] px-3 py-2 font-medium">Duración</th>
               <th scope="col" className="px-3 py-2 font-medium">Dónde se hace</th>
               <th scope="col" className="px-3 py-2 font-medium">Quién agenda</th>
-              <th scope="col" className="w-[13rem] px-3 py-2"><span className="sr-only">Acciones</span></th>
+              <th scope="col" className="w-[17rem] px-3 py-2"><span className="sr-only">Acciones</span></th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -648,7 +665,9 @@ export function ServiciosClient({ moneda }: { moneda: string }) {
                   )}
                   {sinSala.includes(s.id) && (
                     <span className="mt-1 block rounded-sm border border-warning-soft bg-warning-tint px-2 py-1 text-xs font-normal text-warning-text">
-                      {`No hay ${enFrase(sala.uno)} con ese equipamiento: no se ofrecerá.`}
+                      {s.salaIds
+                        ? `Ningún ${enFrase(sala.uno)} de su lista sirve: no se ofrecerá.`
+                        : `No hay ${enFrase(sala.uno)} con ese equipamiento: no se ofrecerá.`}
                     </span>
                   )}
                 </th>
@@ -664,6 +683,9 @@ export function ServiciosClient({ moneda }: { moneda: string }) {
                   <span className="flex flex-wrap justify-end gap-2">
                     <Button type="button" size="sm" variant="outline" onClick={() => setFormulario({ modo: "editar", servicio: s })}>
                       Editar
+                    </Button>
+                    <Button type="button" size="sm" variant="outline" onClick={() => setFormulario({ modo: "duplicar", servicio: s })}>
+                      Duplicar
                     </Button>
                     <Button
                       type="button"
@@ -714,17 +736,20 @@ export function ServiciosClient({ moneda }: { moneda: string }) {
         nombre={
           formulario?.modo === "editar"
             ? `Editar ${formulario.servicio.nombre}`
-            : `Agregar ${enFrase(servicio.uno)}`
+            : formulario?.modo === "duplicar"
+              ? `Duplicar ${formulario.servicio.nombre}`
+              : `Agregar ${enFrase(servicio.uno)}`
         }
         onCerrar={() => setFormulario(null)}
       >
         {formulario && (
           <FormularioServicio
-            key={formulario.modo === "editar" ? formulario.servicio.id : "nuevo"}
+            key={formulario.modo === "crear" ? "nuevo" : `${formulario.modo}-${formulario.servicio.id}`}
             servicio={servicio}
             sala={sala}
             salas={salas}
             existente={formulario.modo === "editar" ? formulario.servicio : null}
+            original={formulario.modo === "duplicar" ? formulario.servicio : null}
             especialidadInicial={formulario.modo === "crear" ? formulario.especialidadId : ""}
             especialidades={especialidades}
             equipamientoConocido={equipamientoConocido}
