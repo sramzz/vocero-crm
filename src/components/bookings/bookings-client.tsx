@@ -27,7 +27,7 @@ import {
   type Foco,
   type OcupacionSemana,
 } from "@/lib/time/semana-recursos";
-import { sePuedeAgendar, type Borrador } from "@/lib/agendar-semana";
+import { huecosDeLaLista, sePuedeAgendar, textoDeHuecos, type Borrador } from "@/lib/agendar-semana";
 import { leerJson } from "@/lib/leer-json";
 import {
   LIST_DEFAULT_DAYS,
@@ -40,6 +40,7 @@ import {
   daysBetween,
   hhmm,
   isCalendarView,
+  longDayLabel,
   monthWeeks,
   rangeLabel,
   shiftRange,
@@ -60,6 +61,7 @@ import { AgendarPanel, useOpcionesDeHora, useTiposDeCita } from "./agendar-panel
 import { BlockDialog } from "./block-dialog";
 import { BookingDrawer, type ActResult } from "./booking-drawer";
 import type { Booking } from "./booking-look";
+import { BuscarHueco, useHuecos, type Busqueda, type Hueco } from "./buscar-hueco";
 import { CalendarToolbar } from "./calendar-toolbar";
 import { MonthGrid } from "./month-grid";
 import { RecursosGrid } from "./recursos-grid";
@@ -104,6 +106,9 @@ function writePref(key: string, value: string) {
     // idem: la preferencia es una comodidad, no un requisito
   }
 }
+
+/** Cuántas horas enseña «Buscar hueco» (H2). */
+const MAX_HUECOS = 8;
 
 const minutoDe = (hora: string) => {
   const [h = 0, m = 0] = hora.split(":").map(Number);
@@ -175,6 +180,9 @@ export function BookingsClient({
   const [vueltaOcupacion, setVueltaOcupacion] = useState(0);
   /** Lo que se está agendando desde la semana; con él, el panel ocupa el lugar del riel. */
   const [borrador, setBorrador] = useState<Borrador | null>(null);
+  /** «Buscar hueco»: sigue puesta debajo del panel cuando se llega a él desde una hora. */
+  const [busqueda, setBusqueda] = useState<Busqueda | null>(null);
+  const [huecoResaltado, setHuecoResaltado] = useState<string | null>(null);
   const [agendada, setAgendada] = useState<{ bookingId: string; texto: string } | null>(null);
   /** Lo que tenía el foco del teclado al abrir: ahí vuelve al cerrar. */
   const abiertoDesde = useRef<Element | null>(null);
@@ -393,7 +401,7 @@ export function BookingsClient({
     (cambio: (actual: Borrador) => Borrador) => setBorrador((actual) => actual && cambio(actual)),
     []
   );
-  const lateralAbierto = borrador !== null;
+  const lateralAbierto = borrador !== null || busqueda !== null;
   const lectura = useOpcionesDeHora(borrador, timezone, cambiarBorrador);
   const lecturaDeTipos = useTiposDeCita(lateralAbierto);
   const { opciones } = lectura;
@@ -411,8 +419,32 @@ export function BookingsClient({
   };
   // Fuera de la semana (o sin permiso para agendar) no hay panel que valga.
   useEffect(() => {
-    if (!agendaAqui) setBorrador(null);
+    if (agendaAqui) return;
+    setBorrador(null);
+    setBusqueda(null);
   }, [agendaAqui]);
+
+  // Las horas de «Buscar hueco»: las que quedan de la semana visible, hasta donde se puede agendar.
+  const consultaDeHuecos = (() => {
+    const [primero, ultimo] = [days[0], days.at(-1)];
+    if (!busqueda?.servicio || !today || !primero || !ultimo || !deEstaSemana) return null;
+    const from = primero > today ? primero : today;
+    const to = ocupacion && ocupacion.hastaDia < ultimo ? ocupacion.hastaDia : ultimo;
+    if (from > to) return "";
+    return new URLSearchParams({
+      from, to, servicioId: busqueda.servicio.id, cualquiera: "1",
+      ...(foco && { [foco.tipo === "sala" ? "salaId" : "profesionalId"]: foco.id }),
+    }).toString();
+  })();
+  const busca = useHuecos(consultaDeHuecos);
+  const huecos = consultaDeHuecos === ""
+    ? []
+    : busca.huecos && huecosDeLaLista(busca.huecos, {
+        jornada: busqueda?.jornada ?? "todo",
+        sedeIds: semanaRecursos?.salas.map((s) => s.sedeId) ?? [],
+        max: MAX_HUECOS,
+      });
+  const conHuecos = busqueda?.servicio && !borrador ? (huecos ?? []) : [];
   // Al cerrar, el teclado vuelve a donde estaba; si eso ya no existe, al riel.
   useEffect(() => {
     if (lateralAbierto || !abiertoDesde.current) return;
@@ -504,7 +536,7 @@ export function BookingsClient({
       actual
         ? { ...actual, dia, hora }
         : {
-            persona: null, dia, hora, servicioId: null,
+            persona: null, dia, hora, servicioId: busqueda?.servicio?.id ?? null,
             profesionalId: delFoco("profesional"), salaId: delFoco("sala"),
             origen: {
               profesional: foco?.tipo === "profesional" ? "foco" : "sugerencia",
@@ -512,6 +544,32 @@ export function BookingsClient({
             },
           }
     );
+  }
+
+  /** 080 — Una hora de «Buscar hueco»: el panel llega con todo puesto (H4). */
+  function agendarHueco(hueco: Hueco) {
+    setNotice(null);
+    setSelectedId(null);
+    setHuecoResaltado(null);
+    setBorrador({
+      persona: null, dia: hueco.dayIso, hora: hueco.time, servicioId: busqueda?.servicio?.id ?? null,
+      profesionalId: hueco.profesional.id, salaId: hueco.sala.id,
+      origen: { profesional: "sugerencia", sala: foco?.tipo === "sala" ? "foco" : "sugerencia" },
+    });
+  }
+
+  function abrirBusqueda() {
+    setNotice(null);
+    setSelectedId(null);
+    setBorrador(null);
+    abiertoDesde.current ??= document.activeElement ?? document.body;
+    setBusqueda((actual) => actual ?? { servicio: null, jornada: "todo" });
+  }
+
+  function cerrarLateral() {
+    setBorrador(null);
+    setBusqueda(null);
+    setHuecoResaltado(null);
   }
 
   /**
@@ -610,6 +668,7 @@ export function BookingsClient({
         onView={changeView}
         onListRange={changeListRange}
         onBlock={puedeBloquear ? () => openBlock() : undefined}
+        onBuscarHueco={agendaAqui ? abrirBusqueda : undefined}
         onPendientes={modoProfesional ? () => setPendientesAbierto(true) : undefined}
         pendientes={pendientesCuenta}
         conDisponibilidad={conDisponibilidad}
@@ -738,9 +797,10 @@ export function BookingsClient({
                       onProfesional={(id) => {
                         if (foco?.tipo !== "sala") setFoco({ tipo: "profesional", id });
                       }}
-                      onCerrar={() => setBorrador(null)}
+                      onVolverAHuecos={busqueda ? () => setBorrador(null) : undefined}
+                      onCerrar={cerrarLateral}
                       onAgendada={(cita) => {
-                        setBorrador(null);
+                        cerrarLateral();
                         setAgendada(cita);
                         setNotice(cita.texto);
                         void reload();
@@ -748,15 +808,32 @@ export function BookingsClient({
                       onOcupada={() => void reload()}
                     />
                   )}
+                  {busqueda && !borrador && (
+                    <BuscarHueco
+                      busqueda={busqueda}
+                      onBusqueda={setBusqueda}
+                      lecturaDeTipos={lecturaDeTipos}
+                      huecos={huecos}
+                      falla={busca.falla}
+                      onReintentar={busca.releer}
+                      timezone={timezone}
+                      resaltado={huecoResaltado}
+                      onResaltar={setHuecoResaltado}
+                      onElegir={agendarHueco}
+                      onSemanaSiguiente={() => shift(1)}
+                      debajo={selected !== null}
+                      onCerrar={cerrarLateral}
+                    />
+                  )}
                 </div>
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
                   <div data-contexto className="flex min-h-9 items-center justify-between gap-3 text-sm text-text-2">
                     <p className="min-w-0">
-                      {textoDeContexto({
+                      {conHuecos.length > 0 && busqueda?.servicio ? textoDeHuecos(busqueda.servicio.nombre, conHuecos.length) : textoDeContexto({
                         foco: enFoco ? { nombre: enFoco.nombre } : null,
                         citas: visible.filter((b) => cuentaComoCita(b) && esDelFoco(b, enFoco ? foco : null)).length,
                         minutosLibres,
-                        conPanel: lateralAbierto,
+                        conPanel: borrador !== null,
                         v: vocabulario,
                       })}
                     </p>
@@ -786,6 +863,18 @@ export function BookingsClient({
                     foco={enFoco ? foco : null}
                     ocupacion={ocupacion}
                     fantasma={fantasma}
+                    huecos={conHuecos.map((h) => ({
+                      startUtc: h.startUtc, dia: h.dayIso, inicioMin: minutoDe(h.time),
+                      minutos: (Date.parse(h.endUtc) - Date.parse(h.startUtc)) / 60_000,
+                      etiqueta: `${h.time} ${h.profesional.nombre}`,
+                      nombre: `Agendar ${longDayLabel(h.dayIso)} a las ${h.time}, con ${h.profesional.nombre} en ${h.sala.nombre}`,
+                    }))}
+                    huecoResaltado={huecoResaltado}
+                    onHueco={(startUtc) => {
+                      const hueco = conHuecos.find((h) => h.startUtc === startUtc);
+                      if (hueco) agendarHueco(hueco);
+                    }}
+                    onResaltarHueco={setHuecoResaltado}
                     selectedId={selectedId}
                     ready={ready}
                     onSelect={select}

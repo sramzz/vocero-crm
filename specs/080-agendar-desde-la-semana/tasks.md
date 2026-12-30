@@ -1342,7 +1342,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     [e2e.md § 5](e2e.md#buscar-hueco)).
   - **Hecho cuando**: el archivo de pruebas, verde.
 
-- [ ] **T29** · `BuscarHueco`, el botón de la barra y los huecos en la rejilla. *Necesita: T28*
+- [x] **T29** · `BuscarHueco`, el botón de la barra y los huecos en la rejilla. *Necesita: T28*
   - **Entrega** · archivos: `src/components/bookings/buscar-hueco.tsx` (nuevo), `src/components/bookings/calendar-toolbar.tsx`, `src/components/bookings/bookings-client.tsx` · prueba: gate · commit `feat(080): Buscar hueco desde la semana`
   - **Qué hacer**
     1. `CalendarToolbar`: prop opcional `onBuscarHueco?: () => void`. Con

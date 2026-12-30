@@ -69,6 +69,9 @@ const borde = (minutos: number) => (minutos === 1440 ? "24:00" : hhmm(minutos));
 /** Lo que se está agendando: el bloque que se ve en la rejilla mientras el panel está abierto (G7). */
 export type Fantasma = { dia: string; inicioMin: number; minutos: number; titulo: string; detalle: string; valido: boolean };
 
+/** Una hora de «Buscar hueco» dibujada en la rejilla. */
+export type HuecoEnSemana = { startUtc: string; dia: string; inicioMin: number; minutos: number; etiqueta: string; nombre: string };
+
 type Tramo = DaySegment & { booking: Booking };
 type Colocado = Tramo & { col: number; cols: number };
 
@@ -84,11 +87,15 @@ export function SemanaRecursos({
   foco,
   ocupacion,
   fantasma,
+  huecos,
+  huecoResaltado,
   selectedId,
   ready,
   onSelect,
   onOpenDay,
   onAgendar,
+  onHueco,
+  onResaltarHueco,
 }: {
   days: string[];
   bookings: Booking[];
@@ -103,6 +110,9 @@ export function SemanaRecursos({
   /** Lo libre y lo ocupado de esta semana; `null` mientras llega, si falló o si quien mira no agenda. */
   ocupacion: OcupacionSemana | null;
   fantasma: Fantasma | null;
+  /** Mientras los hay, ocupan el lugar de las franjas libres. */
+  huecos: HuecoEnSemana[];
+  huecoResaltado: string | null;
   selectedId: string | null;
   /** Las citas de ESTA semana ya llegaron: solo entonces se decide el scroll. */
   ready: boolean;
@@ -111,6 +121,8 @@ export function SemanaRecursos({
   onOpenDay: (day: string) => void;
   /** Se tocó una hora: en una franja libre o en un espacio vacío. Sin él, quien mira no agenda. */
   onAgendar?: (dia: string, minuto: number) => void;
+  onHueco: (startUtc: string) => void;
+  onResaltarHueco: (startUtc: string | null) => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrolledFor = useRef<string | null>(null);
@@ -223,7 +235,11 @@ export function SemanaRecursos({
             tramos={porDia.get(day) ?? []}
             timezone={timezone}
             sombras={delFoco?.get(day)?.sombras ?? offHoursBands(weeklyHours, day)}
-            libres={delFoco?.get(day)?.libres ?? []}
+            libres={huecos.length > 0 ? [] : (delFoco?.get(day)?.libres ?? [])}
+            huecos={huecos.filter((h) => h.dia === day)}
+            huecoResaltado={huecoResaltado}
+            onHueco={onHueco}
+            onResaltarHueco={onResaltarHueco}
             nombreDelFoco={nombreDelFoco}
             pasoMinutos={ocupacion?.pasoMinutos ?? 30}
             fantasma={fantasma?.dia === day ? fantasma : null}
@@ -246,10 +262,14 @@ function Dia({
   timezone,
   sombras,
   libres,
+  huecos,
+  huecoResaltado,
   nombreDelFoco,
   pasoMinutos,
   fantasma,
   onAgendar,
+  onHueco,
+  onResaltarHueco,
   recursos,
   foco,
   nowMinutes,
@@ -261,10 +281,14 @@ function Dia({
   timezone: string;
   sombras: Banda[];
   libres: Banda[];
+  huecos: HuecoEnSemana[];
+  huecoResaltado: string | null;
   nombreDelFoco: string;
   pasoMinutos: number;
   fantasma: Fantasma | null;
   onAgendar?: (dia: string, minuto: number) => void;
+  onHueco: (startUtc: string) => void;
+  onResaltarHueco: (startUtc: string | null) => void;
   recursos: RecursosCalendario;
   foco: Foco | null;
   nowMinutes: number | null;
@@ -308,6 +332,35 @@ function Dia({
             marca={`${day}|${borde(b.startMin)}|${borde(b.endMin)}`}
             onTocar={(minuto) => onAgendar(day, horaDeLaFranja(b, pasoMinutos, minuto))}
           />
+        ))}
+        {layoutOverlaps(huecos.map((h) => ({ ...h, startMin: h.inicioMin, endMin: h.inicioMin + h.minutos }))).map((h) => (
+          <button
+            key={h.startUtc}
+            type="button"
+            data-hueco={h.startUtc}
+            aria-label={h.nombre}
+            title={h.nombre}
+            onClick={(e) => {
+              e.stopPropagation();
+              onHueco(h.startUtc);
+            }}
+            onMouseEnter={() => onResaltarHueco(h.startUtc)}
+            onMouseLeave={() => onResaltarHueco(null)}
+            onFocus={() => onResaltarHueco(h.startUtc)}
+            onBlur={() => onResaltarHueco(null)}
+            className={cn(
+              "absolute z-[12] overflow-hidden rounded-[6px] border border-brand px-1.5 text-left font-mono text-[10.5px] font-semibold leading-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
+              h.startUtc === huecoResaltado ? "bg-brand text-brand-fg" : "bg-brand-tint text-brand-text"
+            )}
+            style={{
+              top: aPx(h.startMin) + 1,
+              height: Math.max(MIN_EVENT_PX, aPx(h.minutos) - 2),
+              left: `calc(${(h.col / h.cols) * 100}% + 2px)`,
+              width: `calc(${100 / h.cols}% - 4px)`,
+            }}
+          >
+            {h.etiqueta}
+          </button>
         ))}
         {fantasma && <BloqueFantasma fantasma={fantasma} />}
         {frente.map((c) => (
