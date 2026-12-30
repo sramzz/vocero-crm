@@ -38,10 +38,13 @@ a recepción ni al propietario.
   Google Maps**; la dirección es la que llega al paciente en el recordatorio
   cuando la cita no trae otra ubicación.
 - **Doctor**: quien atiende. Tiene nombre, una o varias **especialidades**, un
-  lugar en el **orden** (el menor se ofrece primero) y, si quiere entrar al CRM,
-  una **cuenta**. Puede existir sin cuenta: su horario lo lleva un supervisor.
+  lugar en el **orden** general (el menor se ofrece primero) y, si quiere entrar
+  al CRM, una **cuenta**. Puede existir sin cuenta: su horario lo lleva un
+  supervisor.
 - **Especialidad**: lo que un doctor sabe hacer (Endodoncia, Diseño de sonrisa…).
-  Se crean desde el formulario del doctor.
+  Cada una agrupa sus tipos de cita (ver [Especialidades y tipos de
+  cita](#especialidades-y-tipos-de-cita)). Se crean en Ajustes → Tipos de cita o
+  desde el formulario del doctor.
 - **Consultorio**: dónde se atiende. Pertenece a una sede, puede tener
   **equipamiento** (etiquetas como «Rayos X panorámico») y una **limpieza**
   propia entre cita y cita.
@@ -49,7 +52,8 @@ a recepción ni al propietario.
   **especialidad** que exige («Cualquiera» si no exige ninguna), el
   **equipamiento** que exige del consultorio, si **el agente puede agendarlo** y
   si es **el que se agenda cuando no está claro** (la valoración). Exactamente
-  uno es el de por defecto.
+  uno es el de por defecto. Además puede tener precio, sesiones y consultorios
+  propios (ver [Detalles del tipo de cita](#detalles-del-tipo-de-cita)).
 - **Horario** de un doctor: sus franjas por día de la semana y sede (un día
   admite varias, p. ej. 08:00–12:00 y 14:00–18:00), y sus **ausencias** («No
   atiende»: un día u horas concretas).
@@ -77,7 +81,7 @@ la izquierda.
    **Limpieza**: «Usar el valor de la agenda» o «Propio» con sus minutos.
 3. **Doctores** (Ajustes → Doctores). «Agregar doctor»: **Nombre**, las
    **Especialidades** (si falta una, escríbela en «Otra especialidad» y
-   «Agregar»; es el único lugar donde se crean), el **Orden** y la **Cuenta de
+   «Agregar»; también se crean en Tipos de cita), el **Orden** y la **Cuenta de
    acceso** si ya tiene cuenta en Equipo (ver [La cuenta del
    doctor](#la-cuenta-del-doctor)).
 4. **Tipos de cita** (Ajustes → Tipos de cita). «Agregar tipo de cita»: **Nombre**,
@@ -124,17 +128,101 @@ negocio.
 
 Una vez encendido, hay una decisión más, **«Cuando varios pueden atender»**:
 
-- **Seguir el orden de la lista**: se ofrece al doctor que va primero según el
-  «Orden» que le diste.
-- **Quien tenga menos citas ese día**: se ofrece a quien lleva menos citas ese
-  día.
+- **Seguir el orden de la lista**
+- **Quien tenga menos citas ese día**
+- **Repartir al azar**
+- **Repartir por porcentaje**
 
-A cada hora se ofrece **un solo doctor**.
+Qué hace cada una está en [A quién se ofrece
+primero](#a-quién-se-ofrece-primero). A cada hora se ofrece **un solo doctor**.
 
 Encendido, en Ajustes → Agenda dos campos cambian de nombre: la duración de la
 cita pasa a llamarse **«Cada cuánto empieza una cita»** (la duración sale de cada
 tipo de cita; puede ser de 5 minutos en adelante) y el respiro entre citas, **«Limpieza
 tras cada cita»**, que cada consultorio puede tener propia.
+
+## Especialidades y tipos de cita
+
+Ajustes → Tipos de cita muestra un grupo por especialidad con sus tipos de cita
+y, debajo del nombre, quién los atiende. Ahí mismo se crean, se renombran y se
+borran las especialidades; una que tiene tipos de cita o doctores no se puede
+borrar hasta moverlos.
+
+**Cómo se enlazan.** El tipo de cita tiene una especialidad y el doctor tiene las
+suyas. Un doctor atiende **todos** los tipos de cita de sus especialidades: al
+marcarle «Diseño de sonrisa» queda habilitado para todo lo de ese grupo, también
+para lo que agregues después.
+
+**Desmarcar un tipo.** Si un doctor tiene la especialidad pero no hace algo de
+ella, ábrelo en Ajustes → Doctores → «Editar» y quítale la marca a ese tipo de
+cita. Desde ese momento no se le ofrece a nadie para eso, ni el agente ni
+recepción lo pueden agendar con ese doctor, y el tipo deja de salir en su
+horario. Las citas que ya tenía no se tocan.
+
+**«Sin especialidad».** Un tipo de cita sin especialidad lo puede atender
+cualquier doctor activo. Es lo correcto para una valoración o una limpieza que
+hacen todos; para lo demás, asígnale una especialidad: por eso ese grupo va al
+final y con un aviso.
+
+Si un tipo de cita se queda sin nadie que lo atienda, su fila lo dice («Nadie
+activo tiene esta especialidad» o «Nadie activo lo atiende») y no se ofrece.
+
+## Detalles del tipo de cita
+
+Todo esto es opcional y se edita en Ajustes → Tipos de cita → «Editar»:
+
+- **Precio** y **Sesiones**. Los ve el equipo en la lista y al agendar («Precio:
+  … · 2 sesiones»). El agente **no** los recibe ni los dice, y agendar crea una
+  sola cita, no una por sesión.
+- **Dónde se hace**. «Cualquier consultorio» o «Solo en algunos…», y marcas
+  cuáles. Se suma al **Equipamiento**: el consultorio tiene que estar en la lista
+  **y** tener lo que el tipo exige. Con los de la lista ocupados, esa hora no se
+  ofrece aunque haya otro libre.
+- **Ocultar al agente**. El agente no sabe que ese tipo de cita existe: no lo
+  nombra, no ofrece horas y no lo puede agendar. Recepción lo sigue viendo y
+  agendando. Es distinto de apagar «El agente puede agendarlo»: en ese caso el
+  agente lo conoce y pasa la conversación al equipo. El que se agenda por
+  defecto no se puede ocultar.
+- **Duplicar**. Abre uno nuevo con todo copiado, incluidos los doctores que no
+  hacen el original. Sirve para variantes («en resina», «en porcelana») con otra
+  duración u otro precio.
+
+## A quién se ofrece primero
+
+Cuando varios doctores pueden atender a la misma hora, el CRM decide en este
+orden:
+
+1. **El doctor que se pidió**, si lo atiende.
+2. **El doctor anterior** de esa persona: quien la atendió la última vez (el
+   «Doctor habitual» de su panel) o, si todavía no hay registro, el de su última
+   cita que no se canceló. Si ese doctor no hace el tipo de cita, no cuenta.
+3. **La regla** de Ajustes → Agenda → «Cuando varios pueden atender»:
+   - **Seguir el orden de la lista**: el que va primero.
+   - **Quien tenga menos citas ese día**: si empatan, el que va primero.
+   - **Repartir al azar**: a cada persona le toca un doctor, todos con la misma
+     probabilidad.
+   - **Repartir por porcentaje**: igual, pero según el peso que le des a cada
+     uno.
+
+**El orden es por especialidad.** Está en Ajustes → Doctores, en «A quién se
+ofrece primero»: cada especialidad con varios doctores tiene su lista; muévelos
+con las flechas y «Guardar orden». El «Orden» del formulario del doctor es el
+general: vale para los tipos de cita sin especialidad y para la lista de
+doctores.
+
+**Los pesos** aparecen en esa misma lista con «Repartir por porcentaje». No
+tienen que sumar 100: 70 y 30 es lo mismo que 7 y 3, y al lado se ve cuánto es.
+Un doctor con peso 0 solo se ofrece cuando nadie más puede. Al menos uno debe
+tener más de 0.
+
+**El reparto es por persona, no por cita.** A la misma persona le toca siempre el
+mismo doctor en esa especialidad, por más veces que pregunte: no le cambia de un
+mensaje a otro. Si ese doctor no está libre a una hora, a esa hora se ofrece el
+siguiente. Los porcentajes se cumplen mirando muchas personas; con diez puede
+salir disparejo.
+
+Al agendar desde el chat, debajo de las horas se lee por qué se ofrece ese
+doctor («Se ofrece a Dr. Gómez porque le tocó en el reparto.»).
 
 ## Cómo se agenda con el modo encendido
 
@@ -147,7 +235,8 @@ misma hora a la vez, uno la obtiene y el otro recibe horas nuevas: nunca se
 confirma una cita que no se creó.
 
 **Una persona del equipo.** En el chat, «Agendar cita»: elige el **Tipo de
-cita**, el **Doctor** (por defecto «El que toque»: lo decide la regla), la
+cita**, el **Doctor** (solo salen los que hacen ese tipo; por defecto «El que
+toque»: lo decide la regla), la
 **Sede** («Automática (la del chat)» o una concreta) y una hora. Cada hora dice
 «con Dra. Ruiz» y, si hay varias sedes, también la sede. «Ver con cualquiera»
 deja de ofrecer primero al doctor habitual del paciente.
@@ -167,7 +256,8 @@ la cita.»
 
 **Doctor habitual.** El CRM recuerda quién atendió a cada paciente la última
 vez (al marcar «Asistió») y le ofrece primero las horas de ese doctor. Se ve y se
-corrige en el panel del contacto, en el campo «Doctor habitual».
+corrige en el panel del contacto, en el campo «Doctor habitual». Si está vacío,
+vale el doctor de su última cita no cancelada.
 
 **Limpieza del consultorio.** Después de cada cita el consultorio queda ocupado
 unos minutos más (la limpieza). Esos minutos **no** los espera el doctor: el
@@ -452,4 +542,6 @@ y el guion de pruebas, en
 [`tests/e2e/us-profesionales.md`](../tests/e2e/us-profesionales.md). Los de las
 fechas sueltas, el consultorio reservado y los festivos, en
 [`specs/078-disponibilidad-por-fecha`](../specs/078-disponibilidad-por-fecha/spec.md)
-y [`tests/e2e/us-disponibilidad.md`](../tests/e2e/us-disponibilidad.md).
+y [`tests/e2e/us-disponibilidad.md`](../tests/e2e/us-disponibilidad.md). Los de
+las exclusiones, los detalles del tipo de cita y la preferencia entre doctores, en
+[`specs/079-tipos-de-cita-y-preferencia`](../specs/079-tipos-de-cita-y-preferencia/spec.md).
