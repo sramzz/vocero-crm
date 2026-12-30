@@ -1,19 +1,23 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useVocabulario } from "@/components/vocabulario";
 import {
   barrasDelDia,
   loDelDia,
   mesesVisibles,
+  motivoNoElegible,
   resumenDelDia,
+  seleccionar,
+  SIN_SELECCION,
   type Barra,
   type ClaseDeBarra,
   type DatosDelCalendario,
   type MesVisible,
+  type Seleccion,
 } from "@/lib/calendario-disponibilidad";
 import { weekdayShortNames } from "@/lib/time/calendar";
-import { WEEKDAYS } from "@/lib/time/slots";
+import { addDaysISO, WEEKDAYS } from "@/lib/time/slots";
 import { cn } from "@/lib/utils";
 
 /**
@@ -21,7 +25,18 @@ import { cn } from "@/lib/utils";
  * abre, con una franja vertical que va de la primera a la última hora de
  * atención. Qué se dibuja y cómo se dice en voz alta lo decide
  * `src/lib/calendario-disponibilidad.ts`; aquí solo se pinta.
+ *
+ * L6 — Se eligen días con clic, arrastrando, con Mayús + clic y con el teclado
+ * (flechas para moverse, Enter o espacio para elegir). Con el dedo no se
+ * arrastra: ese gesto desplaza la página.
  */
+
+export type GestoDelCalendario =
+  | { tipo: "clic" | "mayus_clic"; fecha: string }
+  | { tipo: "arrastre"; desde: string; hasta: string };
+
+/** Cuánto mueve el foco cada flecha, en días. */
+const PASO: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
 
 const RAYADO = "bg-[repeating-linear-gradient(135deg,var(--text-4)_0_1.5px,transparent_1.5px_5px)]";
 
@@ -46,28 +61,94 @@ export function CalendarioMeses({
   mes,
   cuantos,
   cargando,
+  elegibles,
+  seleccion,
+  onGesto,
 }: {
   datos: DatosDelCalendario;
   /** Cualquier día del primer mes. */
   mes: string;
   cuantos: number;
   cargando: boolean;
+  elegibles: readonly string[];
+  seleccion: Seleccion;
+  onGesto: (gesto: GestoDelCalendario) => void;
 }) {
   const meses = useMemo(() => mesesVisibles(mes, cuantos, datos.weeklyHours), [mes, cuantos, datos.weeklyHours]);
+  const visibles = useMemo(() => meses.flatMap((m) => m.semanas.flat()).filter((d): d is string => d !== null), [meses]);
+  const raiz = useRef<HTMLDivElement>(null);
+  const [foco, setFoco] = useState<string | null>(null);
+  const [arrastre, setArrastre] = useState<{ desde: string; hasta: string } | null>(null);
 
-  if (meses[0]?.columnas.length === 0) {
+  // Un solo día en el orden del tabulador: el último que tuvo el foco o el primero que se puede elegir.
+  const conTab = foco !== null && visibles.includes(foco)
+    ? foco
+    : (visibles.find((d) => motivoNoElegible(d, datos) === null) ?? visibles[0]);
+
+  // Soltar fuera del calendario también termina el arrastre.
+  useEffect(() => {
+    if (!arrastre) return;
+    const soltar = () => {
+      setArrastre(null);
+      if (arrastre.desde !== arrastre.hasta) onGesto({ tipo: "arrastre", ...arrastre });
+    };
+    const cancelar = () => setArrastre(null);
+    window.addEventListener("pointerup", soltar);
+    window.addEventListener("pointercancel", cancelar);
+    return () => {
+      window.removeEventListener("pointerup", soltar);
+      window.removeEventListener("pointercancel", cancelar);
+    };
+  }, [arrastre, onGesto]);
+
+  function alTeclear(e: React.KeyboardEvent<HTMLDivElement>) {
+    const paso = PASO[e.key];
+    const desde = (e.target as HTMLElement).dataset.fecha;
+    if (paso === undefined || !desde) return;
+    e.preventDefault();
+    // Los días que el negocio no abre no están a la vista: se saltan.
+    let dia = addDaysISO(desde, paso);
+    while (dia >= visibles[0]! && dia <= visibles.at(-1)! && !visibles.includes(dia)) dia = addDaysISO(dia, paso);
+    raiz.current?.querySelector<HTMLElement>(`[data-fecha="${dia}"]`)?.focus();
+  }
+
+  if (visibles.length === 0) {
     return <p className="p-4 text-sm text-text-3">El negocio no tiene horario de atención. Configúralo en Ajustes → Agenda.</p>;
   }
+  const elegidos = arrastre && arrastre.desde !== arrastre.hasta
+    ? seleccionar(SIN_SELECCION, { tipo: "arrastre", ...arrastre }, elegibles).dias
+    : seleccion.dias;
   return (
-    <div className={cn("grid gap-x-6 gap-y-8 min-[800px]:grid-cols-3", cargando && "opacity-60")} aria-busy={cargando}>
+    <div
+      ref={raiz}
+      className={cn("grid select-none gap-x-6 gap-y-8 min-[800px]:grid-cols-3", cargando && "opacity-60")}
+      aria-busy={cargando}
+      onKeyDown={alTeclear}
+    >
       {meses.map((m) => (
-        <Mes key={m.mes} mes={m} datos={datos} />
+        <Mes key={m.mes} mes={m}>
+          {(dia) => (
+            <Dia
+              key={dia}
+              dia={dia}
+              datos={datos}
+              elegido={elegidos.includes(dia)}
+              conTab={dia === conTab}
+              onFocus={() => setFoco(dia)}
+              onClick={(e) => onGesto({ tipo: e.shiftKey ? "mayus_clic" : "clic", fecha: dia })}
+              onPointerDown={(e) => {
+                if (e.pointerType !== "touch" && e.button === 0 && !e.shiftKey) setArrastre({ desde: dia, hasta: dia });
+              }}
+              onPointerEnter={() => setArrastre((a) => a && { ...a, hasta: dia })}
+            />
+          )}
+        </Mes>
       ))}
     </div>
   );
 }
 
-function Mes({ mes, datos }: { mes: MesVisible; datos: DatosDelCalendario }) {
+function Mes({ mes, children }: { mes: MesVisible; children: (dia: string) => React.ReactNode }) {
   const columnas = { gridTemplateColumns: `repeat(${mes.columnas.length}, minmax(0, 1fr))` };
   return (
     <section aria-label={mes.nombre} data-mes={mes.mes} className="min-w-0">
@@ -80,38 +161,56 @@ function Mes({ mes, datos }: { mes: MesVisible; datos: DatosDelCalendario }) {
         ))}
       </div>
       <div className="grid gap-1" style={columnas}>
-        {mes.semanas.flat().map((dia, i) =>
-          dia === null ? <span key={`${mes.mes}-${i}`} aria-hidden /> : <Dia key={dia} dia={dia} datos={datos} />
-        )}
+        {mes.semanas.flat().map((dia, i) => (dia === null ? <span key={`${mes.mes}-${i}`} aria-hidden /> : children(dia)))}
       </div>
     </section>
   );
 }
 
-function Dia({ dia, datos }: { dia: string; datos: DatosDelCalendario }) {
+function Dia({
+  dia,
+  datos,
+  elegido,
+  conTab,
+  ...eventos
+}: {
+  dia: string;
+  datos: DatosDelCalendario;
+  elegido: boolean;
+  /** El único del calendario al que llega el tabulador. */
+  conTab: boolean;
+} & Pick<React.ButtonHTMLAttributes<HTMLButtonElement>, "onFocus" | "onClick" | "onPointerDown" | "onPointerEnter">) {
   const vocabulario = useVocabulario();
   const { festivo, enPendientes } = loDelDia(dia, datos);
   const barras = barrasDelDia(dia, datos).filter((b) => b.clase !== "festivo" && b.clase !== "pendiente");
   const resumen = resumenDelDia(dia, datos, vocabulario);
-  const esHoy = dia === datos.hoy;
+  // Sigue recibiendo el foco, para que su motivo se lea: por eso no es `disabled`.
+  const noElegible = motivoNoElegible(dia, datos) !== null;
 
   return (
     <button
       type="button"
       data-fecha={dia}
       data-festivo={festivo ? "" : undefined}
+      data-elegido={elegido ? "true" : undefined}
       aria-label={resumen}
+      aria-pressed={elegido}
+      aria-disabled={noElegible || undefined}
       title={resumen}
+      tabIndex={conTab ? 0 : -1}
       className={cn(
         "relative flex min-w-0 flex-col items-stretch gap-1 rounded-md p-0.5 pb-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        noElegible ? "cursor-default" : "hover:bg-row-hover",
+        elegido && "bg-brand-soft hover:bg-brand-soft",
         dia < datos.hoy && "opacity-50"
       )}
+      {...eventos}
     >
       <span
         className={cn(
           "mx-auto flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[12px] font-semibold tabular-nums",
           festivo && MARCA.festivo,
-          esHoy && "bg-foreground text-background"
+          dia === datos.hoy && "bg-foreground text-background"
         )}
       >
         {Number(dia.slice(8))}

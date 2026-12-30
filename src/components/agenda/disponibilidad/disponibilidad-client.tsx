@@ -3,15 +3,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, UserRound } from "lucide-react";
 import { pedir } from "@/components/agenda/catalogo-ui";
-import { CalendarioMeses, Leyenda } from "@/components/agenda/disponibilidad/calendario-meses";
+import { CalendarioMeses, Leyenda, type GestoDelCalendario } from "@/components/agenda/disponibilidad/calendario-meses";
 import { PanelProfesionales, type ProfesionalDeLaLista } from "@/components/agenda/disponibilidad/panel-profesionales";
 import { InterruptorDeCitas } from "@/components/bookings/calendar-toolbar";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useEvents } from "@/components/use-events";
 import { useVocabulario } from "@/components/vocabulario";
-import { rangoDeMeses, tituloDeMeses, type DatosDelCalendario } from "@/lib/calendario-disponibilidad";
+import {
+  diasElegibles,
+  rangoDeMeses,
+  seleccionar,
+  SIN_SELECCION,
+  tituloDeMeses,
+  type DatosDelCalendario,
+} from "@/lib/calendario-disponibilidad";
+import { LIMITES_078 } from "@/lib/disponibilidad-fechas";
 import { addMonths, coalesce, startOfMonth } from "@/lib/time/calendar";
+import { addDaysISO, eachDateInRange } from "@/lib/time/slots";
 import { enFrase } from "@/lib/vocabulario";
 
 /** Lo que se ve de una vez (L2). */
@@ -49,6 +58,8 @@ export function DisponibilidadClient({
   const [datos, setDatos] = useState<Disponibilidad | null>(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [seleccion, setSeleccion] = useState(SIN_SELECCION);
+  const [abierto, setAbierto] = useState(false);
   const seq = useRef(0);
   const rango = useMemo(() => rangoDeMeses(mes, MESES), [mes]);
 
@@ -97,8 +108,20 @@ export function DisponibilidadClient({
     onReconnect: alCambiar.trigger,
   });
 
+  const cerrar = useCallback(() => {
+    setAbierto(false);
+    setSeleccion(SIN_SELECCION);
+  }, []);
+  // Escape cierra el formulario y suelta los días (L6).
+  useEffect(() => {
+    const alTeclear = (e: KeyboardEvent) => e.key === "Escape" && cerrar();
+    window.addEventListener("keydown", alTeclear);
+    return () => window.removeEventListener("keydown", alTeclear);
+  }, [cerrar]);
+
   function elegir(id: string) {
     if (id === elegido) return;
+    cerrar();
     setElegido(id);
     setDatos(null);
     // Recargar o compartir el enlace abre con el mismo profesional.
@@ -106,6 +129,18 @@ export function DisponibilidadClient({
   }
 
   const deElegido = datos && datos.profesional.id === elegido ? datos : null;
+
+  // Todo el año, no solo los meses a la vista: una selección puede empezar en un mes y seguir en otro.
+  const elegibles = useMemo(
+    () => (datos ? diasElegibles(eachDateInRange(datos.hoy, addDaysISO(datos.hoy, LIMITES_078.diasHaciaAdelante)), datos) : []),
+    [datos]
+  );
+  const alGesto = useCallback((gesto: GestoDelCalendario) => {
+    if (gesto.tipo !== "arrastre" && !elegibles.includes(gesto.fecha)) return;
+    const siguiente = seleccionar(seleccion, gesto, elegibles);
+    setSeleccion(siguiente);
+    if (!siguiente.varios) setAbierto(siguiente.dias.length > 0);
+  }, [seleccion, elegibles]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -160,7 +195,10 @@ export function DisponibilidadClient({
             {deElegido ? (
               <>
                 <Leyenda />
-                <CalendarioMeses datos={deElegido} mes={mes} cuantos={MESES} cargando={cargando} />
+                <CalendarioMeses datos={deElegido} mes={mes} cuantos={MESES} cargando={cargando} elegibles={elegibles} seleccion={seleccion} onGesto={alGesto} />
+                {seleccion.varios && !abierto && seleccion.dias.length > 0 && (
+                  <BarraDeSeleccion cuantos={seleccion.dias.length} onCancelar={cerrar} onSeguir={() => setAbierto(true)} />
+                )}
               </>
             ) : (
               !error && <p className="text-sm text-text-3">Cargando…</p>
@@ -168,6 +206,21 @@ export function DisponibilidadClient({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** «N días elegidos · Cancelar · Seguir» (L6, L9). */
+function BarraDeSeleccion({ cuantos, onCancelar, onSeguir }: { cuantos: number; onCancelar: () => void; onSeguir: () => void }) {
+  return (
+    <div className="sticky bottom-4 z-10 mx-auto flex w-fit items-center gap-2 rounded-full border bg-popover py-1.5 pl-4 pr-1.5 shadow-pop">
+      <p role="status" className="text-sm font-semibold">{cuantos === 1 ? "1 día elegido" : `${cuantos} días elegidos`}</p>
+      <Button size="sm" variant="ghost" onClick={onCancelar}>
+        Cancelar
+      </Button>
+      <Button size="sm" onClick={onSeguir}>
+        Seguir
+      </Button>
     </div>
   );
 }
