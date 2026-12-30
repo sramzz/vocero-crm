@@ -19,6 +19,13 @@ export const LIMITES_075 = {
   franjasPorProfesional: 60,
 } as const;
 
+/** 079 — Límites del precio, las sesiones y el peso en el reparto. */
+export const LIMITES_079 = {
+  precioCentavos: { min: 0, max: 100_000_000_000 },
+  sesiones: { min: 1, max: 99 },
+  peso: { min: 0, max: 100 },
+} as const;
+
 export type ReglaProfesional = "orden" | "menos_citas";
 
 /** Una franja tal como viaja entre pantalla y servidor. */
@@ -102,6 +109,9 @@ export type DetallePendiente =
 
 /** Por qué se ofrece ese profesional a esa hora (regla M2). */
 export type MotivoOferta = "pedido" | "habitual" | "unico" | "orden" | "menos_citas";
+
+/** 079 — De dónde sale el doctor anterior: asistió (o se puso a mano), o su última cita. */
+export type OrigenAnterior = "asistio" | "ultima_cita";
 
 /** Lo que el personal tiene por resolver en la agenda (plan § 8). */
 export type PendienteDto = {
@@ -187,6 +197,75 @@ export function textoCitasFuera(n: number): string {
 /** Normaliza una etiqueta de equipamiento para compararla. */
 export function claveEquipamiento(texto: string): string {
   return texto.trim().replace(/\s+/g, " ").toLocaleLowerCase("es");
+}
+
+/**
+ * 079 — ¿Ese profesional atiende ese servicio? Su especialidad lo trae (o el
+ * servicio no pide ninguna) y no lo tiene excluido. La usan el motor, las rutas
+ * y las pantallas: «quién atiende qué» se decide solo aquí.
+ */
+export function atiendeServicio(
+  profesional: { especialidadIds: string[]; serviciosExcluidos?: string[] },
+  servicio: { id: string; especialidadId: string | null }
+): boolean {
+  if ((profesional.serviciosExcluidos ?? []).includes(servicio.id)) return false;
+  return servicio.especialidadId === null || profesional.especialidadIds.includes(servicio.especialidadId);
+}
+
+/** 079 — ¿Esa sala sirve para ese servicio? Está en su lista (si tiene) y tiene el equipamiento (si exige). */
+export function salaAdmiteServicio(
+  sala: { id: string; equipamiento: string[] },
+  servicio: { salaIds?: string[] | null; equipamientoRequerido: string | null }
+): boolean {
+  if (servicio.salaIds && !servicio.salaIds.includes(sala.id)) return false;
+  if (servicio.equipamientoRequerido === null) return true;
+  const exigido = claveEquipamiento(servicio.equipamientoRequerido);
+  return sala.equipamiento.some((e) => claveEquipamiento(e) === exigido);
+}
+
+/** 079 — Activos que atienden el servicio, por el orden de su especialidad (o el general) y luego id. */
+export function profesionalesDelServicio(
+  servicio: { id: string; especialidad: { id: string } | null },
+  profesionales: {
+    id: string;
+    orden: number;
+    activo: boolean;
+    especialidades: { id: string; orden?: number }[];
+    serviciosExcluidos?: string[];
+  }[]
+): string[] {
+  const especialidadId = servicio.especialidad?.id ?? null;
+  return profesionales
+    .filter((p) => p.activo && atiendeServicio(
+      { especialidadIds: p.especialidades.map((e) => e.id), serviciosExcluidos: p.serviciosExcluidos },
+      { id: servicio.id, especialidadId }
+    ))
+    .map((p) => ({
+      id: p.id,
+      orden: (especialidadId === null ? undefined : p.especialidades.find((e) => e.id === especialidadId)?.orden) ?? p.orden,
+    }))
+    .sort((a, b) => a.orden - b.orden || (a.id < b.id ? -1 : 1))
+    .map((p) => p.id);
+}
+
+/**
+ * 079 — Un grupo por especialidad (por nombre, también las que no tienen
+ * servicios) con los suyos en el orden en que llegaron; al final, y solo si
+ * hay, los que no tienen especialidad.
+ */
+export function agruparPorEspecialidad<S extends { especialidad: { id: string } | null }>(
+  servicios: S[],
+  especialidades: EspecialidadDto[]
+): { especialidad: EspecialidadDto | null; servicios: S[] }[] {
+  const conocidas = new Set(especialidades.map((e) => e.id));
+  const grupos: { especialidad: EspecialidadDto | null; servicios: S[] }[] = [...especialidades]
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"))
+    .map((especialidad) => ({
+      especialidad,
+      servicios: servicios.filter((s) => s.especialidad?.id === especialidad.id),
+    }));
+  const sueltos = servicios.filter((s) => !s.especialidad || !conocidas.has(s.especialidad.id));
+  return sueltos.length > 0 ? [...grupos, { especialidad: null, servicios: sueltos }] : grupos;
 }
 
 /**
