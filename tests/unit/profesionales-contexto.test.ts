@@ -73,7 +73,8 @@ import { citasEnContexto, citasParaContexto, type FilaCita } from "@/server/agen
 
 const doctor = (id: string, nombre: string, esp: string[], sedes: string[]): ProfesionalDto => ({
   id, nombre, orden: 0, activo: true, solicitudPendiente: false, cuenta: null,
-  especialidades: esp.map((n) => ({ id: `esp_${n}`, nombre: n })),
+  especialidades: esp.map((n) => ({ id: `esp_${n}`, nombre: n, orden: 0, peso: 1 })),
+  serviciosExcluidos: [],
   sedes: sedes.map((n) => ({ id: `sede_${n}`, nombre: n })),
 });
 const servicio = (id: string, extra: Partial<ServicioDto> = {}): ServicioDto => ({

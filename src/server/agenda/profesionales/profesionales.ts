@@ -38,13 +38,13 @@ type Db = Pick<ReturnType<typeof getDb>, "select" | "selectDistinct">;
 
 const falla = (error: Exclude<CodigoCatalogo, "con_citas">): ResultadoProfesional => ({ ok: false, error });
 
-/** Los profesionales con sus especialidades, sedes, cuenta y solicitud abierta. */
+/** Los profesionales con sus especialidades, lo que no atienden, sus sedes, su cuenta y la solicitud abierta. */
 async function cargar(
   db: Db,
   organizationId: string,
   filtro: { incluirInactivos: boolean; id?: string }
 ): Promise<ProfesionalDto[]> {
-  const { profesional, profesionalEspecialidad, especialidad, franjaProfesional, franjaFecha, sede, member, user, solicitudCambio } = schema;
+  const { profesional, profesionalEspecialidad, profesionalServicioExcluido, especialidad, franjaProfesional, franjaFecha, sede, member, user, solicitudCambio } = schema;
   const filas = await db
     .select({
       id: profesional.id,
@@ -64,8 +64,11 @@ async function cargar(
   const ids = filas.map((f) => f.id);
   const memberIds = filas.map((f) => f.memberId).filter((m): m is string => m !== null);
   const { timezone } = await getSettings(organizationId);
-  const [especialidades, franjas, fechas, cuentas, solicitudes] = await Promise.all([
-    db.select({ profesionalId: profesionalEspecialidad.profesionalId, id: especialidad.id, nombre: especialidad.nombre })
+  const [especialidades, franjas, fechas, cuentas, solicitudes, excluidos] = await Promise.all([
+    db.select({
+      profesionalId: profesionalEspecialidad.profesionalId, id: especialidad.id, nombre: especialidad.nombre,
+      orden: profesionalEspecialidad.orden, peso: profesionalEspecialidad.peso,
+    })
       .from(profesionalEspecialidad)
       .innerJoin(especialidad, and(
         eq(especialidad.organizationId, profesionalEspecialidad.organizationId),
@@ -100,6 +103,12 @@ async function cargar(
       .from(solicitudCambio)
       .where(scoped(solicitudCambio.organizationId, organizationId,
         eq(solicitudCambio.estado, "pendiente"), inArray(solicitudCambio.profesionalId, ids))),
+    // 079 — Lo que cada uno NO atiende.
+    db.select({ profesionalId: profesionalServicioExcluido.profesionalId, servicioId: profesionalServicioExcluido.servicioId })
+      .from(profesionalServicioExcluido)
+      .where(scoped(profesionalServicioExcluido.organizationId, organizationId,
+        inArray(profesionalServicioExcluido.profesionalId, ids)))
+      .orderBy(asc(profesionalServicioExcluido.servicioId)),
   ]);
 
   return filas.map((f) => {
@@ -113,7 +122,8 @@ async function cargar(
       activo: f.activo,
       especialidades: especialidades
         .filter((e) => e.profesionalId === f.id)
-        .map((e) => ({ id: e.id, nombre: e.nombre })),
+        .map((e) => ({ id: e.id, nombre: e.nombre, orden: e.orden, peso: e.peso })),
+      serviciosExcluidos: excluidos.filter((x) => x.profesionalId === f.id).map((x) => x.servicioId),
       sedes: [...sedes].map(([id, nombre]) => ({ id, nombre })),
       cuenta: cuenta ? { memberId: cuenta.memberId, nombre: cuenta.nombre } : null,
       solicitudPendiente: solicitudes.some((s) => s.profesionalId === f.id),

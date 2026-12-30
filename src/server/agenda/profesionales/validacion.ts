@@ -18,6 +18,10 @@ export const profesionalCrearSchema = z.object({
     .refine((ids) => new Set(ids).size === ids.length, "especialidadIds: sin repetidos"),
   orden: ordenSchema.optional(),
   memberId: z.string().min(1).nullable().optional(),
+  /** 079 — Lo que NO atiende; reemplaza el conjunto. Ausente = no se toca. */
+  serviciosExcluidos: z.array(z.string().min(1)).max(LIMITES_075.porCatalogo)
+    .refine((ids) => new Set(ids).size === ids.length, "serviciosExcluidos: sin repetidos")
+    .optional(),
 });
 
 export const profesionalEditarSchema = profesionalCrearSchema.partial().extend({

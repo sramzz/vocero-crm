@@ -44,7 +44,10 @@ export type ProfesionalDto = {
   nombre: string;
   orden: number;
   activo: boolean;
-  especialidades: EspecialidadDto[];
+  /** Con su lugar y su peso en cada una (079): el menor `orden` se ofrece primero. */
+  especialidades: (EspecialidadDto & { orden: number; peso: number })[];
+  /** 079 — Ids de los servicios que NO atiende. */
+  serviciosExcluidos: string[];
   /** Sedes donde tiene alguna franja o alguna fecha suelta por venir (078). */
   sedes: { id: string; nombre: string }[];
   cuenta: { memberId: string; nombre: string } | null;

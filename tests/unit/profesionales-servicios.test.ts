@@ -49,7 +49,8 @@ const servicio = (id: string, extra: Partial<ServicioDto> = {}): ServicioDto => 
 });
 const doctor = (id: string, especialidadIds: string[], activo = true): ProfesionalDto => ({
   id, nombre: `Dr. ${id}`, orden: 0, activo, sedes: [], cuenta: null, solicitudPendiente: false,
-  especialidades: especialidadIds.map((e) => ({ id: e, nombre: e })),
+  especialidades: especialidadIds.map((e) => ({ id: e, nombre: e, orden: 0, peso: 1 })),
+  serviciosExcluidos: [],
 });
 const sala = (id: string, equipamiento: string[], activa = true): SalaDto => ({
   id, sedeId: "sede_1", sedeNombre: "Poblado", nombre: id, orden: 0, equipamiento, limpiezaMinutos: null, activa,

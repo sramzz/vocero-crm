@@ -33,6 +33,8 @@ const ERRORES_CATALOGO = {
   duplicada: [409, "Ese nombre ya está en uso"],
   sede_invalida: [422, "La sede no existe o ya fue eliminada"],
   especialidad_invalida: [422, "Una de las especialidades no existe"],
+  servicio_invalido: [422, "Uno de los tipos de cita no existe"],
+  lista_desactualizada: [409, "La lista cambió: vuelve a cargarla"],
   cuenta_invalida: [422, "La cuenta no existe, no tiene el rol de profesional o está desactivada"],
   cuenta_en_uso: [409, "Esa cuenta ya está vinculada a otro perfil de la agenda"],
   forbidden: [403, "Solo el propietario puede vincular cuentas"],

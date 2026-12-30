@@ -137,7 +137,10 @@ describe("075 R10 toda lectura lleva la organización (regla 3)", () => {
     falsa.con(schema.profesional, [{ id: "pr_1", nombre: "Ruiz", orden: 0, activo: true, memberId: "mem_9" }]);
     await listarProfesionales(ORG, { incluirInactivos: true });
     expect(tablasLeidas()).toEqual(
-      new Set(["profesional", "profesional_especialidad", "franja_profesional", "franja_fecha", "member", "solicitud_cambio", "calendar_settings"])
+      new Set([
+        "profesional", "profesional_especialidad", "profesional_servicio_excluido", "franja_profesional", "franja_fecha",
+        "member", "solicitud_cambio", "calendar_settings",
+      ])
     );
     expect(sinOrganizacion()).toEqual([]);
   });

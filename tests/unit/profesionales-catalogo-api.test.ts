@@ -83,7 +83,7 @@ describe("GET /api/agenda/profesionales", () => {
   it("cualquier sesión lee los activos, con sus especialidades y su cuenta", async () => {
     h.rol = "member";
     falsa.con(schema.profesional, [fila("prof_1", "Dra. Ruiz", { memberId: "mem_9" })]);
-    falsa.con(schema.profesionalEspecialidad, [{ profesionalId: "prof_1", id: "esp_1", nombre: "Ortodoncia" }]);
+    falsa.con(schema.profesionalEspecialidad, [{ profesionalId: "prof_1", id: "esp_1", nombre: "Ortodoncia", orden: 2, peso: 1 }]);
     falsa.con(schema.franjaProfesional, [{ profesionalId: "prof_1", id: "sede_1", nombre: "Poblado" }]);
     falsa.con(schema.member, [{ memberId: "mem_9", nombre: "Ana Ruiz" }]);
     falsa.con(schema.solicitudCambio, [{ profesionalId: "prof_1" }]);
@@ -92,7 +92,8 @@ describe("GET /api/agenda/profesionales", () => {
     expect(await res.json()).toEqual({
       profesionales: [{
         id: "prof_1", nombre: "Dra. Ruiz", orden: 0, activo: true,
-        especialidades: [{ id: "esp_1", nombre: "Ortodoncia" }],
+        especialidades: [{ id: "esp_1", nombre: "Ortodoncia", orden: 2, peso: 1 }],
+        serviciosExcluidos: [],
         sedes: [{ id: "sede_1", nombre: "Poblado" }],
         cuenta: { memberId: "mem_9", nombre: "Ana Ruiz" },
         solicitudPendiente: true,
