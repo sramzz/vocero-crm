@@ -34,6 +34,7 @@ const RECURSOS: RecursosCalendario = {
     { profesionalId: "pr_gomez", sedeId: "sd_laureles", dia: "mon", inicio: "08:00", fin: "12:00" },
     { profesionalId: "pr_gomez", sedeId: "sd_poblado", dia: "mon", inicio: "14:00", fin: "18:00" },
   ],
+  fechas: [],
   avisosAutomaticos: false,
 };
 

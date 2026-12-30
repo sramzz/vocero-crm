@@ -10,6 +10,7 @@ import { asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { type FranjaDto, type PropuestaCambio } from "@/lib/agenda-profesionales";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
+import type { OperacionFechas } from "@/lib/disponibilidad-fechas";
 import { dayIsoInTz, normalizarVentana } from "@/lib/time/slots";
 import { franjasOfrecibles } from "@/server/agenda/profesionales/franjas";
 import type {
@@ -104,9 +105,10 @@ const ESTADOS_QUE_OCUPAN = ["agendada", "realizada"] as const;
 /**
  * Lo que una solicitud abierta cambia de lo que se ofrece: un horario
  * propuesto recorta las franjas (S3), una ausencia propuesta ocupa al
- * profesional. Una propuesta que no se entiende no cambia nada.
+ * profesional, y una de fechas (078) deja de ofrecer las que quita y ocupa
+ * con sus ausencias. Una propuesta que no se entiende no cambia nada.
  */
-function leerPropuesta(valor: unknown): PropuestaCambio | null {
+export function leerPropuesta(valor: unknown): PropuestaCambio | null {
   if (typeof valor !== "object" || valor === null) return null;
   const p = valor as Record<string, unknown>;
   if (p.tipo === "horario" && Array.isArray(p.franjas)) {
@@ -114,6 +116,21 @@ function leerPropuesta(valor: unknown): PropuestaCambio | null {
   }
   if (p.tipo === "ausencia" && typeof p.desdeUtc === "string" && typeof p.hastaUtc === "string") {
     return { tipo: "ausencia", desdeUtc: p.desdeUtc, hastaUtc: p.hastaUtc, motivo: typeof p.motivo === "string" ? p.motivo : null };
+  }
+  if (p.tipo === "fechas" && typeof p.operacion === "object" && p.operacion !== null) {
+    const o = p.operacion as Partial<OperacionFechas>;
+    if (!Array.isArray(o.quitar) || !Array.isArray(o.ausencias)) return null;
+    return {
+      tipo: "fechas",
+      operacion: {
+        quitar: o.quitar,
+        poner: Array.isArray(o.poner) ? o.poner : [],
+        quitarAusencias: Array.isArray(o.quitarAusencias) ? o.quitarAusencias : [],
+        ausencias: o.ausencias,
+        series: Array.isArray(o.series) ? o.series : [],
+      },
+      dias: Array.isArray(p.dias) ? (p.dias as string[]) : [],
+    };
   }
   return null;
 }

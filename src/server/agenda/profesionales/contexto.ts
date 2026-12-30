@@ -185,6 +185,7 @@ export function armarRecursos(entrada: {
       .map((f) => ({
         profesionalId: f.profesionalId, sedeId: f.sedeId, dia: f.dia, inicio: f.inicio, fin: f.fin,
       })),
+    fechas: [],
     avisosAutomaticos: entrada.avisosAutomaticos,
   };
 }

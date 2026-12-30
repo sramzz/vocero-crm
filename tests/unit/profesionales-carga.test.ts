@@ -47,7 +47,7 @@ vi.mock("@/lib/db", async (importOriginal) => {
   };
 });
 
-import { cargarEntrada, repartirOcupacion, type FilaOcupacion } from "@/server/agenda/profesionales/carga";
+import { cargarEntrada, leerPropuesta, repartirOcupacion, type FilaOcupacion } from "@/server/agenda/profesionales/carga";
 
 const TZ = "America/Bogota";
 const LUNES = "2026-12-21";
@@ -476,5 +476,27 @@ describe("cargarEntrada", () => {
       const { params } = sqlDe(deTabla(schema.booking)[0]!.condicion);
       expect(params).toContain("bk_mover");
     });
+  });
+});
+
+describe("leerPropuesta", () => {
+  const operacion = { quitar: ["ff_1"], poner: [], quitarAusencias: [], ausencias: [], series: [] };
+
+  it("078 Y2 leerPropuesta entiende una propuesta de fechas", () => {
+    const propuesta = { tipo: "fechas", operacion, dias: ["2027-03-09"] };
+    expect(leerPropuesta(propuesta)).toEqual(propuesta);
+  });
+
+  it("una propuesta de fechas que no se entiende no cambia nada", () => {
+    expect(leerPropuesta({ tipo: "fechas", operacion: "x", dias: [] })).toBeNull();
+    expect(leerPropuesta({ tipo: "fechas", operacion: null, dias: [] })).toBeNull();
+    expect(leerPropuesta({ tipo: "fechas", operacion: { quitar: [] }, dias: [] })).toBeNull();
+  });
+
+  it("las de horario y ausencia se leen como siempre", () => {
+    expect(leerPropuesta({ tipo: "horario", franjas: [] })).toEqual({ tipo: "horario", franjas: [] });
+    expect(leerPropuesta({ tipo: "ausencia", desdeUtc: "a", hastaUtc: "b" }))
+      .toEqual({ tipo: "ausencia", desdeUtc: "a", hastaUtc: "b", motivo: null });
+    expect(leerPropuesta({ tipo: "otra" })).toBeNull();
   });
 });

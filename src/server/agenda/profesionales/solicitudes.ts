@@ -78,6 +78,7 @@ export function citasAfectadas<C extends CitaParaRevisar>(input: {
       return inicio < hasta && desde < fin;
     });
   }
+  if (propuesta.tipo === "fechas") return []; // 078 T14
 
   return citas.filter((cita) => {
     const fin = new Date(cita.scheduledAt.getTime() + cita.durationMinutes * 60_000);
@@ -144,6 +145,7 @@ export function resumenDePropuesta(
     return `No atiende del ${fechaEnPalabras(desde, timezone)} a las ${horaDesde} ` +
       `al ${fechaEnPalabras(hasta, timezone)} a las ${horaHasta}.`;
   }
+  if (propuesta.tipo === "fechas") return "Cambio de fechas."; // 078 T19
 
   const iguales = (a: FranjaDto, b: FranjaDto) => mismoHorario(a, b) && mismosServicios(a.servicioIds, b.servicioIds);
   let deja = vigentes.filter((v) => !propuesta.franjas.some((p) => iguales(v, p))).sort(porDiaYHora);
@@ -170,7 +172,7 @@ function resumenDeSede(
   timezone: string,
   sedeId: string | null
 ): string {
-  if (propuesta.tipo === "ausencia" || sedeId === null) return resumenDePropuesta(vigentes, propuesta, nombres, timezone);
+  if (propuesta.tipo !== "horario" || sedeId === null) return resumenDePropuesta(vigentes, propuesta, nombres, timezone);
   return resumenDePropuesta(
     vigentes.filter((f) => f.sedeId === sedeId),
     { tipo: "horario", franjas: propuesta.franjas.filter((f) => f.sedeId === sedeId) },
@@ -185,6 +187,7 @@ function sedesTocadas(vigentes: FranjaDto[], propuesta: PropuestaCambio): (strin
     const sedes = [...new Set(vigentes.map((f) => f.sedeId))].sort();
     return sedes.length > 0 ? sedes : [null];
   }
+  if (propuesta.tipo === "fechas") return [null]; // 078 T19
   const huella = (franjas: FranjaDto[], sedeId: string) =>
     franjas.filter((f) => f.sedeId === sedeId).sort(porDiaYHora)
       .map((f) => `${f.dia}|${f.inicio}|${f.fin}|${f.servicioIds === null ? "*" : [...f.servicioIds].sort().join(",")}`)
@@ -325,7 +328,7 @@ async function prepararCambio(
   if (propuesta.tipo === "horario") {
     const problema = validarFranjas(propuesta.franjas);
     if (problema) return { rechazo: rechazar("franjas_invalidas", problema) };
-  } else {
+  } else if (propuesta.tipo === "ausencia") {
     const problema = problemaDeAusencia(propuesta, ahora);
     if (problema) return { rechazo: rechazar("rango_invalido", problema) };
   }
@@ -433,6 +436,8 @@ export async function proponerCambio(
     if (tocadas.length > 0) avisarPendientes(organizationId);
     return { estado: "aplicado" };
   }
+
+  if (propuesta.tipo !== "ausencia") throw new Error("las propuestas de fechas se guardan por fechas.ts"); // 078 T19
 
   // `createBlock` usa su propia conexión: va al final y no dentro de una transacción.
   try {
@@ -731,7 +736,7 @@ export async function aprobarSolicitud(
       if (!id) return null;
       if (propuesta.tipo === "horario") {
         await reemplazarFranjas(tx, organizationId, fila.profesionalId, propuesta.franjas);
-      } else {
+      } else if (propuesta.tipo === "ausencia") { // 078 T19
         try {
           await createBlock({
             organizationId,
