@@ -30,7 +30,8 @@ const DIAS_A_LA_VISTA = 3;
 
 /**
  * 078 · L4, L5 — El panel: a quién se está viendo y lo que tiene en los meses a
- * la vista. «Cada semana» es de solo lectura y enlaza a donde se edita.
+ * la vista. «Cada semana» es de solo lectura y enlaza a donde se edita. En el
+ * teléfono va debajo del calendario y a quién se ve se elige arriba (L9).
  */
 export function PanelProfesionales({
   lista,
@@ -60,10 +61,10 @@ export function PanelProfesionales({
   return (
     <aside
       aria-label={profesional.varios}
-      className="shrink-0 space-y-5 border-t p-4 min-[800px]:w-[270px] min-[800px]:overflow-y-auto min-[800px]:border-r min-[800px]:border-t-0"
+      className="order-last shrink-0 space-y-5 border-t p-4 min-[800px]:order-none min-[800px]:w-[270px] min-[800px]:overflow-y-auto min-[800px]:border-r min-[800px]:border-t-0"
     >
       {!fijo && (
-        <ul aria-label={profesional.varios} className="space-y-1">
+        <ul aria-label={profesional.varios} className="hidden space-y-1 min-[800px]:block">
           {lista.map((p) => (
             <li key={p.id}>
               <button

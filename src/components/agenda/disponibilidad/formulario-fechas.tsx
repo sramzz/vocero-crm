@@ -243,7 +243,7 @@ export function FormularioFechas({
     ? "Copiar a otros días"
     : modo === "crear" ? (atiende ? "Agregar horario" : "Nueva ausencia") : atiende ? "Editar horario" : "Editar ausencia";
   const dePlural = (n: number) => `${n} ${n === 1 ? "día" : "días"}`;
-  const textoGuardar = cosa ? "Guardar cambios" : regla ? "Guardar la serie" : dias.length <= 1 ? "Guardar" : `Guardar ${dePlural(guardables)}`;
+  const textoGuardar = cosa ? "Guardar cambios" : regla ? "Guardar la serie" : dias.length <= 1 ? "Guardar" : `Guardar ${dePlural(alDia && sim ? guardables : dias.length)}`;
   const textoQuitar = toda ? (serie?.repite ? "Quitar la serie" : `Quitar los ${dePlural(grupo?.length ?? dias.length)}`) : atiende ? "Quitar día" : "Quitar";
 
   /** Envía el cambio; con citas que quedarían por fuera, primero se confirma (Y2). */
@@ -514,7 +514,7 @@ export function FormularioFechas({
   );
 }
 
-/** El panel lateral: empuja el calendario en pantallas anchas y lo tapa en las angostas. */
+/** Al lado del calendario en pantallas anchas; encima en las medianas; en el teléfono, una hoja abajo que deja tocar los días (L9). */
 function Marco({ titulo, subtitulo, onCerrar, children }: { titulo: string; subtitulo: string; onCerrar: () => void; children: React.ReactNode }) {
   const raiz = useRef<HTMLElement>(null);
   // Al abrirse recibe el foco, para que se lea qué se abrió.
@@ -526,7 +526,7 @@ function Marco({ titulo, subtitulo, onCerrar, children }: { titulo: string; subt
       aria-modal="false"
       aria-label={titulo}
       tabIndex={-1}
-      className="fixed inset-y-0 right-0 z-50 flex w-[min(380px,94vw)] flex-col border-l bg-popover shadow-pop focus:outline-none lg:static lg:z-auto lg:w-[360px] lg:shrink-0 lg:shadow-none"
+      className="fixed inset-x-0 bottom-0 z-50 flex max-h-[65dvh] flex-col rounded-t-lg border-t bg-popover pb-[env(safe-area-inset-bottom)] shadow-pop focus:outline-none min-[800px]:left-auto min-[800px]:top-0 min-[800px]:max-h-none min-[800px]:w-[380px] min-[800px]:rounded-none min-[800px]:border-l min-[800px]:border-t-0 lg:static lg:z-auto lg:w-[360px] lg:shrink-0 lg:shadow-none"
     >
       <header className="flex items-start justify-between gap-3 border-b px-4 py-3">
         <div className="min-w-0">

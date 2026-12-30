@@ -199,7 +199,7 @@ function Dia({
       title={resumen}
       tabIndex={conTab ? 0 : -1}
       className={cn(
-        "relative flex min-w-0 flex-col items-stretch gap-1 rounded-md p-0.5 pb-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "relative flex min-w-0 scroll-mt-4 flex-col items-stretch gap-1 rounded-md p-0.5 pb-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         noElegible ? "cursor-default" : "hover:bg-row-hover",
         elegido && "bg-brand-soft hover:bg-brand-soft",
         dia < datos.hoy && "opacity-50"

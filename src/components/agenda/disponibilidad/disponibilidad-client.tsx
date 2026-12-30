@@ -24,12 +24,15 @@ import { LIMITES_078, type DiaEvaluado, type FestivoDto } from "@/lib/disponibil
 import { cosasDelDia, fraseDeHecho, fraseDeOmitidos, pasosParaDeshacer, type CambioAplicado, type PasoInverso } from "@/lib/formulario-fechas";
 import { addMonths, coalesce, startOfMonth } from "@/lib/time/calendar";
 import { addDaysISO, eachDateInRange } from "@/lib/time/slots";
+import { cn } from "@/lib/utils";
 import { enFrase } from "@/lib/vocabulario";
 
 /** Lo que se ve de una vez (L2). */
 const MESES = 3;
 /** Una ráfaga de eventos se paga con una sola lectura, como en Citas. */
 const ESPERA_SSE_MS = 400;
+/** Bajo este ancho la vista es la del teléfono (L9), igual que `min-[800px]:` en las clases. */
+const ANGOSTA = "(max-width: 799px)";
 /** Cuánto se ofrece «Deshacer» (L8). */
 const DESHACER_MS = 8000;
 
@@ -144,6 +147,12 @@ export function DisponibilidadClient({
     porAbrir.current = false;
     abrir({ modo: "crear", campos: camposNuevos(datos, null, "no_atiende") }, []);
   }, [datos, abrir]);
+  // En el teléfono la hoja tapa la mitad de abajo: el día que se abrió sube a la vista (L9).
+  const vez = formulario?.vez;
+  useEffect(() => {
+    if (vez === undefined || !window.matchMedia(ANGOSTA).matches) return;
+    document.querySelector('[data-elegido="true"]')?.scrollIntoView({ block: "start" });
+  }, [vez]);
   // Escape cierra el formulario y suelta los días (L6).
   useEffect(() => {
     const alTeclear = (e: KeyboardEvent) => e.key === "Escape" && cerrar();
@@ -244,6 +253,11 @@ export function DisponibilidadClient({
     else abrir({ modo: "editar", campos: cosa, toda: cosa.serie !== null }, cosa.dias);
   }
 
+  function agregar() {
+    if (deElegido) abrir({ modo: "crear", campos: camposNuevos(deElegido, null) }, []);
+  }
+  const eligiendo = seleccion.varios && !formulario;
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-3 sm:px-6">
@@ -259,19 +273,25 @@ export function DisponibilidadClient({
             <ChevronRight className="h-4 w-4" aria-hidden />
           </BotonDeMes>
         </div>
+        {!fijo && lista && lista.length > 0 && (
+          <select
+            aria-label={profesional.uno}
+            value={elegido ?? ""}
+            onChange={(e) => elegir(e.target.value)}
+            className="order-last h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-[800px]:hidden"
+          >
+            {lista.map((p) => (
+              <option key={p.id} value={p.id}>{p.nombre}</option>
+            ))}
+          </select>
+        )}
         <p className="text-[17px] font-semibold tracking-tight">{tituloDeMeses(mes, MESES)}</p>
         {cargando && deElegido && (
           <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-border-strong border-t-brand" aria-label="Cargando" />
         )}
         <div className="ml-auto flex items-center gap-2">
           {!fijo && <InterruptorDeCitas activa="disponibilidad" />}
-          <Button
-            size="sm"
-            disabled={!deElegido}
-            onClick={() => {
-              if (deElegido) abrir({ modo: "crear", campos: camposNuevos(deElegido, null) }, []);
-            }}
-          >
+          <Button size="sm" className="hidden min-[800px]:inline-flex" disabled={!deElegido} onClick={agregar}>
             <Plus className="h-4 w-4" aria-hidden />
             Agregar
           </Button>
@@ -319,7 +339,13 @@ export function DisponibilidadClient({
           description={`Agrega ${enFrase(profesional.varios)} en Ajustes para cargar su disponibilidad.`}
         />
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto min-[800px]:flex-row min-[800px]:overflow-hidden">
+        <div
+          className={cn(
+            "flex min-h-0 flex-1 flex-col overflow-y-auto min-[800px]:flex-row min-[800px]:overflow-hidden",
+            // Lo último de la página también se alcanza por encima de la hoja o del botón.
+            formulario ? "max-[799px]:pb-[65dvh]" : "max-[799px]:pb-16"
+          )}
+        >
           <PanelProfesionales
             lista={lista ?? []}
             elegido={elegido}
@@ -331,17 +357,29 @@ export function DisponibilidadClient({
             onEntrada={abrirEntrada}
             onQuitarAusencia={(entrada) => void quitarAusencia(entrada)}
           />
-          <div className="min-w-0 flex-1 space-y-4 p-4 min-[800px]:overflow-y-auto sm:px-6">
+          <div className="min-w-0 shrink-0 space-y-4 p-4 min-[800px]:flex-1 min-[800px]:shrink min-[800px]:overflow-y-auto sm:px-6">
             {deElegido ? (
               <>
                 <Leyenda />
                 <CalendarioMeses datos={deElegido} mes={mes} cuantos={MESES} cargando={cargando} elegibles={elegibles} seleccion={seleccion} onGesto={alGesto} />
-                {seleccion.varios && !formulario && seleccion.dias.length > 0 && (
+                {eligiendo && (
                   <BarraDeSeleccion
                     cuantos={seleccion.dias.length}
                     onCancelar={cerrar}
                     onSeguir={() => abrir({ modo: "crear", campos: camposNuevos(deElegido, seleccion.dias[0]!) }, seleccion.dias)}
                   />
+                )}
+                {!eligiendo && !formulario && (
+                  <div className="fixed bottom-6 right-6 z-10 flex gap-2 min-[800px]:hidden">
+                    {/* Con el dedo no se arrastra: los días se eligen de a uno. */}
+                    <Button variant="outline" className="bg-popover shadow-pop" onClick={() => setSeleccion({ dias: [], ancla: null, varios: true })}>
+                      Elegir varios
+                    </Button>
+                    <Button className="shadow-pop" onClick={agregar}>
+                      <Plus className="h-4 w-4" aria-hidden />
+                      Agregar
+                    </Button>
+                  </div>
                 )}
               </>
             ) : (
@@ -370,12 +408,14 @@ export function DisponibilidadClient({
 /** «N días elegidos · Cancelar · Seguir» (L6, L9). */
 function BarraDeSeleccion({ cuantos, onCancelar, onSeguir }: { cuantos: number; onCancelar: () => void; onSeguir: () => void }) {
   return (
-    <div className="sticky bottom-4 z-10 mx-auto flex w-fit items-center gap-2 rounded-full border bg-popover py-1.5 pl-4 pr-1.5 shadow-pop">
-      <p role="status" className="text-sm font-semibold">{cuantos === 1 ? "1 día elegido" : `${cuantos} días elegidos`}</p>
+    <div className="sticky bottom-4 z-10 mx-auto flex w-fit items-center gap-2 whitespace-nowrap rounded-full border bg-popover py-1.5 pl-4 pr-1.5 shadow-pop">
+      <p role="status" className="text-sm font-semibold">
+        {cuantos === 0 ? "Toca los días" : cuantos === 1 ? "1 día elegido" : `${cuantos} días elegidos`}
+      </p>
       <Button size="sm" variant="ghost" onClick={onCancelar}>
         Cancelar
       </Button>
-      <Button size="sm" onClick={onSeguir}>
+      <Button size="sm" disabled={cuantos === 0} onClick={onSeguir}>
         Seguir
       </Button>
     </div>
