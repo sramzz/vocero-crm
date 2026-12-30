@@ -33,6 +33,7 @@ import {
   navegador,
   ok,
   omitir,
+  pacienteNuevo,
   prepararBase,
   prepararCatalogo,
   prepararHorarios,
@@ -42,11 +43,11 @@ import {
   sql,
   until,
 } from "./lib/profesionales-e2e.mjs";
-import { semana, utcDe } from "./lib/profesionales-fechas.mjs";
+import { hoyEnBogota, semana, sumarDias, utcDe } from "./lib/profesionales-fechas.mjs";
 
 const SECCIONES = ["ver", "franjas", "panel", "hueco", "accesible"];
 
-const { LUN, MAR } = semana(new Date());
+const { LUN, MAR, MIE, SAB } = semana(new Date());
 const SEMANA_DE_LUN = `/bookings?vista=semana&fecha=${LUN}`;
 
 const RUIZ = DATOS.profesionales.ruiz.nombre;
@@ -302,13 +303,430 @@ async function seccionVer() {
 }
 
 // ---------------------------------------------------------------------------
+// franjas
+// ---------------------------------------------------------------------------
+
+const cancelarPorSql = (id) => sql`UPDATE booking SET status = 'cancelada' WHERE id = ${id}`;
+
+/** Las franjas libres de un día, «HH:mm|HH:mm», en orden. */
+const franjasDe = async (page, dia) =>
+  (await page.locator(`[data-day="${dia}"] [data-libre]`).evaluateAll((els) => els.map((el) => el.getAttribute("data-libre"))))
+    .map((marca) => marca.split("|").slice(1).join("-"))
+    .sort();
+const franja = (page, dia, tramo) => page.locator(`[data-libre="${dia}|${tramo.replace("-", "|")}"]`);
+const panelDeAgendar = (page) => page.getByRole("dialog", { name: "Agendar cita", exact: true });
+/** El detalle de una cita: el panel que empuja el calendario. */
+const cerrarDetalle = async (page) => {
+  const cerrar = page.getByRole("button", { name: "Cerrar el panel de la cita" });
+  if (await cerrar.isVisible().catch(() => false)) await cerrar.click();
+};
+const opcion = (page, nombre) => panelDeAgendar(page).getByRole("radio", { name: nombre, exact: true });
+const marcada = async (page, nombre) => (await opcion(page, nombre).getAttribute("aria-checked").catch(() => null)) === "true";
+
+/** `page.click` en un punto de la columna de un día, a una hora (4 px por debajo de su línea). */
+async function tocarHora(page, dia, hora) {
+  const columna = page.locator(`[data-day="${dia}"]`);
+  const ancho = (await columna.boundingBox()).width;
+  await columna.click({ position: { x: ancho / 2, y: y(hora) + 4 } });
+}
+
+async function seccionFranjas() {
+  console.log("== franjas ==");
+  await limpiarEstado();
+  const propietario = sesionDelPropietario();
+  const valoracion = C.srv.valoracion;
+  const p4 = await personaSinChat(4);
+  const p5 = await personaSinChat(5, cuentas.laureles.sesion);
+  const conChat = await pacienteNuevo(4);
+  const deRuiz = { servicio: valoracion, profesional: C.prof.ruiz, sala: C.salas.c1 };
+  const A = await citaDePrueba(propietario, { contactId: p4.contactId, dia: LUN, hora: "10:00", ...deRuiz });
+  // Una persona de Laureles se agenda en Poblado: la lleva el propietario, que ve las dos sedes.
+  const Z = await citaDePrueba(propietario, { contactId: p5.contactId, dia: LUN, hora: "15:00", ...deRuiz });
+  const Y = await citaDePrueba(propietario, { contactId: conChat.contactId, dia: MIE, hora: "10:00", ...deRuiz });
+  const page = await cuentas.operador.sesion.newPage();
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  try {
+    await abrirSemana(page);
+    await enCita(page, A).waitFor({ timeout: 60000 });
+    await enfocar(page, RUIZ);
+    await page.locator(`[data-day="${LUN}"] [data-libre]`).first().waitFor({ timeout: 60000 });
+
+    // -- V5: sombras y cabeceras --------------------------------------------------
+    ok("V5 con foco se sombrea fuera del horario del doctor", (await page.locator(`[data-day="${LUN}"] [data-sombra="12:00|14:00"]`).count()) === 1);
+    const cabecera = async (dia) => (await page.locator(`[data-resumen-dia="${dia}"]`).innerText()).trim();
+    ok("V5 la cabecera dice No atiende el día que no trabaja", (await cabecera(SAB)) === "No atiende", await cabecera(SAB));
+    ok("V5 la cabecera suma las horas libres", (await cabecera(LUN)) === "7 h libres", await cabecera(LUN));
+
+    // -- L1, P7: lo libre y lo que lee el operador -----------------------------------
+    const libresDeRuiz = await franjasDe(page, LUN);
+    ok(
+      "L1 las franjas libres del doctor rodean sus citas",
+      JSON.stringify(libresDeRuiz) === JSON.stringify(["08:00-10:00", "10:30-12:00", "14:00-15:00", "15:30-18:00"]),
+      libresDeRuiz.join(" ")
+    );
+    const nombreZ = (await enCita(page, Z).getAttribute("aria-label")) ?? "";
+    const enTira = await page.locator("[data-tira]").locator(`[data-cita="${Z}"]`).count();
+    const ocupados = await page.locator("[data-ocupado]").count();
+    ok(
+      "P7 el operador ve con nombre la cita de su sede de una persona que no ve",
+      (await enCita(page, Z).isVisible()) && enTira === 0 && ocupados === 0 && [p5.nombre, `con ${RUIZ}`, C1].every((t) => nombreZ.includes(t)),
+      `${nombreZ} tira=${enTira} ocupados=${ocupados}`
+    );
+    await capturar(page, "franjas-doctor");
+
+    // -- P10: el resultado, según quién lleve el chat ------------------------------------
+    await enCita(page, Z).click();
+    const detalle = page.getByRole("dialog", { name: p5.nombre });
+    await detalle.waitFor({ timeout: 20000 });
+    const sinEnlace = (await detalle.getByRole("link", { name: "Abrir conversación" }).count()) === 0;
+    await detalle.getByRole("button", { name: "Realizada", exact: true }).click();
+    const realizada = await until(async () => (await cita(Z)).status === "realizada", 60000);
+    const alertas = await detalle.getByRole("alert").count();
+    ok(
+      "P10 el operador marca Realizada desde el detalle de una cita sin chat de su sede",
+      sinEnlace && realizada && alertas === 0,
+      `sinEnlace=${sinEnlace} realizada=${realizada} alertas=${alertas}`
+    );
+    await cerrarDetalle(page);
+
+    await enCita(page, Y).click();
+    const detalleY = page.getByRole("dialog", { name: `Paciente ${CORRIDA}-4` });
+    await detalleY.getByRole("button", { name: "Realizada", exact: true }).click();
+    const alertaY = detalleY.getByRole("alert");
+    await alertaY.waitFor({ timeout: 60000 }).catch(() => {});
+    const dicho = (await alertaY.innerText().catch(() => "")).trim();
+    ok(
+      "P10 con chat el detalle dice que el resultado es de quien lleva la conversación",
+      dicho === "Para cambiar esta cita tienes que llevar la conversación del paciente. Ábrela y pulsa «Tomar conversación», o pídele el cambio a quien la lleva." &&
+        (await cita(Y)).status === "agendada",
+      dicho
+    );
+    await cerrarDetalle(page);
+
+    // -- L1: un consultorio ------------------------------------------------------------------
+    await enfocar(page, C2);
+    await franja(page, LUN, "08:00-13:00").waitFor({ timeout: 20000 }).catch(() => {});
+    const libresDeC2 = await franjasDe(page, LUN);
+    ok(
+      "L1 con foco en un consultorio se ven sus franjas",
+      JSON.stringify(libresDeC2) === JSON.stringify(["08:00-13:00", "14:00-15:00", "15:30-18:00"]),
+      libresDeC2.join(" ")
+    );
+
+    // -- L4: tocar una hora --------------------------------------------------------------------
+    await enfocar(page, RUIZ);
+    await franja(page, LUN, "14:00-15:00").click({ position: { x: 20, y: 2 } });
+    const panel = panelDeAgendar(page);
+    await panel.waitFor({ timeout: 20000 });
+    const elegida = await until(() => marcada(page, RUIZ), 60000);
+    const [dia, hora] = [await panel.getByLabel("Día", { exact: true }).inputValue(), await panel.getByLabel("Hora", { exact: true }).inputValue()];
+    ok("L4 tocar una franja abre el panel en esa hora", dia === LUN && hora === "14:00" && elegida, `dia=${dia} hora=${hora} ruiz=${elegida}`);
+    await panel.getByRole("button", { name: "Cerrar", exact: true }).click();
+
+    const ayer = sumarDias(hoyEnBogota(), -1);
+    await abrirSemana(page, `/bookings?vista=semana&fecha=${ayer}`);
+    await riel(page).waitFor({ timeout: 60000 });
+    await page.locator('[data-contexto]').waitFor({ timeout: 60000 });
+    await tocarHora(page, ayer, "10:00");
+    const aviso = page.getByRole("status").filter({ hasText: "Esa hora ya pasó. Elige una desde ahora." });
+    await aviso.waitFor({ timeout: 20000 }).catch(() => {});
+    const dialogos = await panelDeAgendar(page).count();
+    ok("L4 una hora pasada no abre el panel", (await aviso.count()) === 1 && dialogos === 0, `aviso=${await aviso.count()} dialogos=${dialogos}`);
+
+    // -- P7: en vivo ------------------------------------------------------------------------------
+    await abrirSemana(page);
+    await enfocar(page, RUIZ);
+    await franja(page, MAR, "08:00-12:00").waitFor({ timeout: 60000 });
+    const N = await citaDePrueba(propietario, { contactId: p5.contactId, dia: MAR, hora: "09:00", ...deRuiz });
+    const llego = await until(async () => (await enCita(page, N).count()) === 1 && !(await franjasDe(page, MAR)).includes("08:00-12:00"), 20000);
+    const delMartes = await franjasDe(page, MAR);
+    ok(
+      "P7 una cita nueva de la sede aparece sin recargar",
+      llego && delMartes.includes("08:00-09:00") && delMartes.includes("09:30-12:00"),
+      delMartes.join(" ")
+    );
+
+    // -- R8: sin la ocupación ----------------------------------------------------------------------
+    await page.route("**/api/agenda/ocupacion*", (r) => r.abort());
+    try {
+      await abrirSemana(page);
+      await enCita(page, A).waitFor({ timeout: 60000 });
+      await enfocar(page, RUIZ);
+      const falla = page.getByText("No se pudieron calcular las horas libres.");
+      await falla.waitFor({ timeout: 20000 }).catch(() => {});
+      ok(
+        "R8 si la ocupación falla la semana sigue",
+        (await enCita(page, A).isVisible()) && (await falla.isVisible()) &&
+          (await page.getByRole("button", { name: "Reintentar", exact: true }).isVisible()) && (await page.locator("[data-libre]").count()) === 0
+      );
+      await capturar(page, "franjas-sin-ocupacion");
+    } finally {
+      await page.unroute("**/api/agenda/ocupacion*");
+    }
+  } finally {
+    await page.close().catch(() => {});
+    // `limpiarEstado()` no toca una cita realizada, y seguiría ocupando su hora.
+    await cancelarPorSql(Z);
+    await limpiarEstado();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// panel
+// ---------------------------------------------------------------------------
+
+/** Lo que el negocio cargó para un tipo de cita (079). */
+async function ponerPrecio(servicioId, { precioCentavos, sesiones }) {
+  const r = await api(`/api/agenda/servicios/${servicioId}`, { method: "PATCH", body: { precioCentavos, sesiones } });
+  if (r.status !== 200) throw new Error(`no se guardó el precio: ${r.status} ${JSON.stringify(r.json)}`);
+  const leido = await api("/api/agenda/servicios");
+  const tipo = leido.json?.servicios?.find((s) => s.id === servicioId);
+  if (precioCentavos !== null && tipo?.precioCentavos !== precioCentavos) throw new Error(`el tipo no trae su precio: ${JSON.stringify(leido.json)}`);
+}
+const quitarPrecio = (servicioId) => ponerPrecio(servicioId, { precioCentavos: null, sesiones: null });
+
+async function seccionPanel() {
+  console.log("== panel ==");
+  await limpiarEstado();
+  const propietario = sesionDelPropietario();
+  const valoracion = C.srv.valoracion;
+  const deRuiz = { servicio: valoracion, profesional: C.prof.ruiz, sala: C.salas.c1 };
+  const p3 = await personaSinChat(3);
+  const p5 = await personaSinChat(5, cuentas.laureles.sesion);
+  await pacienteNuevo(2);
+  const conChat = `Paciente ${CORRIDA}-2`;
+  const nueva = `Nueva ${CORRIDA}`;
+  const telefonoNuevo = `57302${CORRIDA}7`;
+  await citaDePrueba(propietario, { contactId: p5.contactId, dia: LUN, hora: "15:00", ...deRuiz });
+  await ponerPrecio(C.srv.sonrisa, { precioCentavos: 180000000, sesiones: 2 });
+
+  const page = await cuentas.operador.sesion.newPage();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const panel = panelDeAgendar(page);
+  const persona = panel.getByLabel("Persona", { exact: true });
+  const encontrada = (nombre) => panel.locator("[data-persona]").filter({ hasText: nombre });
+  const cambiar = () => panel.getByRole("button", { name: "Cambiar", exact: true }).click();
+  const estado = (texto) => panel.getByRole("status").filter({ hasText: texto });
+  const elegirPersona = async (texto, nombre = texto) => {
+    await persona.fill(texto);
+    await encontrada(nombre).first().click({ timeout: 60000 });
+  };
+  const tipo = panel.getByLabel("Tipo de cita", { exact: true });
+  const hora = panel.getByLabel("Hora", { exact: true });
+  const verTermina = (h) => until(() => panel.getByText(`Termina a las ${h}.`, { exact: true }).isVisible(), 60000);
+  const boton = panel.getByRole("button", { name: "Agendar cita", exact: true });
+  const abrirEn = async (tramo) => {
+    await franja(page, LUN, tramo).click({ position: { x: 20, y: 2 } });
+    await panel.waitFor({ timeout: 20000 });
+  };
+
+  try {
+    await abrirSemana(page);
+    await enfocar(page, RUIZ);
+    await franja(page, LUN, "14:00-15:00").waitFor({ timeout: 60000 });
+    const rejilla = page.locator("[data-semana-recursos]");
+    const antes = await rejilla.boundingBox();
+    await abrirEn("14:00-15:00");
+    const despues = await rejilla.boundingBox();
+    ok(
+      "G1 el panel ocupa el lugar del riel y la rejilla no se mueve",
+      Math.abs(antes.x - despues.x) <= 1 && Math.abs(antes.width - despues.width) <= 1 && !(await riel(page).isVisible()),
+      `x ${antes.x}→${despues.x} ancho ${antes.width}→${despues.width}`
+    );
+    ok("M1 el panel dice que agendar no envía mensajes", await panel.getByText("Agendar aquí no le envía ningún mensaje a la persona.").isVisible());
+
+    // -- G2, P8, M2: la persona ------------------------------------------------------
+    await elegirPersona(p3.nombre);
+    ok(
+      "G2 buscar encuentra a la persona por nombre",
+      (await panel.getByText(p3.nombre, { exact: true }).isVisible()) && (await panel.getByRole("button", { name: "Cambiar", exact: true }).isVisible())
+    );
+    const avisoP3 = estado(`Todavía no hay chat con ${p3.nombre}: no le van a llegar recordatorios ni avisos de esta cita. Avísale tú.`);
+    await avisoP3.waitFor({ timeout: 60000 }).catch(() => {});
+    ok("M2 con una persona sin chat el panel avisa que no le llegará nada", (await avisoP3.count()) === 1);
+    await capturar(page, "panel-con-persona");
+
+    await cambiar();
+    await persona.fill(`1${CORRIDA}3`);
+    await encontrada(p3.nombre).first().waitFor({ timeout: 60000 }).catch(() => {});
+    ok("G2 buscar encuentra por teléfono", (await panel.locator("[data-persona]").count()) === 1 && (await encontrada(p3.nombre).count()) === 1);
+
+    await persona.fill(p5.nombre);
+    const crearlo = panel.getByRole("button", { name: `Crear a “${p5.nombre}”`, exact: true });
+    await crearlo.waitFor({ timeout: 20000 }).catch(() => {});
+    // La lista anterior se va cuando llega la respuesta de esta búsqueda.
+    const vacia = await until(async () => (await panel.locator("[data-persona]").count()) === 0, 20000);
+    ok("P8 una persona que el operador no ve no sale al buscarla", vacia && (await crearlo.isVisible()), `vacia=${vacia}`);
+
+    await persona.fill("");
+    await elegirPersona(conChat);
+    await until(async () => !(await panel.getByText("no le van a llegar").isVisible().catch(() => false)), 5000);
+    await verTermina("14:30");
+    ok("M2 con una persona con chat no dice nada de recordatorios", (await panel.getByText("no le van a llegar").count()) === 0);
+
+    // -- G3: crear ----------------------------------------------------------------------
+    const crear = async (nombre) => {
+      await cambiar();
+      await persona.fill(nombre);
+      await panel.getByRole("button", { name: `Crear a “${nombre}”`, exact: true }).click();
+      await panel.getByLabel("Teléfono con indicativo").fill(telefonoNuevo);
+      const [respuesta] = await Promise.all([
+        page.waitForResponse((r) => r.url().endsWith("/api/contacts") && r.request().method() === "POST", { timeout: 90000 }),
+        panel.getByRole("button", { name: "Crear y elegir", exact: true }).click(),
+      ]);
+      return respuesta.status();
+    };
+    const creada = await crear(nueva);
+    const avisoNueva = estado(`Todavía no hay chat con ${nueva}`);
+    await avisoNueva.waitFor({ timeout: 20000 }).catch(() => {});
+    ok(
+      "G3 crear a una persona nueva desde el panel",
+      creada === 201 && (await panel.getByText(nueva, { exact: true }).isVisible()) && (await avisoNueva.count()) === 1,
+      `estado=${creada}`
+    );
+    const repetida = await crear(`Otra ${CORRIDA}`);
+    const mismaPersona = await until(() => panel.getByText(nueva, { exact: true }).isVisible(), 60000);
+    const filas = await sql`SELECT count(*)::int AS n FROM contact WHERE phone = ${telefonoNuevo}`;
+    ok("G3 un teléfono repetido elige al que ya existe", repetida === 409 && mismaPersona && filas[0].n === 1, `estado=${repetida} filas=${filas[0].n}`);
+
+    // -- G4, G11: el tipo -------------------------------------------------------------------
+    const texto = await tipo.evaluate((el) => el.selectedOptions[0]?.textContent);
+    ok("G4 el tipo llega con el de por defecto y dice cuándo termina", texto === "Valoración · 30 min" && (await verTermina("14:30")), texto);
+    await tipo.selectOption({ label: "Diseño de sonrisa · 60 min" });
+    const conSesenta = await verTermina("15:00");
+    const linea = (await panel.locator("[data-detalle-tipo]").innerText().catch(() => "")).trim();
+    ok(
+      "G11 el panel muestra el precio y las sesiones del tipo",
+      /^Precio: .*1[.,]800[.,]000.* · 2 sesiones$/.test(linea) && conSesenta,
+      linea
+    );
+    await tipo.selectOption({ label: "Valoración · 30 min" });
+    const conTreinta = await verTermina("14:30");
+    ok("G4 cambiar el tipo cambia la hora de fin", conSesenta && conTreinta, `15:00=${conSesenta} 14:30=${conTreinta}`);
+    ok("G11 un tipo sin precio ni sesiones no muestra la línea", (await panel.locator("[data-detalle-tipo]").count()) === 0);
+
+    // -- G5, G6, G12: con quién y en dónde -----------------------------------------------------
+    const describe = (nombre) => opcion(page, nombre).evaluate((el) => document.getElementById(el.getAttribute("aria-describedby") ?? "")?.textContent ?? "");
+    await until(() => marcada(page, C1), 60000);
+    const porQue = (await panel.locator("[data-motivo-sugerencia]").innerText().catch(() => "")).trim();
+    ok("G12 el panel dice por qué se sugiere al doctor", (await marcada(page, RUIZ)) && porQue === `Se ofrece a ${RUIZ} porque va primero en el orden.`, porQue);
+    const deGomez = await describe(GOMEZ);
+    const dePerez = await describe(PEREZ);
+    ok(
+      "G5 el doctor que no puede sale deshabilitado con su motivo",
+      (await opcion(page, GOMEZ).getAttribute("aria-disabled")) === "true" && deGomez === "Atiende de 08:00 a 13:00." && dePerez === "No atiende el lunes.",
+      `Gómez="${deGomez}" Pérez="${dePerez}"`
+    );
+    const [deC1, deC2] = [await describe(C1), await describe(C2)];
+    ok("G6 el consultorio sugerido llega elegido", (await marcada(page, C1)) && deC1 === "Sugerencia" && deC2 === "Libre", `C1="${deC1}" C2="${deC2}"`);
+    await opcion(page, C2).click();
+    ok("G6 se puede elegir otro consultorio libre", await until(() => marcada(page, C2), 10000));
+
+    // -- G7: el bloque de lo elegido -------------------------------------------------------------
+    const fantasma = page.locator(`[data-day="${LUN}"] [data-fantasma]`);
+    const valido = (v) => until(async () => (await fantasma.getAttribute("data-valido")) === v, 60000);
+    const bien = await valido("true");
+    const dice = await fantasma.innerText();
+    ok("G7 el bloque fantasma sigue lo elegido", bien && dice.includes("14:00") && (dice.includes(C2) || dice.includes("C2")), dice.replace(/\s+/g, " "));
+    await capturar(page, "panel-fantasma");
+    await hora.selectOption("15:00");
+    const alerta = panel.getByRole("alert").filter({ hasText: "Nadie puede a esa hora. Prueba con otra hora." });
+    await alerta.waitFor({ timeout: 60000 }).catch(() => {});
+    ok(
+      "G7 una hora que nadie puede lo dice y marca el fantasma",
+      (await alerta.count()) === 1 && (await valido("false")) && (await boton.isDisabled())
+    );
+    await capturar(page, "panel-nadie-puede");
+
+    // -- G8: guardar -------------------------------------------------------------------------------
+    await hora.selectOption("14:00");
+    await until(async () => (await opcion(page, C2).getAttribute("aria-disabled")) === "false", 60000);
+    await opcion(page, C2).click();
+    await until(() => boton.isEnabled(), 60000);
+    const [post] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith("/api/bookings") && r.request().method() === "POST", { timeout: 90000 }),
+      boton.click(),
+    ]);
+    const id = (await post.json().catch(() => null))?.booking?.id ?? "";
+    const enLaBase = await cita(id);
+    const aviso = page.getByRole("status").filter({ hasText: `Cita agendada: ${nueva}, lunes, ` });
+    await aviso.waitFor({ timeout: 20000 }).catch(() => {});
+    const dicho = (await aviso.innerText().catch(() => "")).trim();
+    const pintada = await until(async () => (await enCita(page, id).count()) === 1, 60000);
+    ok(
+      "G8 Agendar cita crea la cita en el consultorio elegido",
+      post.status() === 201 && enLaBase?.sala_id === C.salas.c2 && pintada && dicho.endsWith(` a las 14:00, con ${RUIZ} en ${C2}.`) &&
+        (await page.getByRole("button", { name: "Ver cita", exact: true }).isVisible()),
+      `estado=${post.status()} pintada=${pintada} «${dicho}»`
+    );
+    await capturar(page, "panel-agendada");
+
+    // -- G9: alguien se adelanta ----------------------------------------------------------------------
+    await abrirEn("15:30-18:00");
+    await elegirPersona(p3.nombre);
+    await until(() => boton.isEnabled(), 60000);
+    const contar = async () => (await sql`SELECT count(*)::int AS n FROM booking WHERE contact_id = ${p3.contactId}`)[0].n;
+    const citasAntes = await contar();
+    await citaDePrueba(propietario, { contactId: p5.contactId, dia: LUN, hora: "15:30", ...deRuiz });
+    const [rechazo] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith("/api/bookings") && r.request().method() === "POST", { timeout: 90000 }),
+      boton.click(),
+    ]);
+    const ocupada = panel.getByRole("alert").filter({ hasText: "Ese horario acaba de ocuparse." });
+    await ocupada.waitFor({ timeout: 20000 }).catch(() => {});
+    ok(
+      "G9 si alguien ocupa la hora, el panel lo dice y no crea nada",
+      rechazo.status() === 409 && (await ocupada.count()) === 1 && (await panel.isVisible()) && (await contar()) === citasAntes,
+      `estado=${rechazo.status()} alerta=${await ocupada.count()}`
+    );
+    await panel.getByRole("button", { name: "Cerrar", exact: true }).click();
+
+    // -- G10, G12: elegir a otro doctor -----------------------------------------------------------------
+    const verTodo = page.locator("[data-contexto]").getByRole("button", { name: "Ver todo", exact: true });
+    await verTodo.click();
+    await tocarHora(page, LUN, "09:00");
+    await until(async () => (await opcion(page, GOMEZ).getAttribute("aria-disabled").catch(() => null)) === "false", 60000);
+    await opcion(page, GOMEZ).click();
+    const conFoco = await until(async () => (await rejilla.getAttribute("data-foco")) === `profesional:${C.prof.gomez}`, 10000);
+    ok("G10 elegir un doctor en el panel mueve el foco", conFoco, `${await rejilla.getAttribute("data-foco")}`);
+    await panel.getByRole("button", { name: "Cerrar", exact: true }).click();
+    await verTodo.click();
+    await tocarHora(page, LUN, "09:30");
+    const motivo = panel.locator("[data-motivo-sugerencia]");
+    await motivo.waitFor({ timeout: 60000 }).catch(() => {});
+    const deQuien = (await motivo.innerText().catch(() => "")).trim();
+    await opcion(page, GOMEZ).click();
+    const sinLinea = await until(async () => (await motivo.count()) === 0, 10000);
+    ok("G12 al elegir a otro doctor la línea de sugerencia desaparece", deQuien.includes(RUIZ) && sinLinea, deQuien);
+    await panel.getByRole("button", { name: "Cerrar", exact: true }).click();
+
+    // -- G1: con teclado, ida y vuelta --------------------------------------------------------------------
+    await enfocar(page, RUIZ);
+    const primera = franja(page, LUN, "08:00-12:00");
+    await primera.waitFor({ timeout: 20000 });
+    await primera.focus();
+    await page.keyboard.press("Enter");
+    await panel.waitFor({ timeout: 20000 });
+    await page.keyboard.press("Escape");
+    const cerrado = await until(async () => (await panel.count()) === 0, 10000);
+    const vuelve = await primera.evaluate((el) => document.activeElement === el);
+    ok("G1 Esc cierra el panel y el foco vuelve", cerrado && vuelve, `cerrado=${cerrado} vuelve=${vuelve}`);
+  } finally {
+    await page.close().catch(() => {});
+    await quitarPrecio(C.srv.sonrisa);
+    await limpiarEstado();
+  }
+}
+
+// ---------------------------------------------------------------------------
 
 const porLlegar = (seccion, tarea) => async () => omitir(`${seccion}: llega en ${tarea}`);
 
 const SECCION = {
   ver: seccionVer,
-  franjas: porLlegar("franjas", "T27"),
-  panel: porLlegar("panel", "T27"),
+  franjas: seccionFranjas,
+  panel: seccionPanel,
   hueco: porLlegar("hueco", "T30"),
   accesible: porLlegar("accesible", "T31"),
 };

@@ -1298,7 +1298,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
        T06 no quita el foco de la rejilla en esa misma pulsación.
   - **Hecho cuando**: gate verde.
 
-- [ ] **T27** · Guion de pantallas: `franjas` y `panel`. *Necesita: T26*
+- [x] **T27** · Guion de pantallas: `franjas` y `panel`. *Necesita: T26*
   - **Entrega** · archivo: `scripts/e2e-agendar-semana-pantallas.mjs` · prueba: lo corre la Q04 · commit `test(080): guion de pantallas, franjas y panel`
   - **Qué hacer**: las filas de esas dos secciones de
     [e2e.md § 4.2](e2e.md#42-scriptse2e-agendar-semana-pantallasmjs--playwright),
