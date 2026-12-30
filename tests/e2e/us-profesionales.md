@@ -36,8 +36,8 @@ de `package.json` leen el `.env` de la instancia; para estos guiones usa el
 comando `node --env-file=.env.e2e-075 …` de cada sección.
 
 **La base.** Cada guion exige que `DATABASE_URL` termine en
-`/vocero_075_e2e` (el de migración, en `_migracion`) y se niega a tocar otra. Y
-exige **una sola organización**: el cerebro elige el negocio con
+`/vocero_<NNN>_e2e` (tres cifras: el número de la spec que lo corre; el de
+migración, en `_migracion`) y se niega a tocar otra. Y exige **una sola organización**: el cerebro elige el negocio con
 `resolveInstanceOrg`, que toma una fila sin orden, así que con dos el guion
 falla con «base compartida: usa una base nueva». Una base nueva es: borrar la
 base, crearla vacía y aplicar las migraciones (`pnpm db:migrate`, que es
