@@ -20,6 +20,7 @@ import {
 import {
   estaLibre,
   profesionalesAptos,
+  reservadaParaOtro,
   ventanasDelDia,
   type EntradaMotor,
 } from "@/server/agenda/profesionales/motor";
@@ -200,6 +201,7 @@ export type EntradaDeReasignacion = Pick<
   | "salas"
   | "ocupadoProfesional"
   | "ocupadoSala"
+  | "reservasSala"
   | "cierres"
   | "horarioNegocio"
   | "timezone"
@@ -212,10 +214,13 @@ export type EntradaDeReasignacion = Pick<
  * - Profesionales: aptos para el servicio, distintos del actual, con un tramo
  *   —una franja de esa sede que admite el servicio, recortada al horario del
  *   negocio— que contenga la cita ENTERA, y libres a esa hora (ni citas, ni
- *   ausencias, ni un cierre general). No exige sala: la cita conserva la suya.
+ *   ausencias, ni un cierre general). La cita conserva su sala: no puede estar
+ *   reservada para otro, y si el tramo es una fecha con consultorio fijo tiene
+ *   que ser ese (078 K3).
  * - Salas: de la sede de la cita, distintas de la actual, con el equipamiento
  *   que el servicio exige y libres durante la cita MÁS su propia limpieza
- *   (`ocupadoSala` ya trae la limpieza de las demás sumada a su fin).
+ *   (`ocupadoSala` ya trae la limpieza de las demás sumada a su fin), sin una
+ *   reserva de otro profesional en ese rato (078 K3).
  *
  * Una cita sin sede (de antes de la 075) no tiene a quién ofrecerle nada. La
  * salida va en el orden del motor: por `orden` y luego por id.
@@ -231,6 +236,11 @@ export function quienesPueden(
   const porOrden = <T extends { orden: number; id: string }>(a: T, b: T) =>
     a.orden - b.orden || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
+  // 078 — Hasta cuándo retiene la cita su propia sala (con la limpieza).
+  const limpiezaMinutos = entrada.salas.find((s) => s.id === cita.salaId)?.limpiezaMinutos ?? 0;
+  const finSalaMs = finMs + limpiezaMinutos * MS_POR_MINUTO;
+  const reservasDeSuSala = cita.salaId === null ? undefined : entrada.reservasSala?.[cita.salaId];
+
   const dia = dayIsoInTz(cita.scheduledAt, entrada.timezone);
   const cierreGeneral = !estaLibre(entrada.cierres, inicioMs, finMs);
   const profesionalIds = cierreGeneral
@@ -244,8 +254,10 @@ export function quienesPueden(
             servicioId: entrada.servicio.id,
             franjas: entrada.franjas.filter((f) => f.profesionalId === p.id),
             horarioNegocio: entrada.horarioNegocio,
-          }).some((t) => t.sedeId === cita.sedeId && t.desdeMs <= inicioMs && finMs <= t.hastaMs)
+          }).some((t) => t.sedeId === cita.sedeId && t.desdeMs <= inicioMs && finMs <= t.hastaMs
+            && (t.salaId === null || t.salaId === cita.salaId))
         )
+        .filter((p) => !reservadaParaOtro(reservasDeSuSala, p.id, inicioMs, finSalaMs))
         .filter((p) => estaLibre(entrada.ocupadoProfesional[p.id] ?? [], inicioMs, finMs))
         .sort(porOrden)
         .map((p) => p.id);
@@ -256,6 +268,8 @@ export function quienesPueden(
     .filter((s) => s.sedeId === cita.sedeId && s.id !== cita.salaId)
     .filter((s) => exigido === null || s.equipamiento.some((e) => claveEquipamiento(e) === exigido))
     .filter((s) => estaLibre(entrada.ocupadoSala[s.id] ?? [], inicioMs, finMs + s.limpiezaMinutos * MS_POR_MINUTO))
+    .filter((s) =>
+      !reservadaParaOtro(entrada.reservasSala?.[s.id], cita.profesionalId, inicioMs, finMs + s.limpiezaMinutos * MS_POR_MINUTO))
     .sort(porOrden)
     .map((s) => s.id);
 
@@ -280,8 +294,19 @@ type OpcionesCalculadas = {
   salas: { id: string; nombre: string; limpiezaMinutos: number }[];
 };
 
-/** Las opciones de una cita ya leída: carga el día de la cita sin la propia cita. */
-async function opcionesDe(organizationId: string, fila: CitaLeida): Promise<OpcionesCalculadas> {
+/**
+ * Las opciones de una cita ya leída: carga el día de la cita sin la propia cita.
+ *
+ * Con `destino` (078 K3) cada lista se mira con lo OTRO que también cambia:
+ * los profesionales para la sala de destino y las salas para el profesional de
+ * destino. Al cambiar los dos a la vez, validar cada uno contra lo que la cita
+ * tiene hoy dejaba a un doctor en el consultorio reservado de otro.
+ */
+async function opcionesDe(
+  organizationId: string,
+  fila: CitaLeida,
+  destino: { profesionalId?: string; salaId?: string } = {}
+): Promise<OpcionesCalculadas> {
   const vacio: OpcionesCalculadas = { profesionales: [], salas: [] };
   // Una cita de antes de la 075 no tiene servicio: el motor no sabe qué ofrecerle.
   if (!fila.servicioId) return vacio;
@@ -297,13 +322,15 @@ async function opcionesDe(organizationId: string, fila: CitaLeida): Promise<Opci
   });
   if (cargada === null) return vacio;
 
-  const { profesionalIds, salaIds } = quienesPueden(cargada.entrada, {
+  const cita: CitaAReasignar = {
     scheduledAt: fila.scheduledAt,
     duracionMinutos: fila.durationMinutes,
     sedeId: fila.sedeId,
     profesionalId: fila.profesionalId,
     salaId: fila.salaId,
-  });
+  };
+  const { profesionalIds } = quienesPueden(cargada.entrada, { ...cita, salaId: destino.salaId ?? cita.salaId });
+  const { salaIds } = quienesPueden(cargada.entrada, { ...cita, profesionalId: destino.profesionalId ?? cita.profesionalId });
   const profesionales = profesionalIds.map((id) => ({ id, nombre: cargada.nombres.profesional[id] ?? "" }));
   if (salaIds.length === 0) return { profesionales, salas: [] };
 
@@ -375,7 +402,7 @@ export async function reasignarCita(input: {
   // de la organización, como al crear y al mover (`turno.ts`).
   const soltarTurno = await tomarTurnoDeAgenda(organizationId);
   try {
-    const opciones = await opcionesDe(organizationId, fila);
+    const opciones = await opcionesDe(organizationId, fila, { profesionalId: input.profesionalId, salaId: input.salaId });
     const profesionalOk = !cambiaProfesional || opciones.profesionales.some((p) => p.id === input.profesionalId);
     const salaElegida = cambiaSala ? opciones.salas.find((s) => s.id === input.salaId) : undefined;
     if (!profesionalOk || (cambiaSala && !salaElegida)) {
