@@ -657,7 +657,7 @@ const codigoDe = async (r: Response) => ((await r.json()) as { error: { code: st
 /** Lo que dejan por escrito las rutas de franjas: sedes y servicios activos que existen. */
 function referencias(opciones: { sedes?: string[]; servicios?: string[] } = {}) {
   falsa.con(schema.sede, (opciones.sedes ?? ["sede_p", "sede_l"]).map((id) => ({ id, nombre: id })));
-  falsa.con(schema.servicio, (opciones.servicios ?? ["svc_a", "svc_endo"]).map((id) => ({ id })));
+  falsa.con(schema.servicio, (opciones.servicios ?? ["svc_a", "svc_endo"]).map((id) => ({ id, especialidadId: null, activo: true })));
 }
 
 describe("GET /api/agenda/profesionales/{id}/franjas", () => {

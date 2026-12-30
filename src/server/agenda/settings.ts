@@ -123,7 +123,7 @@ export async function getSettings(
 }
 
 function esReglaProfesional(valor: unknown): valor is ReglaProfesional {
-  return valor === "orden" || valor === "menos_citas";
+  return valor === "orden" || valor === "menos_citas" || valor === "azar" || valor === "reparto";
 }
 
 export class CalendarSettingsError extends Error {

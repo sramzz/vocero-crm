@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { withAuth } from "@/lib/api";
+import { profesionalesDelServicio } from "@/lib/agenda-profesionales";
 import { dayIsoInTz, timeInTz, dayLabelInTz } from "@/lib/time/slots";
 import { contactoLegible, conversacionLegible } from "@/server/agenda/acceso";
 import { agendaDisabledResponse, agendaEnabled } from "@/server/agenda/flag";
@@ -13,6 +14,7 @@ import { listarServicios, servicioPredeterminado } from "@/server/agenda/profesi
 import { getBookingById } from "@/server/agenda/queries";
 import { getSettings } from "@/server/agenda/settings";
 import { sedesActivas } from "@/server/agenda/sede";
+import { getBranding } from "@/server/branding";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +41,10 @@ function leerId(url: URL, nombre: string): string | undefined {
  * horas salen del motor nuevo (cada una con su profesional, sede y motivo) y
  * la respuesta gana `preferido` y `motivoVacio`; con el modo apagado, la
  * respuesta es la de siempre y los parámetros nuevos se ignoran.
+ *
+ * 079 — cada servicio dice su especialidad y quién lo atiende
+ * (`profesionalIds`, en el orden en que se ofrecen), su precio y sus sesiones.
+ * Es la lista del personal: incluye los ocultos al agente.
  */
 export const GET = withAuth(async (session, req: Request) => {
   if (!agendaEnabled()) return agendaDisabledResponse();
@@ -58,6 +64,12 @@ export const GET = withAuth(async (session, req: Request) => {
     ? []
     : await computeAvailability(session.organizationId, { fromISO, toISO, settings, now });
   const sedes = await sedesActivas(session.organizationId);
+  const [servicios, profesionales] = modo
+    ? await Promise.all([
+        listarServicios(session.organizationId, { incluirInactivos: false }),
+        listarProfesionales(session.organizationId, { incluirInactivos: false }),
+      ])
+    : [[], []];
 
   // 069: lo que el diálogo de agendar necesita saber del negocio. Es la misma
   // lectura que ya usa cualquier sesión que puede reservar; no abre los
@@ -70,16 +82,15 @@ export const GET = withAuth(async (session, req: Request) => {
     ...(conProfesionales
       ? {
           modoProfesional: modo,
-          servicios: modo
-            ? (await listarServicios(session.organizationId, { incluirInactivos: false })).map((s) => ({
-                id: s.id, nombre: s.nombre, duracionMinutos: s.duracionMinutos, predeterminado: s.predeterminado,
-              }))
-            : [],
-          profesionales: modo
-            ? (await listarProfesionales(session.organizationId, { incluirInactivos: false })).map((p) => ({
-                id: p.id, nombre: p.nombre,
-              }))
-            : [],
+          // La moneda en que van los precios; con el modo apagado no hay ninguno.
+          ...(modo ? { moneda: (await getBranding(session.organizationId)).currency } : {}),
+          servicios: servicios.map((s) => ({
+            id: s.id, nombre: s.nombre, duracionMinutos: s.duracionMinutos, predeterminado: s.predeterminado,
+            especialidad: s.especialidad ?? null,
+            profesionalIds: profesionalesDelServicio(s, profesionales),
+            precioCentavos: s.precioCentavos, sesiones: s.sesiones,
+          })),
+          profesionales: profesionales.map((p) => ({ id: p.id, nombre: p.nombre })),
         }
       : {}),
   };

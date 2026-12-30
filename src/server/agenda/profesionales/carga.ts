@@ -3,6 +3,8 @@
  *
  * `repartirOcupacion` es PURA: decide a quién ocupa cada fila de `booking`.
  * `repartirFechas` (078) también: qué ofrece y qué reserva cada fecha suelta.
+ * `armarProfesionalesMotor` (079), otra: el lugar y el peso de cada profesional
+ * para el servicio que se consulta, y lo que no atiende.
  * `cargarEntrada` es la única lectura de la base del motor: trae el catálogo,
  * las franjas, las solicitudes abiertas y las citas, siempre con `scoped()`,
  * y arma la `EntradaMotor` sin escribir nada.
@@ -189,6 +191,34 @@ export function leerPropuesta(valor: unknown): PropuestaCambio | null {
 }
 
 /**
+ * 079 — Los profesionales como los lee el motor para UN servicio. Su lugar y su
+ * peso son los de la especialidad del servicio; si el servicio no tiene (o el
+ * profesional no la tiene, y entonces no es apto), su orden general y peso 1.
+ * Salen en el orden en que llegan.
+ */
+export function armarProfesionalesMotor(input: {
+  /** Activos. */
+  profesionales: { id: string; nombre: string; orden: number }[];
+  enlaces: { profesionalId: string; especialidadId: string; orden: number; peso: number }[];
+  excluidos: { profesionalId: string; servicioId: string }[];
+  /** La especialidad del servicio de la entrada, o null. */
+  especialidadId: string | null;
+}): ProfesionalMotor[] {
+  return input.profesionales.map((p) => {
+    const suyos = input.enlaces.filter((e) => e.profesionalId === p.id);
+    const enlace = suyos.find((e) => e.especialidadId === input.especialidadId);
+    return {
+      id: p.id,
+      nombre: p.nombre,
+      orden: enlace?.orden ?? p.orden,
+      especialidadIds: suyos.map((e) => e.especialidadId),
+      serviciosExcluidos: input.excluidos.filter((x) => x.profesionalId === p.id).map((x) => x.servicioId),
+      peso: enlace?.peso ?? 1,
+    };
+  });
+}
+
+/**
  * Lee todo lo que el motor necesita para un servicio y una ventana de días
  * (los dos extremos incluidos, en la zona del negocio). `null` ⇒ el servicio
  * no existe o está inactivo.
@@ -208,7 +238,7 @@ export async function cargarEntrada(organizationId: string, opts: {
 }): Promise<EntradaCargada | null> {
   const { settings } = opts;
   const db = getDb();
-  const { servicio, profesional, profesionalEspecialidad, franjaProfesional, franjaFecha, solicitudCambio, sala, sede, booking } = schema;
+  const { servicio, profesional, profesionalEspecialidad, profesionalServicioExcluido, franjaProfesional, franjaFecha, solicitudCambio, sala, sede, booking } = schema;
 
   // 075 R5: la misma ventana que usa la fachada (un día imposible cuenta como
   // ausente, una ventana desmedida se recorta) y, además, instantes que
@@ -219,11 +249,11 @@ export async function cargarEntrada(organizationId: string, opts: {
   const desde = new Date(Math.max(Date.parse(`${fromISO}T00:00:00Z`) - MS_POR_DIA, MIN_INSTANTE_MS));
   const hasta = new Date(Math.min(Date.parse(`${toISO}T00:00:00Z`) + 2 * MS_POR_DIA, MAX_INSTANTE_MS));
 
-  const [servicios, profesionales, especialidades, franjas, solicitudes, salas, sedes, citas, fechas] = await Promise.all([
+  const [servicios, profesionales, especialidades, franjas, solicitudes, salas, sedes, citas, fechas, excluidos] = await Promise.all([
     db.select({
       id: servicio.id, duracionMinutos: servicio.duracionMinutos,
       especialidadId: servicio.especialidadId, equipamientoRequerido: servicio.equipamientoRequerido,
-      activo: servicio.activo,
+      salaIds: servicio.salaIds, activo: servicio.activo,
     })
       .from(servicio)
       .where(scoped(servicio.organizationId, organizationId, eq(servicio.id, opts.servicioId)))
@@ -232,7 +262,10 @@ export async function cargarEntrada(organizationId: string, opts: {
       .from(profesional)
       .where(scoped(profesional.organizationId, organizationId, eq(profesional.activo, true)))
       .orderBy(asc(profesional.orden), asc(profesional.id)),
-    db.select({ profesionalId: profesionalEspecialidad.profesionalId, especialidadId: profesionalEspecialidad.especialidadId })
+    db.select({
+      profesionalId: profesionalEspecialidad.profesionalId, especialidadId: profesionalEspecialidad.especialidadId,
+      orden: profesionalEspecialidad.orden, peso: profesionalEspecialidad.peso,
+    })
       .from(profesionalEspecialidad)
       .where(scoped(profesionalEspecialidad.organizationId, organizationId)),
     db.select({
@@ -284,6 +317,11 @@ export async function cargarEntrada(organizationId: string, opts: {
       .from(franjaFecha)
       .where(scoped(franjaFecha.organizationId, organizationId, gte(franjaFecha.fecha, fromISO), lte(franjaFecha.fecha, toISO)))
       .orderBy(asc(franjaFecha.fecha), asc(franjaFecha.inicio), asc(franjaFecha.id)),
+    // 079 — Quién NO atiende este servicio.
+    db.select({ profesionalId: profesionalServicioExcluido.profesionalId, servicioId: profesionalServicioExcluido.servicioId })
+      .from(profesionalServicioExcluido)
+      .where(scoped(profesionalServicioExcluido.organizationId, organizationId,
+        eq(profesionalServicioExcluido.servicioId, opts.servicioId))),
   ]);
 
   const elServicio = servicios[0];
@@ -291,18 +329,12 @@ export async function cargarEntrada(organizationId: string, opts: {
 
   // Catálogo activo.
   const sedesActivas = new Map(sedes.filter((s) => s.retiradaAt === null).map((s) => [s.id, s.nombre]));
-  const especialidadesDe = new Map<string, string[]>();
-  for (const e of especialidades) {
-    const lista = especialidadesDe.get(e.profesionalId) ?? [];
-    lista.push(e.especialidadId);
-    especialidadesDe.set(e.profesionalId, lista);
-  }
   const porOrden = <T extends { orden: number; id: string }>(a: T, b: T) =>
     a.orden - b.orden || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const activos = profesionales.filter((p) => p.activo).sort(porOrden);
-  const profesionalesMotor: ProfesionalMotor[] = activos.map((p) => ({
-    id: p.id, nombre: p.nombre, orden: p.orden, especialidadIds: especialidadesDe.get(p.id) ?? [],
-  }));
+  const profesionalesMotor = armarProfesionalesMotor({
+    profesionales: activos, enlaces: especialidades, excluidos, especialidadId: elServicio.especialidadId,
+  });
   const idsActivos = new Set(activos.map((p) => p.id));
   const salasMotor: SalaMotor[] = salas
     .filter((s) => s.activa && sedesActivas.has(s.sedeId))
@@ -367,6 +399,7 @@ export async function cargarEntrada(organizationId: string, opts: {
       servicio: {
         id: elServicio.id, duracionMinutos: elServicio.duracionMinutos,
         especialidadId: elServicio.especialidadId, equipamientoRequerido: elServicio.equipamientoRequerido,
+        salaIds: elServicio.salaIds,
       },
       profesionales: profesionalesMotor,
       franjas: franjasMotor,

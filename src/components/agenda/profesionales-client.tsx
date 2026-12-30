@@ -9,12 +9,15 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialogo, pedir } from "@/components/agenda/catalogo-ui";
+import { OrdenEspecialidad } from "@/components/agenda/orden-especialidad";
 import { useVocabulario } from "@/components/vocabulario";
 import {
   avisoDeCuentaDeInactivo,
   cuentasParaVincular,
   type EspecialidadDto,
   type ProfesionalDto,
+  type ReglaProfesional,
+  type ServicioDto,
 } from "@/lib/agenda-profesionales";
 import type { MiembroEquipo } from "@/lib/equipo";
 import { enFrase } from "@/lib/vocabulario";
@@ -33,8 +36,10 @@ type BajaConCitas = { profesional: ProfesionalDto; citas: number };
 
 function FormularioProfesional({
   profesional,
+  servicio,
   existente,
   especialidades,
+  servicios,
   puedeVincular,
   cuentas,
   errorCuentas,
@@ -43,8 +48,11 @@ function FormularioProfesional({
   alCancelar,
 }: {
   profesional: { uno: string };
+  servicio: { varios: string };
   existente: ProfesionalDto | null;
   especialidades: EspecialidadDto[];
+  /** 079 — Los activos: debajo de cada especialidad marcada se elige lo que no hace. */
+  servicios: ServicioDto[];
   /** Solo el propietario vincula la cuenta (el servidor lo exige: `equipo.editar`). */
   puedeVincular: boolean;
   /** Las cuentas de rol profesional que se pueden vincular a este. */
@@ -58,6 +66,9 @@ function FormularioProfesional({
   const [marcadas, setMarcadas] = useState<Set<string>>(
     () => new Set(existente?.especialidades.map((e) => e.id) ?? [])
   );
+  // 079 — Lo que NO atiende. Se manda entero: también lo de especialidades sin
+  // marcar y lo desactivado, que siguen excluidos si vuelven.
+  const [excluidos, setExcluidos] = useState<Set<string>>(() => new Set(existente?.serviciosExcluidos ?? []));
   const [orden, setOrden] = useState(existente ? String(existente.orden) : "");
   const cuentaInicial = existente?.cuenta?.memberId ?? "";
   const [cuenta, setCuenta] = useState(cuentaInicial);
@@ -66,14 +77,14 @@ function FormularioProfesional({
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  function marcar(id: string, valor: boolean) {
-    setMarcadas((previas) => {
-      const siguientes = new Set(previas);
-      if (valor) siguientes.add(id);
-      else siguientes.delete(id);
-      return siguientes;
-    });
-  }
+  const con = (previas: Set<string>, id: string, valor: boolean) => {
+    const siguientes = new Set(previas);
+    if (valor) siguientes.add(id);
+    else siguientes.delete(id);
+    return siguientes;
+  };
+  const marcar = (id: string, valor: boolean) => setMarcadas((previas) => con(previas, id, valor));
+  const atender = (servicioId: string, valor: boolean) => setExcluidos((previos) => con(previos, servicioId, !valor));
 
   async function agregarEspecialidad() {
     const texto = otra.trim();
@@ -103,6 +114,7 @@ function FormularioProfesional({
     const cuerpo = {
       nombre: nombre.trim(),
       especialidadIds: [...marcadas],
+      serviciosExcluidos: [...excluidos],
       ...(orden.trim() !== "" ? { orden: Number(orden) } : {}),
       // Solo el propietario manda la cuenta, y al editar solo si cambió: un
       // supervisor que guarda no toca el vínculo (y el servidor le diría 403).
@@ -118,6 +130,30 @@ function FormularioProfesional({
     }
     alGuardar();
   }
+
+  /** Lo que trae una especialidad, o lo que no tiene ninguna (`null`). */
+  const tiposDe = (especialidadId: string | null) =>
+    servicios.filter((s) => (s.especialidad?.id ?? null) === especialidadId);
+  const sinEspecialidad = tiposDe(null);
+  const casillas = (grupo: string, suyos: ServicioDto[]) => (
+    <ul className="mt-1 space-y-1">
+      {suyos.map((s) => (
+        <li key={s.id}>
+          <label className="flex items-center gap-2 text-sm text-text-2">
+            <input
+              type="checkbox"
+              className="size-4 accent-[var(--brand)]"
+              aria-label={`${grupo}: ${s.nombre}`}
+              disabled={guardando}
+              checked={!excluidos.has(s.id)}
+              onChange={(ev) => atender(s.id, ev.target.checked)}
+            />
+            {s.nombre}
+          </label>
+        </li>
+      ))}
+    </ul>
+  );
 
   return (
     <>
@@ -139,6 +175,7 @@ function FormularioProfesional({
 
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">Especialidades</legend>
+          <p className="text-xs text-text-3">Atiende todo lo de sus especialidades. Desmarca lo que no hace.</p>
           {especialidades.length === 0 ? (
             <p className="text-sm text-text-3">Todavía no hay especialidades.</p>
           ) : (
@@ -155,9 +192,24 @@ function FormularioProfesional({
                     />
                     {e.nombre}
                   </label>
+                  {marcadas.has(e.id) && (
+                    <div className="ml-6">
+                      {tiposDe(e.id).length ? (
+                        casillas(e.nombre, tiposDe(e.id))
+                      ) : (
+                        <p className="mt-0.5 text-xs text-text-3">{`Todavía no tiene ${enFrase(servicio.varios)}.`}</p>
+                      )}
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
+          )}
+          {sinEspecialidad.length > 0 && (
+            <div className="text-sm">
+              <p>Sin especialidad</p>
+              <div className="ml-6">{casillas("Sin especialidad", sinEspecialidad)}</div>
+            </div>
           )}
           <div className="space-y-1.5 pt-1">
             <Label htmlFor="profesional-otra-especialidad">Otra especialidad</Label>
@@ -235,7 +287,7 @@ function FormularioProfesional({
             onChange={(e) => setOrden(e.target.value)}
           />
           <p id="profesional-orden-ayuda" className="text-xs text-text-3">
-            El menor se ofrece primero
+            {`Lugar en la lista y en los ${enFrase(servicio.varios)} sin especialidad. El orden dentro de cada especialidad está en «A quién se ofrece primero».`}
           </p>
         </div>
 
@@ -257,10 +309,18 @@ function FormularioProfesional({
   );
 }
 
-export function ProfesionalesClient({ puedeVincular = false }: { puedeVincular?: boolean }) {
-  const { profesional } = useVocabulario();
+export function ProfesionalesClient({
+  puedeVincular = false,
+  regla,
+}: {
+  puedeVincular?: boolean;
+  /** 079 — La regla vigente de a quién se ofrece una hora (Ajustes → Agenda). */
+  regla: ReglaProfesional;
+}) {
+  const { profesional, servicio } = useVocabulario();
   const [lista, setLista] = useState<ProfesionalDto[] | null>(null);
   const [especialidades, setEspecialidades] = useState<EspecialidadDto[]>([]);
+  const [servicios, setServicios] = useState<ServicioDto[]>([]);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [formulario, setFormulario] = useState<Formulario>(null);
   const [errorAccion, setErrorAccion] = useState<string | null>(null);
@@ -273,15 +333,18 @@ export function ProfesionalesClient({ puedeVincular = false }: { puedeVincular?:
   const [errorCuentas, setErrorCuentas] = useState<string | null>(null);
 
   const cargar = useCallback(async () => {
-    const [profesionales, especialidadesR] = await Promise.all([
+    const [profesionales, especialidadesR, serviciosR] = await Promise.all([
       pedir<{ profesionales: ProfesionalDto[] }>("/api/agenda/profesionales?todos=1", "GET", undefined, `No se pudieron cargar los ${enFrase(profesional.varios)}`),
       pedir<{ especialidades: EspecialidadDto[] }>("/api/agenda/especialidades", "GET", undefined, "No se pudieron cargar las especialidades"),
+      pedir<{ servicios: ServicioDto[] }>("/api/agenda/servicios", "GET", undefined, `No se pudieron cargar los ${enFrase(servicio.varios)}`),
     ]);
     if (!profesionales.ok) return setErrorCarga(profesionales.message);
     if (!especialidadesR.ok) return setErrorCarga(especialidadesR.message);
+    if (!serviciosR.ok) return setErrorCarga(serviciosR.message);
     setErrorCarga(null);
     setLista(profesionales.json.profesionales);
     setEspecialidades(especialidadesR.json.especialidades);
+    setServicios(serviciosR.json.servicios);
     if (puedeVincular) {
       const equipo = await pedir<{ members: MiembroEquipo[] }>(
         "/api/settings/team", "GET", undefined, "No se pudieron cargar las cuentas del equipo"
@@ -289,7 +352,7 @@ export function ProfesionalesClient({ puedeVincular = false }: { puedeVincular?:
       setMiembros(equipo.ok ? equipo.json.members : []);
       setErrorCuentas(equipo.ok ? null : equipo.message);
     }
-  }, [profesional.varios, puedeVincular]);
+  }, [profesional.varios, servicio.varios, puedeVincular]);
 
   useEffect(() => {
     void cargar();
@@ -352,7 +415,7 @@ export function ProfesionalesClient({ puedeVincular = false }: { puedeVincular?:
       );
     }
     return (
-      <div className="overflow-x-auto rounded-lg border bg-card">
+      <div className="relative overflow-x-auto rounded-lg border bg-card">
         <table className="w-full min-w-[40rem] text-left text-sm">
           <thead className="border-b text-xs text-text-3">
             <tr>
@@ -443,6 +506,9 @@ export function ProfesionalesClient({ puedeVincular = false }: { puedeVincular?:
         </p>
       )}
       {cuerpo()}
+      {lista && (
+        <OrdenEspecialidad regla={regla} especialidades={especialidades} profesionales={lista} alGuardar={cargar} />
+      )}
 
       <Dialogo
         abierto={baja !== null}
@@ -489,8 +555,10 @@ export function ProfesionalesClient({ puedeVincular = false }: { puedeVincular?:
           <FormularioProfesional
             key={formulario.modo === "editar" ? formulario.profesional.id : "nuevo"}
             profesional={profesional}
+            servicio={servicio}
             existente={formulario.modo === "editar" ? formulario.profesional : null}
             especialidades={especialidades}
+            servicios={servicios}
             puedeVincular={puedeVincular}
             cuentas={cuentasParaVincular({
               miembros,

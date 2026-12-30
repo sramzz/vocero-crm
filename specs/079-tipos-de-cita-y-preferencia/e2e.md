@@ -128,7 +128,10 @@ Lo que una sección crea además lleva `CORRIDA` en el nombre
 Organización de control (RG2): la sección `exclusiones` inserta por SQL, con
 `ON CONFLICT DO NOTHING`, la organización `org_otra_079` (el prefijo
 `org_otra_` es el que `guardias` no cuenta), con una especialidad
-`esp_otra_079` y un servicio `srv_otra_079`.
+`esp_otra_079` y un servicio `srv_otra_079`. La inserta justo antes de las
+filas `RG2` y **la borra al terminar la sección**: una instancia es de un solo
+negocio, y el cerebro toma la única organización que encuentra y la recuerda
+(`src/server/bot/auth.ts`). Si se quedara, todo `/api/bot/*` respondería 404.
 
 ## 4. Guiones
 
@@ -313,12 +316,12 @@ Tipo de cita).
 | `ES2 se borra la vacía` | «Borrar» en el grupo creado y confirmar | el grupo desaparece |
 | `TC1 el precio se escribe y se ve en la fila` (fase 3) | «Editar» en la resina; «Precio» = `1.950.000`; «Guardar» | la fila coincide con `/1[.,]950[.,]000/`; por SQL, `precio_centavos = 195000000` |
 | `TC1 un precio que no es un número no se envía` | «Precio» = `abc`; «Guardar» | se ve «Escribe un precio o déjalo vacío.»; ningún `PATCH` sale (se escucha con `page.on("request")`) |
-| `TC2 las sesiones se ven en la fila` | — | la fila de la resina contiene «2 sesiones» |
+| `TC2 las sesiones se ven en la fila` | — | la fila de la resina contiene «2 sesiones» (con 1 diría «1 sesión»: lo prueba `079 TC2 una sesión se dice en singular`) |
 | `TC3 se eligen los consultorios y la fila los nombra` | «Editar» en la resina; «Dónde se hace» = «Solo en algunos…»; marca «Consultorio 2 · Poblado»; «Guardar» | la fila contiene «Consultorio 2»; por SQL, `sala_ids = ["<c2>"]` |
-| `TC4 ocultar al agente apaga y bloquea que lo agende` | «Editar» en la resina; enciende «Ocultar al agente» | «El agente lo puede agendar» queda apagado y deshabilitado |
+| `TC4 ocultar al agente apaga y bloquea que lo agende` | «Editar» en la resina; enciende «Ocultar al agente» | «El agente puede agendarlo» queda apagado y deshabilitado |
 | `TC4 la fila dice que está oculto` | «Guardar» | la fila contiene «Oculto al agente» |
 | `TC4 el de por defecto no se puede ocultar` | «Editar» en «Valoración» | «Ocultar al agente» está deshabilitado y se ve «El que se agenda por defecto no se puede ocultar.» |
-| `TC5 duplicar abre el formulario con la copia` | «Duplicar» en la resina | el campo del nombre vale «079 Sonrisa en resina (copia)» y la duración 60 |
+| `TC5 duplicar abre el formulario con la copia` | «Duplicar» en la resina (se abre el diálogo «Duplicar {nombre}») | el campo del nombre vale «079 Sonrisa en resina (copia)» y la duración 60 |
 | `TC5 la copia queda en la misma especialidad` | nombre `079 Dup <CORRIDA>`; «Agregar» | la fila nueva está en `grupo(sonrisa)`. `finally`: desactívala por API |
 | `ES8 un tipo que nadie atiende lo avisa` (fase 2) | por API, Ruiz y Gómez excluyen la resina; recarga | la fila contiene «Nadie activo lo atiende: no se ofrecerá.» |
 
@@ -464,6 +467,12 @@ cada uno) y `e2e-disponibilidad-sin-bandera` (base nueva, app en
 `vocero_079_r_calendario`. Son **once** corridas. La **Q02** lo corre antes
 de tocar el código y la **Q08** al final: los `FAIL` de las dos deben ser los
 mismos.
+
+La fila `M1 un doctor que no atiende el tipo lo dice` de
+`e2e-profesionales-pantallas` elegía Endodoncia y luego a la Dra. Ruiz, que no
+la hace: desde ES7 el selector ya no la ofrece. La afirmación no cambia; cambia
+cómo se llega: el guion le quita `profesionalIds` a la respuesta de la
+disponibilidad, que es el caso en que el aviso sigue haciendo falta.
 
 El guion de la bandera apagada lee las rutas del disco, así que cubre la ruta
 nueva sin tocarlo (RG3): una ruta bajo `/api/agenda/` sin la guarda de la

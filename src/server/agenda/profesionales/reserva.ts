@@ -9,8 +9,9 @@
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { claveEquipamiento } from "@/lib/agenda-profesionales";
+import { atiendeServicio, salaAdmiteServicio } from "@/lib/agenda-profesionales";
 import { dayIsoInTz } from "@/lib/time/slots";
+import { leerAtencion } from "@/server/agenda/profesionales/atencion";
 import { cargarEntrada } from "@/server/agenda/profesionales/carga";
 import { tomarTurnoDeAgenda } from "@/server/agenda/profesionales/turno";
 import {
@@ -46,7 +47,9 @@ type ServicioLeido = {
   duracionMinutos: number;
   especialidadId: string | null;
   equipamientoRequerido: string | null;
+  salaIds: string[] | null;
   agendablePorAgente: boolean;
+  ocultoAlAgente: boolean;
   activo: boolean;
 };
 
@@ -62,7 +65,9 @@ async function leerServicio(
       duracionMinutos: porDefecto.duracionMinutos,
       especialidadId: porDefecto.especialidad?.id ?? null,
       equipamientoRequerido: porDefecto.equipamientoRequerido,
+      salaIds: porDefecto.salaIds,
       agendablePorAgente: porDefecto.agendablePorAgente,
+      ocultoAlAgente: porDefecto.ocultoAlAgente,
       activo: porDefecto.activo,
     };
   }
@@ -73,7 +78,9 @@ async function leerServicio(
       duracionMinutos: servicio.duracionMinutos,
       especialidadId: servicio.especialidadId,
       equipamientoRequerido: servicio.equipamientoRequerido,
+      salaIds: servicio.salaIds,
       agendablePorAgente: servicio.agendablePorAgente,
+      ocultoAlAgente: servicio.ocultoAlAgente,
       activo: servicio.activo,
     })
     .from(servicio)
@@ -83,34 +90,21 @@ async function leerServicio(
   return fila;
 }
 
-/** ¿El profesional existe, está activo y hace ese servicio? */
+/** ¿El profesional existe, está activo y atiende ese servicio? (079: también mira lo que tiene excluido.) */
 async function profesionalHaceElServicio(
   organizationId: string,
   profesionalId: string,
   servicio: ServicioLeido
 ): Promise<boolean> {
-  const { profesional, profesionalEspecialidad } = schema;
-  const db = getDb();
-  const [fila] = await db
-    .select({ id: profesional.id, nombre: profesional.nombre, orden: profesional.orden, activo: profesional.activo })
-    .from(profesional)
-    .where(scoped(profesional.organizationId, organizationId, eq(profesional.id, profesionalId)))
-    .limit(1);
-  if (!fila || !fila.activo) return false;
-  const especialidades = await db
-    .select({ especialidadId: profesionalEspecialidad.especialidadId })
-    .from(profesionalEspecialidad)
-    .where(scoped(profesionalEspecialidad.organizationId, organizationId, eq(profesionalEspecialidad.profesionalId, profesionalId)));
-  return (
-    profesionalesAptos(servicio, [
-      { id: fila.id, nombre: fila.nombre, orden: fila.orden, especialidadIds: especialidades.map((e) => e.especialidadId) },
-    ]).length > 0
-  );
+  const atencion = await leerAtencion(organizationId, profesionalId);
+  return atencion !== null && atiendeServicio(atencion, servicio);
 }
 
 /**
  * Qué profesional, sala y sede tendrá la cita. Lanza `BookingError`:
  *  - `invalid` si falta el servicio, no existe o está inactivo;
+ *  - `invalid` («Ese servicio no existe.») si `porAgente` y está oculto al
+ *    agente (079);
  *  - `invalid` («Ese servicio lo agenda el personal.») si `porAgente` y el
  *    servicio no es agendable por el agente;
  *  - `invalid` («Ese profesional no hace ese servicio.») si viene
@@ -138,6 +132,9 @@ export async function resolverRecursos(input: {
 }): Promise<RecursosDeCita> {
   const servicio = await leerServicio(input.organizationId, input.servicioId);
   if (!servicio.activo) throw new BookingError("invalid", "Ese servicio no está disponible.");
+  // 079 AN2 — Antes que la de abajo: uno oculto tampoco lo agenda el agente, y
+  // «lo agenda el personal» le diría que existe.
+  if (input.porAgente && servicio.ocultoAlAgente) throw new BookingError("invalid", "Ese servicio no existe.");
   if (input.porAgente && !servicio.agendablePorAgente) {
     throw new BookingError("invalid", "Ese servicio lo agenda el personal.");
   }
@@ -217,8 +214,8 @@ export type EntradaDeReasignacion = Pick<
  *   ausencias, ni un cierre general). La cita conserva su sala: no puede estar
  *   reservada para otro, y si el tramo es una fecha con consultorio fijo tiene
  *   que ser ese (078 K3).
- * - Salas: de la sede de la cita, distintas de la actual, con el equipamiento
- *   que el servicio exige y libres durante la cita MÁS su propia limpieza
+ * - Salas: de la sede de la cita, distintas de la actual, que admiten el
+ *   servicio (su lista y su equipamiento, 079) y libres durante la cita MÁS su propia limpieza
  *   (`ocupadoSala` ya trae la limpieza de las demás sumada a su fin), sin una
  *   reserva de otro profesional en ese rato (078 K3).
  *
@@ -262,11 +259,9 @@ export function quienesPueden(
         .sort(porOrden)
         .map((p) => p.id);
 
-  const exigido =
-    entrada.servicio.equipamientoRequerido === null ? null : claveEquipamiento(entrada.servicio.equipamientoRequerido);
   const salaIds = entrada.salas
     .filter((s) => s.sedeId === cita.sedeId && s.id !== cita.salaId)
-    .filter((s) => exigido === null || s.equipamiento.some((e) => claveEquipamiento(e) === exigido))
+    .filter((s) => salaAdmiteServicio(s, entrada.servicio))
     .filter((s) => estaLibre(entrada.ocupadoSala[s.id] ?? [], inicioMs, finMs + s.limpiezaMinutos * MS_POR_MINUTO))
     .filter((s) =>
       !reservadaParaOtro(entrada.reservasSala?.[s.id], cita.profesionalId, inicioMs, finMs + s.limpiezaMinutos * MS_POR_MINUTO))

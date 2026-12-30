@@ -15,8 +15,20 @@ export const opcionesAgenda = z.object({
   sedes: z.array(z.object({ id: z.string(), nombre: z.string() })),
   /** 075 — con la bandera PROFESIONALES; ausentes en una instancia sin ella. */
   modoProfesional: z.boolean().optional(),
+  /** 079 — la del negocio: en ella van los precios. */
+  moneda: z.string().optional(),
   servicios: z
-    .array(z.object({ id: z.string(), nombre: z.string(), duracionMinutos: z.number(), predeterminado: z.boolean() }))
+    .array(z.object({
+      id: z.string(),
+      nombre: z.string(),
+      duracionMinutos: z.number(),
+      predeterminado: z.boolean(),
+      /** 079 — su especialidad y quién lo atiende, en el orden en que se ofrecen. */
+      especialidad: z.object({ id: z.string(), nombre: z.string() }).nullish(),
+      profesionalIds: z.array(z.string()).optional(),
+      precioCentavos: z.number().nullish(),
+      sesiones: z.number().nullish(),
+    }))
     .optional(),
   profesionales: z.array(z.object({ id: z.string(), nombre: z.string() })).optional(),
 });
@@ -24,7 +36,8 @@ export type OpcionesAgenda = z.infer<typeof opcionesAgenda>;
 
 /** 075 — a quién se ofrece primero y por qué no hay horas (solo con el modo encendido). */
 export type LecturaProfesional = {
-  preferido: { id: string; nombre: string; motivo: string } | null;
+  /** 079 — `origen`: si asistió con él o es el de su última cita. */
+  preferido: { id: string; nombre: string; motivo: string; origen?: string | null } | null;
   motivoVacio: string | null;
 };
 
@@ -40,7 +53,7 @@ const disponibilidad = z.object({
       motivo: z.string().optional(),
     })
   ),
-  preferido: z.object({ id: z.string(), nombre: z.string(), motivo: z.string() }).nullish(),
+  preferido: z.object({ id: z.string(), nombre: z.string(), motivo: z.string(), origen: z.string().nullish() }).nullish(),
   motivoVacio: z.string().nullish(),
 });
 

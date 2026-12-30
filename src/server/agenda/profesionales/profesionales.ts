@@ -35,16 +35,17 @@ export type ResultadoProfesional =
   | { ok: false; error: "con_citas"; citas: number };
 
 type Db = Pick<ReturnType<typeof getDb>, "select" | "selectDistinct">;
+type Tx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 
 const falla = (error: Exclude<CodigoCatalogo, "con_citas">): ResultadoProfesional => ({ ok: false, error });
 
-/** Los profesionales con sus especialidades, sedes, cuenta y solicitud abierta. */
+/** Los profesionales con sus especialidades, lo que no atienden, sus sedes, su cuenta y la solicitud abierta. */
 async function cargar(
   db: Db,
   organizationId: string,
   filtro: { incluirInactivos: boolean; id?: string }
 ): Promise<ProfesionalDto[]> {
-  const { profesional, profesionalEspecialidad, especialidad, franjaProfesional, franjaFecha, sede, member, user, solicitudCambio } = schema;
+  const { profesional, profesionalEspecialidad, profesionalServicioExcluido, especialidad, franjaProfesional, franjaFecha, sede, member, user, solicitudCambio } = schema;
   const filas = await db
     .select({
       id: profesional.id,
@@ -64,8 +65,11 @@ async function cargar(
   const ids = filas.map((f) => f.id);
   const memberIds = filas.map((f) => f.memberId).filter((m): m is string => m !== null);
   const { timezone } = await getSettings(organizationId);
-  const [especialidades, franjas, fechas, cuentas, solicitudes] = await Promise.all([
-    db.select({ profesionalId: profesionalEspecialidad.profesionalId, id: especialidad.id, nombre: especialidad.nombre })
+  const [especialidades, franjas, fechas, cuentas, solicitudes, excluidos] = await Promise.all([
+    db.select({
+      profesionalId: profesionalEspecialidad.profesionalId, id: especialidad.id, nombre: especialidad.nombre,
+      orden: profesionalEspecialidad.orden, peso: profesionalEspecialidad.peso,
+    })
       .from(profesionalEspecialidad)
       .innerJoin(especialidad, and(
         eq(especialidad.organizationId, profesionalEspecialidad.organizationId),
@@ -100,6 +104,12 @@ async function cargar(
       .from(solicitudCambio)
       .where(scoped(solicitudCambio.organizationId, organizationId,
         eq(solicitudCambio.estado, "pendiente"), inArray(solicitudCambio.profesionalId, ids))),
+    // 079 — Lo que cada uno NO atiende.
+    db.select({ profesionalId: profesionalServicioExcluido.profesionalId, servicioId: profesionalServicioExcluido.servicioId })
+      .from(profesionalServicioExcluido)
+      .where(scoped(profesionalServicioExcluido.organizationId, organizationId,
+        inArray(profesionalServicioExcluido.profesionalId, ids)))
+      .orderBy(asc(profesionalServicioExcluido.servicioId)),
   ]);
 
   return filas.map((f) => {
@@ -113,7 +123,8 @@ async function cargar(
       activo: f.activo,
       especialidades: especialidades
         .filter((e) => e.profesionalId === f.id)
-        .map((e) => ({ id: e.id, nombre: e.nombre })),
+        .map((e) => ({ id: e.id, nombre: e.nombre, orden: e.orden, peso: e.peso })),
+      serviciosExcluidos: excluidos.filter((x) => x.profesionalId === f.id).map((x) => x.servicioId),
       sedes: [...sedes].map(([id, nombre]) => ({ id, nombre })),
       cuenta: cuenta ? { memberId: cuenta.memberId, nombre: cuenta.nombre } : null,
       solicitudPendiente: solicitudes.some((s) => s.profesionalId === f.id),
@@ -150,6 +161,58 @@ async function especialidadesValidas(db: Db, organizationId: string, ids: string
   return new Set(filas.map((f) => f.id)).size === ids.length;
 }
 
+/** 079 — ¿Todos esos servicios son de la organización? (Activos o no.) */
+async function serviciosValidos(db: Db, organizationId: string, ids: string[]): Promise<boolean> {
+  if (ids.length === 0) return true;
+  const { servicio } = schema;
+  const filas = await db
+    .select({ id: servicio.id })
+    .from(servicio)
+    .where(scoped(servicio.organizationId, organizationId, inArray(servicio.id, ids)));
+  const existen = new Set(filas.map((f) => f.id));
+  return ids.every((id) => existen.has(id));
+}
+
+/**
+ * 079 — Deja al profesional con esas especialidades SIN tocar las que sigue
+ * teniendo: conservan su lugar y su peso. Se borran las que sobran y las nuevas
+ * entran al final de su especialidad, con peso 1.
+ */
+async function guardarEspecialidades(
+  tx: Tx,
+  organizationId: string,
+  profesionalId: string,
+  especialidadIds: string[]
+): Promise<void> {
+  const { profesionalEspecialidad } = schema;
+  const enlaces = await tx
+    .select({
+      profesionalId: profesionalEspecialidad.profesionalId,
+      especialidadId: profesionalEspecialidad.especialidadId,
+      orden: profesionalEspecialidad.orden,
+    })
+    .from(profesionalEspecialidad)
+    .where(scoped(profesionalEspecialidad.organizationId, organizationId));
+  const actuales = enlaces.filter((e) => e.profesionalId === profesionalId).map((e) => e.especialidadId);
+  const sobran = actuales.filter((id) => !especialidadIds.includes(id));
+  const nuevas = especialidadIds.filter((id) => !actuales.includes(id));
+  if (sobran.length > 0) {
+    await tx.delete(profesionalEspecialidad)
+      .where(scoped(profesionalEspecialidad.organizationId, organizationId,
+        eq(profesionalEspecialidad.profesionalId, profesionalId),
+        inArray(profesionalEspecialidad.especialidadId, sobran)));
+  }
+  if (nuevas.length > 0) {
+    await tx.insert(profesionalEspecialidad).values(nuevas.map((especialidadId) => ({
+      organizationId,
+      profesionalId,
+      especialidadId,
+      orden: 1 + Math.max(0, ...enlaces.filter((e) => e.especialidadId === especialidadId).map((e) => e.orden)),
+      peso: 1,
+    })));
+  }
+}
+
 async function activosEnLimite(db: Db, organizationId: string): Promise<boolean> {
   const { profesional } = schema;
   const [fila] = await db
@@ -183,22 +246,25 @@ export async function crearProfesional(
   datos: DatosProfesionalNuevo
 ): Promise<ResultadoProfesional> {
   const { organizationId } = actor;
-  const { profesional, profesionalEspecialidad } = schema;
+  const { profesional, profesionalServicioExcluido } = schema;
   const memberId = datos.memberId ?? null;
+  const excluidos = datos.serviciosExcluidos ?? [];
   if (memberId !== null && !tieneCapacidad(actor.role, "equipo.editar")) return falla("forbidden");
   try {
     return await getDb().transaction(async (tx) => {
       if (await activosEnLimite(tx, organizationId)) return falla("limite");
       if (memberId !== null && !(await cuentaValida(tx, organizationId, memberId))) return falla("cuenta_invalida");
       if (!(await especialidadesValidas(tx, organizationId, datos.especialidadIds))) return falla("especialidad_invalida");
+      if (!(await serviciosValidos(tx, organizationId, excluidos))) return falla("servicio_invalido");
 
       const id = newId("profesional");
       await tx.insert(profesional).values({
         id, organizationId, nombre: datos.nombre, orden: datos.orden ?? 0, memberId,
       });
-      if (datos.especialidadIds.length > 0) {
-        await tx.insert(profesionalEspecialidad).values(
-          datos.especialidadIds.map((especialidadId) => ({ organizationId, profesionalId: id, especialidadId }))
+      if (datos.especialidadIds.length > 0) await guardarEspecialidades(tx, organizationId, id, datos.especialidadIds);
+      if (excluidos.length > 0) {
+        await tx.insert(profesionalServicioExcluido).values(
+          excluidos.map((servicioId) => ({ organizationId, profesionalId: id, servicioId }))
         );
       }
       const [dto] = await cargar(tx, organizationId, { incluirInactivos: true, id });
@@ -218,7 +284,7 @@ export async function editarProfesional(
   cambios: CambiosProfesional
 ): Promise<ResultadoProfesional> {
   const { organizationId } = actor;
-  const { profesional, profesionalEspecialidad, contact } = schema;
+  const { profesional, profesionalServicioExcluido, contact } = schema;
   // Se publica DESPUÉS de confirmar la transacción: antes, una pantalla podría leer el estado viejo.
   let solicitudRetirada = false;
   try {
@@ -240,6 +306,9 @@ export async function editarProfesional(
       if (cambios.especialidadIds && !(await especialidadesValidas(tx, organizationId, cambios.especialidadIds))) {
         return falla("especialidad_invalida");
       }
+      if (cambios.serviciosExcluidos && !(await serviciosValidos(tx, organizationId, cambios.serviciosExcluidos))) {
+        return falla("servicio_invalido");
+      }
 
       const desactiva = cambios.activo === false && actual.activo;
       const activa = cambios.activo === true && !actual.activo;
@@ -257,13 +326,14 @@ export async function editarProfesional(
       await tx.update(profesional).set(cambiosFila)
         .where(scoped(profesional.organizationId, organizationId, eq(profesional.id, id)));
 
-      if (cambios.especialidadIds) {
-        await tx.delete(profesionalEspecialidad)
-          .where(scoped(profesionalEspecialidad.organizationId, organizationId,
-            eq(profesionalEspecialidad.profesionalId, id)));
-        if (cambios.especialidadIds.length > 0) {
-          await tx.insert(profesionalEspecialidad).values(
-            cambios.especialidadIds.map((especialidadId) => ({ organizationId, profesionalId: id, especialidadId }))
+      if (cambios.especialidadIds) await guardarEspecialidades(tx, organizationId, id, cambios.especialidadIds);
+      if (cambios.serviciosExcluidos) {
+        await tx.delete(profesionalServicioExcluido)
+          .where(scoped(profesionalServicioExcluido.organizationId, organizationId,
+            eq(profesionalServicioExcluido.profesionalId, id)));
+        if (cambios.serviciosExcluidos.length > 0) {
+          await tx.insert(profesionalServicioExcluido).values(
+            cambios.serviciosExcluidos.map((servicioId) => ({ organizationId, profesionalId: id, servicioId }))
           );
         }
       }

@@ -8,6 +8,7 @@ import { apiError } from "@/lib/api";
 import type { FranjaDto } from "@/lib/agenda-profesionales";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
+import { serviciosAtendidosPor } from "@/server/agenda/profesionales/atencion";
 import type { ResultadoPropuesta } from "@/server/agenda/profesionales/solicitudes";
 
 /** El profesional de esa organización, o `null`. */
@@ -29,9 +30,14 @@ export const sedesDe = (franjas: FranjaDto[]): string[] => [...new Set(franjas.m
 
 /**
  * null si cada sede existe y está activa, y cada servicio de `servicioIds` es
- * un servicio activo de la organización; si no, la frase para el 422.
+ * un servicio activo de la organización que ese profesional atiende (079); si
+ * no, la frase para el 422.
  */
-export async function referenciasInvalidas(organizationId: string, franjas: FranjaDto[]): Promise<string | null> {
+export async function referenciasInvalidas(
+  organizationId: string,
+  franjas: FranjaDto[],
+  profesionalId: string
+): Promise<string | null> {
   const db = getDb();
   const sedeIds = sedesDe(franjas);
   if (sedeIds.length > 0) {
@@ -48,6 +54,8 @@ export async function referenciasInvalidas(organizationId: string, franjas: Fran
       .where(scoped(servicio.organizationId, organizationId, inArray(servicio.id, servicioIds), eq(servicio.activo, true)));
     const existentes = new Set(activos.map((s) => s.id));
     if (servicioIds.some((id) => !existentes.has(id))) return "Uno de los tipos de cita no existe o está desactivado";
+    const suyos = new Set(await serviciosAtendidosPor(organizationId, profesionalId));
+    if (servicioIds.some((id) => !suyos.has(id))) return "Uno de los tipos de cita no lo atiende esta persona";
   }
   return null;
 }

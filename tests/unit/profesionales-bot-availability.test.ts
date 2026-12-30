@@ -132,6 +132,7 @@ async function pedir(qs: string) {
 const servicio = (id: string, extra: Partial<ServicioDto> = {}): ServicioDto => ({
   id, nombre: `Servicio ${id}`, descripcion: null, duracionMinutos: 30, especialidad: null,
   equipamientoRequerido: null, agendablePorAgente: true, predeterminado: false, activo: true, orden: 0,
+  precioCentavos: null, sesiones: null, salaIds: null, ocultoAlAgente: false,
   ...extra,
 });
 

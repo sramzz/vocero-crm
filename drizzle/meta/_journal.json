@@ -351,6 +351,13 @@
       "when": 1798611159946,
       "tag": "0049_disponibilidad_por_fecha",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798627913351,
+      "tag": "0050_tipos_de_cita_y_preferencia",
+      "breakpoints": true
     }
   ]
 }

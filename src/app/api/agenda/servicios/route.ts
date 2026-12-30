@@ -12,14 +12,15 @@ import {
   crearServicio,
   listarServicios,
 } from "@/server/agenda/profesionales/servicios";
-import { servicioCrearSchema } from "@/server/agenda/profesionales/validacion";
+import { servicioCrearConCopiaSchema } from "@/server/agenda/profesionales/validacion";
 
 export const dynamic = "force-dynamic";
 
 /**
- * 075 § 2.6 — Los activos, por `orden`, con los avisos `sinProfesional` y
- * `sinSala`. Cualquier sesión los lee; `?todos=1` suma los inactivos y es de
- * quien configura.
+ * 075 § 2.6 — Los activos, por `orden`, con los avisos `sinProfesional`,
+ * `sinSala` y `sinEspecialidad` (079 § 2.1). Cualquier sesión los lee;
+ * `?todos=1` suma los inactivos y es de quien configura. La lista es la del
+ * personal: incluye los tipos ocultos al agente.
  */
 export const GET = withAuth(async (session, req: Request) => {
   if (!profesionalesEnabled()) return profesionalesDisabledResponse();
@@ -41,7 +42,7 @@ export const POST = withAuth(async (session, req: Request) => {
   if (!puedeConfigurarCatalogo(session)) {
     return apiError(403, "forbidden", "No tienes permiso para configurar la agenda");
   }
-  const body = await parseBody(req, servicioCrearSchema);
+  const body = await parseBody(req, servicioCrearConCopiaSchema);
   if (!body.ok) return body.response;
   const resultado = await crearServicio(session.organizationId, body.data);
   if (!resultado.ok) return respuestaDeError(resultado.error);

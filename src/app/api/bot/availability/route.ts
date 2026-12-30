@@ -246,9 +246,11 @@ async function ofrecerPorProfesional(p: PorProfesional): Promise<Response> {
     });
   };
 
-  // El servicio pedido, o el que se agenda por defecto. Solo los activos.
+  // El servicio pedido, o el que se agenda por defecto. Solo los activos que el
+  // cerebro conoce: uno oculto al agente (079 AN2) responde como si no existiera.
   const pedido = leerId(p.servicioId);
-  const activos = await listarServicios(p.organizationId, { incluirInactivos: false });
+  const activos = (await listarServicios(p.organizationId, { incluirInactivos: false }))
+    .filter((s) => !s.ocultoAlAgente);
   const elegido = pedido === null ? activos.find((s) => s.predeterminado) : activos.find((s) => s.id === pedido);
   if (!elegido) return vacio("servicio_invalido", null);
   const servicio: ServicioOfrecido = { id: elegido.id, name: elegido.nombre, durationMinutes: elegido.duracionMinutos };

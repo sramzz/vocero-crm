@@ -9,6 +9,23 @@ imagen `ghcr.io/kevinrivm/vocero-crm:X.Y.Z`.
 
 ### Nuevo
 
+- **Tipos de cita y preferencia** (spec 079, con la agenda por doctor encendida).
+  Ajustes → Tipos de cita agrupa los tipos por especialidad y ahí se crean las
+  especialidades. A un doctor se le puede desmarcar un tipo que no hace. Cada tipo
+  puede tener precio, número de sesiones y consultorios propios, ocultarse al
+  agente (recepción lo sigue agendando) y duplicarse. El orden entre doctores es
+  ahora por especialidad y hay dos reglas más, «Repartir al azar» y «Repartir por
+  porcentaje», que a la misma persona siempre le dan el mismo doctor. Al agendar
+  desde el chat se ven el precio, las sesiones y por qué se ofrece ese doctor. Cómo
+  se usa: [`docs/agenda-profesionales.md`](docs/agenda-profesionales.md).
+
+  Sin configurar nada cambian tres cosas: (1) el doctor que se ofrece primero a
+  una persona es el que la atendió la última vez y, si no hay registro, el de su
+  última cita no cancelada; (2) los tipos de cita sin especialidad salen en su
+  propio grupo con un aviso; (3) un tipo sin especialidad también avisa que no se
+  ofrecerá cuando no hay ningún doctor activo. El agente no recibe campos nuevos;
+  solo deja de recibir los tipos ocultos. **Para actualizar no hay que hacer
+  nada**: la migración 0050 es aditiva y no hay variables nuevas.
 - **Disponibilidad por fecha** (spec 078, con la agenda por doctor encendida).
   Citas gana la vista «Disponibilidad»: tres meses de un doctor donde se cargan
   días sueltos con un clic o arrastrando, con sus horas y su consultorio, de a

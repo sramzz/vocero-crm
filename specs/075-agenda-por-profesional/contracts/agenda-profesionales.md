@@ -76,6 +76,8 @@ Con el modo por profesional, `booking` gana tres llaves. Con el modo de hoy,
 **faltan** (ni `null` ni vacías). Desde la 077, cada servicio trae además
 `especialidad` y `booking` trae `ofertaVigente`: ver
 [077 § 1](../../077-correcciones-piloto-oral10/contracts/correcciones-piloto.md).
+`servicios` trae los servicios activos **que no están ocultos al agente**
+(enmendado por la 079).
 
 ```json
 {

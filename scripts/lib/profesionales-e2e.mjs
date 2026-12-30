@@ -165,8 +165,8 @@ export async function guardias({ profesionales }) {
   }
   const url = process.env.DATABASE_URL ?? "";
   // La URL lleva la clave: nunca se imprime.
-  if (!local(url) || !/\/vocero_075_e2e(\?.*)?$/.test(url)) {
-    falla("DATABASE_URL debe ser local y terminar en /vocero_075_e2e");
+  if (!local(url) || !/\/vocero_\d{3}_e2e(\?.*)?$/.test(url)) {
+    falla("DATABASE_URL debe ser local y terminar en /vocero_<NNN>_e2e");
   }
   let salud = null;
   try {

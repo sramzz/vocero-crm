@@ -14,13 +14,23 @@
  * - Las horas redondas se cuentan desde la medianoche local, no desde el
  *   inicio del tramo.
  */
-import { claveEquipamiento, type MotivoOferta, type ReglaProfesional } from "@/lib/agenda-profesionales";
+import { atiendeServicio, claveEquipamiento, type MotivoOferta, type ReglaProfesional } from "@/lib/agenda-profesionales";
+import { rangoPorReparto } from "@/server/agenda/profesionales/reparto";
 import { eachDateInRange, tzOffsetMinutes, weekdayKeyOf, zonedWallClockToUtc, type WeekdayKey } from "@/lib/time/slots";
 import type { WeeklyHours } from "@/server/agenda/settings";
 
 export type IntervaloUtc = { startUtc: string; endUtc: string };
 
-export type ProfesionalMotor = { id: string; nombre: string; orden: number; especialidadIds: string[] };
+export type ProfesionalMotor = {
+  id: string; nombre: string;
+  /** Su lugar para EL SERVICIO de esta entrada: el de su especialidad o, si el servicio no tiene, el general (079). */
+  orden: number;
+  especialidadIds: string[];
+  /** 079 — Servicios que NO atiende. Ausente = ninguno. */
+  serviciosExcluidos?: string[];
+  /** 079 — Su peso en el reparto para el servicio de esta entrada. Ausente = 1. */
+  peso?: number;
+};
 export type FranjaMotor = {
   profesionalId: string; sedeId: string; dia: WeekdayKey;
   inicio: string; fin: string; servicioIds: string[] | null;
@@ -39,6 +49,8 @@ export type SalaMotor = { id: string; sedeId: string; orden: number; equipamient
 export type ServicioMotor = {
   id: string; duracionMinutos: number;
   especialidadId: string | null; equipamientoRequerido: string | null;
+  /** 079 — Salas donde se puede hacer. Ausente o null = cualquiera. */
+  salaIds?: string[] | null;
 };
 
 export type EntradaMotor = {
@@ -82,6 +94,8 @@ export type EntradaMotor = {
   sedePreferidaPorHora?: boolean;
   /** Duración a usar en vez de la del servicio (al mover una cita ya creada). */
   duracionMinutos?: number;
+  /** 079 — Persona + especialidad, para las reglas `azar` y `reparto`. Ausente o null = sin sorteo. */
+  semilla?: string | null;
 };
 
 export type HuecoMotor = IntervaloUtc & {
@@ -90,11 +104,9 @@ export type HuecoMotor = IntervaloUtc & {
 
 const MS_POR_MINUTO = 60_000;
 
-/** Quién puede atender el servicio: todos si no exige especialidad. */
+/** Quién puede atender el servicio: los de su especialidad (todos si no exige) que no lo tienen excluido (079). */
 export function profesionalesAptos(servicio: ServicioMotor, profesionales: ProfesionalMotor[]): ProfesionalMotor[] {
-  const exigida = servicio.especialidadId;
-  if (exigida === null) return [...profesionales];
-  return profesionales.filter((p) => p.especialidadIds.includes(exigida));
+  return profesionales.filter((p) => atiendeServicio(p, servicio));
 }
 
 /** Un tramo atendible de un día, con el consultorio fijo si la fecha suelta lo trae. */
@@ -299,15 +311,19 @@ export function elegirSala(input: {
   reservasSala?: Record<string, ReservaSala[]>;
   /** 078 — Solo este consultorio sirve (consultorio fijo). null o ausente = cualquiera. */
   soloSalaId?: string | null;
+  /** 079 — Los consultorios donde se puede hacer el servicio. null o ausente = cualquiera. */
+  salaIds?: string[] | null;
 }): SalaMotor | null {
   const { salas, sedeId, equipamientoRequerido, ocupadoSala, inicioMs, duracionMinutos } = input;
   const profesionalId = input.profesionalId ?? null;
   const soloSalaId = input.soloSalaId ?? null;
+  const permitidas = input.salaIds ?? null;
   const exigido = equipamientoRequerido === null ? null : claveEquipamiento(equipamientoRequerido);
   const ordenadas = salas
     .filter((s) => s.sedeId === sedeId)
     .filter((s) => exigido === null || s.equipamiento.some((e) => claveEquipamiento(e) === exigido))
     .filter((s) => soloSalaId === null || s.id === soloSalaId)
+    .filter((s) => permitidas === null || permitidas.includes(s.id))
     .sort((a, b) => a.orden - b.orden || compararTexto(a.id, b.id));
   for (const sala of ordenadas) {
     const finMs = inicioMs + (duracionMinutos + sala.limpiezaMinutos) * MS_POR_MINUTO;
@@ -323,7 +339,9 @@ export function elegirSala(input: {
  * 1. el preferido, si está entre los candidatos, con su motivo;
  * 2. si el negocio tiene un solo apto, `"unico"`;
  * 3. regla `"menos_citas"`: menos citas ese día; empate, menor orden, luego id;
- * 4. regla `"orden"`: menor orden; empate, menor id.
+ * 4. regla `"azar"` o `"reparto"` con `rango` (079): el de menor puesto para
+ *    esa persona (sin puesto, al final); empate, menor orden, luego id;
+ * 5. regla `"orden"`, o un reparto sin persona: menor orden; empate, menor id.
  * No depende del orden en que lleguen los candidatos. Sin candidatos lanza:
  * quien llama solo pregunta por horas que alguien puede atender.
  */
@@ -334,6 +352,8 @@ export function elegirProfesional(input: {
   citasDelDia: Record<string, number>;   // profesionalId → citas ese día
   preferidoId: string | null;
   motivoPreferido: "pedido" | "habitual" | null;
+  /** 079 — id → puesto para esa persona (`rangoPorReparto`); 0 se ofrece primero. */
+  rango?: Record<string, number> | null;
 }): { profesional: ProfesionalMotor; motivo: MotivoOferta } {
   const { candidatos, totalAptos, regla, citasDelDia, preferidoId, motivoPreferido } = input;
   if (candidatos.length === 0) throw new Error("elegirProfesional: no hay candidatos");
@@ -351,6 +371,11 @@ export function elegirProfesional(input: {
     // `porOrden` ya desempata por orden e id: el sort es estable.
     const elegido = [...porOrden].sort((a, b) => citas(a) - citas(b))[0]!;
     return { profesional: elegido, motivo: "menos_citas" };
+  }
+  const rango = input.rango;
+  if ((regla === "azar" || regla === "reparto") && rango) {
+    const puesto = (p: ProfesionalMotor) => rango[p.id] ?? Number.MAX_SAFE_INTEGER;
+    return { profesional: [...porOrden].sort((a, b) => puesto(a) - puesto(b))[0]!, motivo: regla };
   }
   return { profesional: porOrden[0]!, motivo: "orden" };
 }
@@ -421,6 +446,7 @@ export function calcularHuecos(e: EntradaMotor): HuecoMotor[] {
             salas: e.salas, sedeId: tramo.sedeId, equipamientoRequerido: e.servicio.equipamientoRequerido,
             ocupadoSala: e.ocupadoSala, inicioMs: t, duracionMinutos: duracion,
             profesionalId: profesional.id, reservasSala: e.reservasSala, soloSalaId: tramo.salaId,
+            salaIds: e.servicio.salaIds,
           });
           if (sala === null) continue;
           candidatos.push({ t, diaISO, profesional, sedeId: tramo.sedeId, sala });
@@ -457,6 +483,12 @@ export function calcularHuecos(e: EntradaMotor): HuecoMotor[] {
     }
   }
 
+  // 079 — El puesto de cada uno para ESTA persona: una vez y sobre todos los
+  // aptos, para que sea el mismo a todas las horas.
+  const rango = (e.regla === "azar" || e.regla === "reparto") && e.semilla
+    ? rangoPorReparto({ profesionales: aptos.map((p) => ({ id: p.id, peso: p.peso ?? 1 })), semilla: e.semilla, regla: e.regla })
+    : null;
+
   // 6. Un profesional por hora.
   const porHora = new Map<number, Candidato[]>();
   for (const c of candidatos) {
@@ -475,6 +507,7 @@ export function calcularHuecos(e: EntradaMotor): HuecoMotor[] {
       citasDelDia,
       preferidoId: e.preferidoId,
       motivoPreferido: e.motivoPreferido,
+      rango,
     });
     // El grupo ya viene ordenado: la primera sede y sala de ese profesional.
     const elegido = grupo.find((c) => c.profesional.id === profesional.id)!;

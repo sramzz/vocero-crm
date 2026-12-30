@@ -52,7 +52,8 @@ import { politicaDelRol } from "@/lib/auth/capacidades";
 
 const pro = (id: string, nombre: string, sedes: string[], especialidades: string[] = []): ProfesionalDto => ({
   id, nombre, orden: 1, activo: true,
-  especialidades: especialidades.map((e) => ({ id: `es_${e}`, nombre: e })),
+  especialidades: especialidades.map((e) => ({ id: `es_${e}`, nombre: e, orden: 0, peso: 1 })),
+  serviciosExcluidos: [],
   sedes: sedes.map((s) => ({ id: s, nombre: s })),
   cuenta: null, solicitudPendiente: false,
 });

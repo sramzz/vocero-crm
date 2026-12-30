@@ -45,6 +45,8 @@ type Horario = {
   fueraDelHorarioDelNegocio: FueraDelHorario[];
   timezone: string;
   puedo: "directo" | "propio";
+  /** 079 — Los tipos de cita activos que atiende; un servidor viejo no lo manda. */
+  servicioIdsAtendidos?: string[];
   /** Solo con `puedo: "propio"`: la cuenta del doctor no lee Ajustes → Sedes. */
   sedes?: Sede[];
 };
@@ -80,10 +82,10 @@ const enlaceClase = "text-xs text-brand-text hover:underline focus-visible:outli
 
 const sinClaves = (filas: FilaFranja[]): FranjaDto[] => filas.map(({ clave: _clave, ...franja }) => franja);
 
-/** Un tipo de cita desactivado ya no se ofrece: no se muestra ni se vuelve a enviar. */
-function soloActivos(franjas: FranjaDto[], servicios: Servicio[]): FranjaDto[] {
-  const activos = new Set(servicios.map((s) => s.id));
-  return franjas.map((f) => ({ ...f, servicioIds: f.servicioIds?.filter((id) => activos.has(id)) ?? null }));
+/** Un tipo de cita desactivado, o que esta persona ya no atiende (079), no se muestra ni se vuelve a enviar. */
+function soloDeLaLista(franjas: FranjaDto[], servicios: Servicio[]): FranjaDto[] {
+  const deLaLista = new Set(servicios.map((s) => s.id));
+  return franjas.map((f) => ({ ...f, servicioIds: f.servicioIds?.filter((id) => deLaLista.has(id)) ?? null }));
 }
 
 /** 078 · X2 — «Copiar a…»: las franjas de este día reemplazan las de los días marcados. */
@@ -172,8 +174,11 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
     setErrorCarga(null);
     setHorario(h.json);
     setSedes(s.json.sedes);
-    setServicios(sv.json.servicios);
-    setFilas(conClaves(soloActivos(h.json.franjas, sv.json.servicios)));
+    // 079 — «Solo algunos» lista solo lo que esta persona atiende.
+    const atendidos = h.json.servicioIdsAtendidos;
+    const suyos = atendidos ? sv.json.servicios.filter((s) => atendidos.includes(s.id)) : sv.json.servicios;
+    setServicios(suyos);
+    setFilas(conClaves(soloDeLaLista(h.json.franjas, suyos)));
   }, [rutaFranjas, servicio.varios, conClaves]);
 
   useEffect(() => {
@@ -200,7 +205,7 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
     setCopiando(false);
     if (!r.ok) return setResultadoCopia({ texto: r.message, error: true });
     const { franjas, fuera } = copiarHorario(r.json.franjas, sedes.map((s) => s.id));
-    setFilas(conClaves(soloActivos(franjas, servicios)));
+    setFilas(conClaves(soloDeLaLista(franjas, servicios)));
     const omitidas =
       fuera === 0 ? "" : ` Se ${fuera === 1 ? "dejó fuera 1 franja" : `dejaron fuera ${fuera} franjas`} de sedes que no configuras.`;
     setResultadoCopia({ texto: `Horario copiado de ${r.json.profesional.nombre}: revísalo y guarda.${omitidas}`, error: false });
@@ -508,7 +513,7 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
                         {soloAlgunos && (
                           <div className="flex flex-wrap gap-x-4 gap-y-1 pl-0.5">
                             {servicios.length === 0 && (
-                              <p className="text-xs text-text-3">{`Todavía no hay ${enFrase(servicio.varios)}.`}</p>
+                              <p className="text-xs text-text-3">{`No atiende ningún ${enFrase(servicio.uno)} todavía.`}</p>
                             )}
                             {servicios.map((s) => (
                               <label key={s.id} className="flex items-center gap-1.5 text-sm">

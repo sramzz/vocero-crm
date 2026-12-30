@@ -546,7 +546,8 @@ son los que buscan los guiones: si cambias uno, cambia [e2e.md](e2e.md).
 - Bloque «Sin especialidad»: aviso fijo
   «Lo puede atender cualquier {doctor}. Asígnale una especialidad.»
 - Cada fila: nombre, duración, precio (`formatMoneyCents(precio, moneda)`),
-  «N sesiones», dónde se hace («Cualquier {consultorio}» o los nombres),
+  «1 sesión» o «{n} sesiones» (`textoSesiones`), dónde se hace («Cualquier
+  {consultorio}» o los nombres),
   quién agenda, y las marcas «Por defecto» y «Oculto al agente». Acciones:
   «Editar», «Duplicar», «Desactivar» / «Activar».
 - Avisos por fila. Se conservan los dos textos de hoy cuando la causa es la
@@ -571,9 +572,10 @@ son los que buscan los guiones: si cambias uno, cambia [e2e.md](e2e.md).
     sola cita.»
   - «Dónde se hace» — selector «Cualquier {consultorio}» / «Solo en
     algunos…»; con el segundo, una casilla por consultorio activo
-    («{nombre} · {sede}»).
-  - «Ocultar al agente» — interruptor. Al encenderlo, «El agente lo puede
-    agendar» se apaga y se deshabilita. Deshabilitado si el tipo es el de por
+    («{nombre} · {sede}»). Sin ninguna marcada no se envía: «Marca al menos un
+    {consultorio}.» (una lista vacía significaría «en cualquiera»).
+  - «Ocultar al agente» — interruptor. Al encenderlo, «El agente puede
+    agendarlo» se apaga y se deshabilita. Deshabilitado si el tipo es el de por
     defecto, con «El que se agenda por defecto no se puede ocultar.»
 - «Duplicar»: abre el formulario de **crear** con todo copiado, el nombre
   `"{nombre} (copia)"` (recortado a `LIMITES_075.nombre`), sin «por defecto»,
@@ -649,7 +651,10 @@ ningún tipo: «No atiende ningún {tipo de cita} todavía.»
   no está, vuelve a la opción vacía, que hoy se llama «El que toque»
   (`value=""`). No se le cambia el nombre.
 - Debajo del tipo, `data-testid="agendar-detalle"`: «Precio: {precio}» y
-  «{n} sesiones», separados por « · »; no se dibuja si los dos son nulos.
+  «1 sesión» o «{n} sesiones», separados por « · »; no se dibuja si los dos son
+  nulos. El texto sale de `textoDelDetalleDelTipo(tipo, moneda)` y el de las
+  sesiones, de `textoSesiones(n)`: las dos en `src/lib/agenda-profesionales.ts`,
+  las mismas para la lista de tipos y para el diálogo.
 - Con una hora elegida, `data-testid="agendar-motivo"`:
   `textoDelMotivo(seleccion, lectura.preferido?.origen)`. Si devuelve `null`
   (la hora no trae doctor o el motivo no se conoce), la línea no se dibuja.
@@ -678,7 +683,7 @@ ningún tipo: «No atiende ningún {tipo de cita} todavía.»
 | `tipos-de-cita-horario.test.ts` | `referenciasInvalidas` con el doctor |
 | `tipos-de-cita-cerebro.test.ts` | Contexto sin ocultos y sin llaves nuevas; horas y reserva de un oculto |
 | `tipos-de-cita-api-interna.test.ts` | `opciones` de la disponibilidad; regla en ajustes |
-| `tipos-de-cita-textos.test.ts` | `textoDelMotivo`, `textoHabitual` |
+| `tipos-de-cita-textos.test.ts` | `textoSesiones`, `textoDelDetalleDelTipo`, `textoDelMotivo`, `textoHabitual` |
 
 Para simular la base: `tests/unit/helpers/db-falsa-075.ts` (`falsa.con`,
 `conEnOrden`, `escrituras`). Esa base falsa **no interpreta SQL**: un
