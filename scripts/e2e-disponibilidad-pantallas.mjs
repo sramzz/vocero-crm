@@ -9,6 +9,7 @@
  *   formulario — cargar días, los avisos, deshacer y lo que queda En Pendientes.
  *   series     — la repetición semanal y los grupos.
  *   noatiende  — las ausencias desde la vista y el enlace del editor semanal.
+ *   copiar     — el horario de otro doctor, un día en otros y una fecha en otras.
  *   dia        — la vista Día de Citas: la reserva del consultorio y las sombras.
  *   ajustes    — los festivos y el tope de la agenda en Ajustes → Agenda.
  *   cuenta     — la cuenta del doctor: su vista y su semana.
@@ -30,7 +31,8 @@ import {
 } from "./lib/profesionales-e2e.mjs";
 import { diaDeSemana, hoyEnBogota, sumarDias, utcDe } from "./lib/profesionales-fechas.mjs";
 import {
-  LEJ1, LEJ2, LEJ3, LEJ4, NO_ATIENDE, bloquearSala, cargar, citaEn, exigir, filaDel, horizonte, prepararFechas,
+  LEJ1, LEJ2, LEJ3, LEJ4, NO_ATIENDE, bloquearSala, cargar, citaEn, exigir, filaDel, filasDe, franja, franjas,
+  horizonte, prepararFechas,
 } from "./lib/disponibilidad-e2e.mjs";
 
 const HOY = hoyEnBogota();
@@ -427,6 +429,60 @@ const seccionNoAtiende = () => conPagina("noatiende", async (page) => {
 
 // ---------------------------------------------------------------------------
 
+const seccionCopiar = () => conPagina("copiar", async (page) => {
+  const enLaApi = async () => exigir(await api(`/api/agenda/profesionales/${C.prof.fechas}/franjas`), [200], "no se leyó el horario").franjas;
+  const valor = (campo) => page.getByLabel(campo, { exact: true }).inputValue({ timeout: 2000 }).catch(() => null);
+  const horasDel = async (dia) =>
+    [await valor(`${dia}, franja 1: inicio`), await valor(`${dia}, franja 1: fin`), await valor(`${dia}, franja 2: inicio`), await valor(`${dia}, franja 2: fin`)].join();
+  const deRuiz = "08:00,12:00,14:00,18:00";
+
+  await visitar(page, `/settings/profesionales/${C.prof.fechas}`);
+  await page.getByLabel("Copiar horario de…", { exact: true }).selectOption({ label: "Dra. Ruiz" }, { timeout: PLAZO });
+  await page.getByText("Horario copiado de Dra. Ruiz").waitFor({ timeout: PLAZO });
+  const [lunes, viernes, sinGuardar] = [await horasDel("Lunes"), await horasDel("Viernes"), await enLaApi()];
+  await boton(page, "Guardar").click();
+  await page.getByText("Horario guardado.", { exact: true }).waitFor({ timeout: PLAZO });
+  const guardado = await enLaApi();
+  ok("X1 copiar el horario de otro doctor llena el editor sin guardar",
+    lunes === deRuiz && viernes === deRuiz && sinGuardar.length === 0 && guardado.length === 10,
+    `lunes=${lunes} viernes=${viernes} antes=${sinGuardar.length} después=${guardado.length}`);
+
+  // El martes y el miércoles parten con otras horas: se reemplazan, no se suman.
+  await franjas("fechas", [franja("mon", "08:00", "12:00"), franja("mon", "14:00", "18:00"), franja("tue", "09:00", "10:00"), franja("thu", "15:00", "16:00")]);
+  await visitar(page, `/settings/profesionales/${C.prof.fechas}`);
+  await boton(page, "Copiar el lunes a…").click({ timeout: PLAZO });
+  const copia = page.getByRole("group", { name: "Copiar el lunes a…", exact: true });
+  await copia.getByLabel("Martes", { exact: true }).check();
+  await copia.getByLabel("Miércoles", { exact: true }).check();
+  await capturar(page, "copiar-dia");
+  await boton(copia, "Copiar").click();
+  await until(async () => (await horasDel("Miércoles")) === deRuiz, 10000);
+  const vistos = [await horasDel("Martes"), await horasDel("Miércoles"), await horasDel("Jueves")];
+  await boton(page, "Guardar").click();
+  await page.getByText("Horario guardado.", { exact: true }).waitFor({ timeout: PLAZO });
+  const semana = await enLaApi();
+  const de = (dia) => semana.filter((f) => f.dia === dia).map((f) => `${f.inicio},${f.fin}`).sort().join();
+  ok("X2 copiar un día a otros días los reemplaza",
+    vistos[0] === deRuiz && vistos[1] === deRuiz && vistos[2].startsWith("15:00,16:00") && ["mon", "tue", "wed"].every((d) => de(d) === deRuiz) && de("thu") === "15:00,16:00",
+    `${vistos.join(" / ")} API mar=${de("tue")} mié=${de("wed")} jue=${de("thu")}`);
+
+  await franjas("fechas", []);
+  await cargar("fechas", [LEJ1], ["09:00", "12:00"], { salaId: C.salas.c2 });
+  await abrirVista(page);
+  await boton(page.getByRole("region", { name: "Días agregados", exact: true }), "Copiar a otros días").click({ timeout: PLAZO });
+  const f = page.getByRole("dialog", { name: "Copiar a otros días", exact: true });
+  await f.waitFor({ timeout: PLAZO });
+  const otros = [LEJ2, sumarDias(LEJ2, 1)];
+  for (const dia of otros) await celda(page, dia).click();
+  await guardarFormulario(page, f, "Guardar 2 días");
+  const filas = await filasDe("fechas");
+  ok("X3 copiar una fecha a otros días crea fechas nuevas",
+    filas.length === 3 && filas.map((x) => x.fecha).join() === [LEJ1, ...otros].join() && filas.every((x) => x.inicio === "09:00" && x.fin === "12:00" && x.sala_id === C.salas.c2),
+    JSON.stringify(filas));
+});
+
+// ---------------------------------------------------------------------------
+
 const seccionDia = () => conPagina("dia", async (page) => {
   await cargar("fechas", [LEJ1], ["09:00", "12:00"], { salaId: C.salas.c2 });
   await visitar(page, `/bookings?vista=dia&fecha=${LEJ1}`);
@@ -577,6 +633,7 @@ const SECCION = {
   formulario: seccionFormulario,
   series: seccionSeries,
   noatiende: seccionNoAtiende,
+  copiar: seccionCopiar,
   dia: seccionDia,
   ajustes: seccionAjustes,
   cuenta: seccionCuenta,
