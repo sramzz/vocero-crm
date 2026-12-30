@@ -255,8 +255,14 @@ describe("GET /api/calendar/availability — con el modo por profesional", () =>
       sedes: [{ id: "sd_poblado", nombre: "Poblado" }],
       modoProfesional: true,
       servicios: [
-        { id: "sv_val", nombre: "Valoración", duracionMinutos: 30, predeterminado: true },
-        { id: "sv_dis", nombre: "Diseño de sonrisa", duracionMinutos: 60, predeterminado: false },
+        {
+          id: "sv_val", nombre: "Valoración", duracionMinutos: 30, predeterminado: true,
+          especialidad: null, profesionalIds: ["pr_ruiz"],
+        },
+        {
+          id: "sv_dis", nombre: "Diseño de sonrisa", duracionMinutos: 60, predeterminado: false,
+          especialidad: null, profesionalIds: ["pr_ruiz"],
+        },
       ],
       profesionales: [{ id: "pr_ruiz", nombre: "Dra. Ruiz" }],
     });
