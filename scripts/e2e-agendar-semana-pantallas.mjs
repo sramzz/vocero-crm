@@ -668,7 +668,8 @@ async function seccionPanel() {
     await until(() => boton.isEnabled(), 60000);
     const contar = async () => (await sql`SELECT count(*)::int AS n FROM booking WHERE contact_id = ${p3.contactId}`)[0].n;
     const citasAntes = await contar();
-    await citaDePrueba(propietario, { contactId: p5.contactId, dia: LUN, hora: "15:30", ...deRuiz });
+    // En el otro consultorio: el 1 está en limpieza hasta las 15:40.
+    await citaDePrueba(propietario, { contactId: p5.contactId, dia: LUN, hora: "15:30", ...deRuiz, sala: C.salas.c2 });
     const [rechazo] = await Promise.all([
       page.waitForResponse((r) => r.url().endsWith("/api/bookings") && r.request().method() === "POST", { timeout: 90000 }),
       boton.click(),

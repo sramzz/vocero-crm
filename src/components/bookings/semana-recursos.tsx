@@ -393,18 +393,23 @@ function FranjaLibre({
 }
 
 function BloqueFantasma({ fantasma: f }: { fantasma: Fantasma }) {
+  const alto = Math.max(MIN_EVENT_PX, aPx(Math.min(f.minutos, 1440 - f.inicioMin)) - 2);
   return (
     <div
       data-fantasma
       data-valido={f.valido}
       className={cn(
-        "pointer-events-none absolute inset-x-0.5 z-[15] overflow-hidden rounded-[6px] border-2 border-dashed px-1.5 text-[11px] leading-tight shadow-sm",
-        f.valido ? "border-brand bg-brand-tint text-brand-text" : "border-danger bg-danger-tint text-danger-text"
+        // El borde va por fuera de la caja (`outline`): media hora son 22 px y dentro caben dos líneas justas.
+        "pointer-events-none absolute inset-x-0.5 z-[15] flex flex-col overflow-hidden rounded-[6px] px-1.5 shadow-sm outline-dashed",
+        alto < 40
+          ? "justify-center text-[10px] leading-[10px] outline-1 -outline-offset-1"
+          : "pt-1 text-[11px] leading-tight outline-2 -outline-offset-2",
+        f.valido ? "bg-brand-tint text-brand-text outline-brand" : "bg-danger-tint text-danger-text outline-danger"
       )}
-      style={{ top: aPx(f.inicioMin) + 1, height: Math.max(MIN_EVENT_PX, aPx(Math.min(f.minutos, 1440 - f.inicioMin)) - 2) }}
+      style={{ top: aPx(f.inicioMin) + 1, height: alto }}
     >
-      <p className="truncate font-semibold">{f.titulo}</p>
-      <p className="truncate">{f.detalle}</p>
+      <p className="shrink-0 truncate font-semibold">{f.titulo}</p>
+      <p className="shrink-0 truncate">{f.detalle}</p>
     </div>
   );
 }

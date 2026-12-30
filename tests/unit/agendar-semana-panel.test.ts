@@ -170,6 +170,12 @@ describe("lo que hay puesto y lo que se puede", () => {
     expect(conLoQuePuede(aMano, opciones("*ruiz +gomez", "*c1 -c2"))).toMatchObject({ profesionalId: "gomez", salaId: "c1" });
   });
 
+  it("la sala que nadie eligió sigue a la sugerencia; la elegida a mano, no", () => {
+    const con = (sala: Borrador["origen"]["sala"]) =>
+      conLoQuePuede(borrador({ profesionalId: "ruiz", salaId: "c2", origen: { profesional: "foco", sala } }), opciones("*ruiz", "*c1 +c2")).salaId;
+    expect([con("sugerencia"), con("mano"), con("foco")]).toEqual(["c1", "c2", "c2"]);
+  });
+
   it("si nadie puede no se borra lo que había", () => {
     const aMano = borrador({ profesionalId: "gomez", salaId: "c2", origen: { profesional: "mano", sala: "mano" } });
     expect(conLoQuePuede(aMano, opciones("-ruiz -gomez", "-c1 -c2", { codigo: "nadie_puede" }))).toEqual(aMano);

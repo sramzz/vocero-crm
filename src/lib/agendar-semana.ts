@@ -90,8 +90,9 @@ export function consultaDelBorrador(borrador: Borrador, timezone: string): strin
 
 /**
  * El borrador después de leer las opciones (G6): si el profesional o la sala que
- * había ya no pueden, los sugeridos. Se cambia uno solo por lectura, porque las
- * salas vienen evaluadas para el profesional que se preguntó.
+ * había ya no pueden, los sugeridos; y una sala que nadie eligió va siempre con la
+ * sugerencia. Se cambia uno solo por lectura, porque las salas vienen evaluadas
+ * para el profesional que se preguntó.
  */
 export function conLoQuePuede(borrador: Borrador, opciones: OpcionesDeHora): Borrador {
   let nuevo = borrador;
@@ -101,7 +102,7 @@ export function conLoQuePuede(borrador: Borrador, opciones: OpcionesDeHora): Bor
     nuevo = { ...nuevo, profesionalId: sugerido.id, origen: { ...nuevo.origen, profesional: "sugerencia" } };
     if (borrador.profesionalId) return nuevo;
   }
-  const sirve = opciones.salas.some((s) => s.id === borrador.salaId && s.puede);
+  const sirve = borrador.origen.sala !== "sugerencia" && opciones.salas.some((s) => s.id === borrador.salaId && s.puede);
   const sugerida = opciones.salas.find((s) => s.sugerida);
   if (!sirve && sugerida && !(borrador.salaId && borrador.origen.sala === "foco")) {
     nuevo = { ...nuevo, salaId: sugerida.id, origen: { ...nuevo.origen, sala: "sugerencia" } };
