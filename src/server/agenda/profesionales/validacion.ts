@@ -12,6 +12,20 @@ const etiquetaSchema = z.string().trim().min(1).max(LIMITES_075.etiqueta);
 
 export const especialidadSchema = z.object({ nombre: nombreSchema });
 
+/**
+ * 079 — A quién se ofrece primero en una especialidad: el orden del arreglo es
+ * el orden. Sin `peso`, el que ya tenía. Repartir exige que alguien pese algo.
+ */
+export const ordenDeEspecialidadSchema = z.object({
+  profesionales: z.array(z.object({
+    profesionalId: z.string().min(1),
+    peso: z.number().int().min(LIMITES_079.peso.min).max(LIMITES_079.peso.max).optional(),
+  })).min(1).max(LIMITES_075.porCatalogo)
+    .refine((l) => new Set(l.map((x) => x.profesionalId)).size === l.length, "profesionales: sin repetidos")
+    .refine((l) => l.some((x) => x.peso === undefined) || l.some((x) => (x.peso ?? 0) > 0),
+      "profesionales: al menos un peso mayor que 0"),
+});
+
 export const profesionalCrearSchema = z.object({
   nombre: nombreSchema,
   especialidadIds: z.array(z.string().min(1)).max(20)

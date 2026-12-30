@@ -147,6 +147,7 @@ export const MUTACIONES_ROL_PROFESIONAL = {
   "POST /api/agenda/especialidades": "403",
   "DELETE /api/agenda/especialidades/[id]": "403",
   "PATCH /api/agenda/especialidades/[id]": "403",
+  "PUT /api/agenda/especialidades/[id]/orden": "403",
   // 078 — los festivos son del negocio: el permiso va antes de leer el cuerpo.
   "PUT /api/agenda/festivos": "403",
   "PATCH /api/agenda/pendientes/[id]": "403",
