@@ -1016,7 +1016,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
        usa `A2` **antes** de que el operador la marque.
   - **Hecho cuando**: `node --check scripts/e2e-agendar-semana.mjs` sale 0.
 
-- [ ] **T20** · Guion de API: `opciones`, `ocupacion`, `mensajes`, `hueco`. *Necesita: T13, T15, T16, T18, T19*
+- [x] **T20** · Guion de API: `opciones`, `ocupacion`, `mensajes`, `hueco`. *Necesita: T13, T15, T16, T18, T19*
   - **Entrega** · archivo: `scripts/e2e-agendar-semana.mjs` · prueba: lo corre la Q03 · commit `test(080): guion de API, opciones, ocupación y mensajes`
   - **Qué hacer**: las filas de esas cuatro secciones de e2e.md § 4.1. Quita
     sus `omitir`. Las filas que T00 marcó como «se quitan» no se escriben (y

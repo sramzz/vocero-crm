@@ -25,15 +25,18 @@
 import {
   C,
   CORRIDA,
+  PN,
   api,
+  aprobar,
   asumir,
+  cerebro,
+  crearPlantilla,
   cuentaDeEquipo,
   encenderModo,
   guardias,
   limpiarEstado,
   navegador,
   ok,
-  omitir,
   outbox,
   pacienteNuevo,
   prepararBase,
@@ -44,8 +47,9 @@ import {
   sesionDelPropietario,
   sleep,
   sql,
+  until,
 } from "./lib/profesionales-e2e.mjs";
-import { semana, utcDe } from "./lib/profesionales-fechas.mjs";
+import { hoyEnBogota, semana, sumarDias, utcDe } from "./lib/profesionales-fechas.mjs";
 
 const TODAS = ["permisos", "sala", "opciones", "ocupacion", "mensajes", "gestion", "hueco", "apagado"];
 const { LUN, MAR, MIE, JUE, VIE, SAB } = semana(new Date());
@@ -243,6 +247,391 @@ async function seccionSala() {
 }
 
 // ---------------------------------------------------------------------------
+// opciones
+// ---------------------------------------------------------------------------
+
+/** Horas de un doctor en fechas sueltas (078), con consultorio fijo; devuelve los ids para quitarlas. */
+async function fechaSuelta(sesion, { profesional, dia, inicio, fin, sede, sala }) {
+  const r = await api("/api/agenda/disponibilidad/fechas", {
+    method: "POST",
+    body: { profesionalId: profesional, clase: "atiende", dias: [dia], rangos: [{ inicio, fin }], sedeId: sede, ...(sala ? { salaId: sala } : {}) },
+  }, sesion);
+  if (r.status !== 200 || r.json?.estado !== "aplicado") throw new Error(`no se guardó la fecha suelta: ${r.status} ${JSON.stringify(r.json)}`);
+  return r.json.creadas.map((f) => f.id);
+}
+const quitarFechaSuelta = (sesion, profesional, ids) =>
+  api("/api/agenda/disponibilidad/fechas/quitar", { method: "POST", body: { profesionalId: profesional, alcance: "dia", ids } }, sesion);
+
+async function seccionOpciones() {
+  console.log("== opciones ==");
+  const yo = sesionDelPropietario();
+  const { ruiz, gomez, perez } = C.prof;
+  const { c1, c2, l1 } = C.salas;
+  const doctor = (r, id) => (r.json?.profesionales ?? []).find((p) => p.id === id) ?? {};
+  const sala = (r, id) => (r.json?.salas ?? []).find((s) => s.id === id) ?? {};
+  const motivo = (x) => x.motivo?.codigo ?? null;
+  const resumida = (r) =>
+    `${r.status} hora=${JSON.stringify(r.json?.hora?.problema ?? null)} doctores=${JSON.stringify((r.json?.profesionales ?? []).map((p) => [p.nombre, p.puede, p.sugerido, p.motivo]))} salas=${JSON.stringify((r.json?.salas ?? []).map((x) => [x.nombre, x.puede, x.sugerida, x.motivo]))} sugerencia=${JSON.stringify(r.json?.sugerencia ?? null)}`;
+  await citaDePrueba(yo, { contactId: (await personaSinChat(4)).contactId, dia: LUN, hora: "10:00", profesional: ruiz, sala: c1 });
+
+  const orto = await opciones(S.operador, { dia: LUN, hora: "09:00", servicio: C.srv.ortodoncia });
+  ok(
+    "G5 el doctor que no hace el tipo lo dice",
+    [ruiz, gomez].every((id) => doctor(orto, id).puede === false && motivo(doctor(orto, id)) === "no_hace_el_tipo") &&
+      orto.json?.hora?.problema?.codigo === "nadie_puede",
+    resumida(orto)
+  );
+  const nueve = await opciones(S.operador, { dia: LUN, hora: "09:00" });
+  ok("G5 el que no trabaja ese día lo dice", motivo(doctor(nueve, perez)) === "no_atiende_ese_dia", resumida(nueve));
+  const trece = await opciones(S.operador, { dia: LUN, hora: "13:00" });
+  const tramos = (id) => JSON.stringify((doctor(trece, id).motivo?.ventanas ?? []).map((v) => `${v.desde}-${v.hasta}`));
+  ok(
+    "G5 fuera de su horario trae sus tramos",
+    motivo(doctor(trece, ruiz)) === "fuera_de_horario" && tramos(ruiz) === '["08:00-12:00","14:00-18:00"]' &&
+      motivo(doctor(trece, gomez)) === "fuera_de_horario" && tramos(gomez) === '["08:00-13:00"]',
+    resumida(trece)
+  );
+  const diez = await opciones(S.operador, { dia: LUN, hora: "10:00" });
+  const ocupada = doctor(diez, ruiz).motivo;
+  ok(
+    "G5 el doctor ocupado trae de cuándo a cuándo",
+    ocupada?.codigo === "ocupado" && ocupada.desde === "10:00" && ocupada.hasta === "10:30" && doctor(diez, gomez).puede === true,
+    resumida(diez)
+  );
+  ok(
+    "G5 llega sugerido el que el motor ofrecería",
+    doctor(nueve, ruiz).sugerido === true && doctor(nueve, gomez).puede === true && doctor(nueve, gomez).sugerido === false &&
+      (nueve.json?.profesionales ?? []).filter((p) => p.sugerido).length === 1,
+    resumida(nueve)
+  );
+  ok(
+    "G12 las opciones dicen por qué se sugiere al doctor",
+    nueve.json?.sugerencia?.motivo === "orden" && nueve.json?.sugerencia?.origen === null,
+    resumida(nueve)
+  );
+  const sabado = await opciones(yo, { dia: SAB, hora: "09:00", servicio: C.srv.ortodoncia });
+  ok(
+    "G12 con un solo doctor que atiende el tipo el motivo es unico",
+    doctor(sabado, perez).sugerido === true && sabado.json?.sugerencia?.motivo === "unico",
+    resumida(sabado)
+  );
+  ok(
+    "G6 llega sugerido el consultorio que el motor asignaría",
+    sala(nueve, c1).sugerida === true && sala(nueve, c2).puede === true && sala(nueve, c2).sugerida === false,
+    resumida(nueve)
+  );
+  const conGomez = await opciones(S.operador, { dia: LUN, hora: "10:00", profesional: gomez });
+  const deC1 = sala(conGomez, c1).motivo;
+  ok(
+    "G6 el consultorio ocupado trae hasta cuándo, con la limpieza",
+    deC1?.codigo === "ocupada" && deC1.desde === "10:00" && deC1.hasta === "10:40" &&
+      sala(conGomez, c2).puede === true && sala(conGomez, c2).sugerida === true,
+    resumida(conGomez)
+  );
+  const martes = await opciones(yo, { dia: MAR, hora: "09:00", profesional: gomez });
+  ok(
+    "G6 el consultorio de otra sede dice dónde atiende el doctor",
+    motivo(sala(martes, c1)) === "otra_sede" && sala(martes, c1).motivo.sede === "Laureles" && sala(martes, l1).puede === true,
+    resumida(martes)
+  );
+  const enC1 = await opciones(yo, { dia: MAR, hora: "09:00", sala: c1 });
+  ok(
+    "G5 con un consultorio de otra sede el doctor dice dónde atiende",
+    motivo(doctor(enC1, gomez)) === "otra_sede" && doctor(enC1, gomez).motivo.sede === "Laureles" && doctor(enC1, ruiz).puede === true,
+    resumida(enC1)
+  );
+
+  const ayer = await opciones(S.operador, { dia: sumarDias(hoyEnBogota(), -1), hora: "09:00" });
+  const doctoresDeAyer = ayer.json?.profesionales ?? [];
+  ok(
+    "G7 una hora pasada lo dice",
+    ayer.json?.hora?.problema?.codigo === "ya_paso" && doctoresDeAyer.length > 0 && doctoresDeAyer.every((p) => !p.puede),
+    resumida(ayer)
+  );
+  ok("G12 sin doctor sugerido no hay sugerencia", !doctoresDeAyer.some((p) => p.sugerido) && ayer.json?.sugerencia === null, resumida(ayer));
+  const fueraDePaso = await opciones(S.operador, { dia: LUN, hora: "09:10" });
+  ok("G7 una hora fuera del paso lo dice", fueraDePaso.json?.hora?.problema?.codigo === "fuera_de_paso", resumida(fueraDePaso));
+  const cerrado = await opciones(S.operador, { dia: LUN, hora: "19:00" });
+  ok("G7 con el negocio cerrado lo dice", cerrado.json?.hora?.problema?.codigo === "cerrado", resumida(cerrado));
+  const sonrisa = await opciones(S.operador, { dia: LUN, hora: "09:00", servicio: C.srv.sonrisa });
+  ok("G4 la hora dice cuándo termina", sonrisa.json?.hora?.termina === "10:00", JSON.stringify(sonrisa.json?.hora ?? null));
+  const todas = await opciones(yo, { dia: LUN, hora: "09:00" });
+  const ids = (r) => (r.json?.salas ?? []).map((x) => x.id);
+  ok(
+    "P2 las opciones listan solo los consultorios de mis sedes",
+    ids(nueve).length > 0 && ids(nueve).every((id) => id === c1 || id === c2) && ids(todas).includes(l1),
+    `operador=${ids(nueve).length} propietario=${ids(todas).length}`
+  );
+  const sinTipo = await opciones(S.operador, { dia: LUN, hora: "09:00", servicio: "srv_que_no_existe" });
+  ok("G4 un tipo que no existe es 422", sinTipo.status === 422 && codigo(sinTipo) === "invalid_body", visto(sinTipo));
+
+  const fechas = await fechaSuelta(yo, { profesional: perez, dia: JUE, inicio: "09:00", fin: "11:00", sede: C.sedes.poblado, sala: c2 });
+  try {
+    const conPerez = await opciones(yo, { dia: JUE, hora: "09:00", profesional: perez });
+    ok(
+      "G6 el consultorio fijo de una fecha suelta manda",
+      sala(conPerez, c2).puede === true && sala(conPerez, c2).sugerida === true && sala(conPerez, c1).puede === false &&
+        motivo(sala(conPerez, c1)) === "fijada" && sala(conPerez, c1).motivo.sala === "Consultorio 2",
+      resumida(conPerez)
+    );
+    const conRuiz = await opciones(yo, { dia: JUE, hora: "09:00", profesional: ruiz });
+    const reserva = sala(conRuiz, c2).motivo;
+    ok(
+      "G6 un consultorio con reserva no sirve para otro doctor",
+      sala(conRuiz, c2).puede === false && reserva?.codigo === "reservada" && reserva.desde === "09:00" && reserva.hasta === "11:00" &&
+        sala(conRuiz, c1).puede === true,
+      resumida(conRuiz)
+    );
+    const p1 = await personaSinChat(1);
+    const enOtra = await agendar(yo, { contactId: p1.contactId, dia: JUE, hora: "09:30", profesional: perez, sala: c1 });
+    ok(
+      "R1 pedir otro consultorio que el fijo no se asigna",
+      enOtra.status === 409 && codigo(enOtra) === "slot_taken" && mensaje(enOtra) === SALA_NO_SE_PUEDE && (await citasDe(p1.contactId)) === 0,
+      visto(enOtra)
+    );
+  } finally {
+    await quitarFechaSuelta(yo, perez, fechas);
+  }
+
+  const posible = await opciones(S.operador, { dia: LUN, hora: "11:00", profesional: gomez, sala: c2 });
+  const confirmada = await agendar(S.operador, { contactId: (await personaSinChat(1)).contactId, dia: LUN, hora: "11:00", profesional: gomez, sala: c2 });
+  const fila = await cita(confirmada.json?.booking?.id);
+  ok(
+    "R2 lo que las opciones dan por posible se confirma",
+    doctor(posible, gomez).puede === true && sala(posible, c2).puede === true && confirmada.status === 201 &&
+      fila?.sala_id === c2 && fila?.profesional_id === gomez,
+    `${resumida(posible)} ${visto(confirmada)} ${JSON.stringify(fila)}`
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ocupacion
+// ---------------------------------------------------------------------------
+
+async function seccionOcupacion() {
+  console.log("== ocupacion ==");
+  const yo = sesionDelPropietario();
+  const { ruiz, gomez, perez } = C.prof;
+  const { c1, c2, l1 } = C.salas;
+  const p5 = await personaSinChat(5);
+  const pL = await personaDeLaureles();
+  const K = await citaDePrueba(yo, { contactId: p5.contactId, dia: LUN, hora: "10:00", profesional: ruiz, sala: c1 });
+  const K2 = await citaDePrueba(yo, { contactId: pL.contactId, dia: MAR, hora: "09:00", profesional: gomez, sala: l1 });
+
+  /** «dia inicio-fin sede» de cada ventana de un doctor. */
+  const ventanasDe = (r, id) => (r.json?.ventanas ?? []).filter((v) => v.profesionalId === id);
+  const enTexto = (lista) => JSON.stringify(lista.map((v) => `${v.dia} ${v.inicio}-${v.fin} ${v.sedeId}`));
+  const tiene = (lista, dia, desde, hasta) =>
+    (lista ?? []).some((i) => i.startUtc === utcDe(dia, desde) && i.endUtc === utcDe(dia, hasta));
+
+  const r = await ocupacion(yo, LUN, SAB);
+  const { poblado, laureles } = C.sedes;
+  ok(
+    "L1 trae las ventanas por fecha de cada doctor",
+    enTexto(ventanasDe(r, ruiz).filter((v) => v.dia === LUN)) === JSON.stringify([`${LUN} 08:00-12:00 ${poblado}`, `${LUN} 14:00-18:00 ${poblado}`]) &&
+      enTexto(ventanasDe(r, gomez).filter((v) => v.dia === MAR)) === JSON.stringify([`${MAR} 09:00-17:00 ${laureles}`]) &&
+      enTexto(ventanasDe(r, perez)) === JSON.stringify([`${SAB} 08:00-12:00 ${poblado}`]),
+    `${r.status} ${JSON.stringify(r.json?.ventanas ?? r.json)}`
+  );
+  const ocupado = r.json?.ocupado ?? {};
+  ok(
+    "L2 una cita ocupa a su doctor y a su consultorio con la limpieza",
+    tiene(ocupado.profesionales?.[ruiz], LUN, "10:00", "10:30") && tiene(ocupado.salas?.[c1], LUN, "10:00", "10:40"),
+    JSON.stringify(ocupado)
+  );
+  const texto = JSON.stringify(r.json);
+  ok(
+    "L2 la ocupación no lleva datos de nadie",
+    r.status === 200 && [K, p5.nombre, p5.telefono, "Valoración"].every((dato) => !texto.includes(dato)),
+    `${r.status} ${texto.length} caracteres`
+  );
+
+  const suya = await ocupacion(S.operador, LUN, SAB);
+  ok(
+    "L2 el operador recibe solo lo de sus sedes",
+    suya.status === 200 && !(l1 in (suya.json?.ocupado?.salas ?? { [l1]: 1 })) && !(suya.json?.ventanas ?? []).some((v) => v.sedeId === laureles) &&
+      ventanasDe(suya, gomez).some((v) => v.sedeId === poblado),
+    `${suya.status} ${enTexto(ventanasDe(suya, gomez))} salas=${Object.keys(suya.json?.ocupado?.salas ?? {})}`
+  );
+  const citas = (await listaDeCitas(S.operador)).bookings ?? [];
+  ok(
+    "L2 lo ocupado de un doctor en otra sede le llega al operador sin datos de la cita",
+    tiene(suya.json?.ocupado?.profesionales?.[gomez], MAR, "09:00", "09:30") && !JSON.stringify(suya.json).includes(K2) &&
+      citas.length > 0 && !citas.some((b) => b.id === K2),
+    `${JSON.stringify(suya.json?.ocupado?.profesionales?.[gomez] ?? null)} citas=${citas.length}`
+  );
+
+  const bloqueo = await api("/api/bookings", { method: "POST", body: { kind: "block", startUtc: utcDe(LUN, "17:00"), durationMinutes: 60 } });
+  const conBloqueo = await ocupacion(yo, LUN, SAB);
+  ok(
+    "L2 un bloqueo general sale en cierres",
+    bloqueo.status === 201 && tiene(conBloqueo.json?.ocupado?.cierres, LUN, "17:00", "18:00"),
+    `${visto(bloqueo)} ${JSON.stringify(conBloqueo.json?.ocupado?.cierres ?? null)}`
+  );
+  const cancelar = await cambiar(yo, K, { action: "cancel", aviso: "ninguno" });
+  const sinK = (await ocupacion(yo, LUN, SAB)).json?.ocupado;
+  ok(
+    "L2 una cita cancelada deja de ocupar",
+    cancelar.status === 200 && Boolean(sinK) && !tiene(sinK.profesionales?.[ruiz], LUN, "10:00", "10:30") && !tiene(sinK.salas?.[c1], LUN, "10:00", "10:40"),
+    `${visto(cancelar)} ${JSON.stringify(sinK ?? null)}`
+  );
+  const ausencia = await api("/api/agenda/ausencias", {
+    method: "POST",
+    body: { profesionalId: ruiz, desdeUtc: utcDe(MAR, "08:00"), hastaUtc: utcDe(MAR, "12:00"), motivo: "080" },
+  });
+  const conAusencia = await ocupacion(yo, LUN, SAB);
+  ok(
+    "V5 la ausencia de un doctor cuenta",
+    ausencia.status === 200 && conAusencia.status === 200 &&
+      (tiene(conAusencia.json?.ocupado?.profesionales?.[ruiz], MAR, "08:00", "12:00") ||
+        !ventanasDe(conAusencia, ruiz).some((v) => v.dia === MAR && v.inicio < "12:00")),
+    `${visto(ausencia)} ${JSON.stringify(conAusencia.json?.ocupado?.profesionales?.[ruiz] ?? null)}`
+  );
+
+  const fechas = await fechaSuelta(yo, { profesional: perez, dia: MIE, inicio: "09:00", fin: "11:00", sede: poblado, sala: c2 });
+  try {
+    const conFecha = await ocupacion(yo, LUN, SAB);
+    const suelta = ventanasDe(conFecha, perez).find((v) => v.dia === MIE);
+    const deRuiz = ventanasDe(conFecha, ruiz).filter((v) => v.dia === MIE);
+    ok(
+      "V5 una fecha suelta abre una ventana fuera del horario semanal",
+      suelta?.inicio === "09:00" && suelta?.fin === "11:00" && suelta?.salaId === c2 && deRuiz.length > 0 && deRuiz.every((v) => v.salaId === null),
+      `${JSON.stringify(suelta ?? null)} ${JSON.stringify(deRuiz)}`
+    );
+  } finally {
+    await quitarFechaSuelta(yo, perez, fechas);
+  }
+
+  const guardados = (await api("/api/agenda/festivos")).json?.festivos ?? [];
+  const lista = guardados.map(({ fecha, nombre }) => ({ fecha, nombre }));
+  const jueves = async () => enTexto(((await ocupacion(yo, LUN, SAB)).json?.ventanas ?? []).filter((v) => v.dia === JUE));
+  try {
+    const antes = await jueves();
+    const puesto = await api("/api/agenda/festivos", { method: "PUT", body: { festivos: [...lista, { fecha: JUE, nombre: "Festivo de prueba" }] } });
+    ok("V5 un festivo no cierra el día", puesto.status === 200 && antes !== "[]" && (await jueves()) === antes, `${visto(puesto)} ${antes}`);
+  } finally {
+    await api("/api/agenda/festivos", { method: "PUT", body: { festivos: lista } });
+  }
+
+  const larga = await ocupacion(yo, LUN, sumarDias(LUN, 40));
+  ok("L2 más de 31 días es 422", larga.status === 422 && codigo(larga) === "invalid_body", visto(larga));
+  const malEscrita = await ocupacion(yo, "ayer", SAB);
+  ok("L2 las fechas mal escritas son 422", malEscrita.status === 422 && codigo(malEscrita) === "invalid_body", visto(malEscrita));
+}
+
+// ---------------------------------------------------------------------------
+// mensajes
+// ---------------------------------------------------------------------------
+
+const RECORDATORIOS = "/api/calendar/recordatorios";
+let plantillaDeRecordatorio = null;
+
+/** Enciende un recordatorio de un día con plantilla aprobada; devuelve cómo dejarlo igual que antes. */
+async function encenderRecordatorios() {
+  const { activos, minutos, plantillaRecordatorioId, variablesRecordatorio } = (await api(RECORDATORIOS)).json.ajustes;
+  if (!plantillaDeRecordatorio) {
+    plantillaDeRecordatorio = await crearPlantilla("rec_080", "Tu cita es el {{1}}. Te esperamos.");
+    if (!(await aprobar(plantillaDeRecordatorio.name))) throw new Error("no se aprobó la plantilla del recordatorio");
+  }
+  const r = await api(RECORDATORIOS, {
+    method: "PUT",
+    body: { activos: true, minutos: [1440], plantillaRecordatorioId: plantillaDeRecordatorio.id, variablesRecordatorio: ["fecha"] },
+  });
+  if (r.status !== 200) throw new Error(`no se encendieron los recordatorios: ${visto(r)}`);
+  return async () => {
+    await api(RECORDATORIOS, { method: "PUT", body: { activos: false } });
+    await api(RECORDATORIOS, { method: "PUT", body: { activos, minutos, plantillaRecordatorioId, variablesRecordatorio } });
+  };
+}
+
+async function seccionMensajes() {
+  console.log("== mensajes ==");
+  const yo = sesionDelPropietario();
+  const { ruiz } = C.prof;
+  const { c1 } = C.salas;
+  const p6 = await personaSinChat(6);
+  const c = await pacienteNuevo(1);
+  const impedimento = async (sesion, contactId) => (await opciones(sesion, { dia: LUN, hora: "09:00", contactId })).json?.mensajes;
+
+  const sinChat = await impedimento(S.supervisor, p6.contactId);
+  ok("M2 las opciones dicen sin_conversacion para una persona sin chat", sinChat?.impedimento === "sin_conversacion", JSON.stringify(sinChat));
+  const conChat = await impedimento(S.supervisor, c.contactId);
+  ok("M2 para una persona con chat de WhatsApp no hay impedimento", conChat?.impedimento === null, JSON.stringify(conChat));
+  try {
+    await sql`UPDATE contact SET sin_recordatorios = true WHERE id = ${c.contactId}`;
+    const noQuiere = await impedimento(S.supervisor, c.contactId);
+    ok("M2 quien pidió no recibir recordatorios lo dice", noQuiere?.impedimento === "contacto_sin_recordatorios", JSON.stringify(noQuiere));
+  } finally {
+    await sql`UPDATE contact SET sin_recordatorios = false WHERE id = ${c.contactId}`;
+  }
+  const ajena = await impedimento(S.operador, (await personaDeLaureles()).contactId);
+  ok("M2 una persona que el actor no ve no trae mensajes", ajena === null, JSON.stringify(ajena));
+
+  const antes = (await outbox()).length;
+  const unida = await agendar(S.supervisor, { contactId: c.contactId, dia: JUE, hora: "09:00", profesional: ruiz, sala: c1 });
+  const filaUnida = await cita(unida.json?.booking?.id);
+  ok(
+    "M3 la cita de una persona con chat queda unida a su chat",
+    unida.status === 201 && filaUnida?.conversation_id === c.conversationId,
+    `${visto(unida)} ${JSON.stringify(filaUnida)}`
+  );
+  await sleep(3000);
+  const despues = (await outbox()).length;
+  ok("AO3 agendar desde la semana no envía nada en 3 s", despues === antes, `${antes}→${despues}`);
+
+  const futura = await citaDePrueba(yo, { contactId: p6.contactId, dia: JUE, hora: "10:00", profesional: ruiz, sala: c1 });
+  const cancelada = await citaDePrueba(yo, { contactId: p6.contactId, dia: JUE, hora: "11:00", profesional: ruiz, sala: c1 });
+  await cambiar(yo, cancelada, { action: "cancel", aviso: "ninguno" });
+  const nacioSinChat = (await cita(futura))?.conversation_id === null;
+  await api("/api/dev/wa-mock/inbound", {
+    method: "POST",
+    timeout: 180000,
+    body: { phoneNumberId: PN, from: p6.telefono, name: p6.nombre, text: "Hola (080)", waMessageId: `wamid.e2e.080.${p6.telefono}` },
+  });
+  const chatDe = async (contactId) =>
+    (await sql`SELECT id FROM conversation WHERE contact_id = ${contactId} AND is_test = false`)[0]?.id ?? null;
+  const seUnio = await until(async () => {
+    const chat = await chatDe(p6.contactId);
+    return chat !== null && (await cita(futura)).conversation_id === chat;
+  });
+  ok(
+    "M4 cuando la persona escribe, su cita futura se une al chat",
+    nacioSinChat && Boolean(seUnio),
+    `chat=${await chatDe(p6.contactId)} cita=${JSON.stringify(await cita(futura))}`
+  );
+  const filaCancelada = await cita(cancelada);
+  ok("M4 una cita cancelada no se une", filaCancelada?.status === "cancelada" && filaCancelada?.conversation_id === null, JSON.stringify(filaCancelada));
+
+  const p7 = await personaSinChat(7);
+  const deP7 = await citaDePrueba(yo, { contactId: p7.contactId, dia: VIE, hora: "09:00", profesional: ruiz, sala: c1 });
+  const abrir = await crearPlantilla("abrir_080", "Hola, te escribimos de la clínica.");
+  if (!(await aprobar(abrir.name))) throw new Error("no se aprobó la plantilla para abrir el chat");
+  const abierto = await api(`/api/contacts/${p7.contactId}/start-conversation`, { method: "POST", body: { templateId: abrir.id } });
+  const chat = abierto.json?.conversationId ?? null;
+  ok(
+    "M4 abrir el chat con una plantilla también une",
+    abierto.status < 300 && chat !== null && Boolean(await until(async () => (await cita(deP7)).conversation_id === chat)),
+    `${visto(abierto)} chat=${chat} cita=${JSON.stringify(await cita(deP7))}`
+  );
+
+  const p8 = await personaSinChat(8);
+  const deP8 = await citaDePrueba(yo, { contactId: p8.contactId, dia: VIE, hora: "10:00", profesional: ruiz, sala: c1 });
+  const dejarComoEstaba = await encenderRecordatorios();
+  try {
+    const { booking } = (await api(`/api/bookings/${deP8}`)).json ?? {};
+    ok(
+      "M5 el detalle de una cita sin chat dice que no hay conversación", // [ya pasa]
+      booking?.recordatoriosActivos === true &&
+        (booking?.envios ?? []).some((e) => e.tipo === "recordatorio" && e.estado === "no_se_enviara" && e.motivo === "sin_conversacion") &&
+        booking?.avisos?.cancelacion?.disponible === false,
+      JSON.stringify({ activos: booking?.recordatoriosActivos, envios: booking?.envios, avisos: booking?.avisos })
+    );
+  } finally {
+    await dejarComoEstaba();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // gestion
 // ---------------------------------------------------------------------------
 
@@ -373,6 +762,50 @@ async function seccionGestion() {
 }
 
 // ---------------------------------------------------------------------------
+// hueco
+// ---------------------------------------------------------------------------
+
+async function seccionHueco() {
+  console.log("== hueco ==");
+  const horas = async (extra = {}) => {
+    const r = await api(
+      `/api/calendar/availability?${consulta({ from: LUN, to: SAB, servicioId: C.srv.valoracion, cualquiera: "1", ...extra })}`,
+      {},
+      S.operador
+    );
+    return r.json?.slots ?? [];
+  };
+  const todas = await horas();
+  ok(
+    "H2 cada hora de la disponibilidad trae su consultorio",
+    todas.length > 0 && todas.every((s) => s.sala?.id && s.sala?.nombre),
+    `${todas.length} horas, la primera ${JSON.stringify(todas[0] ?? null)}`
+  );
+  const enC2 = await horas({ salaId: C.salas.c2 });
+  ok(
+    "H6 con salaId solo salen horas de ese consultorio",
+    enC2.length > 0 && enC2.every((s) => s.sala?.id === C.salas.c2),
+    `${enC2.length} horas en ${[...new Set(enC2.map((s) => s.sala?.nombre))]}`
+  );
+  const deGomez = await horas({ profesionalId: C.prof.gomez });
+  ok(
+    "H6 con profesionalId solo salen horas de ese doctor", // [ya pasa]
+    deGomez.length > 0 && deGomez.every((s) => s.profesional?.id === C.prof.gomez),
+    `${deGomez.length} horas de ${[...new Set(deGomez.map((s) => s.profesional?.nombre))]}`
+  );
+  const h = await pacienteNuevo(3);
+  const delCerebro = await cerebro(
+    `/api/bot/availability?${consulta({ conversationId: h.conversationId, servicioId: C.srv.valoracion, date: LUN })}`
+  );
+  const texto = JSON.stringify(delCerebro.json);
+  ok(
+    "R6 la disponibilidad del cerebro no gana llaves",
+    delCerebro.status === 200 && (delCerebro.json?.slots ?? []).length > 0 && !texto.includes('"sala"') && !texto.includes('"salaId"'),
+    `${delCerebro.status} ${(delCerebro.json?.slots ?? []).length} horas`
+  );
+}
+
+// ---------------------------------------------------------------------------
 // apagado
 // ---------------------------------------------------------------------------
 
@@ -408,11 +841,11 @@ async function vincularDoctor(memberId) {
 const SECCION = {
   permisos: seccionPermisos,
   sala: seccionSala,
-  opciones: () => omitir("opciones"),
-  ocupacion: () => omitir("ocupacion"),
-  mensajes: () => omitir("mensajes"),
+  opciones: seccionOpciones,
+  ocupacion: seccionOcupacion,
+  mensajes: seccionMensajes,
   gestion: seccionGestion,
-  hueco: () => omitir("hueco"),
+  hueco: seccionHueco,
   apagado: seccionApagado,
 };
 
