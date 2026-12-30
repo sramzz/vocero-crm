@@ -76,6 +76,18 @@ describe("el OpenAPI contra las rutas", () => {
   });
 });
 
+describe("078 · el reparto que salta", () => {
+  it("078 RG8 ConsultaDeHuecos documenta windowStart y emptyUntil", () => {
+    const consulta = doc.components.schemas.ConsultaDeHuecos as unknown as {
+      properties: Record<string, { type: string[]; format?: string; description?: string }>;
+    };
+    for (const llave of ["windowStart", "emptyUntil"]) {
+      expect(consulta.properties[llave]).toMatchObject({ type: ["string", "null"], format: "date" });
+      expect(consulta.properties[llave]!.description).toMatch(/^078 — /);
+    }
+  });
+});
+
 describe("los ejemplos son los cuerpos gemelos", () => {
   it("el despacho: lo que arma el CRM con los datos de la prueba gemela", () => {
     const ejemplo = doc.webhooks.despacho!.post.requestBody.content["application/json"].examples.gemelo.value;

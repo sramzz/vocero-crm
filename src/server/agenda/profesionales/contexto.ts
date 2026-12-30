@@ -17,7 +17,9 @@ import type { SessionContext } from "@/lib/auth/session";
 import { esSoloProfesional } from "@/lib/auth/roles";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
+import type { FranjaFechaDto } from "@/lib/disponibilidad-fechas";
 import { perfilDelActor } from "@/server/agenda/profesionales/acceso";
+import { leerFechas } from "@/server/agenda/profesionales/fechas";
 import { modoProfesional } from "@/server/agenda/profesionales/modo";
 import { listarProfesionales } from "@/server/agenda/profesionales/profesionales";
 import { listarSalas } from "@/server/agenda/profesionales/salas";
@@ -143,9 +145,10 @@ export async function catalogoParaCerebro(
  * PURA — qué columnas recibe un actor (plan § 12, mockup A).
  *
  * - `sedes`: las sedes que el actor puede leer, o `"todas"`. Un profesional
- *   solo aparece si atiende en alguna (tiene una franja ahí) y de él solo
- *   salen las franjas de esas sedes; solo salen las salas de esas sedes. Un
- *   profesional sin ninguna franja solo lo ven quienes leen todas las sedes.
+ *   solo aparece si atiende en alguna (tiene ahí una franja o una fecha suelta
+ *   por venir) y de él solo salen las franjas y fechas de esas sedes; solo
+ *   salen las salas de esas sedes. Un profesional sin nada cargado solo lo ven
+ *   quienes leen todas las sedes.
  * - `soloPerfilId`: el rol `profesional` recibe únicamente su propio perfil,
  *   sin salas. `null` (cuenta sin perfil activo) no recibe nada; `undefined`
  *   no restringe.
@@ -154,6 +157,8 @@ export function armarRecursos(entrada: {
   profesionales: ProfesionalDto[];
   salas: SalaDto[];
   franjas: (FranjaDto & { profesionalId: string })[];
+  /** 078 — Las fechas sueltas del rango pedido. */
+  fechas: FranjaFechaDto[];
   sedes: "todas" | string[];
   soloPerfilId: string | null | undefined;
   avisosAutomaticos: boolean;
@@ -185,13 +190,19 @@ export function armarRecursos(entrada: {
       .map((f) => ({
         profesionalId: f.profesionalId, sedeId: f.sedeId, dia: f.dia, inicio: f.inicio, fin: f.fin,
       })),
+    fechas: entrada.fechas
+      .filter((f) => visibles.has(f.profesionalId) && (soloPerfil || veSede(f.sedeId)))
+      .map((f) => ({
+        profesionalId: f.profesionalId, sedeId: f.sedeId, fecha: f.fecha, inicio: f.inicio, fin: f.fin, salaId: f.salaId,
+      })),
     avisosAutomaticos: entrada.avisosAutomaticos,
   };
 }
 
 /**
  * Lo que la vista Día por recurso necesita junto a las citas: profesionales
- * activos, salas activas, todas las franjas y `avisosAutomaticos` (los ajustes
+ * activos, salas activas, todas las franjas, las fechas sueltas de `rango` (días
+ * ISO en la zona de la agenda, los dos incluidos) y `avisosAutomaticos` (los ajustes
  * de la organización: quien no es propietario no puede leer
  * `GET /api/calendar/settings`). Se llama solo con el modo por profesional
  * encendido (la ruta lo decide).
@@ -202,7 +213,8 @@ export function armarRecursos(entrada: {
 export async function recursosParaCalendario(
   organizationId: string,
   actor: SessionContext,
-  settings: Pick<CalendarSettings, "avisosAutomaticos">
+  settings: Pick<CalendarSettings, "avisosAutomaticos">,
+  rango: { from: string; to: string }
 ): Promise<RecursosCalendario> {
   const soloProfesional = esSoloProfesional(actor.role);
   const perfil = soloProfesional ? await perfilDelActor(actor) : undefined;
@@ -231,11 +243,13 @@ export async function recursosParaCalendario(
     .from(franjaProfesional)
     .where(scoped(franjaProfesional.organizationId, organizationId, inArray(franjaProfesional.profesionalId, ids)))
     .orderBy(franjaProfesional.inicio);
+  const fechas = ids.length === 0 ? [] : await leerFechas(organizationId, { desde: rango.from, hasta: rango.to });
 
   return armarRecursos({
     profesionales,
     salas,
     franjas,
+    fechas,
     sedes,
     soloPerfilId: soloProfesional ? (perfil?.id ?? null) : undefined,
     avisosAutomaticos: settings.avisosAutomaticos === true,

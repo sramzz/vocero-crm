@@ -59,6 +59,10 @@ const prefixes = {
   albumImagenes: "alb",
   imagenBanco: "img",
   imagenEnvio: "ienv",
+  // 078 — disponibilidad por fecha
+  franjaFecha: "ff",
+  serieFecha: "sf",
+  festivo: "fes",
 } as const;
 
 export type IdKind = keyof typeof prefixes;

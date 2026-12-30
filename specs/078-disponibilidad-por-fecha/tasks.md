@@ -160,7 +160,7 @@ registro de rutas (regla 15): van una detrás de otra.
 
 ## Fase 0 · Entorno
 
-- [ ] **Q01** · Entorno de verificación y línea base. *Necesita: —*
+- [x] **Q01** · Entorno de verificación y línea base. *Necesita: —*
   1. `git branch --show-current` → `078-disponibilidad-por-fecha`.
      `git status --short` → vacío.
   2. `test -d node_modules || pnpm install --frozen-lockfile` → sale 0.
@@ -258,7 +258,7 @@ registro de rutas (regla 15): van una detrás de otra.
 
 ## Fase 1 · Horizonte [H1, H2, H5, H6, RG8] — hito H1
 
-- [ ] **T01** [P] [H1] · El tope de «Agenda abierta» sube a 120. *Necesita: Q01*
+- [x] **T01** [P] [H1] · El tope de «Agenda abierta» sube a 120. *Necesita: Q01*
   - **Entrega** · archivos: `src/server/agenda/settings.ts`, `src/components/settings/agenda-client.tsx`, `src/lib/time/slots.ts`, `tests/unit/disponibilidad-horizonte.test.ts` · commit `feat(078): la agenda se abre hasta 120 días [T01]`
   - **Casos con nombre**: `078 H1 el tope de la agenda abierta es 120`.
   - **Qué hacer**:
@@ -278,7 +278,7 @@ registro de rutas (regla 15): van una detrás de otra.
     `toISO: addDaysISO(hoy, 200)` devuelve ese mismo día (200), sin recortar.
   - **Hecho cuando**: `grep -rn "max: 60\|max={60}" src/server/agenda/settings.ts src/components/settings/agenda-client.tsx` no imprime nada.
 
-- [ ] **T02** [P] [H5] · `estaLibre` sin recorrer la lista entera. *Necesita: Q01*
+- [x] **T02** [P] [H5] · `estaLibre` sin recorrer la lista entera. *Necesita: Q01*
   - **Entrega** · archivos: `src/server/agenda/profesionales/motor.ts`, `tests/unit/disponibilidad-rendimiento.test.ts` · commit `perf(078): estaLibre con índice ordenado [T02]`
   - **Casos con nombre**: `078 H5 estaLibre da lo mismo que el recorrido de antes`; `078 H5 calcular 120 días tarda menos de 500 ms`.
   - **Qué hacer**: [plan § 4.2](plan.md#42-estalibre-sin-recorrer-la-lista-entera).
@@ -297,7 +297,7 @@ registro de rutas (regla 15): van una detrás de otra.
        (`// antes del índice: N ms`).
   - **Hecho cuando**: `pnpm test tests/unit/profesionales-motor-base.test.ts tests/unit/profesionales-motor.test.ts tests/unit/profesionales-reserva.test.ts` sigue en verde sin tocar esos archivos.
 
-- [ ] **T03** [P] [H2, H6] · El reparto salta al primer día con agenda. *Necesita: Q01*
+- [x] **T03** [P] [H2, H6] · El reparto salta al primer día con agenda. *Necesita: Q01*
   - **Entrega** · archivos: `src/server/agenda/spread.ts`, `tests/unit/agenda-huecos-por-fecha.test.ts`, `tests/unit/bot-availability-date.test.ts`, `tests/unit/profesionales-bot-availability.test.ts` (en estos dos, **solo** las dos llaves nuevas donde comparan `query` entero) · commit `feat(078): el reparto salta al primer día con agenda [T03]`
   - **Casos con nombre**: `078 H2 el reparto salta al primer día con agenda`; `078 H2 con horas en la ventana no salta`; `078 H2 sin horas en todo el horizonte no salta`; `078 H6 el salto no mira el modo de la agenda`.
   - **Qué hacer**: [plan § 4.3](plan.md#43-el-salto-del-reparto-armarhuecos-puro),
@@ -330,7 +330,7 @@ registro de rutas (regla 15): van una detrás de otra.
     Con `date`, las dos van `null`; sin `date`, `windowStart` es el primer
     día de la ventana y `emptyUntil` es `null` si no hubo salto.
 
-- [ ] **T04** [RG8] · El contrato del cerebro y su documento. *Necesita: T03*
+- [x] **T04** [RG8] · El contrato del cerebro y su documento. *Necesita: T03*
   - **Entrega** · archivos: `docs/openapi.json`, `tests/unit/openapi.test.ts`, `tests/unit/bot-availability-date.test.ts`, `tests/unit/profesionales-bot-availability.test.ts`, `scripts/e2e-profesionales-sin-bandera.mjs` (solo `BOT_QUERY_DE_ANTES`) · commit `docs(078): windowStart y emptyUntil en el contrato del cerebro [T04]`
   - **Casos con nombre**: `078 RG8 ConsultaDeHuecos documenta windowStart y emptyUntil`; `078 RG8 la ruta devuelve query entero en las dos agendas`.
   - **Qué hacer**:
@@ -351,7 +351,7 @@ registro de rutas (regla 15): van una detrás de otra.
   - **Hecho cuando**: `pnpm test tests/unit/openapi.test.ts` en verde y
     `node --check scripts/e2e-profesionales-sin-bandera.mjs` sale 0.
 
-- [ ] **Q02** · Horizonte — hito H1. *Necesita: T01–T04*
+- [x] **Q02** · Horizonte — hito H1. *Necesita: T01–T04*
   1. `sh scratch/commits-078.sh T01 T02 T03 T04` → nada.
   2. `pnpm typecheck && pnpm lint && pnpm test; echo "exit=$?"` → `exit=0`.
   3. `pnpm test tests/unit/disponibilidad-horizonte.test.ts tests/unit/disponibilidad-rendimiento.test.ts tests/unit/agenda-huecos-por-fecha.test.ts tests/unit/openapi.test.ts` → `4 passed` en archivos.
@@ -362,7 +362,7 @@ registro de rutas (regla 15): van una detrás de otra.
 
 ## Fase 2 · Modelo de datos [RG4] — hito H2
 
-- [ ] **T05** [RG4] · Esquema y migración 0049. *Necesita: Q01*
+- [x] **T05** [RG4] · Esquema y migración 0049. *Necesita: Q01*
   - **Entrega** · archivos: `src/lib/db/ids.ts`, `src/lib/db/schema.ts`, `src/lib/agenda-profesionales.ts` (**solo** `SolicitudDto.tipo`), `drizzle/0049_disponibilidad_por_fecha.sql`, `drizzle/meta/_journal.json`, `drizzle/meta/0049_snapshot.json`, `tests/unit/disponibilidad-migracion.test.ts` · commit `feat(078): tablas de fechas, series y festivos (0049) [T05]`
   - **Casos con nombre**: `078 RG4 las tres tablas llevan organization_id NOT NULL`; `078 RG4 los índices únicos van antes de las claves compuestas`.
   - **Qué hacer**: [data-model §§ 1–4](data-model.md), al pie de la letra.
@@ -385,7 +385,7 @@ registro de rutas (regla 15): van una detrás de otra.
     → `1` (corrido otra vez no genera nada) y `ls drizzle/*.sql | wc -l | tr -d ' '`
     → `50`. `pnpm db:generate` no se conecta a ninguna base.
 
-- [ ] **T06** [RG4] · Tipos compartidos. *Necesita: T05*
+- [x] **T06** [RG4] · Tipos compartidos. *Necesita: T05*
   - **Entrega** · archivos: `src/lib/disponibilidad-fechas.ts` (solo tipos y `LIMITES_078`), `src/lib/agenda-profesionales.ts`, `src/server/agenda/profesionales/carga.ts` (solo `leerPropuesta`), `src/server/agenda/profesionales/contexto.ts` (solo `fechas: []`), `src/server/agenda/profesionales/solicitudes.ts` (solo las ramas neutras de abajo), `tests/unit/profesionales-carga.test.ts`, `tests/unit/profesionales-rejilla.test.ts` (su constante `RECURSOS` gana `fechas: []`) · commit `feat(078): tipos de fechas y la propuesta de tipo fechas [T06]`
   - **Casos con nombre**: `078 Y2 leerPropuesta entiende una propuesta de fechas`.
   - **Qué hacer**: [data-model § 5](data-model.md#5-tipos-compartidos).
@@ -422,7 +422,7 @@ registro de rutas (regla 15): van una detrás de otra.
     Si `pnpm typecheck` marca otro sitio, misma receta y añádelo a la
     entrega (regla 14).
 
-- [ ] **Q03** · Modelo — hito H2. *Necesita: T05, T06*
+- [x] **Q03** · Modelo — hito H2. *Necesita: T05, T06*
   1. `sh scratch/commits-078.sh T05 T06` → nada.
   2. `pnpm typecheck && pnpm lint && pnpm test; echo "exit=$?"` → `exit=0`.
   3. `sh scratch/base-075.sh vocero_075_migracion` → `base nueva vocero_075_migracion` y `migrations applied successfully`.
@@ -438,7 +438,7 @@ registro de rutas (regla 15): van una detrás de otra.
 
 ## Fase 3 · Reglas puras [F3–F6, E1, E2, K4, L7]
 
-- [ ] **T07** [P] [E1, E2, G3] · `validarRangos` y `expandirSerie`. *Necesita: T06*
+- [x] **T07** [P] [E1, E2, G3] · `validarRangos` y `expandirSerie`. *Necesita: T06*
   - **Entrega** · archivos: `src/lib/disponibilidad-fechas.ts`, `tests/unit/disponibilidad-series.test.ts` · commit `feat(078): validar rangos y expandir series [T07]`
   - **Casos con nombre**: `078 E1 la serie genera los martes y jueves del rango`; `078 E2 la serie omite los festivos y los devuelve aparte`.
   - **Qué hacer**: [plan § 6, «Reglas puras»](plan.md#reglas-puras-srclibdisponibilidad-fechasts).
@@ -452,7 +452,7 @@ registro de rutas (regla 15): van una detrás de otra.
     `festivosOmitidos: ["2027-03-16"]`; sin `omitirFestivos` → con el 16;
     `hasta < desde` → `{ fechas: [], festivosOmitidos: [] }`.
 
-- [ ] **T08** [P] [F3, F4, F5, U2] · `evaluarDia`. *Necesita: T06*
+- [x] **T08** [P] [F3, F4, F5, U2] · `evaluarDia`. *Necesita: T06*
   - **Entrega** · archivos: `src/lib/disponibilidad-fechas.ts`, `tests/unit/disponibilidad-evaluar.test.ts` · commit `feat(078): evaluar un día antes de guardarlo [T08]`
   - **Casos con nombre**: `078 F3 un cruce con el horario semanal se omite`; `078 F3 un cruce con otra fecha se omite`; `078 F4 fuera del horario del negocio se omite`; `078 F4 un día que el negocio no abre se omite`; `078 F5 hoy y los días pasados se omiten`; `078 U2 una ausencia repetida se omite`.
   - **Qué hacer**: la tabla de once motivos de
@@ -466,7 +466,7 @@ registro de rutas (regla 15): van una detrás de otra.
     negocio (08–12 y 14–18), un rango 11:00–15:00 es `fuera_de_horario`;
     «No atiende» fuera del horario del negocio es `ok`.
 
-- [ ] **T09** [P] [K4, E1, L7] · `estadoDeSala`, `fraseDeSerie`, `notaDelAgente`. *Necesita: T06*
+- [x] **T09** [P] [K4, E1, L7] · `estadoDeSala`, `fraseDeSerie`, `notaDelAgente`. *Necesita: T06*
   - **Entrega** · archivos: `src/lib/disponibilidad-fechas.ts`, `tests/unit/disponibilidad-frases.test.ts` · commit `feat(078): estado del consultorio y frases del formulario [T09]`
   - **Casos con nombre**: `078 K4 el estado del consultorio cuenta los días libres`; `078 E1 la frase dice la regla de la serie`; `078 L7 la nota dice cuándo lo ofrecerá el agente`.
   - **Prueba**: `estadoDeSala` con 3 días y una ocupación que cruza uno →
@@ -482,7 +482,7 @@ registro de rutas (regla 15): van una detrás de otra.
 
 ## Fase 4 · El motor [F1, F2, K2, K3, K6, Y5, Y6] — hito H3
 
-- [ ] **T10** [F1, F2, F4] · Motor: una fecha suelta es una franja con día. *Necesita: T02, T06*
+- [x] **T10** [F1, F2, F4] · Motor: una fecha suelta es una franja con día. *Necesita: T02, T06*
   - **Entrega** · archivos: `src/server/agenda/profesionales/motor.ts`, `tests/unit/disponibilidad-motor.test.ts`, `tests/unit/profesionales-motor-base.test.ts` (solo las dos llaves nuevas, abajo) · commit `feat(078): el motor acepta franjas con fecha [T10]`
   - **Casos con nombre**: `078 F1 una fecha suelta abre una ventana ese día`; `078 F2 la fecha se suma a la franja semanal`; `078 F4 el motor no abre una fecha en un día que el negocio no abre`; `078 F3 si los datos traen un cruce manda la fecha suelta`.
   - **Qué hacer**: `FranjaMotor`, `ventanasDelDia` y el punto 1 de
@@ -504,7 +504,7 @@ registro de rutas (regla 15): van una detrás de otra.
     cada objeto esperado gana `salaId: null, deFecha: false`. Nada más de
     ese archivo cambia.
 
-- [ ] **T11** [K2, K3] · Motor: consultorio fijo y reserva. *Necesita: T10*
+- [x] **T11** [K2, K3] · Motor: consultorio fijo y reserva. *Necesita: T10*
   - **Entrega** · archivos: `src/server/agenda/profesionales/motor.ts`, `tests/unit/disponibilidad-motor-reserva.test.ts` · commit `feat(078): consultorio fijo y reserva en el motor [T11]`
   - **Casos con nombre**: `078 K2 con consultorio fijo solo sirve ese consultorio`; `078 K2 con el fijo ocupado no hay hora`; `078 K3 un consultorio reservado no se le da a otro`; `078 K3 la limpieza de otro no entra en la reserva`; `078 K3 quien reservó sí usa su consultorio`.
   - **Qué hacer**: `ReservaSala`, `EntradaMotor.reservasSala`,
@@ -522,7 +522,7 @@ registro de rutas (regla 15): van una detrás de otra.
     reserva que cruce; `elegirSala` sin las entradas nuevas da lo mismo que
     antes.
 
-- [ ] **T12** [K6, RG7] · Carga: fechas y reservas desde la base. *Necesita: T11*
+- [x] **T12** [K6, RG7] · Carga: fechas y reservas desde la base. *Necesita: T11*
   - **Entrega** · archivos: `src/server/agenda/profesionales/carga.ts`, `tests/unit/disponibilidad-carga.test.ts`, `tests/unit/profesionales-carga.test.ts` · commit `feat(078): cargarEntrada lee las fechas sueltas [T12]`
   - **Casos con nombre**: `078 K6 un consultorio inactivo se lee como cualquiera libre`; `078 RG7 la reserva usa la hora de pared de la zona`; `078 Y2 la fecha que una solicitud quita no se ofrece y sigue reservando`.
   - **Qué hacer**: `repartirFechas` y los cambios de `cargarEntrada` de
@@ -538,7 +538,7 @@ registro de rutas (regla 15): van una detrás de otra.
     reserva. En `profesionales-carga.test.ts`, añade a la simulación de la
     base la consulta nueva (devuelve `[]`) para que sus casos sigan pasando.
 
-- [ ] **T13** [K3] · Reasignar respeta la reserva. *Necesita: T12*
+- [x] **T13** [K3] · Reasignar respeta la reserva. *Necesita: T12*
   - **Entrega** · archivos: `src/server/agenda/profesionales/reserva.ts`, `tests/unit/profesionales-reserva.test.ts` · commit `feat(078): cambiar doctor o consultorio respeta la reserva [T13]`
   - **Casos con nombre**: `078 K3 reasignar no ofrece el consultorio reservado`; `078 K3 reasignar no ofrece a un doctor que atiende en otro consultorio`.
   - **Qué hacer**: `quienesPueden` y `EntradaDeReasignacion`
@@ -548,7 +548,7 @@ registro de rutas (regla 15): van una detrás de otra.
     tiene fecha con consultorio fijo 1 a esa hora → `profesionalIds` no trae
     a A; con la cita en el 1, sí. Sin `reservasSala`, igual que hoy.
 
-- [ ] **T14** [Y2, Y5, Y6] · Citas afectadas con fechas sueltas. *Necesita: T06*
+- [x] **T14** [Y2, Y5, Y6] · Citas afectadas con fechas sueltas. *Necesita: T06*
   - **Entrega** · archivos: `src/server/agenda/profesionales/solicitudes.ts` (solo `citasAfectadas`), `src/server/agenda/profesionales/franjas.ts`, `tests/unit/profesionales-afectadas.test.ts`, `tests/unit/profesionales-franjas.test.ts` · commit `feat(078): las citas de una fecha suelta no quedan fuera por el horario semanal [T14]`
   - **Casos con nombre**: `078 Y5 una cita dentro de una fecha suelta no está afectada por el horario semanal`; `078 Y2 quitar una fecha deja fuera la cita que contenía`; `078 Y2 recortar una fecha no deja fuera la cita que sigue dentro`; `078 Y2 una ausencia nueva deja fuera la cita que cruza`; `078 Y6 el cruce con fechas sueltas se dice con sus días`.
   - **Qué hacer**: `citasAfectadas` y `cruceConFechas` de
@@ -563,7 +563,7 @@ registro de rutas (regla 15): van una detrás de otra.
     2027-03-10 14–16 → «Se cruza con fechas sueltas: 10 mar»; 7 fechas →
     cinco y «y 2 más»; sin cruce → `null`.
 
-- [ ] **Q04** · Reglas y motor — hito H3. *Necesita: T07–T14*
+- [x] **Q04** · Reglas y motor — hito H3. *Necesita: T07–T14*
   1. `sh scratch/commits-078.sh T07 T08 T09 T10 T11 T12 T13 T14` → nada.
   2. `pnpm typecheck && pnpm lint && pnpm test; echo "exit=$?"` → `exit=0`.
   3. `pnpm test tests/unit/disponibilidad-series.test.ts tests/unit/disponibilidad-evaluar.test.ts tests/unit/disponibilidad-frases.test.ts tests/unit/disponibilidad-motor.test.ts tests/unit/disponibilidad-motor-reserva.test.ts tests/unit/disponibilidad-carga.test.ts tests/unit/profesionales-reserva.test.ts tests/unit/profesionales-afectadas.test.ts tests/unit/profesionales-franjas.test.ts tests/unit/disponibilidad-rendimiento.test.ts` → `10 passed` en archivos.
@@ -574,7 +574,7 @@ registro de rutas (regla 15): van una detrás de otra.
 
 ## Fase 5 · El servidor [F1–F7, K1–K6, E1–E4, U1–U3, Y1–Y7, G1, G4, RG5] — hito H4
 
-- [ ] **T15** [G1, RG5] · Festivos: módulo y ruta. *Necesita: Q03*
+- [x] **T15** [G1, RG5] · Festivos: módulo y ruta. *Necesita: Q03*
   - **Entrega** · archivos: `src/server/agenda/profesionales/festivos.ts`, `src/app/api/agenda/festivos/route.ts`, `scripts/lib/profesionales-rutas.mjs` (regla 15: `"/api/agenda/festivos": "libre"` y `"PUT /api/agenda/festivos": "403"`), `tests/unit/disponibilidad-festivos.test.ts` · commit `feat(078): festivos del negocio [T15]`
   - **Casos con nombre**: `078 G1 una fecha repetida o inexistente se rechaza`; `078 RG5 solo quien configura el negocio edita los festivos`.
   - **Qué hacer**: [plan § 6, «Festivos»](plan.md#festivos-festivosts) y
@@ -591,7 +591,7 @@ registro de rutas (regla 15): van una detrás de otra.
   - **Hecho cuando**: `pnpm test tests/unit/profesionales-rutas-rol.test.ts`
     en verde (sin las dos filas del registro, falla).
 
-- [ ] **T16** [L2–L5, RG5] · Leer la disponibilidad de un doctor. *Necesita: Q04, T15*
+- [x] **T16** [L2–L5, RG5] · Leer la disponibilidad de un doctor. *Necesita: Q04, T15*
   - **Entrega** · archivos: `src/server/agenda/profesionales/fechas.ts` (lectura), `src/server/agenda/profesionales/solicitudes.ts` (**solo** la función nueva `solicitudesDeFechasDe`), `src/app/api/agenda/disponibilidad/route.ts`, `src/app/api/agenda/disponibilidad/profesionales/route.ts`, `scripts/lib/profesionales-rutas.mjs` (regla 15: `"/api/agenda/disponibilidad": "sin-datos"` y `"/api/agenda/disponibilidad/profesionales": "libre"`), `tests/unit/disponibilidad-lectura.test.ts` · commit `feat(078): leer la disponibilidad por fecha de un doctor [T16]`
   - **Casos con nombre**: `078 RG5 quien no puede editar el horario no lee la disponibilidad`; `078 L2 un rango de más de 190 días se rechaza`.
   - **Qué hacer**: en `fechas.ts`: `leerFechas`, `sedesDelProfesional`
@@ -622,7 +622,7 @@ registro de rutas (regla 15): van una detrás de otra.
     `…/disponibilidad/profesionales` con la cuenta de un doctor → 200 con
     solo su perfil.
 
-- [ ] **T17** [F1–F7, K1, K4, E1–E4, U1, U2, Y1, Y2, Y4, AO7] · Guardar fechas. *Necesita: T15, T16*
+- [x] **T17** [F1–F7, K1, K4, E1–E4, U1, U2, Y1, Y2, Y4, AO7] · Guardar fechas. *Necesita: T15, T16*
   - **Entrega**, en 2 commits:
     - [ ] **T17a** · `src/server/agenda/profesionales/fechas.ts` (`prepararGuardado`, `simularFechas`), `src/app/api/agenda/disponibilidad/fechas/route.ts` (solo `?simular=1`; sin él, `501` por ahora), `scripts/lib/profesionales-rutas.mjs` (regla 15: `"POST /api/agenda/disponibilidad/fechas": "propia"`), `tests/unit/profesionales-rutas-rol.test.ts` (la lista escrita a mano de las «propia» gana esa entrada, en orden alfabético), `tests/unit/disponibilidad-guardar.test.ts` · commit `feat(078): simular un guardado de fechas [T17a]`
     - [ ] **T17b** · `fechas.ts` (`guardarFechas`, `aplicarOperacion`), `src/server/agenda/service.ts` (`createBlock` acepta `serieFechaId`), la misma ruta (guardar de verdad), la misma prueba · commit `feat(078): guardar fechas, series y ausencias [T17b]`
@@ -652,7 +652,7 @@ registro de rutas (regla 15): van una detrás de otra.
     más de 320 días → rechazo `datos_invalidos`; `reemplaza` con un id de
     otro doctor → `datos_invalidos`.
 
-- [ ] **T18** [F7, E3, U3, Y1, Y2] · Quitar fechas y ausencias. *Necesita: T17*
+- [x] **T18** [F7, E3, U3, Y1, Y2] · Quitar fechas y ausencias. *Necesita: T17*
   - **Entrega** · archivos: `src/server/agenda/profesionales/fechas.ts` (`quitarFechas`), `src/app/api/agenda/disponibilidad/fechas/quitar/route.ts`, `scripts/lib/profesionales-rutas.mjs` (regla 15: `"POST /api/agenda/disponibilidad/fechas/quitar": "propia"`), `tests/unit/profesionales-rutas-rol.test.ts` (la lista de las «propia» gana esa entrada), `tests/unit/disponibilidad-quitar.test.ts` · commit `feat(078): quitar fechas, series y ausencias [T18]`
   - **Casos con nombre**: `078 Y1 quitar una fecha sin citas aplica`; `078 Y2 quitar una fecha con una cita queda en solicitud`; `078 U3 quitar una ausencia siempre aplica`.
   - **Qué hacer**: [contrato § 2.4](contracts/disponibilidad-por-fecha.md#24-post-apiagendadisponibilidadfechasquitar--quitar).
@@ -661,7 +661,7 @@ registro de rutas (regla 15): van una detrás de otra.
     `aplicarOperacion`). Con `alcance: "serie"`: las filas de esa serie con
     `fecha > hoy` y sus bloqueos que empiezan después de hoy.
 
-- [ ] **T19** [Y2–Y4, Y6, Y7] · Solicitudes de tipo `fechas`. *Necesita: T18, T14*
+- [x] **T19** [Y2–Y4, Y6, Y7] · Solicitudes de tipo `fechas`. *Necesita: T18, T14*
   - **Entrega** · archivos: `src/server/agenda/profesionales/solicitudes.ts`, `tests/unit/disponibilidad-solicitudes.test.ts`, y solo si alguno de sus casos se rompe (regla 14): `tests/unit/profesionales-solicitudes.test.ts`, `tests/unit/profesionales-proponer.test.ts` · commit `feat(078): solicitudes de fechas, varias por doctor [T19]`
   - **Casos con nombre**: `078 Y3 aprobar una solicitud de fechas aplica la operación`; `078 Y4 una solicitud de fechas no cuenta como la abierta del horario semanal`; `078 Y6 un horario semanal que cruza fechas se rechaza`; `078 Y7 cerrar las solicitudes de un doctor resuelve los pendientes de todas`.
   - **Qué hacer**: los puntos de
@@ -697,7 +697,7 @@ registro de rutas (regla 15): van una detrás de otra.
     `tests/unit/profesionales-lecturas-organizacion.test.ts` → contiene
     `"sol_1"` y `"sol_2"`.
 
-- [ ] **T20** [AO3, K5, RG5] · Lo que solo conocía el horario semanal. *Necesita: T19*
+- [x] **T20** [AO3, K5, RG5] · Lo que solo conocía el horario semanal. *Necesita: T19*
   - **Entrega** · archivos: `src/server/agenda/profesionales/profesionales.ts`, `src/server/agenda/profesionales/modo.ts`, `src/server/agenda/profesionales/contexto.ts`, `src/app/api/bookings/route.ts`, `src/app/api/agenda/profesionales/[id]/franjas/route.ts`, `src/app/api/agenda/ausencias/[id]/route.ts`, `tests/unit/profesionales-recursos-calendario.test.ts`, y las pruebas que simulan esas lecturas por orden de consultas si se rompen (regla 14; candidatas: `tests/unit/profesionales-modo.test.ts`, `-contexto`, `-api-interna`, `-lecturas-organizacion`) · commit `feat(078): Citas, el interruptor y los permisos cuentan las fechas sueltas [T20]`
   - **Casos con nombre**: `078 AO3 un doctor con solo fechas es visible para el supervisor de esa sede`; `078 K5 los recursos traen las fechas del rango`.
   - **Qué hacer**: las filas 2, 3, 5, 6 y 7 de la tabla de
@@ -721,7 +721,7 @@ registro de rutas (regla 15): van una detrás de otra.
     fechas → aparece para `sedes: ["sede-a"]`; sus `fechas` salen y las de
     una sede que el actor no ve, no.
 
-- [ ] **T21** [F1–F7, K1–K6, E1–E4, U1–U3, G1, G4, AO1, AO7, RG4] · Guion de la API, primera parte. *Necesita: T20*
+- [x] **T21** [F1–F7, K1–K6, E1–E4, U1–U3, G1, G4, AO1, AO7, RG4] · Guion de la API, primera parte. *Necesita: T20*
   - **Entrega** · archivos: `scripts/lib/profesionales-fechas.mjs`, `tests/unit/profesionales-e2e-fechas.test.ts`, `scripts/lib/profesionales-e2e.mjs`, `scripts/e2e-disponibilidad.mjs`, `package.json` · commit `test(078): guion E2E de fechas, consultorio, series y ausencias [T21]`
   - **Qué hacer**: `diaLejano` con su prueba; `limpiarEstado` ampliado
     ([e2e.md § 2](e2e.md#2-biblioteca-lo-que-se-añade)); el guion con
@@ -734,7 +734,7 @@ registro de rutas (regla 15): van una detrás de otra.
   - **Hecho cuando**: con la app arriba, dos corridas seguidas dan
     `exit=0 fallos=0` (lo comprueba la Q05).
 
-- [ ] **T22** [Y1–Y7, H2–H4, AO2–AO4, RG5, RG8, L1] · Guion de la API, segunda parte. *Necesita: T21, T04*
+- [x] **T22** [Y1–Y7, H2–H4, AO2–AO4, RG5, RG8, L1] · Guion de la API, segunda parte. *Necesita: T21, T04*
   - **Entrega** · archivos: `scripts/e2e-disponibilidad.mjs` · commit `test(078): guion E2E de pendientes, recursos, cerebro y permisos [T22]`
   - **Qué hacer**: las secciones `pendientes`, `recursos`, `cerebro` y
     `permisos` de [e2e.md § 3](e2e.md#3-scriptse2e-disponibilidadmjs--la-api).
@@ -742,7 +742,7 @@ registro de rutas (regla 15): van una detrás de otra.
     cerebro se copian de `scripts/e2e-profesionales-gestion.mjs` y
     `scripts/e2e-profesionales-cerebro.mjs`.
 
-- [ ] **Q05** · La API — hito H4. *Necesita: T15–T22*
+- [x] **Q05** · La API — hito H4. *Necesita: T15–T22*
   1. `sh scratch/commits-078.sh T15 T16 T17a T17b T18 T19 T20 T21 T22` → nada.
   2. `pnpm typecheck && pnpm lint && pnpm test; echo "exit=$?"` → `exit=0`.
   3. `sh scratch/base-075.sh > /dev/null && sh scratch/app-075.sh scratch/app-q05.log` → `health=200`.
@@ -768,7 +768,7 @@ registro de rutas (regla 15): van una detrás de otra.
 
 ## Fase 6 · Las pantallas [L1–L9, K4, K5, G1, G2, U4, Y2] — hito H5
 
-- [ ] **T23** [L2, L3, L6] · Lo puro de la pantalla. *Necesita: T09*
+- [x] **T23** [L2, L3, L6] · Lo puro de la pantalla. *Necesita: T09*
   - **Entrega** · archivos: `src/lib/calendario-disponibilidad.ts`, `tests/unit/disponibilidad-calendario.test.ts` · commit `feat(078): meses, barras, resumen y selección del calendario [T23]`
   - **Casos con nombre**: `078 L2 solo aparecen los días que el negocio abre`; `078 L3 el resumen del día dice lo que tiene`; `078 L6 mayús + clic elige el rango desde el ancla`; `078 L6 arrastrar elige el rango entre los dos días`; `078 F5 hoy y los días pasados no son elegibles`.
   - **Qué hacer**: `mesesVisibles(mesISO, cuantos, weeklyHours)` (por mes:
@@ -785,7 +785,7 @@ registro de rutas (regla 15): van una detrás de otra.
     tres cosas; los cuatro movimientos de `seleccionar`, sin elegir nunca un
     día fuera de `elegibles`.
 
-- [ ] **T24** [L1] · Páginas, permiso y el interruptor. *Necesita: T16*
+- [x] **T24** [L1] · Páginas, permiso y el interruptor. *Necesita: T16*
   - **Entrega** · archivos: `src/app/(app)/bookings/disponibilidad/page.tsx`, `src/app/(app)/bookings/disponibilidad/semana/page.tsx`, `src/components/bookings/calendar-toolbar.tsx`, `src/app/(app)/bookings/page.tsx`, `src/components/agenda/disponibilidad/disponibilidad-client.tsx` (un armazón con el título y el interruptor) · commit `feat(078): la vista Disponibilidad y su interruptor en Citas [T24]`
   - **Qué hacer**: [plan § 9, «Dónde vive»](plan.md#dónde-vive). La página
     `semana` es el contenido que hoy tiene
@@ -802,7 +802,7 @@ registro de rutas (regla 15): van una detrás de otra.
   - **Prueba**: la cubren las filas `L1 …` del guion de pantallas (T34). Aquí,
     `pnpm typecheck && pnpm lint`.
 
-- [ ] **T25** [L2–L5] · La vista: tres meses, panel y leyenda (solo lectura). *Necesita: T23, T24*
+- [x] **T25** [L2–L5] · La vista: tres meses, panel y leyenda (solo lectura). *Necesita: T23, T24*
   - **Entrega** · archivos: `src/components/agenda/disponibilidad/disponibilidad-client.tsx`, `calendario-meses.tsx`, `panel-profesionales.tsx` (los tres en esa carpeta) · commit `feat(078): calendario de tres meses con el panel de doctores [T25]`
   - **Qué hacer**: [plan § 9, «Qué se ve»](plan.md#qué-se-ve-spec-l2l5).
     Carga `GET …/disponibilidad/profesionales` y, del doctor elegido,
@@ -821,7 +821,7 @@ registro de rutas (regla 15): van una detrás de otra.
     `aria-label` de `resumenDelDia`. Estados de carga y de error con los
     componentes que ya usa Citas. Sin colores fijos: solo clases de tokens.
 
-- [ ] **T26** [L6, F5] · Elegir días en el calendario. *Necesita: T25*
+- [x] **T26** [L6, F5] · Elegir días en el calendario. *Necesita: T25*
   - **Entrega** · archivos: `src/components/agenda/disponibilidad/calendario-meses.tsx`, `disponibilidad-client.tsx` · commit `feat(078): elegir días con clic, arrastre, mayús y teclado [T26]`
   - **Qué hacer**: conecta `seleccionar` a los eventos de puntero
     (`pointerdown` / `pointerenter` / `pointerup`) y de teclado
@@ -830,7 +830,7 @@ registro de rutas (regla 15): van una detrás de otra.
     su motivo se lea) y no cambian la selección. Barra «N días elegidos ·
     Cancelar · Seguir» cuando hay más de uno.
 
-- [ ] **T27** [F1, F6, K1, K4, G2, L7, L8] · El formulario «Atiende». *Necesita: T26, T17*
+- [x] **T27** [F1, F6, K1, K4, G2, L7, L8] · El formulario «Atiende». *Necesita: T26, T17*
   - **Entrega**, en 2 commits:
     - [ ] **T27a** · `src/components/agenda/disponibilidad/formulario-fechas.tsx`, `disponibilidad-client.tsx` · días, horas, consultorio con su estado, nota del agente, omitidos y aviso de festivo, todo desde `?simular=1` · commit `feat(078): formulario de fechas con simulación [T27a]`
     - [ ] **T27b** · los mismos archivos · guardar, avisos (`200`, `202`, error) y «Deshacer» · commit `feat(078): guardar fechas y deshacer [T27b]`
@@ -847,7 +847,7 @@ registro de rutas (regla 15): van una detrás de otra.
     `role="status"` (los de error, `role="alert"`) dentro de la vista. No
     instales ninguna biblioteca.
 
-- [ ] **T28** [E1–E4, F7, X3] · Series, editar y quitar. *Necesita: T27*
+- [x] **T28** [E1–E4, F7, X3] · Series, editar y quitar. *Necesita: T27*
   - **Entrega** · archivos: `src/components/agenda/disponibilidad/formulario-fechas.tsx`, `panel-profesionales.tsx` · commit `feat(078): repetir cada semana, editar y quitar por día o por serie [T28]`
   - **Qué hacer**: puntos 2, 7 y 14 del formulario: «Repetir», la frase de la
     serie (la que devuelve `frase` en la simulación), «¿Qué quieres cambiar?»
@@ -857,7 +857,7 @@ registro de rutas (regla 15): van una detrás de otra.
     «Copiar a otros días» (abre el formulario en modo copia: mismas horas y
     consultorio, sin días elegidos, sin `reemplaza`).
 
-- [ ] **T29** [U1–U4] · «No atiende» en la vista y el enlace del editor semanal. *Necesita: T28*
+- [x] **T29** [U1–U4] · «No atiende» en la vista y el enlace del editor semanal. *Necesita: T28*
   - **Entrega**, en 2 commits:
     - [ ] **T29a** · pasos 1–3 · `src/components/agenda/disponibilidad/formulario-fechas.tsx`, `disponibilidad-client.tsx`, `src/components/agenda/horario-profesional.tsx` · commit `feat(078): No atiende en la vista; el editor semanal enlaza a ella [T29a]`
     - [ ] **T29b** · paso 4 · `scripts/e2e-profesionales-pantallas.mjs`, `specs/075-agenda-por-profesional/e2e.md` (solo las filas que cambian) · commit `test(078): el guion de pantallas de la 075 sigue a la vista nueva [T29b]`
@@ -896,7 +896,7 @@ registro de rutas (regla 15): van una detrás de otra.
     → `0` y `node --check scripts/e2e-profesionales-pantallas.mjs` sale 0
     (T29b). El guion lo corre la Q07 (paso 5).
 
-- [ ] **T30** [Y2, Y3] · Pendientes en la vista y en «Resolver». *Necesita: T29, T19*
+- [x] **T30** [Y2, Y3] · Pendientes en la vista y en «Resolver». *Necesita: T29, T19*
   - **Entrega** · archivos: `src/components/agenda/disponibilidad/formulario-fechas.tsx`, `calendario-meses.tsx` · commit `feat(078): los cambios de fechas en Pendientes se ven y se resuelven [T30]`
   - **Qué hacer**: punto 12 del formulario (aviso de citas afectadas con
     «Cancelar» / «Continuar»; texto distinto con `puedo: "propio"`); los días
@@ -909,7 +909,7 @@ registro de rutas (regla 15): van una detrás de otra.
     no imprime nada), así que una solicitud de `fechas` se ve y se resuelve
     con el `resumen` que deja T19.
 
-- [ ] **T31** [L9] · Teléfono y tema oscuro. *Necesita: T30*
+- [x] **T31** [L9] · Teléfono y tema oscuro. *Necesita: T30*
   - **Entrega** · archivos: los cuatro de `src/components/agenda/disponibilidad/` · commit `feat(078): la vista en pantallas angostas y en tema oscuro [T31]`
   - **Qué hacer**: spec L9. Bajo 800 px: un mes por fila, `select` de doctor
     en lugar del panel (el panel pasa debajo del calendario), el formulario
@@ -917,7 +917,7 @@ registro de rutas (regla 15): van una detrás de otra.
     un valor fijo: `grep -n "#[0-9a-fA-F]\{3,6\}\|rgb(" src/components/agenda/disponibilidad/*.tsx`
     → nada.
 
-- [ ] **T32** [P] [G1] · Tarjeta «Festivos» en Ajustes → Agenda. *Necesita: T15*
+- [x] **T32** [P] [G1] · Tarjeta «Festivos» en Ajustes → Agenda. *Necesita: T15*
   - **Entrega** · archivos: `src/components/settings/festivos-card.tsx`, `src/components/settings/agenda-client.tsx` · commit `feat(078): festivos en Ajustes → Agenda [T32]`
   - **Qué hacer**: [plan § 9, «Otras pantallas»](plan.md#otras-pantallas).
     La tarjeta se monta solo con la bandera encendida: `AgendaClient` ya la
@@ -925,7 +925,7 @@ registro de rutas (regla 15): van una detrás de otra.
     `{profesionales && <PalabrasCard />}`). Monta `<FestivosCard />` igual,
     junto a esa.
 
-- [ ] **T33** [P] [K5, AO3] · La vista Día cuenta las fechas y dibuja la reserva. *Necesita: T20*
+- [x] **T33** [P] [K5, AO3] · La vista Día cuenta las fechas y dibuja la reserva. *Necesita: T20*
   - **Entrega** · archivos: `src/lib/time/rejilla-recursos.ts`, `src/components/bookings/recursos-grid.tsx`, `tests/unit/profesionales-rejilla.test.ts` · commit `feat(078): la vista Día muestra las fechas sueltas y la reserva [T33]`
   - **Casos con nombre**: `078 K5 la columna del consultorio trae la reserva`; `078 AO3 la fecha suelta no queda sombreada en la columna del doctor`; `078 AO3 el doctor con solo fechas tiene columna al filtrar por sede`.
   - **Qué hacer**: en `columnasDelDia` (filas 3 y 4 de
@@ -937,7 +937,7 @@ registro de rutas (regla 15): van una detrás de otra.
     con el nombre del doctor). En `recursos-grid.tsx`, píntalas detrás de las
     citas con `data-reserva` y «Reservado · {doctor}».
 
-- [ ] **T34** [L1–L8, F1, F5, F6, K4, G2, E1, E3, E4, U1, U4, Y2] · Guion de pantallas, primera parte. *Necesita: T31*
+- [x] **T34** [L1–L8, F1, F5, F6, K4, G2, E1, E3, E4, U1, U4, Y2] · Guion de pantallas, primera parte. *Necesita: T31*
   - **Entrega** · archivos: `scripts/e2e-disponibilidad-pantallas.mjs`, `package.json` · commit `test(078): guion E2E de la vista, la selección y el formulario [T34]`
   - **Qué hacer**: las secciones `vista`, `seleccion`, `formulario`, `series`
     y `noatiende` de [e2e.md § 4](e2e.md#4-scriptse2e-disponibilidad-pantallasmjs--las-pantallas).
@@ -945,16 +945,16 @@ registro de rutas (regla 15): van una detrás de otra.
     `capturar`, sesiones). `"test:e2e:disponibilidad-pantallas"` en
     `package.json`.
 
-- [ ] **T35** [K5, AO3, G1, H1, L1, L5, L9] · Guion de pantallas, segunda parte. *Necesita: T32, T33, T34*
+- [x] **T35** [K5, AO3, G1, H1, L1, L5, L9] · Guion de pantallas, segunda parte. *Necesita: T32, T33, T34*
   - **Entrega** · archivos: `scripts/e2e-disponibilidad-pantallas.mjs` · commit `test(078): guion E2E de la vista Día, Ajustes, la cuenta y el teléfono [T35]`
   - **Qué hacer**: las secciones `dia`, `ajustes`, `cuenta` y `movil`.
 
-- [ ] **Q06** · Pantallas, a medio camino. *Necesita: T23–T28*
+- [x] **Q06** · Pantallas, a medio camino. *Necesita: T23–T28*
   1. `sh scratch/commits-078.sh T23 T24 T25 T26 T27a T27b T28` → nada.
   2. `pnpm typecheck && pnpm lint && pnpm test; echo "exit=$?"` → `exit=0`.
   3. `pnpm test tests/unit/disponibilidad-calendario.test.ts` → `1 passed`.
 
-- [ ] **Q07** · Pantallas — hito H5. *Necesita: T29–T35, Q06*
+- [x] **Q07** · Pantallas — hito H5. *Necesita: T29–T35, Q06*
   1. `sh scratch/commits-078.sh T29a T29b T30 T31 T32 T33 T34 T35` → nada.
   2. `pnpm typecheck && pnpm lint && pnpm test; echo "exit=$?"` → `exit=0`.
   3. `sh scratch/base-075.sh > /dev/null && sh scratch/pantallas-078.sh q07-pantallas vista,seleccion,formulario,series,noatiende,dia,ajustes,cuenta,movil` → dos veces `exit=0 fallos=0`.
@@ -981,7 +981,7 @@ registro de rutas (regla 15): van una detrás de otra.
 
 ## Fase 7 · Copiar [X1–X3] — hito H6
 
-- [ ] **T36** [P] [X1, X2] · `copiarDia` y `copiarHorario`. *Necesita: Q01*
+- [x] **T36** [P] [X1, X2] · `copiarDia` y `copiarHorario`. *Necesita: Q01*
   - **Entrega** · archivos: `src/lib/copiar-horario.ts`, `tests/unit/disponibilidad-copiar.test.ts` · commit `feat(078): copiar un día y copiar el horario de otro doctor [T36]`
   - **Casos con nombre**: `078 X1 copiar el horario deja fuera las sedes ajenas`; `078 X2 copiar un día reemplaza los destinos`.
   - **Qué hacer**: [plan § 9, «Copiar»](plan.md#copiar-srclibcopiar-horariots-puro).
@@ -993,7 +993,7 @@ registro de rutas (regla 15): van una detrás de otra.
     `"todas"`, todas y `fuera: 0`. Las listas de `servicioIds` se copian tal
     cual.
 
-- [ ] **T37** [X1, X2] · Copiar en el editor semanal. *Necesita: T36, T29*
+- [x] **T37** [X1, X2] · Copiar en el editor semanal. *Necesita: T36, T29*
   - **Entrega** · archivos: `src/components/agenda/horario-profesional.tsx` · commit `feat(078): copiar horario de otro doctor y copiar un día en el editor semanal [T37]`
   - **Qué hacer**: «Copiar horario de…» (un `select` con los doctores de
     `GET /api/agenda/profesionales` menos el actual; al elegir, pide
@@ -1009,12 +1009,12 @@ registro de rutas (regla 15): van una detrás de otra.
     Nada se guarda hasta «Guardar». No se pinta en solo lectura ni para la
     cuenta de un doctor (`puedo === "propio"`).
 
-- [ ] **T38** [X1–X3] · Sección `copiar` del guion de pantallas. *Necesita: T37, T35*
+- [x] **T38** [X1–X3] · Sección `copiar` del guion de pantallas. *Necesita: T37, T35*
   - **Entrega** · archivos: `scripts/e2e-disponibilidad-pantallas.mjs` · commit `test(078): guion E2E de copiar [T38]`
   - **Qué hacer**: las tres filas de la sección `copiar` de
     [e2e.md § 4](e2e.md#4-scriptse2e-disponibilidad-pantallasmjs--las-pantallas).
 
-- [ ] **Q08** · Copiar — hito H6. *Necesita: T36–T38*
+- [x] **Q08** · Copiar — hito H6. *Necesita: T36–T38*
   1. `sh scratch/commits-078.sh T36 T37 T38` → nada.
   2. `pnpm typecheck && pnpm lint && pnpm test; echo "exit=$?"` → `exit=0`.
   3. `sh scratch/base-075.sh > /dev/null && sh scratch/pantallas-078.sh q08-copiar copiar` → dos veces `exit=0 fallos=0`; `grep -c "  OK  X[123] " scratch/q08-copiar-2.log` → `3`.
@@ -1023,11 +1023,11 @@ registro de rutas (regla 15): van una detrás de otra.
 
 ## Cierre — hito H7
 
-- [ ] **T39** [P] [RG3, H6, AO5] · Guion con la bandera apagada. *Necesita: T22*
+- [x] **T39** [P] [RG3, H6, AO5] · Guion con la bandera apagada. *Necesita: T22*
   - **Entrega** · archivos: `scripts/e2e-disponibilidad-sin-bandera.mjs`, `package.json` · commit `test(078): guion E2E con PROFESIONALES apagada [T39]`
   - **Qué hacer**: [e2e.md § 5](e2e.md#5-scriptse2e-disponibilidad-sin-banderamjs).
 
-- [ ] **T40** [P] · Documentación y guion en prosa. *Necesita: Q07, Q08*
+- [x] **T40** [P] · Documentación y guion en prosa. *Necesita: Q07, Q08*
   - **Entrega** · archivos: `docs/agenda-profesionales.md`, `AGENTS.md`, `CLAUDE.md`, `specs/015-motor-agenda-universal/data-model.md`, `specs/015-motor-agenda-universal/contracts/agenda.md`, `specs/075-agenda-por-profesional/spec.md`, `tests/e2e/us-disponibilidad.md` · commit `docs(078): guía, mapa del código y contratos al día [T40]`
   - **Qué hacer**:
     1. `docs/agenda-profesionales.md`: una sección «Fechas sueltas,
@@ -1046,7 +1046,7 @@ registro de rutas (regla 15): van una detrás de otra.
        sección de [e2e.md](e2e.md), con el nombre del guion que la automatiza.
     Sin nombres reales (regla 12).
 
-- [ ] **Q09** · Puerta final — hito H7. *Necesita: todas las T, Q02–Q08*
+- [x] **Q09** · Puerta final — hito H7. *Necesita: todas las T, Q02–Q08*
   1. `sh scratch/commits-078.sh T39 T40` → nada. `git status --short` → vacío.
   2. `pnpm typecheck && pnpm lint && pnpm build && pnpm test; echo "exit=$?"` → `exit=0`. También `AGENDA=on PROFESIONALES=on pnpm test; echo "exit=$?"` → `exit=0`.
   3. **Trazabilidad unitaria** (imprime `73` y nada más):

@@ -53,6 +53,9 @@ a recepción ni al propietario.
 - **Horario** de un doctor: sus franjas por día de la semana y sede (un día
   admite varias, p. ej. 08:00–12:00 y 14:00–18:00), y sus **ausencias** («No
   atiende»: un día u horas concretas).
+- **Fecha suelta**: un día concreto en que un doctor atiende, aparte de su
+  horario de cada semana (ver [Fechas sueltas, consultorio reservado y
+  festivos](#fechas-sueltas-consultorio-reservado-y-festivos)).
 - **Solicitud de cambio**: cuando un cambio de horario deja citas sin horario,
   no se aplica solo: queda pendiente de que un supervisor decida qué hacer con
   cada cita.
@@ -85,11 +88,15 @@ la izquierda.
    exige un tipo, la pantalla avisa «Nadie activo tiene esta especialidad: no se
    ofrecerá.»
 5. **Horario de cada doctor** (Ajustes → Doctores → «Horario»). En «Horario de la
-   semana» carga sus franjas por día, con su sede, y en «No atiende» sus
-   ausencias. Si una franja queda fuera del horario de atención del negocio,
+   semana» carga sus franjas por día, con su sede. Los días que cambian de una
+   semana a otra y las ausencias se cargan en la vista **Citas →
+   «Disponibilidad»** (el botón «Agregar ausencia» lleva allí). Un doctor puede
+   no tener horario semanal y atender solo los días que le cargues. Si una franja queda fuera del horario de atención del negocio,
    la pantalla avisa «Hay horas fuera del horario de atención: no se ofrecerán.»
    Un cambio que no afecta ninguna cita se aplica al instante («Horario
-   guardado.»).
+   guardado.»). Para no repetir trabajo, «Copiar horario de…» trae el de otro
+   doctor y «Copiar a…» repite un día en otros; nada queda guardado hasta
+   «Guardar».
 6. **Plantillas de aviso** (Ajustes → Agenda → «Recordatorios y avisos»). Para
    avisar al paciente de un cambio hace falta una plantilla aprobada por Meta en
    cada caso: **Cancelación**, **Reprogramación** y, nueva, **Misma hora, otro
@@ -107,7 +114,7 @@ algo, queda apagado y la pantalla dice «Para encenderlo falta:» con esta lista
 
 | Si ves… | Qué hacer |
 |---|---|
-| «Falta un profesional activo con horario.» | Crea un doctor y cárgale al menos una franja (paso 3 y 5). Un doctor desactivado no cuenta. |
+| «Falta un profesional activo con horario.» | Crea un doctor y cárgale al menos una franja o una fecha por venir (paso 3 y 5). Un doctor desactivado no cuenta. |
 | «Falta una sala activa.» | Crea un consultorio (paso 2). Uno desactivado no cuenta. |
 | «Falta marcar el servicio que se agenda por defecto.» | Crea un tipo de cita y marca «Es el que se agenda cuando no está claro» (paso 4). Uno desactivado no cuenta. |
 | «La base de datos no tiene las restricciones de la agenda por profesional. Revisa el arranque de la app.» | La base no pudo instalar la protección que impide dos citas a la vez del mismo doctor o consultorio. No es algo que se arregle en pantalla: ve a [Si la base no tiene `btree_gist`](#si-la-base-no-tiene-btree_gist). |
@@ -171,6 +178,54 @@ dejó «Usar el valor de la agenda».
 **Bloquear un consultorio.** «Bloquear horario» ahora pregunta «Aplica a»: «Toda
 la agenda» (solo el propietario) o un consultorio concreto, para un
 mantenimiento.
+
+## Fechas sueltas, consultorio reservado y festivos
+
+**Dónde.** Citas → «Disponibilidad» (el doctor la abre en «Mi disponibilidad»).
+Se elige un doctor y se ven tres meses, solo con los días que el negocio abre.
+Cada tipo de día tiene su dibujo, explicado en la leyenda: con consultorio fijo,
+con cualquiera libre, cada semana, «No atiende», festivo y «En Pendientes».
+
+**Cargar días.** Un clic abre el formulario de ese día. Para varios, arrastra,
+usa mayús + clic o, en el teléfono, «Elegir varios»; luego «Seguir». Se ponen las
+horas, la sede y el consultorio. «Repetir: Cada semana» crea los días que cumplen
+la regla («cada martes y jueves, hasta el 31 de marzo»).
+
+- Las horas de una fecha **se suman** al horario de cada semana de ese doctor.
+- Se pueden cargar días **desde mañana y hasta dentro de un año**. Hoy no.
+- Un día que no sirve **se omite y se dice por qué**; los demás se guardan. No
+  sirve un día que el negocio no abre, unas horas fuera del horario de atención o
+  que se cruzan con otras del mismo doctor.
+- Después de guardar hay unos segundos para «Deshacer».
+- El agente no los ofrece todos de inmediato: solo hasta donde llega «Agenda
+  abierta (días)» de Ajustes → Agenda, que admite hasta 120. El formulario lo
+  avisa: «El agente los ofrecerá cuando falten 14 días.»
+
+**Consultorio reservado.** «Cualquiera libre» asigna el consultorio al agendar
+cada cita. Si eliges uno, **queda reservado para ese doctor en esas horas**: sus
+citas van ahí y a los demás no se les ofrece. En Citas → Día → «Por consultorio»
+se ve como «Reservado · Dra. Ruiz». Si ese día el consultorio ya está ocupado, la
+pantalla lo dice y ese día se guarda con cualquiera libre.
+
+**Cambiar, quitar o copiar.** Un clic en un día cargado lo abre para editarlo.
+Si salió de una repetición, se elige «Solo este día» o «Toda la serie»; si se
+guardó junto con otros, «Solo este día» o «Los N días». Los días que ya pasaron no
+cambian. «Copiar a otros días» crea días nuevos con las mismas horas y el mismo
+consultorio.
+
+**«No atiende».** Es el otro lado del mismo formulario: todo el día o unas horas,
+un día, varios o cada semana. El agente no ofrece esas horas.
+
+**Si hay citas.** Quitar o cambiar un día que deja citas por fuera avisa antes
+(«1 cita queda por fuera»). Al continuar, el día queda «En Pendientes»: **nada
+cambia todavía**, sus horas dejan de ofrecerse y ese día no admite otro cambio
+hasta que se resuelva en Citas → Pendientes, igual que un cambio de horario (ver
+abajo). Los demás días del doctor se pueden seguir cambiando.
+
+**Festivos.** Ajustes → Agenda → «Festivos»: fecha y nombre (solo el propietario).
+**No cierran la agenda**: al cargar un día festivo la pantalla avisa, y «Repetir»
+los omite salvo que desmarques «Omitir festivos». El horario de cada semana sigue
+igual; si un doctor no viene ese día, cárgale «No atiende».
 
 ## Cuando un doctor pide cambiar su horario
 
@@ -262,7 +317,9 @@ El doctor entra al CRM con una **cuenta del equipo con el rol «Doctor»** (el r
 y su inicial arriba, «Tu cuenta», con «Cambiar contraseña». En **Mis citas** ve
 las citas **suyas** de hoy y de los siete días siguientes, con el paciente y el
 tipo de cita, y puede marcar «Asistió» o «No asistió». En **Mi disponibilidad**
-edita su horario y sus ausencias (ver arriba cómo se aprueba).
+carga sus días sueltos y sus ausencias y, con «Editar horario semanal», su
+horario (ver arriba cómo se aprueba). Lo que cambia él solo queda anotado en
+Pendientes para que el supervisor lo sepa.
 
 **Qué no ve ni hace.** No ve Ajustes, ni la bandeja, ni los chats, ni los
 contactos, ni Pendientes, ni las citas de otros doctores. No ve teléfonos ni
@@ -392,4 +449,7 @@ Si vas a adaptar esta función para un cliente, el mapa está en
 `src/server/agenda/profesionales/`). El diseño, las reglas y el contrato están en
 [`specs/075-agenda-por-profesional`](../specs/075-agenda-por-profesional/spec.md)
 y el guion de pruebas, en
-[`tests/e2e/us-profesionales.md`](../tests/e2e/us-profesionales.md).
+[`tests/e2e/us-profesionales.md`](../tests/e2e/us-profesionales.md). Los de las
+fechas sueltas, el consultorio reservado y los festivos, en
+[`specs/078-disponibilidad-por-fecha`](../specs/078-disponibilidad-por-fecha/spec.md)
+y [`tests/e2e/us-disponibilidad.md`](../tests/e2e/us-disponibilidad.md).

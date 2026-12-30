@@ -52,6 +52,23 @@ export async function puedeConfigurarSede(actor: SessionContext, sedeId: string)
 }
 
 /**
+ * La regla de `puedeEditarHorario` sobre lo ya leído: para una lista de
+ * profesionales, que la aplica a cada uno con UNA sola lectura del alcance y
+ * del perfil (078, el panel de «Disponibilidad»).
+ */
+export function permisoSobreHorario(
+  configura: "todas" | string[],
+  perfilId: string | null,
+  profesionalId: string,
+  sedeIds: string[]
+): "directo" | "propio" | "no" {
+  if (configura === "todas" || (configura.length > 0 && sedeIds.every((id) => configura.includes(id)))) {
+    return "directo";
+  }
+  return perfilId === profesionalId ? "propio" : "no";
+}
+
+/**
  * Horario de un profesional: quien configura (todas sus franjas, vigentes y
  * propuestas, en sedes de su ámbito) o el propio profesional.
  */
@@ -61,10 +78,9 @@ export async function puedeEditarHorario(
   sedeIds: string[]
 ): Promise<"directo" | "propio" | "no"> {
   const sedes = await sedesConCapacidad(actor, "agenda.configurar");
-  if (sedes === "todas" || (sedes.length > 0 && sedeIds.every((id) => sedes.includes(id)))) {
-    return "directo";
-  }
-  return (await perfilDelActor(actor))?.id === profesionalId ? "propio" : "no";
+  // El perfil solo se lee si hace falta.
+  if (permisoSobreHorario(sedes, null, profesionalId, sedeIds) === "directo") return "directo";
+  return permisoSobreHorario(sedes, (await perfilDelActor(actor))?.id ?? null, profesionalId, sedeIds);
 }
 
 /**

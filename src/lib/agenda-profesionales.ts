@@ -1,4 +1,5 @@
 import { addDaysISO, dayIsoInTz, labelInTz, timeInTz, zonedWallClockToUtc, type WeekdayKey } from "@/lib/time/slots";
+import type { OperacionFechas } from "@/lib/disponibilidad-fechas";
 import { enFrase, type Vocabulario } from "@/lib/vocabulario";
 
 export const DIAS: WeekdayKey[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -37,7 +38,7 @@ export type ProfesionalDto = {
   orden: number;
   activo: boolean;
   especialidades: EspecialidadDto[];
-  /** Sedes donde tiene alguna franja. */
+  /** Sedes donde tiene alguna franja o alguna fecha suelta por venir (078). */
   sedes: { id: string; nombre: string }[];
   cuenta: { memberId: string; nombre: string } | null;
   /** Hay una solicitud de cambio abierta. */
@@ -71,7 +72,9 @@ export type ServicioDto = {
 
 export type PropuestaCambio =
   | { tipo: "horario"; franjas: FranjaDto[] }
-  | { tipo: "ausencia"; desdeUtc: string; hastaUtc: string; motivo: string | null };
+  | { tipo: "ausencia"; desdeUtc: string; hastaUtc: string; motivo: string | null }
+  /** 078 — `dias`: los días que la operación toca (candado de Y4 y resumen). */
+  | { tipo: "fechas"; operacion: OperacionFechas; dias: string[] };
 
 /**
  * 075 — Lo que la vista Día por recurso lee junto a las citas (contrato § 3.5,
@@ -84,6 +87,8 @@ export type RecursosCalendario = {
   profesionales: { id: string; nombre: string; especialidades: string }[];
   salas: { id: string; nombre: string; sedeId: string; sedeNombre: string }[];
   franjas: { profesionalId: string; sedeId: string; dia: WeekdayKey; inicio: string; fin: string }[];
+  /** 078 — Las fechas sueltas del rango pedido, de los profesionales visibles. */
+  fechas: { profesionalId: string; sedeId: string; fecha: string; inicio: string; fin: string; salaId: string | null }[];
   /** Los avisos de cambio salen solos (ajuste de la organización): las pantallas preeligen con él. */
   avisosAutomaticos: boolean;
 };
@@ -161,7 +166,7 @@ export type AfectadaDto = {
 export type SolicitudDto = {
   id: string;
   profesional: { id: string; nombre: string };
-  tipo: "horario" | "ausencia";
+  tipo: "horario" | "ausencia" | "fechas";
   estado: "pendiente" | "aprobada" | "rechazada" | "retirada";
   propuesta: PropuestaCambio;
   /** Una frase: «Deja el lunes de 14:00 a 18:00 en Poblado.» */

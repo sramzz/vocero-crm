@@ -195,6 +195,8 @@ describe("modo por profesional: el servicio que se pide", () => {
       coveredUntil: "2026-09-25",
       horizonEnd: "2026-09-28",
       perDay: 3,
+      windowStart: "2026-09-21",
+      emptyUntil: null,
       servicio: null,
       agendaPreferida: null,
       motivoVacio: "servicio_invalido",
@@ -355,6 +357,8 @@ describe("el modo apagado es la agenda de hoy, llave por llave", () => {
       coveredUntil: "2026-09-24",
       horizonEnd: "2026-09-28",
       perDay: 3,
+      windowStart: "2026-09-21",
+      emptyUntil: null,
     });
     const slots = json!.slots as Record<string, unknown>[];
     expect(slots).toHaveLength(12);
@@ -474,7 +478,7 @@ describe("modo por profesional: cada hora trae su agenda y su lugar", () => {
       motivoVacio: null,
     });
     expect(Object.keys(queryDe(json)).sort()).toEqual(
-      ["agendaPreferida", "coveredUntil", "date", "horizonEnd", "motivoVacio", "perDay", "servicio", "status"]
+      ["agendaPreferida", "coveredUntil", "date", "emptyUntil", "horizonEnd", "motivoVacio", "perDay", "servicio", "status", "windowStart"]
     );
   });
 
@@ -557,6 +561,39 @@ describe("el modo apagado no sabe de agendas ni de lugares", () => {
     for (const o of h.replaceOffers.mock.calls[0]![2] as Record<string, unknown>[]) {
       expect(Object.keys(o).sort()).toEqual(["label", "startUtc"]);
     }
+  });
+});
+
+describe("078 · el reparto salta al primer día con agenda", () => {
+  const abierta = SETTINGS.maxDaysAhead;
+  beforeEach(() => {
+    SETTINGS.maxDaysAhead = 120;
+  });
+  afterEach(() => {
+    SETTINGS.maxDaysAhead = abierta;
+  });
+
+  it("078 RG8 la ruta devuelve query entero en las dos agendas (por profesional)", async () => {
+    h.respuesta = {
+      huecos: [hueco("2026-11-30T16:00:00.000Z"), hueco("2026-11-30T17:00:00.000Z")],
+      preferido: null,
+      motivoVacio: null,
+    };
+    const { json } = await pedir(COMO_NEA);
+    expect(json!.query).toEqual({
+      date: null,
+      status: null,
+      coveredUntil: "2026-12-04",
+      horizonEnd: "2027-01-19",
+      perDay: 3,
+      windowStart: "2026-11-30",
+      emptyUntil: "2026-11-29",
+      servicio: VALORACION,
+      agendaPreferida: null,
+      motivoVacio: null,
+    });
+    expect(json!.diasConAgenda).toEqual(["2026-11-30"]);
+    expect(h.replaceOffers.mock.calls[0]![2]).toHaveLength(2);
   });
 });
 

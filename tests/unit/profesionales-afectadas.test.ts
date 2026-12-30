@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FranjaDto, PropuestaCambio } from "@/lib/agenda-profesionales";
+import type { FranjaFechaDto, OperacionFechas } from "@/lib/disponibilidad-fechas";
 import { citasAfectadas, type CitaParaRevisar } from "@/server/agenda/profesionales/solicitudes";
 
 /**
@@ -209,5 +210,66 @@ describe("citasAfectadas · propuesta de ausencia", () => {
 
   it("S2 una ausencia no mira la sede ni el servicio de la cita", () => {
     expect(afectadas([cita({ sedeId: LAURELES, servicioId: null })], ausencia("14:00", "16:00"))).toEqual(["bk_1"]);
+  });
+});
+
+describe("citasAfectadas · fechas sueltas (078)", () => {
+  const LUNES = "2026-12-21";
+  const suelta = (id: string, fecha: string, inicio: string, fin: string, sedeId = POBLADO): FranjaFechaDto =>
+    ({ id, profesionalId: "pr_1", sedeId, fecha, inicio, fin, salaId: null, serieId: null });
+  const poner = (fecha: string, inicio: string, fin: string, sedeId = POBLADO) =>
+    ({ sedeId, fecha, inicio, fin, salaId: null, serieId: null });
+  const cambio = (operacion: Partial<OperacionFechas>, dias: string[]): PropuestaCambio => ({
+    tipo: "fechas", dias,
+    operacion: { quitar: [], poner: [], quitarAusencias: [], ausencias: [], series: [], ...operacion },
+  });
+  const ids = (input: { citas: CitaParaRevisar[]; propuesta: PropuestaCambio; fechas?: FranjaFechaDto[]; semanales?: FranjaDto[] }) =>
+    citasAfectadas({ ...input, timezone: TZ }).map((c) => c.id);
+
+  it("078 Y5 una cita dentro de una fecha suelta no está afectada por el horario semanal", () => {
+    const propuesta = horario(franja("tue", "08:00", "12:00"));
+    const fechas = [suelta("ff_1", LUNES, "14:00", "16:00")];
+    expect(ids({ citas: [cita()], propuesta })).toEqual(["bk_1"]);
+    expect(ids({ citas: [cita()], propuesta, fechas })).toEqual([]);
+    // Otra semana, otra sede o a medias: no la cubre.
+    expect(ids({ citas: [cita()], propuesta, fechas: [suelta("ff_1", "2026-12-28", "14:00", "16:00")] })).toEqual(["bk_1"]);
+    expect(ids({ citas: [cita()], propuesta, fechas: [suelta("ff_1", LUNES, "14:00", "16:00", LAURELES)] })).toEqual(["bk_1"]);
+    expect(ids({ citas: [cita()], propuesta, fechas: [suelta("ff_1", LUNES, "14:00", "15:15")] })).toEqual(["bk_1"]);
+    // Una cita sin sede no se descarta por la sede de la fecha.
+    expect(ids({ citas: [cita({ sedeId: null })], propuesta, fechas })).toEqual([]);
+  });
+
+  it("078 Y2 quitar una fecha deja fuera la cita que contenía", () => {
+    const fechas = [suelta("ff_1", LUNES, "14:00", "16:00"), suelta("ff_2", "2026-12-28", "14:00", "16:00")];
+    const propuesta = cambio({ quitar: ["ff_1"] }, [LUNES]);
+    const otraSemana = cita({ id: "bk_2", dia: "2026-12-28" });
+    expect(ids({ citas: [cita(), otraSemana], propuesta, fechas, semanales: [] })).toEqual(["bk_1"]);
+    // Si el horario semanal ya la cubre, no queda fuera.
+    expect(ids({ citas: [cita()], propuesta, fechas, semanales: [franja("mon", "14:00", "18:00")] })).toEqual([]);
+  });
+
+  it("078 Y2 recortar una fecha no deja fuera la cita que sigue dentro", () => {
+    const fechas = [suelta("ff_1", LUNES, "14:00", "18:00")];
+    const recorte = cambio({ quitar: ["ff_1"], poner: [poner(LUNES, "14:00", "16:00")] }, [LUNES]);
+    const tarde = cita({ id: "bk_2", hora: "17:00" });
+    expect(ids({ citas: [cita(), tarde], propuesta: recorte, fechas, semanales: [] })).toEqual(["bk_2"]);
+  });
+
+  it("078 Y2 una ausencia nueva deja fuera la cita que cruza", () => {
+    const ausencia = {
+      desdeUtc: bogota(LUNES, "15:15").toISOString(), hastaUtc: bogota(LUNES, "17:00").toISOString(), motivo: null, serieId: null,
+    };
+    const antes = cita({ id: "bk_2", hora: "14:45" });
+    expect(ids({ citas: [cita(), antes], propuesta: cambio({ ausencias: [ausencia] }, [LUNES]), fechas: [], semanales: [] }))
+      .toEqual(["bk_1"]);
+  });
+
+  it("una cita de otro día, o que ya estaba fuera de todo horario, no se cuenta", () => {
+    const fechas = [suelta("ff_1", LUNES, "14:00", "16:00")];
+    expect(ids({ citas: [cita({ dia: "2026-12-22" })], propuesta: cambio({ quitar: ["ff_1"] }, [LUNES]), fechas, semanales: [] })).toEqual([]);
+    // Lunes 09:00: antes del cambio no la contenía nada.
+    expect(ids({ citas: [cita({ hora: "09:00" })], propuesta: cambio({ quitar: ["ff_1"] }, [LUNES]), fechas, semanales: [] })).toEqual([]);
+    // El día no está entre los del cambio: nunca sale.
+    expect(ids({ citas: [cita()], propuesta: cambio({ quitar: ["ff_1"] }, ["2026-12-28"]), fechas, semanales: [] })).toEqual([]);
   });
 });

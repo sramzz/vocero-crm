@@ -1,24 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import Link from "next/link";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialogo, pedir } from "@/components/agenda/catalogo-ui";
 import { useVocabulario } from "@/components/vocabulario";
 import {
   DIAS,
   ETIQUETA_DIA,
-  rangoDeAusencia,
-  textoCitasEnAusencia,
   textoCitasFuera,
   textoDeAusencia,
   type AfectadaDto,
   type FranjaDto,
   type SolicitudDto,
 } from "@/lib/agenda-profesionales";
+import { copiarDia, copiarHorario } from "@/lib/copiar-horario";
 import { resultadoDeSolicitud, textoDeRetirar } from "@/lib/resolver-solicitud";
-import { zonedWallClockToUtc } from "@/lib/time/slots";
 import { enFrase } from "@/lib/vocabulario";
 import { cn } from "@/lib/utils";
 
@@ -27,7 +24,9 @@ import { cn } from "@/lib/utils";
  * Una fila por día; en cada una sus franjas: `[inicio] a [fin]`, sede,
  * «Atiende» (todo o solo algunos tipos de cita) y «×». Un turno partido son
  * dos franjas del mismo día; trabajar en dos sedes, dos franjas con sede
- * distinta.
+ * distinta. Las ausencias se listan y se quitan aquí; se cargan en la vista
+ * «Disponibilidad» (078). Quien configura la agenda puede traer el horario de
+ * otro o repetir un día en otros (078 · X1, X2): nada se guarda hasta «Guardar».
  */
 
 type Sede = { id: string; nombre: string };
@@ -50,13 +49,8 @@ type Horario = {
   sedes?: Sede[];
 };
 
-/** Lo que se va a enviar al servidor: el horario entero o una ausencia. */
-type Envio =
-  | { tipo: "horario"; franjas: FranjaDto[] }
-  | { tipo: "ausencia"; cuerpo: { profesionalId: string; desdeUtc: string; hastaUtc: string; motivo: string | null } };
-
-/** Lo que el cambio deja sin horario, a la espera de que quien edita confirme. */
-type Confirmacion = { afectadas: AfectadaDto[]; envio: Envio };
+/** Lo que el horario nuevo deja fuera, a la espera de que quien edita confirme. */
+type Confirmacion = { afectadas: AfectadaDto[]; franjas: FranjaDto[] };
 
 /** Una franja en pantalla: lleva una clave propia para que quitar una no mueva los campos de las demás. */
 type FilaFranja = FranjaDto & { clave: number };
@@ -82,6 +76,58 @@ const selectClase =
 const horaClase =
   "h-9 w-[6.5rem] rounded-md border border-input bg-background px-2 text-sm shadow-sm focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft disabled:cursor-not-allowed disabled:opacity-50";
 
+const enlaceClase = "text-xs text-brand-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+const sinClaves = (filas: FilaFranja[]): FranjaDto[] => filas.map(({ clave: _clave, ...franja }) => franja);
+
+/** Un tipo de cita desactivado ya no se ofrece: no se muestra ni se vuelve a enviar. */
+function soloActivos(franjas: FranjaDto[], servicios: Servicio[]): FranjaDto[] {
+  const activos = new Set(servicios.map((s) => s.id));
+  return franjas.map((f) => ({ ...f, servicioIds: f.servicioIds?.filter((id) => activos.has(id)) ?? null }));
+}
+
+/** 078 · X2 — «Copiar a…»: las franjas de este día reemplazan las de los días marcados. */
+function CopiarDia({ dia, onCopiar }: { dia: FranjaDto["dia"]; onCopiar: (destinos: FranjaDto["dia"][]) => void }) {
+  const [destinos, setDestinos] = useState<FranjaDto["dia"][] | null>(null);
+  if (destinos === null) {
+    return (
+      <button type="button" aria-label={`Copiar el ${minuscula(dia)} a…`} className={enlaceClase} onClick={() => setDestinos([])}>
+        Copiar a…
+      </button>
+    );
+  }
+  return (
+    <div role="group" aria-label={`Copiar el ${minuscula(dia)} a…`} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+      {DIAS.filter((d) => d !== dia).map((d) => (
+        <label key={d} className="flex items-center gap-1.5">
+          <input
+            type="checkbox"
+            className="size-4 accent-[var(--brand)]"
+            checked={destinos.includes(d)}
+            onChange={(e) => setDestinos(e.target.checked ? [...destinos, d] : destinos.filter((x) => x !== d))}
+          />
+          {ETIQUETA_DIA[d]}
+        </label>
+      ))}
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={destinos.length === 0}
+        onClick={() => {
+          onCopiar(destinos);
+          setDestinos(null);
+        }}
+      >
+        Copiar
+      </Button>
+      <Button type="button" size="sm" variant="ghost" onClick={() => setDestinos(null)}>
+        Cancelar
+      </Button>
+    </div>
+  );
+}
+
 export function HorarioProfesional({ profesionalId }: { profesionalId: string }) {
   const { servicio } = useVocabulario();
   const [horario, setHorario] = useState<Horario | null>(null);
@@ -89,25 +135,21 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
   const [servicios, setServicios] = useState<Servicio[]>([]);
   const [filas, setFilas] = useState<FilaFranja[]>([]);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
-  const [enCurso, setEnCurso] = useState<Envio["tipo"] | null>(null);
-  const guardando = enCurso !== null;
+  const [guardando, setGuardando] = useState(false);
   const [errorGuardar, setErrorGuardar] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [confirmacion, setConfirmacion] = useState<Confirmacion | null>(null);
   const [errorConfirmar, setErrorConfirmar] = useState<string | null>(null);
-  const [fecha, setFecha] = useState("");
-  const [hastaDia, setHastaDia] = useState("");
-  const [todoElDia, setTodoElDia] = useState(false);
-  const [desde, setDesde] = useState("");
-  const [hasta, setHasta] = useState("");
-  const [motivo, setMotivo] = useState("");
   const [errorAusencia, setErrorAusencia] = useState<string | null>(null);
-  const [avisoAusencia, setAvisoAusencia] = useState<string | null>(null);
   const [quitando, setQuitando] = useState<string | null>(null);
   /** T53c — «Retirar solicitud»: una sola petición a la vez. */
   const [retirando, setRetirando] = useState(false);
   const retirandoRef = useRef(false);
   const [errorRetiro, setErrorRetiro] = useState<string | null>(null);
+  /** De quién se puede copiar el horario (X1); vacío para la cuenta de un doctor, que no lee el de otro. */
+  const [otros, setOtros] = useState<{ id: string; nombre: string }[]>([]);
+  const [copiando, setCopiando] = useState(false);
+  const [resultadoCopia, setResultadoCopia] = useState<{ texto: string; error: boolean } | null>(null);
   const clave = useRef(0);
   const rutaFranjas = `/api/agenda/profesionales/${encodeURIComponent(profesionalId)}/franjas`;
 
@@ -131,21 +173,38 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
     setHorario(h.json);
     setSedes(s.json.sedes);
     setServicios(sv.json.servicios);
-    // Un tipo de cita desactivado ya no se ofrece: no se muestra ni se vuelve a enviar.
-    const activos = new Set(sv.json.servicios.map((x) => x.id));
-    setFilas(
-      conClaves(
-        h.json.franjas.map((f) => ({
-          ...f,
-          servicioIds: f.servicioIds === null ? null : f.servicioIds.filter((id) => activos.has(id)),
-        }))
-      )
-    );
+    setFilas(conClaves(soloActivos(h.json.franjas, sv.json.servicios)));
   }, [rutaFranjas, servicio.varios, conClaves]);
 
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  const puedeCopiar = horario?.puedo === "directo";
+  useEffect(() => {
+    if (!puedeCopiar) return;
+    // Sin la lista, el editor sigue sirviendo: solo no se ofrece copiar.
+    void pedir<{ profesionales: { id: string; nombre: string }[] }>("/api/agenda/profesionales").then(
+      (r) => r.ok && setOtros(r.json.profesionales.filter((p) => p.id !== profesionalId))
+    );
+  }, [puedeCopiar, profesionalId]);
+
+  /** X1 — Trae el horario de otro al formulario. Si no se puede leer, se dice y nada cambia. */
+  async function copiarDe(otroId: string) {
+    setResultadoCopia(null);
+    setAviso(null);
+    setCopiando(true);
+    const r = await pedir<Horario>(
+      `/api/agenda/profesionales/${encodeURIComponent(otroId)}/franjas`, "GET", undefined, "No se pudo copiar el horario"
+    );
+    setCopiando(false);
+    if (!r.ok) return setResultadoCopia({ texto: r.message, error: true });
+    const { franjas, fuera } = copiarHorario(r.json.franjas, sedes.map((s) => s.id));
+    setFilas(conClaves(soloActivos(franjas, servicios)));
+    const omitidas =
+      fuera === 0 ? "" : ` Se ${fuera === 1 ? "dejó fuera 1 franja" : `dejaron fuera ${fuera} franjas`} de sedes que no configuras.`;
+    setResultadoCopia({ texto: `Horario copiado de ${r.json.profesional.nombre}: revísalo y guarda.${omitidas}`, error: false });
+  }
 
   function cambiar(claveFila: number, cambio: Partial<FranjaDto>) {
     setFilas((previas) => previas.map((f) => (f.clave === claveFila ? { ...f, ...cambio } : f)));
@@ -196,16 +255,17 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
         }
       }
     }
-    return { franjas: ordenar(filas.map(({ clave: _clave, ...franja }) => franja)) };
+    return { franjas: ordenar(sinClaves(filas)) };
   }
 
   /** «Guardar»: primero se mira qué citas deja fuera; si ninguna, se guarda. */
   async function guardar() {
     setErrorGuardar(null);
     setAviso(null);
+    setResultadoCopia(null);
     const preparado = franjasParaEnviar();
     if ("error" in preparado) return setErrorGuardar(preparado.error);
-    setEnCurso("horario");
+    setGuardando(true);
     const simulado = await pedir<{ afectadas: AfectadaDto[] }>(
       `${rutaFranjas}?simular=1`,
       "PUT",
@@ -213,85 +273,33 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
       "No se pudo revisar el horario"
     );
     if (!simulado.ok) {
-      setEnCurso(null);
+      setGuardando(false);
       return setErrorGuardar(simulado.message);
     }
     if (simulado.json.afectadas.length > 0) {
-      setEnCurso(null);
+      setGuardando(false);
       setErrorConfirmar(null);
-      return setConfirmacion({
-        afectadas: simulado.json.afectadas,
-        envio: { tipo: "horario", franjas: preparado.franjas },
-      });
+      return setConfirmacion({ afectadas: simulado.json.afectadas, franjas: preparado.franjas });
     }
-    await enviar({ tipo: "horario", franjas: preparado.franjas }, false);
+    await enviar(preparado.franjas, false);
   }
 
-  /** El `PUT` (horario) o el `POST` (ausencia) de verdad: 200 aplica; 202 lo deja como solicitud. */
-  async function enviar(envio: Envio, desdeConfirmacion: boolean) {
-    const esHorario = envio.tipo === "horario";
-    setEnCurso(envio.tipo);
-    const r = esHorario
-      ? await pedir(rutaFranjas, "PUT", { franjas: envio.franjas }, "No se pudo guardar el horario")
-      : await pedir("/api/agenda/ausencias", "POST", envio.cuerpo, "No se pudo guardar la ausencia");
+  /** El `PUT` de verdad: 200 aplica; 202 lo deja como solicitud. */
+  async function enviar(franjas: FranjaDto[], desdeConfirmacion: boolean) {
+    setGuardando(true);
+    const r = await pedir(rutaFranjas, "PUT", { franjas }, "No se pudo guardar el horario");
     if (!r.ok) {
-      setEnCurso(null);
-      if (desdeConfirmacion) return setErrorConfirmar(r.message);
-      return esHorario ? setErrorGuardar(r.message) : setErrorAusencia(r.message);
+      setGuardando(false);
+      return desdeConfirmacion ? setErrorConfirmar(r.message) : setErrorGuardar(r.message);
     }
     setConfirmacion(null);
     const encolado =
       horario?.puedo === "directo"
         ? "Quedó en Pendientes: resuelve las citas para aplicar el cambio."
         : "Se envió al supervisor: el cambio se aplica cuando resuelva las citas.";
-    if (esHorario) {
-      setAviso(r.status === 202 ? encolado : "Horario guardado.");
-    } else {
-      setAvisoAusencia(r.status === 202 ? encolado : "Ausencia guardada.");
-      setFecha("");
-      setHastaDia("");
-      setTodoElDia(false);
-      setDesde("");
-      setHasta("");
-      setMotivo("");
-    }
+    setAviso(r.status === 202 ? encolado : "Horario guardado.");
     await cargar();
-    setEnCurso(null);
-  }
-
-  /** «Guardar ausencia»: convierte la fecha y las horas a UTC y revisa antes qué citas toca. */
-  async function guardarAusencia() {
-    if (!horario) return;
-    setErrorAusencia(null);
-    setAvisoAusencia(null);
-    const rango = rangoDeAusencia({ fecha, hastaDia, todoElDia, desde, hasta });
-    if (!rango.ok) return setErrorAusencia(rango.error);
-    const inicio = zonedWallClockToUtc(rango.desde.dia, rango.desde.hora, horario.timezone);
-    const fin = zonedWallClockToUtc(rango.hasta.dia, rango.hasta.hora, horario.timezone);
-    if (!inicio || !fin) return setErrorAusencia("La fecha o la hora no es válida.");
-    const cuerpo = {
-      profesionalId,
-      desdeUtc: inicio.toISOString(),
-      hastaUtc: fin.toISOString(),
-      motivo: motivo.trim() || null,
-    };
-    setEnCurso("ausencia");
-    const simulado = await pedir<{ afectadas: AfectadaDto[] }>(
-      "/api/agenda/ausencias?simular=1",
-      "POST",
-      cuerpo,
-      "No se pudo revisar la ausencia"
-    );
-    if (!simulado.ok) {
-      setEnCurso(null);
-      return setErrorAusencia(simulado.message);
-    }
-    if (simulado.json.afectadas.length > 0) {
-      setEnCurso(null);
-      setErrorConfirmar(null);
-      return setConfirmacion({ afectadas: simulado.json.afectadas, envio: { tipo: "ausencia", cuerpo } });
-    }
-    await enviar({ tipo: "ausencia", cuerpo }, false);
+    setGuardando(false);
   }
 
   /**
@@ -327,7 +335,6 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
 
   async function quitarAusencia(id: string) {
     setErrorAusencia(null);
-    setAvisoAusencia(null);
     setQuitando(id);
     const r = await pedir(`/api/agenda/ausencias/${encodeURIComponent(id)}`, "DELETE", undefined, "No se pudo quitar la ausencia");
     if (!r.ok) setErrorAusencia(r.message);
@@ -350,9 +357,6 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
   // Con una sola sede el campo sobra; si una franja ya está en otra que quien edita no ve, se muestra.
   const solicitud = horario.solicitud;
   const soloLectura = solicitud !== null;
-  // El aviso de una ausencia cuenta citas que caen en ella; el de un horario, citas que quedan fuera.
-  const avisoDeCitas = (c: Confirmacion) =>
-    c.envio.tipo === "ausencia" ? textoCitasEnAusencia(c.afectadas.length) : textoCitasFuera(c.afectadas.length);
   const mostrarSede = sedes.length > 1 || filas.some((f) => !sedes.some((s) => s.id === f.sedeId));
 
   return (
@@ -403,7 +407,28 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
       )}
 
       <section className="space-y-1 rounded-lg border bg-card p-4">
-        <h4 id="horario-semana" className="mb-2 text-sm font-semibold">Horario de la semana</h4>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h4 id="horario-semana" className="text-sm font-semibold">Horario de la semana</h4>
+          {puedeCopiar && !soloLectura && otros.length > 0 && (
+            <select
+              aria-label="Copiar horario de…"
+              className={cn(selectClase, "max-w-full")}
+              value=""
+              disabled={copiando || guardando}
+              onChange={(e) => void copiarDe(e.target.value)}
+            >
+              <option value="" disabled>{copiando ? "Copiando…" : "Copiar horario de…"}</option>
+              {otros.map((p) => (
+                <option key={p.id} value={p.id}>{p.nombre}</option>
+              ))}
+            </select>
+          )}
+        </div>
+        {resultadoCopia && (
+          <p role={resultadoCopia.error ? "alert" : "status"} className={cn("text-sm", resultadoCopia.error ? "text-destructive" : "text-text-2")}>
+            {resultadoCopia.texto}
+          </p>
+        )}
         <fieldset
           aria-labelledby="horario-semana"
           disabled={soloLectura || guardando}
@@ -501,14 +526,17 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
                       </div>
                     );
                   })}
-                  <button
-                    type="button"
-                    aria-label={`+ otra franja del ${minuscula(dia)}`}
-                    className="text-xs text-brand-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    onClick={() => agregar(dia)}
-                  >
-                    + otra franja
-                  </button>
+                  <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+                    <button type="button" aria-label={`+ otra franja del ${minuscula(dia)}`} className={enlaceClase} onClick={() => agregar(dia)}>
+                      + otra franja
+                    </button>
+                    {puedeCopiar && !soloLectura && delDia.length > 0 && (
+                      <CopiarDia
+                        dia={dia}
+                        onCopiar={(destinos) => setFilas((previas) => conClaves(copiarDia(sinClaves(previas), dia, destinos)))}
+                      />
+                    )}
+                  </div>
                 </div>
               </div>
             );
@@ -528,7 +556,7 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
       )}
       <div className="flex justify-end">
         <Button type="button" disabled={soloLectura || guardando} onClick={() => void guardar()}>
-          {enCurso === "horario" && !confirmacion ? "Guardando…" : "Guardar"}
+          {guardando && !confirmacion ? "Guardando…" : "Guardar"}
         </Button>
       </div>
 
@@ -565,80 +593,30 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
           </ul>
         )}
 
-        <fieldset disabled={soloLectura || guardando} className="m-0 min-w-0 space-y-3 border-0 p-0">
-          <legend className="sr-only">Nueva ausencia</legend>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="ausencia-fecha">Fecha</Label>
-              <Input id="ausencia-fecha" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
-            </div>
-            <label className="flex items-center gap-2 text-sm sm:self-end sm:pb-2">
-              <input
-                type="checkbox"
-                className="size-4 accent-[var(--brand)]"
-                checked={todoElDia}
-                onChange={(e) => setTodoElDia(e.target.checked)}
-              />
-              Todo el día
-            </label>
-            <div className="space-y-1.5">
-              <Label htmlFor="ausencia-hasta-dia">Hasta el día</Label>
-              <Input id="ausencia-hasta-dia" type="date" value={hastaDia} onChange={(e) => setHastaDia(e.target.value)} />
-            </div>
-            <p className="text-xs text-text-3 sm:self-end sm:pb-2">Opcional: vacío es solo ese día.</p>
-            <div className="space-y-1.5">
-              <Label htmlFor="ausencia-desde">Desde</Label>
-              <Input
-                id="ausencia-desde"
-                type="time"
-                step={300}
-                disabled={todoElDia}
-                value={desde}
-                onChange={(e) => setDesde(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="ausencia-hasta">Hasta</Label>
-              <Input
-                id="ausencia-hasta"
-                type="time"
-                step={300}
-                disabled={todoElDia}
-                value={hasta}
-                onChange={(e) => setHasta(e.target.value)}
-              />
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="ausencia-motivo">Motivo</Label>
-            <Input id="ausencia-motivo" maxLength={200} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
-          </div>
-        </fieldset>
         {errorAusencia && (
           <p role="alert" className="text-sm text-destructive">
             {errorAusencia}
           </p>
         )}
-        {avisoAusencia && (
-          <p role="status" className="text-sm text-text-2">
-            {avisoAusencia}
-          </p>
-        )}
+        {/* 078 · U4 — Las ausencias se cargan en la vista «Disponibilidad»: un solo formulario. */}
         <div className="flex justify-end">
-          <Button type="button" variant="outline" disabled={soloLectura || guardando} onClick={() => void guardarAusencia()}>
-            {enCurso === "ausencia" && !confirmacion ? "Guardando…" : "Guardar ausencia"}
-          </Button>
+          <Link
+            href={`/bookings/disponibilidad?${new URLSearchParams({ profesional: profesionalId, accion: "no-atiende" })}`}
+            className={buttonVariants({ variant: "outline" })}
+          >
+            Agregar ausencia
+          </Link>
         </div>
       </section>
 
       <Dialogo
         abierto={confirmacion !== null}
-        nombre={confirmacion ? avisoDeCitas(confirmacion) : "Citas fuera del nuevo horario"}
+        nombre={confirmacion ? textoCitasFuera(confirmacion.afectadas.length) : "Citas fuera del nuevo horario"}
         onCerrar={() => setConfirmacion(null)}
       >
         {confirmacion && (
           <div className="space-y-4">
-            <h4 className="font-semibold">{avisoDeCitas(confirmacion)}</h4>
+            <h4 className="font-semibold">{textoCitasFuera(confirmacion.afectadas.length)}</h4>
             <ul className="max-h-60 space-y-1.5 overflow-y-auto text-sm">
               {confirmacion.afectadas.map((a) => (
                 <li key={a.bookingId} className="rounded-md border px-3 py-2">
@@ -661,7 +639,7 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
               <Button type="button" variant="ghost" disabled={guardando} onClick={() => setConfirmacion(null)}>
                 Cancelar
               </Button>
-              <Button type="button" disabled={guardando} onClick={() => void enviar(confirmacion.envio, true)}>
+              <Button type="button" disabled={guardando} onClick={() => void enviar(confirmacion.franjas, true)}>
                 {guardando ? "Enviando…" : horario.puedo === "directo" ? "Continuar" : "Enviar al supervisor"}
               </Button>
             </div>

@@ -2,21 +2,24 @@
  * 075 — Cargar la entrada del motor (plan § 5 «Carga y fachada»).
  *
  * `repartirOcupacion` es PURA: decide a quién ocupa cada fila de `booking`.
+ * `repartirFechas` (078) también: qué ofrece y qué reserva cada fecha suelta.
  * `cargarEntrada` es la única lectura de la base del motor: trae el catálogo,
  * las franjas, las solicitudes abiertas y las citas, siempre con `scoped()`,
  * y arma la `EntradaMotor` sin escribir nada.
  */
-import { asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { asc, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
 import { type FranjaDto, type PropuestaCambio } from "@/lib/agenda-profesionales";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { dayIsoInTz, normalizarVentana } from "@/lib/time/slots";
+import type { OperacionFechas } from "@/lib/disponibilidad-fechas";
+import { dayIsoInTz, normalizarVentana, weekdayKeyOf, zonedWallClockToUtc } from "@/lib/time/slots";
 import { franjasOfrecibles } from "@/server/agenda/profesionales/franjas";
 import type {
   EntradaMotor,
   FranjaMotor,
   IntervaloUtc,
   ProfesionalMotor,
+  ReservaSala,
   SalaMotor,
 } from "@/server/agenda/profesionales/motor";
 import type { CalendarSettings } from "@/server/agenda/settings";
@@ -93,6 +96,57 @@ export function repartirOcupacion(filas: FilaOcupacion[], timezone: string): Ocu
   return { ocupadoProfesional, ocupadoSala, cierres, citasPorDia };
 }
 
+/** Lo que `repartirFechas` necesita de cada fila de `franja_fecha`. */
+export type FilaFecha = {
+  id: string; profesionalId: string; sedeId: string;
+  fecha: string; inicio: string; fin: string; salaId: string | null;
+};
+
+/**
+ * 078 — Qué hace cada fecha suelta en el motor:
+ *
+ * - **ofrece** sus horas, salvo que una solicitud pendiente la quite (Y2);
+ * - **reserva** su consultorio fijo para el doctor, la quite o no una
+ *   solicitud: hasta que se apruebe, el consultorio sigue siendo suyo.
+ *
+ * Un consultorio inactivo, de una sede retirada o de otra sede se lee como
+ * «cualquiera libre»: ni se exige ni se reserva (K6). Las de un doctor
+ * inactivo o de una sede retirada no cuentan.
+ */
+export function repartirFechas(filas: FilaFecha[], ctx: {
+  timezone: string;
+  profesionalesActivos: ReadonlySet<string>;
+  sedesActivas: ReadonlySet<string>;
+  /** salaId → sedeId, solo las activas de sedes activas. */
+  salasActivas: ReadonlyMap<string, string>;
+  /** ids de `franja_fecha` que una solicitud de fechas pendiente quita. */
+  enSolicitud: ReadonlySet<string>;
+}): { franjas: FranjaMotor[]; reservasSala: Record<string, ReservaSala[]> } {
+  const franjas: FranjaMotor[] = [];
+  const reservasSala: Record<string, ReservaSala[]> = {};
+  for (const f of filas) {
+    if (!ctx.profesionalesActivos.has(f.profesionalId) || !ctx.sedesActivas.has(f.sedeId)) continue;
+    const salaId = f.salaId !== null && ctx.salasActivas.get(f.salaId) === f.sedeId ? f.salaId : null;
+
+    const dia = weekdayKeyOf(f.fecha, ctx.timezone);
+    if (dia !== null && !ctx.enSolicitud.has(f.id)) {
+      franjas.push({
+        profesionalId: f.profesionalId, sedeId: f.sedeId, dia, inicio: f.inicio, fin: f.fin,
+        servicioIds: null, fecha: f.fecha, salaId,
+      });
+    }
+
+    if (salaId === null) continue;
+    const desde = zonedWallClockToUtc(f.fecha, f.inicio, ctx.timezone);
+    const hasta = zonedWallClockToUtc(f.fecha, f.fin, ctx.timezone);
+    if (desde === null || hasta === null) continue;
+    (reservasSala[salaId] ??= []).push({
+      startUtc: desde.toISOString(), endUtc: hasta.toISOString(), profesionalId: f.profesionalId,
+    });
+  }
+  return { franjas, reservasSala };
+}
+
 export type EntradaCargada = {
   entrada: Omit<EntradaMotor, "preferidoId" | "motivoPreferido" | "soloPreferido" | "sedePreferidaId" | "duracionMinutos">;
   nombres: { profesional: Record<string, string>; sede: Record<string, string> };
@@ -104,9 +158,10 @@ const ESTADOS_QUE_OCUPAN = ["agendada", "realizada"] as const;
 /**
  * Lo que una solicitud abierta cambia de lo que se ofrece: un horario
  * propuesto recorta las franjas (S3), una ausencia propuesta ocupa al
- * profesional. Una propuesta que no se entiende no cambia nada.
+ * profesional, y una de fechas (078) deja de ofrecer las que quita y ocupa
+ * con sus ausencias. Una propuesta que no se entiende no cambia nada.
  */
-function leerPropuesta(valor: unknown): PropuestaCambio | null {
+export function leerPropuesta(valor: unknown): PropuestaCambio | null {
   if (typeof valor !== "object" || valor === null) return null;
   const p = valor as Record<string, unknown>;
   if (p.tipo === "horario" && Array.isArray(p.franjas)) {
@@ -114,6 +169,21 @@ function leerPropuesta(valor: unknown): PropuestaCambio | null {
   }
   if (p.tipo === "ausencia" && typeof p.desdeUtc === "string" && typeof p.hastaUtc === "string") {
     return { tipo: "ausencia", desdeUtc: p.desdeUtc, hastaUtc: p.hastaUtc, motivo: typeof p.motivo === "string" ? p.motivo : null };
+  }
+  if (p.tipo === "fechas" && typeof p.operacion === "object" && p.operacion !== null) {
+    const o = p.operacion as Partial<OperacionFechas>;
+    if (!Array.isArray(o.quitar) || !Array.isArray(o.ausencias)) return null;
+    return {
+      tipo: "fechas",
+      operacion: {
+        quitar: o.quitar,
+        poner: Array.isArray(o.poner) ? o.poner : [],
+        quitarAusencias: Array.isArray(o.quitarAusencias) ? o.quitarAusencias : [],
+        ausencias: o.ausencias,
+        series: Array.isArray(o.series) ? o.series : [],
+      },
+      dias: Array.isArray(p.dias) ? (p.dias as string[]) : [],
+    };
   }
   return null;
 }
@@ -138,7 +208,7 @@ export async function cargarEntrada(organizationId: string, opts: {
 }): Promise<EntradaCargada | null> {
   const { settings } = opts;
   const db = getDb();
-  const { servicio, profesional, profesionalEspecialidad, franjaProfesional, solicitudCambio, sala, sede, booking } = schema;
+  const { servicio, profesional, profesionalEspecialidad, franjaProfesional, franjaFecha, solicitudCambio, sala, sede, booking } = schema;
 
   // 075 R5: la misma ventana que usa la fachada (un día imposible cuenta como
   // ausente, una ventana desmedida se recorta) y, además, instantes que
@@ -149,7 +219,7 @@ export async function cargarEntrada(organizationId: string, opts: {
   const desde = new Date(Math.max(Date.parse(`${fromISO}T00:00:00Z`) - MS_POR_DIA, MIN_INSTANTE_MS));
   const hasta = new Date(Math.min(Date.parse(`${toISO}T00:00:00Z`) + 2 * MS_POR_DIA, MAX_INSTANTE_MS));
 
-  const [servicios, profesionales, especialidades, franjas, solicitudes, salas, sedes, citas] = await Promise.all([
+  const [servicios, profesionales, especialidades, franjas, solicitudes, salas, sedes, citas, fechas] = await Promise.all([
     db.select({
       id: servicio.id, duracionMinutos: servicio.duracionMinutos,
       especialidadId: servicio.especialidadId, equipamientoRequerido: servicio.equipamientoRequerido,
@@ -206,6 +276,14 @@ export async function cargarEntrada(organizationId: string, opts: {
         sql`${booking.scheduledAt} + make_interval(mins => ${booking.durationMinutes} + ${booking.limpiezaMinutos}) > ${desde.toISOString()}::timestamp`
       ))
       .orderBy(asc(booking.scheduledAt)),
+    // 078 — Las fechas sueltas de la ventana («YYYY-MM-DD» se compara como texto).
+    db.select({
+      id: franjaFecha.id, profesionalId: franjaFecha.profesionalId, sedeId: franjaFecha.sedeId,
+      fecha: franjaFecha.fecha, inicio: franjaFecha.inicio, fin: franjaFecha.fin, salaId: franjaFecha.salaId,
+    })
+      .from(franjaFecha)
+      .where(scoped(franjaFecha.organizationId, organizationId, gte(franjaFecha.fecha, fromISO), lte(franjaFecha.fecha, toISO)))
+      .orderBy(asc(franjaFecha.fecha), asc(franjaFecha.inicio), asc(franjaFecha.id)),
   ]);
 
   const elServicio = servicios[0];
@@ -238,12 +316,19 @@ export async function cargarEntrada(organizationId: string, opts: {
   // Franjas vigentes, recortadas por la solicitud abierta de cada profesional.
   const ocupacionDeSolicitudes: Record<string, IntervaloUtc[]> = {};
   const propuestas = new Map<string, FranjaDto[]>();
+  const enSolicitud = new Set<string>();
   for (const s of solicitudes) {
     if (s.estado !== "pendiente" || !idsActivos.has(s.profesionalId)) continue;
     const propuesta = leerPropuesta(s.propuesta);
     if (propuesta?.tipo === "horario") propuestas.set(s.profesionalId, propuesta.franjas);
     if (propuesta?.tipo === "ausencia") {
       agregar(ocupacionDeSolicitudes, s.profesionalId, { startUtc: propuesta.desdeUtc, endUtc: propuesta.hastaUtc });
+    }
+    if (propuesta?.tipo === "fechas") {
+      for (const id of propuesta.operacion.quitar) enSolicitud.add(id);
+      for (const a of propuesta.operacion.ausencias) {
+        agregar(ocupacionDeSolicitudes, s.profesionalId, { startUtc: a.desdeUtc, endUtc: a.hastaUtc });
+      }
     }
   }
   const franjasMotor: FranjaMotor[] = [];
@@ -255,6 +340,15 @@ export async function cargarEntrada(organizationId: string, opts: {
       franjasMotor.push({ profesionalId: p.id, sedeId: f.sedeId, dia: f.dia, inicio: f.inicio, fin: f.fin, servicioIds: f.servicioIds });
     }
   }
+
+  const deFechas = repartirFechas(fechas, {
+    timezone: settings.timezone,
+    profesionalesActivos: idsActivos,
+    sedesActivas: new Set(sedesActivas.keys()),
+    salasActivas: new Map(salasMotor.map((s) => [s.id, s.sedeId])),
+    enSolicitud,
+  });
+  franjasMotor.push(...deFechas.franjas);
 
   // Ocupación: solo citas que ocupan agenda, que no son de prueba y que no son la que se mueve.
   const filas: FilaOcupacion[] = citas
@@ -278,6 +372,7 @@ export async function cargarEntrada(organizationId: string, opts: {
       franjas: franjasMotor,
       salas: salasMotor,
       ...ocupacion,
+      reservasSala: deFechas.reservasSala,
       horarioNegocio: settings.weeklyHours,
       timezone: settings.timezone,
       pasoMinutos: settings.slotMinutes,

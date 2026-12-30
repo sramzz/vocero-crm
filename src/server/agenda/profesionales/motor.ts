@@ -24,7 +24,17 @@ export type ProfesionalMotor = { id: string; nombre: string; orden: number; espe
 export type FranjaMotor = {
   profesionalId: string; sedeId: string; dia: WeekdayKey;
   inicio: string; fin: string; servicioIds: string[] | null;
+  /**
+   * 078 — Fecha suelta: «YYYY-MM-DD». Ausente o null = franja semanal. Con
+   * fecha, `dia` es su día de la semana.
+   */
+  fecha?: string | null;
+  /** 078 — Solo con `fecha`: consultorio fijo. Ausente o null = cualquiera libre. */
+  salaId?: string | null;
 };
+/** 078 — Un consultorio reservado para un profesional. */
+export type ReservaSala = IntervaloUtc & { profesionalId: string };
+
 export type SalaMotor = { id: string; sedeId: string; orden: number; equipamiento: string[]; limpiezaMinutos: number };
 export type ServicioMotor = {
   id: string; duracionMinutos: number;
@@ -43,6 +53,8 @@ export type EntradaMotor = {
   ocupadoProfesional: Record<string, IntervaloUtc[]>;
   /** Por sala: citas y bloqueos, con la limpieza YA sumada al final. */
   ocupadoSala: Record<string, IntervaloUtc[]>;
+  /** 078 — salaId → reservas. Ausente = sin reservas. */
+  reservasSala?: Record<string, ReservaSala[]>;
   /** Bloqueos generales: ocupan a todos. */
   cierres: IntervaloUtc[];
   horarioNegocio: WeeklyHours;
@@ -85,10 +97,14 @@ export function profesionalesAptos(servicio: ServicioMotor, profesionales: Profe
   return profesionales.filter((p) => p.especialidadIds.includes(exigida));
 }
 
+/** Un tramo atendible de un día, con el consultorio fijo si la fecha suelta lo trae. */
+type Tramo = { sedeId: string; desdeMs: number; hastaMs: number; salaId: string | null; deFecha: boolean };
+
 /**
  * Tramos de un día en que el profesional puede atender ESE servicio:
- * cada franja de ese día de la semana que admite el servicio, recortada al
- * horario del negocio de ese día. Devuelve milisegundos UTC.
+ * cada franja de ese día de la semana —o de esa fecha exacta, si es una fecha
+ * suelta (078 F1)— que admite el servicio, recortada al horario del negocio
+ * de ese día. Devuelve milisegundos UTC.
  *
  * El recorte se hace contra CADA intervalo del negocio ese día (el mayor de
  * los inicios, el menor de los fines) y se descarta lo que queda vacío o con
@@ -98,16 +114,17 @@ export function ventanasDelDia(input: {
   diaISO: string; timezone: string; servicioId: string;
   franjas: FranjaMotor[];          // las de UN profesional
   horarioNegocio: WeeklyHours;
-}): { sedeId: string; desdeMs: number; hastaMs: number }[] {
+}): Tramo[] {
   const { diaISO, timezone, servicioId, franjas, horarioNegocio } = input;
   const dia = weekdayKeyOf(diaISO, timezone);
   if (dia === null) return [];
   const abierto = horarioNegocio[dia] ?? [];
   if (abierto.length === 0) return [];
 
-  const tramos: { sedeId: string; desdeMs: number; hastaMs: number }[] = [];
+  const tramos: Tramo[] = [];
   for (const franja of franjas) {
-    if (franja.dia !== dia) continue;
+    const deFecha = franja.fecha != null;
+    if (deFecha ? franja.fecha !== diaISO : franja.dia !== dia) continue;
     if (franja.servicioIds !== null && !franja.servicioIds.includes(servicioId)) continue;
     for (const intervalo of abierto) {
       const inicio = franja.inicio > intervalo.start ? franja.inicio : intervalo.start;
@@ -119,7 +136,7 @@ export function ventanasDelDia(input: {
       const desdeMs = desde.getTime();
       const hastaMs = hasta.getTime();
       if (hastaMs <= desdeMs) continue;
-      tramos.push({ sedeId: franja.sedeId, desdeMs, hastaMs });
+      tramos.push({ sedeId: franja.sedeId, desdeMs, hastaMs, salaId: franja.salaId ?? null, deFecha });
     }
   }
   return tramos;
@@ -192,17 +209,74 @@ export function iniciosAlineados(input: {
   return inicios;
 }
 
+/**
+ * 078 (H5) — El índice de una lista de intervalos: los inicios ordenados y, en
+ * cada posición, el mayor fin visto hasta ahí. Se arma una vez por lista (y se
+ * rehace si la lista crece), porque el motor pregunta por la misma lista en
+ * cada inicio candidato de hasta 120 días.
+ */
+type Indice = { n: number; inicios: number[]; maxFin: number[] };
+const INDICES = new WeakMap<IntervaloUtc[], Indice>();
+
+function indiceDe(intervalos: IntervaloUtc[]): Indice {
+  const guardado = INDICES.get(intervalos);
+  if (guardado && guardado.n === intervalos.length) return guardado;
+  const pares: { inicio: number; fin: number }[] = [];
+  for (const intervalo of intervalos) {
+    const inicio = Date.parse(intervalo.startUtc);
+    const fin = Date.parse(intervalo.endUtc);
+    // Un instante que no se entiende nunca cruza con nada.
+    if (Number.isNaN(inicio) || Number.isNaN(fin)) continue;
+    pares.push({ inicio, fin });
+  }
+  pares.sort((a, b) => a.inicio - b.inicio);
+  const inicios: number[] = [];
+  const maxFin: number[] = [];
+  let mayor = -Infinity;
+  for (const par of pares) {
+    mayor = Math.max(mayor, par.fin);
+    inicios.push(par.inicio);
+    maxFin.push(mayor);
+  }
+  const indice = { n: intervalos.length, inicios, maxFin };
+  INDICES.set(intervalos, indice);
+  return indice;
+}
+
 /** ¿[desdeMs, hastaMs) no se cruza con ningún intervalo? */
 export function estaLibre(intervalos: IntervaloUtc[], desdeMs: number, hastaMs: number): boolean {
-  for (const intervalo of intervalos) {
-    if (Date.parse(intervalo.startUtc) < hastaMs && Date.parse(intervalo.endUtc) > desdeMs) return false;
+  if (intervalos.length === 0) return true;
+  const { inicios, maxFin } = indiceDe(intervalos);
+  // Cuántos empiezan antes de `hastaMs` (búsqueda binaria): solo esos pueden
+  // cruzar, y alguno cruza si el mayor de sus fines pasa de `desdeMs`.
+  let bajo = 0;
+  let alto = inicios.length;
+  while (bajo < alto) {
+    const medio = (bajo + alto) >>> 1;
+    if (inicios[medio]! < hastaMs) bajo = medio + 1;
+    else alto = medio;
   }
-  return true;
+  return bajo === 0 || maxFin[bajo - 1]! <= desdeMs;
 }
 
 /** Comparación de texto estable: no depende de la configuración regional. */
 function compararTexto(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * 078 (K3) — ¿El consultorio está reservado para OTRO en [desdeMs, hastaMs)?
+ * Con `profesionalId` null no se sabe para quién se pregunta: cualquier
+ * reserva que cruce cuenta como ajena.
+ */
+export function reservadaParaOtro(
+  reservas: ReservaSala[] | undefined,
+  profesionalId: string | null,
+  desdeMs: number,
+  hastaMs: number
+): boolean {
+  return (reservas ?? []).some((r) =>
+    r.profesionalId !== profesionalId && Date.parse(r.startUtc) < hastaMs && Date.parse(r.endUtc) > desdeMs);
 }
 
 /**
@@ -212,22 +286,34 @@ function compararTexto(a: string, b: string): number {
  * `ocupadoSala` ya trae la limpieza de las citas anteriores sumada a su fin;
  * aquí se suma la limpieza de ESTA cita (la de la propia sala) a la ventana
  * pedida, para que una cita nueva no deje a la sala sin tiempo de limpieza
- * antes de la siguiente.
+ * antes de la siguiente. Con esa misma ventana se mira si está reservada para
+ * otro (078 K3): la limpieza de una cita ajena tampoco entra en la reserva.
  */
 export function elegirSala(input: {
   salas: SalaMotor[]; sedeId: string; equipamientoRequerido: string | null;
   ocupadoSala: Record<string, IntervaloUtc[]>;
   inicioMs: number; duracionMinutos: number;
+  /** 078 — Para quién se busca. Sin él, toda reserva cuenta como ajena. */
+  profesionalId?: string | null;
+  /** 078 */
+  reservasSala?: Record<string, ReservaSala[]>;
+  /** 078 — Solo este consultorio sirve (consultorio fijo). null o ausente = cualquiera. */
+  soloSalaId?: string | null;
 }): SalaMotor | null {
   const { salas, sedeId, equipamientoRequerido, ocupadoSala, inicioMs, duracionMinutos } = input;
+  const profesionalId = input.profesionalId ?? null;
+  const soloSalaId = input.soloSalaId ?? null;
   const exigido = equipamientoRequerido === null ? null : claveEquipamiento(equipamientoRequerido);
   const ordenadas = salas
     .filter((s) => s.sedeId === sedeId)
     .filter((s) => exigido === null || s.equipamiento.some((e) => claveEquipamiento(e) === exigido))
+    .filter((s) => soloSalaId === null || s.id === soloSalaId)
     .sort((a, b) => a.orden - b.orden || compararTexto(a.id, b.id));
   for (const sala of ordenadas) {
     const finMs = inicioMs + (duracionMinutos + sala.limpiezaMinutos) * MS_POR_MINUTO;
-    if (estaLibre(ocupadoSala[sala.id] ?? [], inicioMs, finMs)) return sala;
+    if (!estaLibre(ocupadoSala[sala.id] ?? [], inicioMs, finMs)) continue;
+    if (reservadaParaOtro(input.reservasSala?.[sala.id], profesionalId, inicioMs, finMs)) continue;
+    return sala;
   }
   return null;
 }
@@ -317,6 +403,7 @@ export function calcularHuecos(e: EntradaMotor): HuecoMotor[] {
         diaISO, timezone: e.timezone, servicioId: e.servicio.id,
         franjas: franjasDe.get(profesional.id) ?? [], horarioNegocio: e.horarioNegocio,
       });
+      const deFecha = tramos.filter((tramo) => tramo.deFecha);
       for (const tramo of tramos) {
         const inicios = iniciosAlineados({
           desdeMs: tramo.desdeMs, hastaMs: tramo.hastaMs, medianocheMs,
@@ -325,11 +412,15 @@ export function calcularHuecos(e: EntradaMotor): HuecoMotor[] {
         });
         for (const t of inicios) {
           if (t < e.minInicioMs) continue;
+          // 078 — Los datos no deben traer una franja semanal cruzada con una
+          // fecha suelta del mismo doctor (F3, Y6); si la traen, manda la fecha.
+          if (!tramo.deFecha && deFecha.some((f) => t < f.hastaMs && t + duracionMs > f.desdeMs)) continue;
           if (!estaLibre(e.ocupadoProfesional[profesional.id] ?? [], t, t + duracionMs)) continue;
           if (!estaLibre(e.cierres, t, t + duracionMs)) continue;
           const sala = elegirSala({
             salas: e.salas, sedeId: tramo.sedeId, equipamientoRequerido: e.servicio.equipamientoRequerido,
             ocupadoSala: e.ocupadoSala, inicioMs: t, duracionMinutos: duracion,
+            profesionalId: profesional.id, reservasSala: e.reservasSala, soloSalaId: tramo.salaId,
           });
           if (sala === null) continue;
           candidatos.push({ t, diaISO, profesional, sedeId: tramo.sedeId, sala });

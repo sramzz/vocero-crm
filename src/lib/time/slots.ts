@@ -52,21 +52,32 @@ export function isValidTimeZone(tz: string): boolean {
 }
 
 /**
+ * 078 (H5) — El formateador de `tzOffsetMinutes`, uno por zona: construirlo
+ * cuesta mucho más que usarlo, y 120 días de agenda lo piden miles de veces.
+ */
+const OFFSET_FORMATS = new Map<string, Intl.DateTimeFormat>();
+
+/**
  * Offset de la zona (minutos al este de UTC) EN un instante dado. Se formatea
  * el instante en la zona y se lee el resultado como si fuera UTC: la
  * diferencia es el offset vigente ahí, con DST ya aplicado.
  */
 export function tzOffsetMinutes(date: Date, tz: string): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: tz,
-    hour12: false,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  }).formatToParts(date);
+  let formato = OFFSET_FORMATS.get(tz);
+  if (!formato) {
+    formato = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      hour12: false,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    OFFSET_FORMATS.set(tz, formato);
+  }
+  const parts = formato.formatToParts(date);
 
   const map: Record<string, string> = {};
   for (const p of parts) map[p.type] = p.value;
@@ -129,7 +140,7 @@ export function weekdayKeyOf(dayISODate: string, tz: string): WeekdayKey | null 
 
 /**
  * Tope de días de una ventana de horas: lo que `eachDateInRange` recorre como
- * máximo (la ventana configurable de la agenda es de 60). Una ventana más
+ * máximo (la ventana configurable de la agenda es de 120). Una ventana más
  * larga se recorta a esto en vez de cargar años de citas.
  */
 export const MAX_DIAS_VENTANA = 400;
@@ -140,7 +151,7 @@ export function eachDateInRange(fromISO: string, toISO: string): string[] {
   const from = Date.parse(`${fromISO}T00:00:00Z`);
   const to = Date.parse(`${toISO}T00:00:00Z`);
   if (Number.isNaN(from) || Number.isNaN(to) || to < from) return out;
-  // Tope defensivo: la ventana máxima configurable es de 60 días.
+  // Tope defensivo: la ventana máxima configurable es de 120 días.
   for (let t = from, i = 0; t <= to && i < MAX_DIAS_VENTANA; t += 86_400_000, i++) {
     out.push(new Date(t).toISOString().slice(0, 10));
   }

@@ -9,6 +9,26 @@ imagen `ghcr.io/kevinrivm/vocero-crm:X.Y.Z`.
 
 ### Nuevo
 
+- **Disponibilidad por fecha** (spec 078, con la agenda por doctor encendida).
+  Citas gana la vista «Disponibilidad»: tres meses de un doctor donde se cargan
+  días sueltos con un clic o arrastrando, con sus horas y su consultorio, de a
+  uno, varios a la vez o cada semana hasta una fecha. Un doctor ya no necesita
+  horario semanal para que se le agende. Un consultorio elegido para una fecha
+  queda **reservado** para ese doctor en esas horas. «No atiende» se carga ahí
+  mismo, los cambios que dejan citas por fuera pasan por Pendientes como siempre
+  y lo recién guardado se puede deshacer. En Ajustes → Agenda, la tarjeta
+  «Festivos» guarda los del negocio: avisan al cargar un día y se omiten en las
+  repeticiones. El editor semanal copia el horario de otro doctor o un día en
+  otros. La cuenta del doctor hace lo mismo con lo suyo en «Mi disponibilidad».
+  Cómo se usa: [`docs/agenda-profesionales.md`](docs/agenda-profesionales.md).
+
+  Para actualizar basta redesplegar: la migración `0049_disponibilidad_por_fecha`
+  es aditiva (tres tablas nuevas y una columna opcional en `booking`). **Con la
+  bandera apagada** solo cambian dos cosas de la agenda de siempre: «Agenda
+  abierta (días)» admite hasta 120 (antes 60), y cuando en los próximos días no
+  hay ninguna hora, `GET /api/bot/availability` ofrece las del primer día con
+  agenda en vez de una lista vacía. Lo cuenta en dos campos nuevos y aditivos de
+  `query`, `windowStart` y `emptyUntil` (`docs/openapi.json`).
 - **Agenda por doctor** (spec 075, opcional y apagada por defecto). Con
   `PROFESIONALES=on` (exige `AGENDA=on`) la agenda deja de ser una sola: cada
   hora que se ofrece tiene un doctor que hace ese tipo de cita y trabaja a esa

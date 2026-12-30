@@ -22,6 +22,7 @@ import {
 } from "@/lib/agenda-connectors";
 import { ConnectorCredentials } from "@/components/settings/connector-credentials";
 import { RecordatoriosCard } from "@/components/settings/recordatorios-card";
+import { FestivosCard } from "@/components/settings/festivos-card";
 import { guardarEquipo } from "@/components/settings/guardar-equipo";
 import { useVocabulario } from "@/components/vocabulario";
 import { VOCABULARIOS, type Vocabulario } from "@/lib/vocabulario";
@@ -536,7 +537,7 @@ export function AgendaClient({
               id="ahead"
               type="number"
               min={1}
-              max={60}
+              max={120}
               value={settings.maxDaysAhead}
               onChange={(e) => patch({ maxDaysAhead: Number(e.target.value) })}
             />
@@ -708,6 +709,7 @@ export function AgendaClient({
       )}
 
       {profesionales && <PalabrasCard />}
+      {profesionales && <FestivosCard />}
     </div>
   );
 }

@@ -21,7 +21,7 @@ export { columnasDelDia };
 /**
  * 075 — La vista Día por recurso (plan § 12, mockup A): una columna por
  * profesional (o por sala), con sus horas sin atender sombreadas, sus
- * ausencias, y —por sala— la limpieza tras cada cita.
+ * ausencias, y —por sala— la limpieza tras cada cita y las horas reservadas (078).
  *
  * Copia de `time-grid.tsx` la columna de horas y cómo posiciona una cita
  * (arriba y alto en píxeles); no la modifica. Qué columnas hay y qué cita cae
@@ -180,6 +180,19 @@ function Columna({
           className="cal-off pointer-events-none absolute inset-x-0"
           style={{ top: (b.startMin / 60) * HOUR_PX + 1, height: ((b.endMin - b.startMin) / 60) * HOUR_PX - 1 }}
         />
+      ))}
+
+      {/* 078 · K5 — Detrás de las citas: el consultorio es de ese profesional en esas horas. */}
+      {columna.reservas.map((r) => (
+        <div
+          key={`reserva-${r.profesionalId}-${r.startMin}`}
+          data-reserva={r.profesionalId}
+          title={`Reservado · ${r.nombre} · ${hhmm(r.startMin)}–${hhmm(r.endMin)}`}
+          className="pointer-events-none absolute inset-x-0.5 overflow-hidden rounded-[4px] border border-dashed border-brand bg-brand-tint px-1.5 py-0.5 text-[10.5px] font-semibold leading-tight text-brand-text"
+          style={{ top: (r.startMin / 60) * HOUR_PX + 1, height: ((r.endMin - r.startMin) / 60) * HOUR_PX - 2 }}
+        >
+          {`Reservado · ${r.nombre}`}
+        </div>
       ))}
 
       {columna.limpiezas.map((l) => (

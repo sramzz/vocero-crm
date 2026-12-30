@@ -4,7 +4,7 @@
  * Las reglas de negocio no lanzan: devuelven un resultado con su código. El
  * horario (franjas) no vive aquí: llega con la T21.
  */
-import { and, asc, count, desc, eq, gt, inArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray } from "drizzle-orm";
 import type { z } from "zod";
 import { LIMITES_075, type ProfesionalDto } from "@/lib/agenda-profesionales";
 import { tieneCapacidad } from "@/lib/auth/capacidades";
@@ -12,6 +12,7 @@ import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
+import { dayIsoInTz } from "@/lib/time/slots";
 import {
   esViolacionUnica,
   restriccionViolada,
@@ -23,6 +24,7 @@ import type {
   profesionalCrearSchema,
   profesionalEditarSchema,
 } from "@/server/agenda/profesionales/validacion";
+import { getSettings } from "@/server/agenda/settings";
 
 export type DatosProfesionalNuevo = z.infer<typeof profesionalCrearSchema>;
 export type CambiosProfesional = z.infer<typeof profesionalEditarSchema>;
@@ -32,7 +34,7 @@ export type ResultadoProfesional =
   | { ok: false; error: Exclude<CodigoCatalogo, "con_citas"> }
   | { ok: false; error: "con_citas"; citas: number };
 
-type Db = Pick<ReturnType<typeof getDb>, "select">;
+type Db = Pick<ReturnType<typeof getDb>, "select" | "selectDistinct">;
 
 const falla = (error: Exclude<CodigoCatalogo, "con_citas">): ResultadoProfesional => ({ ok: false, error });
 
@@ -42,7 +44,7 @@ async function cargar(
   organizationId: string,
   filtro: { incluirInactivos: boolean; id?: string }
 ): Promise<ProfesionalDto[]> {
-  const { profesional, profesionalEspecialidad, especialidad, franjaProfesional, sede, member, user, solicitudCambio } = schema;
+  const { profesional, profesionalEspecialidad, especialidad, franjaProfesional, franjaFecha, sede, member, user, solicitudCambio } = schema;
   const filas = await db
     .select({
       id: profesional.id,
@@ -61,7 +63,8 @@ async function cargar(
 
   const ids = filas.map((f) => f.id);
   const memberIds = filas.map((f) => f.memberId).filter((m): m is string => m !== null);
-  const [especialidades, franjas, cuentas, solicitudes] = await Promise.all([
+  const { timezone } = await getSettings(organizationId);
+  const [especialidades, franjas, fechas, cuentas, solicitudes] = await Promise.all([
     db.select({ profesionalId: profesionalEspecialidad.profesionalId, id: especialidad.id, nombre: especialidad.nombre })
       .from(profesionalEspecialidad)
       .innerJoin(especialidad, and(
@@ -78,6 +81,15 @@ async function cargar(
       .where(scoped(franjaProfesional.organizationId, organizationId,
         inArray(franjaProfesional.profesionalId, ids)))
       .orderBy(asc(sede.nombre)),
+    // 078 — Quien solo viene por fechas también atiende en su sede.
+    db.selectDistinct({ profesionalId: franjaFecha.profesionalId, id: sede.id, nombre: sede.nombre })
+      .from(franjaFecha)
+      .innerJoin(sede, and(
+        eq(sede.organizationId, franjaFecha.organizationId),
+        eq(sede.id, franjaFecha.sedeId)))
+      .where(scoped(franjaFecha.organizationId, organizationId,
+        inArray(franjaFecha.profesionalId, ids), gte(franjaFecha.fecha, dayIsoInTz(new Date(), timezone))))
+      .orderBy(asc(sede.nombre)),
     memberIds.length === 0
       ? Promise.resolve([] as { memberId: string; nombre: string }[])
       : db.select({ memberId: member.id, nombre: user.name })
@@ -92,7 +104,7 @@ async function cargar(
 
   return filas.map((f) => {
     const sedes = new Map<string, string>();
-    for (const fr of franjas) if (fr.profesionalId === f.id) sedes.set(fr.id, fr.nombre);
+    for (const fr of [...franjas, ...fechas]) if (fr.profesionalId === f.id) sedes.set(fr.id, fr.nombre);
     const cuenta = f.memberId ? cuentas.find((c) => c.memberId === f.memberId) : undefined;
     return {
       id: f.id,

@@ -100,6 +100,16 @@ export type ConsultaDeHuecos = {
   horizonEnd: string;
   /** En el reparto, cuántas horas por día como máximo. null con `date`. */
   perDay: number | null;
+  /**
+   * 078 — Primer día de la ventana repartida. Es hoy, salvo que el reparto
+   * saltó a los primeros días con agenda. null con `date`.
+   */
+  windowStart: string | null;
+  /**
+   * 078 — Solo si el reparto saltó: último día revisado SIN horas (el anterior
+   * a `windowStart`). Si no saltó, null.
+   */
+  emptyUntil: string | null;
 };
 
 /** Cuántas horas de UN día se entregan, como mucho, al preguntar por ese día. */
@@ -148,7 +158,7 @@ export function armarHuecos(input: {
 
   if (input.date) {
     const date = input.date;
-    const base = { date, horizonEnd, perDay: null };
+    const base = { date, horizonEnd, perDay: null, windowStart: null, emptyUntil: null };
     if (date < hoy) {
       return { slots: [], query: { ...base, status: "past", coveredUntil: null } };
     }
@@ -182,13 +192,29 @@ export function armarHuecos(input: {
   const finDeVentana =
     input.days === undefined ? horizonEnd : addDaysISO(hoy, input.days - 1);
   const ventanaHasta = finDeVentana < horizonEnd ? finDeVentana : horizonEnd;
-  const slots = spreadByDay(
-    input.todos.filter((s) => {
-      const dia = diaDe(s);
-      return dia >= hoy && dia <= ventanaHasta;
-    }),
-    { timezone, limit: input.limit, perDay: input.perDay, now }
-  );
+  const conDia = input.todos.map((slot) => ({ slot, dia: diaDe(slot) }));
+  const entre = (desde: string, hasta: string) =>
+    conDia.filter((x) => x.dia >= desde && x.dia <= hasta).map((x) => x.slot);
+
+  // 078 (H2) — Si la ventana está vacía y hay horas más adelante, se reparte la
+  // ventana del mismo tamaño que empieza en el primer día con agenda. Sin
+  // `days` la ventana ya es todo el horizonte: no hay adónde saltar.
+  let desde = hoy;
+  let hasta = ventanaHasta;
+  let emptyUntil: string | null = null;
+  let enVentana = entre(desde, hasta);
+  if (enVentana.length === 0 && input.days !== undefined) {
+    const primero = conDia.find((x) => x.dia > ventanaHasta && x.dia <= horizonEnd);
+    if (primero) {
+      desde = primero.dia;
+      const fin = addDaysISO(desde, input.days - 1);
+      hasta = fin < horizonEnd ? fin : horizonEnd;
+      emptyUntil = addDaysISO(desde, -1);
+      enVentana = entre(desde, hasta);
+    }
+  }
+
+  const slots = spreadByDay(enVentana, { timezone, limit: input.limit, perDay: input.perDay, now });
   // Si el reparto se llenó, lo que viene después del último día incluido no
   // se revisó. Si no se llenó, se recorrió toda la ventana.
   const lleno = slots.length >= input.limit;
@@ -198,9 +224,11 @@ export function armarHuecos(input: {
     query: {
       date: null,
       status: null,
-      coveredUntil: lleno && ultimo ? ultimo : ventanaHasta,
+      coveredUntil: lleno && ultimo ? ultimo : hasta,
       horizonEnd,
       perDay: input.perDay,
+      windowStart: desde,
+      emptyUntil,
     },
   };
 }

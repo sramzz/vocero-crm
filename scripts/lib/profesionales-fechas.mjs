@@ -41,6 +41,16 @@ export function proximoDia(dia, ahora = new Date()) {
   throw new Error(`día de la semana desconocido: ${dia}`);
 }
 
+/** 078 — Primer día con ese nombre que está al menos `minimo` días después de hoy en Bogotá. */
+export function diaLejano(dia, minimo, ahora = new Date()) {
+  const desde = sumarDias(hoyEnBogota(ahora), minimo);
+  for (let n = 0; n < 7; n++) {
+    const candidato = sumarDias(desde, n);
+    if (diaDeSemana(candidato) === dia) return candidato;
+  }
+  throw new Error(`día de la semana desconocido: ${dia}`);
+}
+
 /** Instante UTC (ISO) de una hora de pared «HH:mm» de Bogotá en ese día. */
 export function utcDe(diaISO, hhmm) {
   const [h, m] = hhmm.split(":").map(Number);

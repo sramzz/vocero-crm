@@ -34,6 +34,7 @@ const RECURSOS: RecursosCalendario = {
     { profesionalId: "pr_gomez", sedeId: "sd_laureles", dia: "mon", inicio: "08:00", fin: "12:00" },
     { profesionalId: "pr_gomez", sedeId: "sd_poblado", dia: "mon", inicio: "14:00", fin: "18:00" },
   ],
+  fechas: [],
   avisosAutomaticos: false,
 };
 
@@ -51,6 +52,41 @@ const entrada = (citas: Cita[], extra: Partial<Parameters<typeof columnasDelDia<
   citas, recursos: RECURSOS, modo: "profesional" as const, sedeId: null, dia: LUNES, timezone: TZ, ...extra,
 });
 const ids = (cols: { citas: { booking: { id: string } }[] }[]) => cols.map((c) => c.citas.map((p) => p.booking.id));
+
+describe("078 — las fechas sueltas", () => {
+  const conFechas = (fechas: RecursosCalendario["fechas"]): RecursosCalendario => ({
+    ...RECURSOS, profesionales: [...RECURSOS.profesionales, { id: "pr_fechas", nombre: "Dra. Fechas", especialidades: "Periodoncia" }], fechas,
+  });
+  const fecha = (extra: Partial<RecursosCalendario["fechas"][number]> = {}) =>
+    ({ profesionalId: "pr_fechas", sedeId: "sd_poblado", fecha: LUNES, inicio: "09:00", fin: "12:00", salaId: "sl_c2", ...extra });
+  const columna = (id: string, extra: Parameters<typeof entrada>[1]) => columnasDelDia(entrada([], extra)).find((c) => c.id === id);
+
+  it("078 K5 la columna del consultorio trae la reserva", () => {
+    const recursos = conFechas([
+      fecha(), fecha({ inicio: "14:00", fin: "16:00", salaId: null }), fecha({ fecha: "2026-12-22" }), fecha({ profesionalId: "pr_ruiz", inicio: "12:00", fin: "13:00" }),
+    ]);
+    expect(columna("sl_c2", { recursos, modo: "sala" })!.reservas).toEqual([
+      { profesionalId: "pr_fechas", nombre: "Dra. Fechas", startMin: 540, endMin: 720 },
+      { profesionalId: "pr_ruiz", nombre: "Dra. Ruiz", startMin: 720, endMin: 780 },
+    ]);
+    expect(columna("sl_c1", { recursos, modo: "sala" })!.reservas).toEqual([]);
+    // Por doctor no hay nada que reservar.
+    expect(columna("pr_fechas", { recursos })!.reservas).toEqual([]);
+  });
+
+  it("078 AO3 la fecha suelta no queda sombreada en la columna del doctor", () => {
+    const recursos = conFechas([fecha(), fecha({ profesionalId: "pr_ruiz", inicio: "12:00", fin: "14:00" }), fecha({ fecha: "2026-12-28", inicio: "06:00" })]);
+    expect(columna("pr_fechas", { recursos })!.sombras).toEqual([{ startMin: 0, endMin: 540 }, { startMin: 720, endMin: 1440 }]);
+    // Se suma al horario semanal de ese día.
+    expect(columna("pr_ruiz", { recursos })!.sombras).toEqual([{ startMin: 0, endMin: 480 }, { startMin: 1080, endMin: 1440 }]);
+  });
+
+  it("078 AO3 el doctor con solo fechas tiene columna al filtrar por sede", () => {
+    const recursos = conFechas([fecha()]);
+    expect(columna("pr_fechas", { recursos, sedeId: "sd_poblado" })).toBeDefined();
+    expect(columna("pr_fechas", { recursos, sedeId: "sd_laureles" })).toBeUndefined();
+  });
+});
 
 describe("columnasDelDia — una columna por recurso", () => {
   it("075 V1 cada cita cae en la columna de su profesional", () => {

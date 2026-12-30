@@ -328,6 +328,33 @@ describe("quienesPueden", () => {
     expect(quienesPueden(tres, cita())).toEqual({ profesionalIds: ["pr_gomez", "pr_perez"], salaIds: ["sa_2", "sa_9"] });
   });
 
+  it("078 K3 reasignar no ofrece el consultorio reservado", () => {
+    // La cita de Ruiz está en el 2 a las 09:00; el 1 está reservado para Gómez de 09:00 a 12:00.
+    const reservasSala = { sa_1: [{ ...ocupa("09:00", "12:00"), profesionalId: "pr_gomez" }] };
+    const enEl2 = { scheduledAt: new Date(ms(LUNES, "09:00")), salaId: "sa_2" };
+    expect(quienesPueden(entrada({ reservasSala }), cita(enEl2)).salaIds).toEqual([]);
+    // Quien reservó sí puede volver a su consultorio.
+    expect(quienesPueden(entrada({ reservasSala }), cita({ ...enEl2, profesionalId: "pr_gomez" })).salaIds).toEqual(["sa_1"]);
+    // La limpieza de la cita (08:30–09:00, hasta las 09:10) tampoco entra en la reserva.
+    const pegada = { scheduledAt: new Date(ms(LUNES, "08:30")), salaId: "sa_2" };
+    expect(quienesPueden(entrada({ reservasSala }), cita(pegada)).salaIds).toEqual([]);
+    // Sin reservas, igual que hoy.
+    expect(quienesPueden(entrada(), cita(enEl2)).salaIds).toEqual(["sa_1"]);
+  });
+
+  it("078 K3 reasignar no ofrece a un doctor que atiende en otro consultorio", () => {
+    // Gómez viene ese día con consultorio fijo 1.
+    const conFecha = entrada({
+      franjas: [franja(), franja({ profesionalId: "pr_gomez", inicio: "09:00", fin: "12:00", fecha: LUNES, salaId: "sa_1" })],
+      reservasSala: { sa_1: [{ ...ocupa("09:00", "12:00"), profesionalId: "pr_gomez" }] },
+    });
+    expect(quienesPueden(conFecha, cita({ salaId: "sa_2" })).profesionalIds).toEqual([]);
+    expect(quienesPueden(conFecha, cita({ salaId: "sa_1" })).profesionalIds).toEqual(["pr_gomez"]);
+    // Y el consultorio de la cita, reservado para otro, no se le pasa a un tercero.
+    const reservadoParaPerez = entrada({ reservasSala: { sa_1: [{ ...ocupa("10:30", "12:00"), profesionalId: "pr_perez" }] } });
+    expect(quienesPueden(reservadoParaPerez, cita()).profesionalIds).toEqual([]);
+  });
+
   it("una cita sin sede (de antes de la 075) no tiene a quién ofrecerle nada", () => {
     expect(quienesPueden(entrada(), cita({ sedeId: null }))).toEqual({ profesionalIds: [], salaIds: [] });
   });
@@ -518,6 +545,26 @@ describe("reasignarCita", () => {
       salaId: "sa_2",
       limpiezaMinutos: 10,
     });
+  });
+
+  it("078 K3 al cambiar los dos a la vez, el consultorio se mira para el doctor nuevo", async () => {
+    // El 2 está reservado para Ruiz, que hoy tiene la cita: Gómez no puede quedarse con él.
+    cargaCon({ reservasSala: { sa_2: [{ ...ocupa("09:00", "12:00"), profesionalId: "pr_ruiz" }] } });
+    const err = await motivo(
+      reasignarCita({ organizationId: "org_1", bookingId: "bk_1", profesionalId: "pr_gomez", salaId: "sa_2" })
+    );
+    expect(err).toBeInstanceOf(BookingError);
+    expect((err as BookingError).code).toBe("slot_taken");
+    expect(falsa.de(schema.booking, "update")).toHaveLength(0);
+  });
+
+  it("078 K3 al cambiar los dos a la vez, el doctor con consultorio fijo entra en el suyo", async () => {
+    cargaCon({
+      franjas: [franja(), franja({ profesionalId: "pr_gomez", inicio: "09:00", fin: "12:00", fecha: LUNES, salaId: "sa_2" })],
+      reservasSala: { sa_2: [{ ...ocupa("09:00", "12:00"), profesionalId: "pr_gomez" }] },
+    });
+    await reasignarCita({ organizationId: "org_1", bookingId: "bk_1", profesionalId: "pr_gomez", salaId: "sa_2" });
+    expect(falsa.de(schema.booking, "update")[0]?.valores).toMatchObject({ profesionalId: "pr_gomez", salaId: "sa_2" });
   });
 
   it("nunca cambia scheduled_at ni la duración", async () => {

@@ -100,6 +100,8 @@ export function BookingsClient({
   modoProfesional = false,
   esPropietario = false,
   sedesQueConfigura = SIN_SEDES,
+  conDisponibilidad = false,
+  abrirPendientes = false,
 }: {
   initialView: CalendarView | null;
   initialDate: string;
@@ -112,6 +114,10 @@ export function BookingsClient({
   esPropietario?: boolean;
   /** 075 — las sedes donde puede bloquear una sala (T48b); solo se calcula con el modo encendido. */
   sedesQueConfigura?: "todas" | string[];
+  /** 078 — si se ve el interruptor «Citas | Disponibilidad» (L1). */
+  conDisponibilidad?: boolean;
+  /** 078 — `?pendientes=1`: la vista «Disponibilidad» manda aquí a resolver un cambio. */
+  abrirPendientes?: boolean;
 }) {
   const vocabulario = useVocabulario();
   // La vista se resuelve al montar (URL › última usada › tamaño de pantalla):
@@ -137,7 +143,7 @@ export function BookingsClient({
   const [sedeFiltro, setSedeFiltro] = useState<string | null>(null);
   const [profesionalFiltro, setProfesionalFiltro] = useState(FILTRO_TODOS);
   // 075 (T55) — «Pendientes»: solo con el modo por profesional encendido.
-  const [pendientesAbierto, setPendientesAbierto] = useState(false);
+  const [pendientesAbierto, setPendientesAbierto] = useState(abrirPendientes);
   const [pendientesCuenta, setPendientesCuenta] = useState<number | null>(null);
   /** La solicitud que se está resolviendo (T56) y lo que se le dice a Pendientes al cerrarla. */
   const [resolviendo, setResolviendo] = useState<string | null>(null);
@@ -457,6 +463,7 @@ export function BookingsClient({
         onBlock={puedeBloquear ? () => openBlock() : undefined}
         onPendientes={modoProfesional ? () => setPendientesAbierto(true) : undefined}
         pendientes={pendientesCuenta}
+        conDisponibilidad={conDisponibilidad}
       />
 
       {/* En escritorio ancho el panel de la cita EMPUJA el calendario en vez

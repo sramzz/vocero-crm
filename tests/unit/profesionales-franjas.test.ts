@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { FranjaDto } from "@/lib/agenda-profesionales";
 import { LIMITES_075 } from "@/lib/agenda-profesionales";
+import type { FranjaFechaDto } from "@/lib/disponibilidad-fechas";
 import {
+  cruceConFechas,
   fueraDelHorario,
   franjasOfrecibles,
   validarFranjas,
@@ -294,5 +296,37 @@ describe("fueraDelHorario", () => {
 
   it("sin franjas no hay nada fuera", () => {
     expect(fueraDelHorario([], negocio)).toEqual([]);
+  });
+});
+
+describe("cruceConFechas", () => {
+  const TZ = "America/Bogota";
+  const suelta = (fecha: string, inicio: string, fin: string, sedeId = "sede_p"): FranjaFechaDto => ({
+    id: `ff_${fecha}_${inicio}`, profesionalId: "pr_1", sedeId, fecha, inicio, fin, salaId: null, serieId: null,
+  });
+
+  it("078 Y6 el cruce con fechas sueltas se dice con sus días", () => {
+    // El 10 de marzo de 2027 es miércoles.
+    expect(cruceConFechas([f("wed", "13:00", "17:00")], [suelta("2027-03-10", "14:00", "16:00")], TZ))
+      .toBe("Se cruza con fechas sueltas: 10 mar");
+    // Aunque la fecha sea en otra sede: el doctor no puede estar en dos sitios.
+    expect(cruceConFechas([f("wed", "13:00", "17:00")], [suelta("2027-03-10", "14:00", "16:00", "sede_l")], TZ))
+      .toBe("Se cruza con fechas sueltas: 10 mar");
+  });
+
+  it("más de cinco días: los cinco primeros, en orden, y cuántos más", () => {
+    const miercoles = ["2027-04-14", "2027-03-03", "2027-03-10", "2027-03-17", "2027-03-24", "2027-03-31", "2027-04-07"];
+    expect(cruceConFechas([f("wed", "13:00", "17:00")], miercoles.map((d) => suelta(d, "14:00", "16:00")), TZ))
+      .toBe("Se cruza con fechas sueltas: 3 mar, 10 mar, 17 mar, 24 mar, 31 mar y 2 más");
+    // Dos franjas del mismo día cuentan un solo día.
+    expect(cruceConFechas(
+      [f("wed", "08:00", "17:00")], [suelta("2027-03-10", "08:00", "09:00"), suelta("2027-03-10", "14:00", "16:00")], TZ
+    )).toBe("Se cruza con fechas sueltas: 10 mar");
+  });
+
+  it("sin cruce no dice nada", () => {
+    expect(cruceConFechas([f("wed", "13:00", "14:00")], [suelta("2027-03-10", "14:00", "16:00")], TZ)).toBeNull();
+    expect(cruceConFechas([f("tue", "13:00", "17:00")], [suelta("2027-03-10", "14:00", "16:00")], TZ)).toBeNull();
+    expect(cruceConFechas([], [], TZ)).toBeNull();
   });
 });

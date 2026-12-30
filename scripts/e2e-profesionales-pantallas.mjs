@@ -456,6 +456,26 @@ const botonGuardar = (page) => page.getByRole("button", { name: "Guardar", exact
 const esElPutDeFranjas = (profesionalId) => (r) =>
   r.url().includes(`/api/agenda/profesionales/${profesionalId}/franjas`) && r.request().method() === "PUT";
 
+/** 078 (U4) — «Agregar ausencia» del editor lleva a la vista «Disponibilidad» con «Nueva ausencia» abierta para ese doctor. */
+async function nuevaAusencia(page, profesionalId) {
+  await abrirEditor(page, profesionalId);
+  await page.getByRole("link", { name: "Agregar ausencia", exact: true }).click();
+  const formulario = page.getByRole("dialog", { name: "Nueva ausencia", exact: true });
+  await formulario.waitFor({ timeout: 90000 });
+  return formulario;
+}
+/** Todo el día viene marcado: con horas, se desmarca y se escribe la franja. */
+async function ponerHoras(formulario, inicio, fin) {
+  await campo(formulario, "Todo el día").uncheck();
+  await campo(formulario, "Franja 1: inicio").fill(inicio);
+  await campo(formulario, "Franja 1: fin").fill(fin);
+}
+/** Guarda y espera el aviso de la vista. */
+async function guardarFormulario(page, formulario, boton = "Guardar") {
+  await formulario.getByRole("button", { name: boton, exact: true }).click({ timeout: 60000 });
+  await page.getByRole("status").filter({ hasText: "Guardado:" }).waitFor({ timeout: 60000 });
+}
+
 async function seccionHorario() {
   console.log("== horario ==");
   await limpiarEstado();
@@ -581,13 +601,14 @@ async function seccionHorario() {
     if (avisoDeCita) await dialogo.getByRole("button", { name: "Cancelar", exact: true }).click();
 
     // -- D3: «No atiende» crea una ausencia y «Quitar» la borra --------------
-    await abrirEditor(page, C.prof.ruiz);
+    // 078: se carga en la vista «Disponibilidad»; la lista y «Quitar» siguen en el editor.
     const motivo = `Congreso ${CORRIDA}`;
-    await campo(page, "Fecha").fill(FECHAS.LUN);
-    await campo(page, "Desde").fill("10:00");
-    await campo(page, "Hasta").fill("12:00");
-    await campo(page, "Motivo").fill(motivo);
-    await page.getByRole("button", { name: "Guardar ausencia", exact: true }).click();
+    const nueva = await nuevaAusencia(page, C.prof.ruiz);
+    await campo(nueva, "Día").fill(FECHAS.LUN);
+    await ponerHoras(nueva, "10:00", "12:00");
+    await campo(nueva, "Motivo").fill(motivo);
+    await guardarFormulario(page, nueva);
+    await abrirEditor(page, C.prof.ruiz);
     const fila = page.getByRole("listitem").filter({ hasText: motivo });
     const aparece = await until(() => fila.isVisible(), 30000);
     const enApi = ((await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`)).json?.ausencias ?? []).filter((a) => a.motivo === motivo);
@@ -604,29 +625,35 @@ async function seccionHorario() {
 
     // -- D3: una ausencia de varios días se guarda de una vez ----------------
     // Del lunes al miércoles de la semana siguiente a LUN, todo el día, a quien no tiene citas esos días.
+    // 078: los tres días se eligen en el calendario y cada uno es una ausencia de la misma serie (U1).
     const primerDia = sumarDias(FECHAS.LUN, 7);
     const ultimoDia = sumarDias(FECHAS.LUN, 9);
     const motivoLargo = `Vacaciones ${CORRIDA}`;
+    const larga = await nuevaAusencia(page, C.prof.ruiz);
+    const dia = (fecha) => page.locator(`[data-fecha="${fecha}"]`);
+    await dia(primerDia).click();
+    await dia(ultimoDia).click({ modifiers: ["Shift"] });
+    await campo(larga, "Motivo").fill(motivoLargo);
+    await guardarFormulario(page, larga, "Guardar 3 días");
     await abrirEditor(page, C.prof.ruiz);
-    await campo(page, "Fecha").fill(primerDia);
-    await campo(page, "Hasta el día").fill(ultimoDia);
-    await page.getByLabel("Todo el día", { exact: true }).check();
-    await campo(page, "Motivo").fill(motivoLargo);
-    await page.getByRole("button", { name: "Guardar ausencia", exact: true }).click();
     const filaLarga = page.getByRole("listitem").filter({ hasText: motivoLargo });
     const apareceLarga = await until(() => filaLarga.first().isVisible(), 30000);
     const filasEnPantalla = await filaLarga.count();
-    const textoLarga = apareceLarga ? (await filaLarga.first().innerText()).replace(/\s+/g, " ") : "";
     const largasEnApi = ((await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`)).json?.ausencias ?? []).filter((a) => a.motivo === motivoLargo);
     const horasDeLaAusencia = largasEnApi.map((a) => (Date.parse(a.hastaUtc) - Date.parse(a.desdeUtc)) / 3_600_000);
-    if (apareceLarga) await filaLarga.first().getByRole("button", { name: "Quitar", exact: true }).click();
-    const seQuita = await until(async () => (await filaLarga.count()) === 0, 30000);
+    const [{ series }] = await sql`SELECT count(DISTINCT serie_fecha_id)::int AS series FROM booking
+      WHERE organization_id = ${C.organizationId} AND notes = ${motivoLargo} AND serie_fecha_id IS NOT NULL`;
+    let seQuita = true;
+    for (let quedanFilas = filasEnPantalla; quedanFilas > 0 && seQuita; quedanFilas--) {
+      await filaLarga.first().getByRole("button", { name: "Quitar", exact: true }).click();
+      seQuita = await until(async () => (await filaLarga.count()) === quedanFilas - 1, 30000);
+    }
     const quedan = ((await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`)).json?.ausencias ?? []).filter((a) => a.motivo === motivoLargo);
     ok(
       "D3 una ausencia de varios días se guarda de una vez",
-      apareceLarga && filasEnPantalla === 1 && /^del .+ al .+/.test(textoLarga) && largasEnApi.length === 1 &&
-        horasDeLaAusencia[0] === 72 && seQuita && quedan.length === 0,
-      `aparece=${apareceLarga} filas=${filasEnPantalla} texto="${textoLarga}" api=${largasEnApi.length} horas=${horasDeLaAusencia.join(",")} quita=${seQuita} quedan=${quedan.length}`
+      apareceLarga && filasEnPantalla === 3 && largasEnApi.length === 3 && horasDeLaAusencia.every((h) => h === 24) &&
+        series === 1 && seQuita && quedan.length === 0,
+      `aparece=${apareceLarga} filas=${filasEnPantalla} api=${largasEnApi.length} horas=${horasDeLaAusencia.join(",")} series=${series} quita=${seQuita} quedan=${quedan.length}`
     );
 
     // -- D3: una ausencia que pisa una cita avisa cuántas caen ----------------
@@ -637,21 +664,19 @@ async function seccionHorario() {
               ${utcDe(FECHAS.MIE, "10:00")}::timestamp, 30, ${C.prof.ruiz}, ${C.srv.valoracion}, ${C.sedes.poblado})`;
     const ausenciasAntes = ((await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`)).json?.ausencias ?? []).length;
     const motivoPisa = `Pisa ${CORRIDA}`;
-    await abrirEditor(page, C.prof.ruiz);
-    await campo(page, "Fecha").fill(FECHAS.MIE);
-    await page.getByLabel("Todo el día", { exact: true }).uncheck();
-    await campo(page, "Desde").fill("09:00");
-    await campo(page, "Hasta").fill("12:00");
-    await campo(page, "Motivo").fill(motivoPisa);
-    await page.getByRole("button", { name: "Guardar ausencia", exact: true }).click();
-    const dialogoAusencia = page.getByRole("dialog", { name: "1 cita cae en esa ausencia", exact: true });
-    const avisaCuantas = await until(() => dialogoAusencia.isVisible(), 30000);
-    const nombraPaciente = avisaCuantas && (await dialogoAusencia.innerText().catch(() => "")).includes(`Paciente hor ${CORRIDA}`);
+    const conAviso = await nuevaAusencia(page, C.prof.ruiz);
+    await campo(conAviso, "Día").fill(FECHAS.MIE);
+    await ponerHoras(conAviso, "09:00", "12:00");
+    await campo(conAviso, "Motivo").fill(motivoPisa);
+    await conAviso.getByRole("button", { name: "Guardar", exact: true }).click({ timeout: 60000 });
+    const avisoDeCitas = conAviso.getByRole("alert").filter({ hasText: "1 cita queda por fuera." });
+    const avisaCuantas = await until(() => avisoDeCitas.isVisible(), 30000);
+    const nombraPaciente = avisaCuantas && (await avisoDeCitas.innerText().catch(() => "")).includes(`Paciente hor ${CORRIDA}`);
     // Mientras se decide, nada se guardó.
     const ausenciasConElDialogo = ((await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`)).json?.ausencias ?? []).length;
     await capturar(page, "horario-ausencia-pisa-citas");
-    if (avisaCuantas) await dialogoAusencia.getByRole("button", { name: "Cancelar", exact: true }).click();
-    const seCerro = await until(async () => !(await dialogoAusencia.isVisible()), 15000);
+    if (avisaCuantas) await avisoDeCitas.getByRole("button", { name: "Cancelar", exact: true }).click();
+    const seCerro = await until(async () => !(await avisoDeCitas.isVisible()), 15000);
     const ausenciasDespues = ((await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`)).json?.ausencias ?? []);
     ok(
       "D3 una ausencia que pisa citas avisa cuántas caen",
@@ -1803,7 +1828,7 @@ async function seccionPendientes() {
     // -- Retirar desde el editor de la doctora ----------------------------------------------
     const doctora = await ruiz.sesion.newPage();
     try {
-      await visitar(doctora, "/bookings/disponibilidad");
+      await visitar(doctora, "/bookings/disponibilidad/semana");
       const retirar = doctora.getByRole("button", { name: "Retirar solicitud", exact: true });
       const visible = await retirar.waitFor({ timeout: 90000 }).then(() => true, () => false);
       const antesDeRetirar = await totalDePendientes();
@@ -2500,14 +2525,18 @@ async function seccionDoctor() {
     // -- P3: Mi disponibilidad ----------------------------------------------------------
     await page.getByRole("link", { name: "Mi disponibilidad", exact: true }).first().click();
     const enDisponibilidad = await until(async () => rutaDe(page) === "/bookings/disponibilidad", 60000);
+    // 078 (L1, L5): el menú abre la vista de tres meses; su editor semanal está a un enlace.
+    const vista = await page.getByRole("heading", { name: "Disponibilidad", exact: true }).waitFor({ timeout: 90000 }).then(() => true, () => false);
+    await page.getByRole("link", { name: "Editar horario semanal", exact: true }).click({ timeout: 90000 });
+    const enLaSemana = await until(async () => rutaDe(page) === "/bookings/disponibilidad/semana", 60000);
     const editor = await campo(page, "Lunes, franja 2: inicio").waitFor({ timeout: 90000 }).then(() => true, () => false);
-    const encabezado = await page.getByRole("heading", { name: "Mi disponibilidad", exact: true }).count();
+    const encabezado = await page.getByRole("heading", { name: "Horario de la semana", exact: true, level: 1 }).count();
     const inicio1 = editor ? await campo(page, "Lunes, franja 1: inicio").inputValue() : null;
     await capturar(page, "doctor-mi-disponibilidad");
     ok(
       "P3 Mi disponibilidad es el editor de su horario",
-      enDisponibilidad && editor && encabezado === 1 && inicio1 === "08:00",
-      `ruta=${rutaDe(page)} editor=${editor} encabezado=${encabezado} lunes 1 inicio=${inicio1}`
+      enDisponibilidad && vista && enLaSemana && editor && encabezado === 1 && inicio1 === "08:00",
+      `menú=${enDisponibilidad} vista=${vista} ruta=${rutaDe(page)} editor=${editor} encabezado=${encabezado} lunes 1 inicio=${inicio1}`
     );
 
     // -- S2: un cambio con citas dice «Pendiente del supervisor» ----------------------

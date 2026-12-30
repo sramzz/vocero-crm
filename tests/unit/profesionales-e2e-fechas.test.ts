@@ -3,6 +3,7 @@ import { zonedWallClockToUtc } from "@/lib/time/slots";
 import {
   diaDe,
   diaDeSemana,
+  diaLejano,
   horaDe,
   hoyEnBogota,
   proximoDia,
@@ -40,6 +41,14 @@ describe("fechas de los guiones", () => {
     expect(proximoDia("tue", lunes)).toBe("2026-12-22");
     // Domingo 22:00 en Bogotá: el lunes de mañana cuenta.
     expect(proximoDia("mon", new Date("2026-12-21T03:00:00Z"))).toBe("2026-12-21");
+  });
+
+  it("diaLejano: al menos `minimo` días después de hoy (078)", () => {
+    const martes = new Date("2026-12-29T15:00:00Z");
+    expect(diaLejano("tue", 70, martes)).toBe("2027-03-09");
+    expect(diaLejano("thu", 70, martes)).toBe("2027-03-11");
+    expect(diaLejano("tue", 0, martes)).toBe("2026-12-29");
+    expect(() => diaLejano("martes", 70, martes)).toThrow("día de la semana desconocido");
   });
 
   it("utcDe: la hora de pared de Bogotá, en UTC", () => {

@@ -124,7 +124,8 @@ const CONTACTO_CAMPOS = ["id", "name", "phone", "notes", "aiPaused", "sinRecorda
 const CONTEXTO_DE_ANTES = ["contact", "conversation", "lead", "adOrigen", "booking", "routing"];
 const CONTEXTO_BOOKING_DE_ANTES = ["timezone", "next", "unresolved", "lastClosed"];
 const BOT_HORAS_DE_ANTES = ["slots", "diasConAgenda", "query"];
-const BOT_QUERY_DE_ANTES = ["date", "status", "coveredUntil", "horizonEnd", "perDay"];
+// 078: `windowStart` y `emptyUntil` llegan a toda instancia, con o sin la bandera (H6).
+const BOT_QUERY_DE_ANTES = ["date", "status", "coveredUntil", "horizonEnd", "perDay", "windowStart", "emptyUntil"];
 const BOT_CITA_DE_ANTES = ["bookingId", "meetingLink", "linkPending", "calendarSyncPending", "includeGoogleMeet", "label"];
 const CREAR_CITA_DE_ANTES = ["booking", ...BOT_CITA_DE_ANTES];
 const HORA_OFRECIDA_DE_ANTES = ["startUtc", "label"];

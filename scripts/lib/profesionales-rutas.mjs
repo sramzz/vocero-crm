@@ -23,8 +23,14 @@
  *   Lo cubre la sección `sse` del guion.
  */
 export const RUTAS_ROL_PROFESIONAL = {
+  // 078 — la disponibilidad por fecha. Sin `profesionalId` (como la pide el guion) es 422, sin
+  // datos de nadie; la de otro doctor es 403. El panel solo trae su propio perfil.
+  "/api/agenda/disponibilidad": "sin-datos",
+  "/api/agenda/disponibilidad/profesionales": "libre",
   // El catálogo de la agenda: lo lee quien agenda, sin datos de pacientes.
   "/api/agenda/especialidades": "libre",
+  // 078 — los festivos del negocio: fecha y nombre.
+  "/api/agenda/festivos": "libre",
   // Quién es la cuenta como profesional: solo `id` y `nombre`, o `null` sin vincular.
   "/api/agenda/mi-perfil": "libre",
   "/api/agenda/profesionales": "libre",
@@ -135,9 +141,14 @@ export const RUTAS_ROL_PROFESIONAL = {
 export const MUTACIONES_ROL_PROFESIONAL = {
   "POST /api/agenda/ausencias": "propia",
   "DELETE /api/agenda/ausencias/[id]": "propia",
+  // 078 — sus fechas sueltas y sus días sin atender (las de otro doctor, 403).
+  "POST /api/agenda/disponibilidad/fechas": "propia",
+  "POST /api/agenda/disponibilidad/fechas/quitar": "propia",
   "POST /api/agenda/especialidades": "403",
   "DELETE /api/agenda/especialidades/[id]": "403",
   "PATCH /api/agenda/especialidades/[id]": "403",
+  // 078 — los festivos son del negocio: el permiso va antes de leer el cuerpo.
+  "PUT /api/agenda/festivos": "403",
   "PATCH /api/agenda/pendientes/[id]": "403",
   "POST /api/agenda/profesionales": "403",
   "PATCH /api/agenda/profesionales/[id]": "403",

@@ -20,12 +20,15 @@ export const falsa = {
   fallos: { insert: [] as unknown[], update: [] as unknown[], delete: [] as unknown[] },
   /** Filas que devuelve `.returning()` de un update, en orden. */
   retornosUpdate: [] as unknown[][],
+  /** Lo mismo, de un delete. */
+  retornosDelete: [] as unknown[][],
   reset() {
     this.filas.clear();
     this.enOrden.clear();
     this.escrituras = [];
     this.fallos = { insert: [], update: [], delete: [] };
     this.retornosUpdate = [];
+    this.retornosDelete = [];
   },
   /** Filas que devolverá cualquier `select ... from <tabla>`. */
   con(tabla: unknown, filas: unknown[]) {
@@ -65,6 +68,7 @@ function escrituraFalsa(op: Escritura["op"], tabla: unknown, valores?: unknown, 
   const c: Record<string, unknown> = {};
   c.where = () => c;
   c.onConflictDoNothing = () => c;
+  c.onConflictDoUpdate = () => c;
   c.returning = () => ejecutar();
   c.then = (resuelve: (v: unknown) => unknown, rechaza?: (e: unknown) => unknown) =>
     ejecutar().then(resuelve, rechaza);
@@ -74,6 +78,7 @@ function escrituraFalsa(op: Escritura["op"], tabla: unknown, valores?: unknown, 
 export function dbFalsa() {
   const db: Record<string, unknown> = {
     select: () => selectFalso(),
+    selectDistinct: () => selectFalso(),
     insert: (tabla: unknown) => ({
       values: (v: unknown) =>
         escrituraFalsa("insert", tabla, v, () => (Array.isArray(v) ? v : [v])),
@@ -82,7 +87,7 @@ export function dbFalsa() {
       set: (v: unknown) =>
         escrituraFalsa("update", tabla, v, () => falsa.retornosUpdate.shift() ?? []),
     }),
-    delete: (tabla: unknown) => escrituraFalsa("delete", tabla),
+    delete: (tabla: unknown) => escrituraFalsa("delete", tabla, undefined, () => falsa.retornosDelete.shift() ?? []),
   };
   db.transaction = async (fn: (tx: unknown) => Promise<unknown>) => fn(db);
   return db;

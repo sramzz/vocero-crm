@@ -14,7 +14,7 @@ import {
   HUECOS_POR_FECHA,
   spreadByDay,
 } from "@/server/agenda/spread";
-import type { SlotUtc } from "@/lib/time/slots";
+import { addDaysISO, type SlotUtc } from "@/lib/time/slots";
 
 /**
  * Huecos por fecha, repartidos a lo largo del día, y hasta dónde llega lo
@@ -109,6 +109,8 @@ describe("«¿mañana en la tarde?» (el fallo de la prueba de punta a punta)", 
       coveredUntil: "2026-09-24",
       horizonEnd: "2026-09-28",
       perDay: 3,
+      windowStart: "2026-09-21",
+      emptyUntil: null,
     });
   });
 
@@ -126,6 +128,8 @@ describe("«¿mañana en la tarde?» (el fallo de la prueba de punta a punta)", 
       coveredUntil: "2026-09-22",
       horizonEnd: "2026-09-28",
       perDay: null,
+      windowStart: null,
+      emptyUntil: null,
     });
   });
 
@@ -405,5 +409,90 @@ describe("sin date: el reparto de siempre, con cobertura", () => {
     });
     expect(slots).toEqual([]);
     expect(query.coveredUntil).toBe("2026-09-25");
+  });
+});
+
+/**
+ * 078 — Con los próximos días vacíos, el reparto salta a los primeros que sí
+ * tienen horas. Hoy es lunes 21 de septiembre; la agenda, abierta 120 días.
+ */
+describe("078 · el salto del reparto", () => {
+  const HOY = "2026-09-21";
+  const dia = (n: number) => addDaysISO(HOY, n);
+
+  /** `cuantas` horas libres ese día, desde las 10:00 de CDMX (UTC-6). */
+  function huecosDe(fecha: string, cuantas = 3): AvailableSlot[] {
+    return Array.from({ length: cuantas }, (_, i) => ({
+      startUtc: `${fecha}T${16 + i}:00:00.000Z`,
+      endUtc: `${fecha}T${16 + i}:30:00.000Z`,
+      label: "",
+    }));
+  }
+
+  function repartir(todos: AvailableSlot[], over: { limit?: number; days?: number | undefined } = {}) {
+    return armarHuecos({
+      todos,
+      timezone: MX,
+      now: NOW,
+      maxDaysAhead: 120,
+      limit: over.limit ?? 12,
+      perDay: 3,
+      days: "days" in over ? over.days : 5,
+    });
+  }
+
+  it("078 H2 el reparto salta al primer día con agenda", () => {
+    const { slots, query } = repartir([...huecosDe(dia(70)), ...huecosDe(dia(72))]);
+    expect(slots[0]!.dayIso).toBe(dia(70));
+    expect([...new Set(slots.map((s) => s.dayIso))]).toEqual([dia(70), dia(72)]);
+    expect(query).toMatchObject({
+      windowStart: dia(70),
+      emptyUntil: dia(69),
+      coveredUntil: dia(74),
+      horizonEnd: dia(120),
+      perDay: 3,
+    });
+  });
+
+  it("si el salto llena el reparto, lo revisado acaba en el último día incluido", () => {
+    const { slots, query } = repartir(huecosDe(dia(70)), { limit: 2 });
+    expect(slots).toHaveLength(2);
+    expect(query.coveredUntil).toBe(dia(70));
+  });
+
+  it("la ventana del salto no pasa del horizonte", () => {
+    expect(repartir(huecosDe(dia(119))).query).toMatchObject({
+      windowStart: dia(119),
+      coveredUntil: dia(120),
+    });
+  });
+
+  it("078 H2 con horas en la ventana no salta", () => {
+    const { slots, query } = repartir([...huecosDe(dia(1)), ...huecosDe(dia(70))]);
+    expect([...new Set(slots.map((s) => s.dayIso))]).toEqual([dia(1)]);
+    expect(query).toMatchObject({ windowStart: HOY, emptyUntil: null, coveredUntil: dia(4) });
+  });
+
+  it("078 H2 sin horas en todo el horizonte no salta", () => {
+    const vacio = repartir([]);
+    expect(vacio.slots).toEqual([]);
+    expect(vacio.query).toMatchObject({ windowStart: HOY, emptyUntil: null, coveredUntil: dia(4) });
+    // Más allá del horizonte tampoco: esa agenda aún no se abre.
+    const lejos = repartir(huecosDe(dia(121)));
+    expect(lejos.slots).toEqual([]);
+    expect(lejos.query).toMatchObject({ windowStart: HOY, emptyUntil: null });
+  });
+
+  it("sin `days` la ventana ya es todo el horizonte: no hay adónde saltar", () => {
+    const { slots, query } = repartir(huecosDe(dia(70)), { days: undefined });
+    expect(slots[0]!.dayIso).toBe(dia(70));
+    expect(query).toMatchObject({ windowStart: HOY, emptyUntil: null, coveredUntil: dia(120) });
+  });
+
+  it("078 H6 el salto no mira el modo de la agenda", () => {
+    // Huecos de la agenda clásica: ninguno trae profesional.
+    const todos = huecosDe(dia(40));
+    expect(todos.every((s) => !("profesional" in s))).toBe(true);
+    expect(repartir(todos).query).toMatchObject({ windowStart: dia(40), emptyUntil: dia(39) });
   });
 });

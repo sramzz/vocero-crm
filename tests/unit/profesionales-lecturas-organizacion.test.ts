@@ -26,22 +26,26 @@ vi.mock("@/lib/db", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/db")>();
   const { dbFalsa } = await import("./helpers/db-falsa-075");
   const anotar = (db: Record<string, unknown>) => {
-    const seleccionar = db.select as () => Record<string, (...a: unknown[]) => unknown>;
-    db.select = (...args: unknown[]) => {
-      const cadena = (seleccionar as (...x: unknown[]) => Record<string, (...a: unknown[]) => unknown>)(...args);
-      let tabla: unknown;
-      const from = cadena.from!;
-      const where = cadena.where!;
-      cadena.from = (t: unknown) => {
-        tabla = t;
-        return from(t);
+    const anotada = (metodo: "select" | "selectDistinct") => {
+      const seleccionar = db[metodo] as (...x: unknown[]) => Record<string, (...a: unknown[]) => unknown>;
+      return (...args: unknown[]) => {
+        const cadena = seleccionar(...args);
+        let tabla: unknown;
+        const from = cadena.from!;
+        const where = cadena.where!;
+        cadena.from = (t: unknown) => {
+          tabla = t;
+          return from(t);
+        };
+        cadena.where = (condicion: unknown) => {
+          h.consultas.push({ tabla, condicion });
+          return where(condicion);
+        };
+        return cadena;
       };
-      cadena.where = (condicion: unknown) => {
-        h.consultas.push({ tabla, condicion });
-        return where(condicion);
-      };
-      return cadena;
     };
+    db.select = anotada("select");
+    db.selectDistinct = anotada("selectDistinct");
     return db;
   };
   return {
@@ -130,7 +134,7 @@ describe("075 R10 toda lectura lleva la organización (regla 3)", () => {
     falsa.con(schema.profesional, [{ id: "pr_1", nombre: "Ruiz", orden: 0, activo: true, memberId: "mem_9" }]);
     await listarProfesionales(ORG, { incluirInactivos: true });
     expect(tablasLeidas()).toEqual(
-      new Set(["profesional", "profesional_especialidad", "franja_profesional", "member", "solicitud_cambio"])
+      new Set(["profesional", "profesional_especialidad", "franja_profesional", "franja_fecha", "member", "solicitud_cambio", "calendar_settings"])
     );
     expect(sinOrganizacion()).toEqual([]);
   });
