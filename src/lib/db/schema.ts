@@ -1,4 +1,5 @@
 import {
+  bigint,
   boolean,
   check,
   foreignKey,
@@ -1200,6 +1201,10 @@ export const profesionalEspecialidad = pgTable("profesional_especialidad", {
   organizationId: text("organization_id").notNull(),
   profesionalId: text("profesional_id").notNull(),
   especialidadId: text("especialidad_id").notNull(),
+  /** 079 — Lugar en ESTA especialidad: el menor se ofrece primero. */
+  orden: integer("orden").notNull().default(0),
+  /** 079 — Su parte en el reparto por porcentaje (0 = solo si nadie más puede). */
+  peso: integer("peso").notNull().default(1),
 }, (t) => [
   primaryKey({ columns: [t.organizationId, t.profesionalId, t.especialidadId] }),
   foreignKey({
@@ -1212,6 +1217,8 @@ export const profesionalEspecialidad = pgTable("profesional_especialidad", {
     foreignColumns: [especialidad.organizationId, especialidad.id],
     name: "profesional_especialidad_esp_fk",
   }).onDelete("cascade"),
+  check("profesional_especialidad_orden_ck", sql`${t.orden} >= 0`),
+  check("profesional_especialidad_peso_ck", sql`${t.peso} between 0 and 100`),
 ]);
 
 /** Donde se atiende. Pertenece a una sede. */
@@ -1259,6 +1266,14 @@ export const servicio = pgTable("servicio", {
   agendablePorAgente: boolean("agendable_por_agente").notNull().default(true),
   /** El que se agenda cuando no está claro qué necesita la persona. */
   predeterminado: boolean("predeterminado").notNull().default(false),
+  /** 079 — Solo para el personal. Centavos enteros; null = sin precio. Nunca viaja al cerebro. */
+  precioCentavos: bigint("precio_centavos", { mode: "number" }),
+  /** 079 — Informativo: cuántas sesiones lleva. No agenda varias citas. */
+  sesiones: integer("sesiones"),
+  /** 079 — Salas donde se puede hacer. null ⇒ cualquiera (además del equipamiento). */
+  salaIds: jsonb("sala_ids").$type<string[] | null>(),
+  /** 079 — true ⇒ el cerebro no lo recibe ni lo puede agendar. */
+  ocultoAlAgente: boolean("oculto_al_agente").notNull().default(false),
   activo: boolean("activo").notNull().default(true),
   orden: integer("orden").notNull().default(0),
   referenciaExterna: text("referencia_externa"),
@@ -1275,6 +1290,30 @@ export const servicio = pgTable("servicio", {
     name: "servicio_especialidad_fk",
   }),
   check("servicio_duracion_ck", sql`${t.duracionMinutos} between 5 and 480`),
+  check("servicio_precio_ck", sql`${t.precioCentavos} is null or ${t.precioCentavos} between 0 and 100000000000`),
+  check("servicio_sesiones_ck", sql`${t.sesiones} is null or ${t.sesiones} between 1 and 99`),
+  check("servicio_oculto_ck", sql`not (${t.ocultoAlAgente} and (${t.agendablePorAgente} or ${t.predeterminado}))`),
+]);
+
+/** 079 — Lo que un profesional NO atiende, aunque su especialidad lo traiga. */
+export const profesionalServicioExcluido = pgTable("profesional_servicio_excluido", {
+  organizationId: text("organization_id").notNull(),
+  profesionalId: text("profesional_id").notNull(),
+  servicioId: text("servicio_id").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.organizationId, t.profesionalId, t.servicioId] }),
+  foreignKey({
+    columns: [t.organizationId, t.profesionalId],
+    foreignColumns: [profesional.organizationId, profesional.id],
+    name: "profesional_servicio_excluido_prof_fk",
+  }).onDelete("cascade"),
+  foreignKey({
+    columns: [t.organizationId, t.servicioId],
+    foreignColumns: [servicio.organizationId, servicio.id],
+    name: "profesional_servicio_excluido_srv_fk",
+  }).onDelete("cascade"),
+  index("profesional_servicio_excluido_srv_idx").on(t.organizationId, t.servicioId),
 ]);
 
 /**
