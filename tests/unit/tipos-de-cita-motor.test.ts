@@ -14,6 +14,7 @@ import {
   type SalaMotor,
   type ServicioMotor,
 } from "@/server/agenda/profesionales/motor";
+import { rangoPorReparto } from "@/server/agenda/profesionales/reparto";
 import { zonedWallClockToUtc } from "@/lib/time/slots";
 
 const TZ = "America/Bogota";
@@ -106,6 +107,7 @@ describe("sin nada configurado", () => {
       const antes = entrada({ ...conCitas, regla });
       const huecos = calcularHuecos(antes);
       expect(huecos.length).toBeGreaterThan(0);
+      // `conCamposNeutros` trae una semilla: sin una regla de reparto no cambia nada.
       expect(calcularHuecos(conCamposNeutros(antes))).toEqual(huecos);
     }
   });
@@ -153,5 +155,85 @@ describe("en qué consultorios se hace", () => {
       ["08:00", "08:20", "08:40", "09:00", "09:20", "09:40", "10:00", "10:20"].map(enUtc)
     );
     for (const h of huecos) expect(Date.parse(h.endUtc) - Date.parse(h.startUtc)).toBe(90 * 60_000);
+  });
+});
+
+describe("repartir entre doctores", () => {
+  /** Los ids de la tabla de valores fijos: `ct_1` ve primero a A y `ct_3` a B. */
+  const A = "prof_a";
+  const B = "prof_b";
+  const deA = "ct_1|esp_1";
+  const persona = (n: number) => `ct_${n}|esp_1`;
+  const primeroDe = (semilla: string, pesos = [1, 1], regla: "azar" | "reparto" = "azar") =>
+    rangoPorReparto({ profesionales: [{ id: A, peso: pesos[0]! }, { id: B, peso: pesos[1]! }], semilla, regla })[A] === 0 ? A : B;
+  const reparto = (cambios: Partial<EntradaMotor> = {}, pesos = [1, 1]): EntradaMotor =>
+    entrada({
+      regla: "azar", semilla: deA,
+      profesionales: [{ ...ruiz, id: A, peso: pesos[0] }, { ...gomez, id: B, peso: pesos[1] }],
+      franjas: [franja(A, "08:00", "12:00"), franja(B, "08:00", "12:00")],
+      ...cambios,
+    });
+  const quienes = (huecos: HuecoMotor[]) => [...new Set(huecos.map((h) => `${h.profesionalId} ${h.motivo}`))];
+
+  it("079 PF4 el motor ofrece a cada persona su primero disponible", () => {
+    const personas = [1, 2, 3, 4, 5, 6, 7, 8].map(persona);
+    // A unos les toca uno y a otros el otro (la tabla de plan § 5.3), y a cada uno el mismo a todas las horas.
+    expect(personas.slice(0, 6).map((s) => primeroDe(s))).toEqual([A, A, B, A, B, B]);
+    for (const semilla of personas) {
+      expect(quienes(calcularHuecos(reparto({ semilla })))).toEqual([`${primeroDe(semilla)} azar`]);
+    }
+    // El suyo ocupado a las 09:00: a esa hora se ofrece al otro; a las demás, sigue el suyo.
+    const primero = primeroDe(deA);
+    const otro = primero === A ? B : A;
+    const huecos = calcularHuecos(reparto({ ocupadoProfesional: { [primero]: [ocupa("09:00", "10:00")] } }));
+    expect(deQuien(huecos, "09:00")).toBe(otro);
+    expect(huecos.find((h) => h.startUtc === enUtc("09:00"))?.motivo).toBe("azar");
+    expect(deQuien(huecos, "10:00")).toBe(primero);
+  });
+
+  it("079 PF5 con peso 0 solo se ofrece si nadie más puede", () => {
+    for (const semilla of [1, 2, 3, 4, 5, 6].map(persona)) {
+      expect(quienes(calcularHuecos(reparto({ regla: "reparto", semilla }, [0, 100])))).toEqual([`${B} reparto`]);
+    }
+    const ocupado = calcularHuecos(reparto({ regla: "reparto", ocupadoProfesional: { [B]: [ocupa("09:00", "10:00")] } }, [0, 100]));
+    expect(deQuien(ocupado, "09:00")).toBe(A);
+    expect(deQuien(ocupado, "10:00")).toBe(B);
+  });
+
+  it("079 PF4 sin semilla se usa el orden", () => {
+    for (const semilla of [undefined, null]) {
+      for (const regla of ["azar", "reparto"] as const) {
+        expect(quienes(calcularHuecos(reparto({ regla, semilla }, [0, 100])))).toEqual([`${A} orden`]);
+      }
+    }
+  });
+
+  it("079 PF1 el pedido gana al anterior y el anterior a la regla", () => {
+    const delRango = primeroDe(deA, [1, 1], "reparto");
+    const otro = delRango === A ? B : A;
+    for (const motivoPreferido of ["pedido", "habitual"] as const) {
+      const huecos = calcularHuecos(reparto({ regla: "reparto", preferidoId: otro, motivoPreferido }));
+      expect(quienes(huecos)).toEqual([`${otro} ${motivoPreferido}`]);
+    }
+    expect(quienes(calcularHuecos(reparto({ regla: "reparto" })))).toEqual([`${delRango} reparto`]);
+  });
+
+  it("si solo uno lo atiende, el motivo es «unico» con cualquier regla", () => {
+    for (const regla of ["orden", "menos_citas", "azar", "reparto"] as const) {
+      const soloA = reparto({ regla }).profesionales.slice(0, 1);
+      expect(quienes(calcularHuecos(reparto({ regla, profesionales: soloA })))).toEqual([`${A} unico`]);
+    }
+  });
+
+  it("079 RG5 el motor da lo mismo con la entrada en otro orden", () => {
+    for (const regla of ["azar", "reparto"] as const) {
+      for (const semilla of [1, 2, 3, 4].map(persona)) {
+        const e = reparto({ regla, semilla }, [70, 30]);
+        const alReves = {
+          ...e, profesionales: [...e.profesionales].reverse(), franjas: [...e.franjas].reverse(), salas: [...e.salas].reverse(),
+        };
+        expect(calcularHuecos(alReves)).toEqual(calcularHuecos(e));
+      }
+    }
   });
 });

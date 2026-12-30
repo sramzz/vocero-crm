@@ -15,6 +15,7 @@
  *   inicio del tramo.
  */
 import { atiendeServicio, claveEquipamiento, type MotivoOferta, type ReglaProfesional } from "@/lib/agenda-profesionales";
+import { rangoPorReparto } from "@/server/agenda/profesionales/reparto";
 import { eachDateInRange, tzOffsetMinutes, weekdayKeyOf, zonedWallClockToUtc, type WeekdayKey } from "@/lib/time/slots";
 import type { WeeklyHours } from "@/server/agenda/settings";
 
@@ -338,7 +339,9 @@ export function elegirSala(input: {
  * 1. el preferido, si está entre los candidatos, con su motivo;
  * 2. si el negocio tiene un solo apto, `"unico"`;
  * 3. regla `"menos_citas"`: menos citas ese día; empate, menor orden, luego id;
- * 4. regla `"orden"`: menor orden; empate, menor id.
+ * 4. regla `"azar"` o `"reparto"` con `rango` (079): el de menor puesto para
+ *    esa persona (sin puesto, al final); empate, menor orden, luego id;
+ * 5. regla `"orden"`, o un reparto sin persona: menor orden; empate, menor id.
  * No depende del orden en que lleguen los candidatos. Sin candidatos lanza:
  * quien llama solo pregunta por horas que alguien puede atender.
  */
@@ -349,6 +352,8 @@ export function elegirProfesional(input: {
   citasDelDia: Record<string, number>;   // profesionalId → citas ese día
   preferidoId: string | null;
   motivoPreferido: "pedido" | "habitual" | null;
+  /** 079 — id → puesto para esa persona (`rangoPorReparto`); 0 se ofrece primero. */
+  rango?: Record<string, number> | null;
 }): { profesional: ProfesionalMotor; motivo: MotivoOferta } {
   const { candidatos, totalAptos, regla, citasDelDia, preferidoId, motivoPreferido } = input;
   if (candidatos.length === 0) throw new Error("elegirProfesional: no hay candidatos");
@@ -366,6 +371,11 @@ export function elegirProfesional(input: {
     // `porOrden` ya desempata por orden e id: el sort es estable.
     const elegido = [...porOrden].sort((a, b) => citas(a) - citas(b))[0]!;
     return { profesional: elegido, motivo: "menos_citas" };
+  }
+  const rango = input.rango;
+  if ((regla === "azar" || regla === "reparto") && rango) {
+    const puesto = (p: ProfesionalMotor) => rango[p.id] ?? Number.MAX_SAFE_INTEGER;
+    return { profesional: [...porOrden].sort((a, b) => puesto(a) - puesto(b))[0]!, motivo: regla };
   }
   return { profesional: porOrden[0]!, motivo: "orden" };
 }
@@ -473,6 +483,12 @@ export function calcularHuecos(e: EntradaMotor): HuecoMotor[] {
     }
   }
 
+  // 079 — El puesto de cada uno para ESTA persona: una vez y sobre todos los
+  // aptos, para que sea el mismo a todas las horas.
+  const rango = (e.regla === "azar" || e.regla === "reparto") && e.semilla
+    ? rangoPorReparto({ profesionales: aptos.map((p) => ({ id: p.id, peso: p.peso ?? 1 })), semilla: e.semilla, regla: e.regla })
+    : null;
+
   // 6. Un profesional por hora.
   const porHora = new Map<number, Candidato[]>();
   for (const c of candidatos) {
@@ -491,6 +507,7 @@ export function calcularHuecos(e: EntradaMotor): HuecoMotor[] {
       citasDelDia,
       preferidoId: e.preferidoId,
       motivoPreferido: e.motivoPreferido,
+      rango,
     });
     // El grupo ya viene ordenado: la primera sede y sala de ese profesional.
     const elegido = grupo.find((c) => c.profesional.id === profesional.id)!;
