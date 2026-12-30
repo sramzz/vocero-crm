@@ -157,6 +157,8 @@ describe("con date: la tarde de mañana, y reservable", () => {
       coveredUntil: "2026-09-22",
       horizonEnd: "2026-09-28",
       perDay: null,
+      windowStart: null,
+      emptyUntil: null,
     });
     expect(json!.diasConAgenda).toEqual(["2026-09-22"]);
     // Solo se calculó ese día.
@@ -248,6 +250,8 @@ describe("sin date: la misma forma de siempre, más query", () => {
       coveredUntil: "2026-09-24",
       horizonEnd: "2026-09-28",
       perDay: 3,
+      windowStart: "2026-09-21",
+      emptyUntil: null,
     });
     expect(ofertaRegistrada()).toHaveLength(12);
   });

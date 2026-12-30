@@ -195,6 +195,8 @@ describe("modo por profesional: el servicio que se pide", () => {
       coveredUntil: "2026-09-25",
       horizonEnd: "2026-09-28",
       perDay: 3,
+      windowStart: "2026-09-21",
+      emptyUntil: null,
       servicio: null,
       agendaPreferida: null,
       motivoVacio: "servicio_invalido",
@@ -355,6 +357,8 @@ describe("el modo apagado es la agenda de hoy, llave por llave", () => {
       coveredUntil: "2026-09-24",
       horizonEnd: "2026-09-28",
       perDay: 3,
+      windowStart: "2026-09-21",
+      emptyUntil: null,
     });
     const slots = json!.slots as Record<string, unknown>[];
     expect(slots).toHaveLength(12);
@@ -474,7 +478,7 @@ describe("modo por profesional: cada hora trae su agenda y su lugar", () => {
       motivoVacio: null,
     });
     expect(Object.keys(queryDe(json)).sort()).toEqual(
-      ["agendaPreferida", "coveredUntil", "date", "horizonEnd", "motivoVacio", "perDay", "servicio", "status"]
+      ["agendaPreferida", "coveredUntil", "date", "emptyUntil", "horizonEnd", "motivoVacio", "perDay", "servicio", "status", "windowStart"]
     );
   });
 
