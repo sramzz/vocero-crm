@@ -29,7 +29,8 @@ import { cn } from "@/lib/utils";
  * abren el mismo diálogo.
  *
  * 079 — Se ven agrupados por especialidad: cada grupo dice quién lo atiende, y
- * los tipos sin especialidad van al final con su aviso.
+ * los tipos sin especialidad van al final con su aviso. Las especialidades se
+ * crean, se renombran y se borran desde aquí.
  */
 
 type Formulario = { modo: "crear"; especialidadId: string } | { modo: "editar"; servicio: ServicioDto } | null;
@@ -205,6 +206,125 @@ function FormularioServicio({
   );
 }
 
+/** Lo que se hace con una especialidad: crearla, cambiarle el nombre o borrarla. */
+type AccionEspecialidad =
+  | { accion: "crear" }
+  | { accion: "renombrar"; especialidad: EspecialidadDto }
+  | { accion: "borrar"; especialidad: EspecialidadDto }
+  | null;
+
+/** El nombre de una especialidad, al crearla o al renombrarla. */
+function FormularioEspecialidad({
+  existente,
+  alGuardar,
+  alCancelar,
+}: {
+  existente: EspecialidadDto | null;
+  alGuardar: () => void;
+  alCancelar: () => void;
+}) {
+  const [nombre, setNombre] = useState(existente?.nombre ?? "");
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function guardar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    setGuardando(true);
+    setError(null);
+    const cuerpo = { nombre: nombre.trim() };
+    const r = existente
+      ? await pedir(`/api/agenda/especialidades/${encodeURIComponent(existente.id)}`, "PATCH", cuerpo, "No se pudo renombrar la especialidad")
+      : await pedir("/api/agenda/especialidades", "POST", cuerpo, "No se pudo agregar la especialidad");
+    setGuardando(false);
+    if (!r.ok) return setError(r.message);
+    alGuardar();
+  }
+
+  return (
+    <>
+      <h3 className="mb-4 font-semibold">{existente ? "Renombrar especialidad" : "Agregar especialidad"}</h3>
+      <form className="space-y-4" onSubmit={guardar}>
+        <div className="space-y-1.5">
+          <Label htmlFor="especialidad-nombre">Nombre</Label>
+          <Input
+            id="especialidad-nombre"
+            required
+            maxLength={LIMITES_075.nombre}
+            disabled={guardando}
+            value={nombre}
+            onChange={(e) => setNombre(e.target.value)}
+          />
+        </div>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="ghost" disabled={guardando} onClick={alCancelar}>
+            Cancelar
+          </Button>
+          <Button type="submit" disabled={guardando || !nombre.trim()}>
+            {guardando ? "Guardando…" : existente ? "Guardar" : "Agregar"}
+          </Button>
+        </div>
+      </form>
+    </>
+  );
+}
+
+/** Confirmar el borrado. Una especialidad en uso no se borra: el aviso se queda en el diálogo. */
+function BorrarEspecialidad({
+  especialidad,
+  palabras,
+  alBorrar,
+  alCancelar,
+}: {
+  especialidad: EspecialidadDto;
+  /** «tipos de cita» y «doctores», con las palabras del negocio. */
+  palabras: { servicios: string; profesionales: string };
+  alBorrar: () => void;
+  alCancelar: () => void;
+}) {
+  const [borrando, setBorrando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function borrar() {
+    setBorrando(true);
+    setError(null);
+    const r = await pedir(
+      `/api/agenda/especialidades/${encodeURIComponent(especialidad.id)}`, "DELETE", undefined, "No se pudo borrar la especialidad"
+    );
+    setBorrando(false);
+    if (r.ok) return alBorrar();
+    setError(
+      r.code === "en_uso"
+        ? `Tiene ${palabras.servicios} o ${palabras.profesionales}: muévelos o quítalos antes.`
+        : r.message
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <h3 className="font-semibold">Borrar especialidad</h3>
+      <p className="text-sm">{`Vas a borrar «${especialidad.nombre}». No se puede deshacer.`}</p>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="ghost" disabled={borrando} onClick={alCancelar}>
+          Cancelar
+        </Button>
+        <Button type="button" variant="destructive" disabled={borrando} onClick={() => void borrar()}>
+          {borrando ? "Borrando…" : "Borrar"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function ServiciosClient() {
   const { servicio, profesional, sala } = useVocabulario();
   const [servicios, setServicios] = useState<ServicioDto[] | null>(null);
@@ -215,6 +335,7 @@ export function ServiciosClient() {
   const [salas, setSalas] = useState<SalaDto[]>([]);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [formulario, setFormulario] = useState<Formulario>(null);
+  const [accionEspecialidad, setAccionEspecialidad] = useState<AccionEspecialidad>(null);
   const [errorAccion, setErrorAccion] = useState<string | null>(null);
   const [cambiando, setCambiando] = useState<string | null>(null);
 
@@ -340,6 +461,24 @@ export function ServiciosClient() {
               <Button
                 type="button"
                 size="sm"
+                variant="ghost"
+                aria-label={`Renombrar ${nombre}`}
+                onClick={() => setAccionEspecialidad({ accion: "renombrar", especialidad })}
+              >
+                Renombrar
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                aria-label={`Borrar ${nombre}`}
+                onClick={() => setAccionEspecialidad({ accion: "borrar", especialidad })}
+              >
+                Borrar
+              </Button>
+              <Button
+                type="button"
+                size="sm"
                 variant="outline"
                 aria-label={`Agregar ${enFrase(servicio.uno)} en ${nombre}`}
                 onClick={() => setFormulario({ modo: "crear", especialidadId: especialidad.id })}
@@ -424,7 +563,14 @@ export function ServiciosClient() {
     <section className="min-w-0 max-w-5xl space-y-4" aria-labelledby="servicios-titulo">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 id="servicios-titulo" className="text-lg font-semibold">{servicio.varios}</h3>
-        {servicios && (servicios.length > 0 || especialidades.length > 0) && botonAgregar}
+        {servicios && (
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" onClick={() => setAccionEspecialidad({ accion: "crear" })}>
+              Agregar especialidad
+            </Button>
+            {(servicios.length > 0 || especialidades.length > 0) && botonAgregar}
+          </div>
+        )}
       </div>
       {errorCarga && servicios && (
         <p role="alert" className="text-sm text-destructive">
@@ -462,6 +608,39 @@ export function ServiciosClient() {
             alCancelar={() => setFormulario(null)}
           />
         )}
+      </Dialogo>
+
+      <Dialogo
+        abierto={accionEspecialidad !== null}
+        nombre={
+          accionEspecialidad?.accion === "renombrar"
+            ? `Renombrar ${accionEspecialidad.especialidad.nombre}`
+            : accionEspecialidad?.accion === "borrar"
+              ? `Borrar ${accionEspecialidad.especialidad.nombre}`
+              : "Agregar especialidad"
+        }
+        onCerrar={() => setAccionEspecialidad(null)}
+      >
+        {accionEspecialidad?.accion === "borrar" ? (
+          <BorrarEspecialidad
+            especialidad={accionEspecialidad.especialidad}
+            palabras={{ servicios: enFrase(servicio.varios), profesionales: enFrase(profesional.varios) }}
+            alBorrar={() => {
+              setAccionEspecialidad(null);
+              void cargar();
+            }}
+            alCancelar={() => setAccionEspecialidad(null)}
+          />
+        ) : accionEspecialidad ? (
+          <FormularioEspecialidad
+            existente={accionEspecialidad.accion === "renombrar" ? accionEspecialidad.especialidad : null}
+            alGuardar={() => {
+              setAccionEspecialidad(null);
+              void cargar();
+            }}
+            alCancelar={() => setAccionEspecialidad(null)}
+          />
+        ) : null}
       </Dialogo>
     </section>
   );
