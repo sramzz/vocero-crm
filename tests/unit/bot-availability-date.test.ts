@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   replaceOffers: vi.fn(async (..._args: unknown[]) => {}),
   computeCalls: [] as Array<{ fromISO?: string; toISO?: string }>,
   convRows: [{ id: "cv_1" }] as unknown[],
+  /** 078: los huecos que da el motor, si la prueba los fija a mano. */
+  huecos: null as { startUtc: string; endUtc: string; label: string }[] | null,
   /** 075: lo que `upsertSettings` real intentó guardar. */
   guardado: [] as Record<string, unknown>[],
 }));
@@ -89,6 +91,7 @@ vi.mock("@/server/agenda/availability", async (importOriginal) => {
       opts: { fromISO?: string; toISO?: string; now: Date; settings: CalendarSettings }
     ) => {
       h.computeCalls.push({ fromISO: opts.fromISO, toISO: opts.toISO });
+      if (h.huecos) return h.huecos;
       const from = opts.fromISO ?? todayInTz(opts.now, SETTINGS.timezone);
       const to = opts.toISO ?? addDaysISO(from, SETTINGS.maxDaysAhead);
       return real.filterFreeSlots(real.buildCandidateSlots(SETTINGS, from, to), [], {
@@ -134,6 +137,7 @@ beforeEach(() => {
   h.computeCalls.length = 0;
   h.convRows = [{ id: "cv_1" }];
   h.guardado.length = 0;
+  h.huecos = null;
 });
 
 afterEach(() => {
@@ -366,5 +370,37 @@ describe("075 ajustes de la agenda: los tres campos nuevos y el paso mínimo", (
     h.convRows = [fila()];
     expect((await real.upsertSettings("org_1", { slotMinutes: 240 })).slotMinutes).toBe(240);
     expect((await real.upsertSettings("org_1", { slotMinutes: 241 })).slotMinutes).toBe(240);
+  });
+});
+
+describe("078 · el reparto salta al primer día con agenda", () => {
+  const abierta = SETTINGS.maxDaysAhead;
+  beforeEach(() => {
+    SETTINGS.maxDaysAhead = 120;
+  });
+  afterEach(() => {
+    SETTINGS.maxDaysAhead = abierta;
+  });
+
+  it("078 RG8 la ruta devuelve query entero en las dos agendas (la clásica)", async () => {
+    // Solo hay horas a 70 días: el 30 de noviembre.
+    h.huecos = [16, 17].map((hora) => ({
+      startUtc: `2026-11-30T${hora}:00:00.000Z`,
+      endUtc: `2026-11-30T${hora}:30:00.000Z`,
+      label: `lun 30 nov, ${hora - 6}:00`,
+    }));
+    const { json } = await pedir(COMO_NEA);
+    expect(json!.query).toEqual({
+      date: null,
+      status: null,
+      coveredUntil: "2026-12-04",
+      horizonEnd: "2027-01-19",
+      perDay: 3,
+      windowStart: "2026-11-30",
+      emptyUntil: "2026-11-29",
+    });
+    expect((json!.slots as Slot[]).map((s) => s.dayIso)).toEqual(["2026-11-30", "2026-11-30"]);
+    // Esas horas quedan registradas: se pueden reservar.
+    expect(ofertaRegistrada()).toHaveLength(2);
   });
 });

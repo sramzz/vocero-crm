@@ -564,6 +564,39 @@ describe("el modo apagado no sabe de agendas ni de lugares", () => {
   });
 });
 
+describe("078 · el reparto salta al primer día con agenda", () => {
+  const abierta = SETTINGS.maxDaysAhead;
+  beforeEach(() => {
+    SETTINGS.maxDaysAhead = 120;
+  });
+  afterEach(() => {
+    SETTINGS.maxDaysAhead = abierta;
+  });
+
+  it("078 RG8 la ruta devuelve query entero en las dos agendas (por profesional)", async () => {
+    h.respuesta = {
+      huecos: [hueco("2026-11-30T16:00:00.000Z"), hueco("2026-11-30T17:00:00.000Z")],
+      preferido: null,
+      motivoVacio: null,
+    };
+    const { json } = await pedir(COMO_NEA);
+    expect(json!.query).toEqual({
+      date: null,
+      status: null,
+      coveredUntil: "2026-12-04",
+      horizonEnd: "2027-01-19",
+      perDay: 3,
+      windowStart: "2026-11-30",
+      emptyUntil: "2026-11-29",
+      servicio: VALORACION,
+      agendaPreferida: null,
+      motivoVacio: null,
+    });
+    expect(json!.diasConAgenda).toEqual(["2026-11-30"]);
+    expect(h.replaceOffers.mock.calls[0]![2]).toHaveLength(2);
+  });
+});
+
 describe("el OpenAPI describe lo que devuelve la ruta", () => {
   type Doc = {
     paths: Record<string, { get: { parameters: { name: string }[] } }>;
