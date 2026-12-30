@@ -9,6 +9,11 @@
  *   sala      — consultorio fijo: la reserva para el doctor y contra los demás.
  *   series    — repetición semanal, grupos, «solo este día» y «toda la serie».
  *   ausencias — «No atiende» por días, por horas y por semanas.
+ *   pendientes — cambios que dejan citas fuera: solicitud, aprobar, rechazar,
+ *               el horario semanal al lado y la baja del doctor.
+ *   recursos  — lo que Citas y el interruptor saben de las fechas.
+ *   cerebro   — las horas lejanas en `/api/bot/*`.
+ *   permisos  — quién lee y quién carga.
  *
  * Las etiquetas son las del diseño: no se cambian sin cambiar la tabla. Se
  * puede repetir: cada sección parte de `empezar()` y devuelve el horizonte.
@@ -18,13 +23,13 @@
  * sobre la base `vocero_075_e2e`.
  */
 import {
-  C, api, cuentaDeEquipo, encenderModo, guardias, limpiarEstado, navegador, ok, prepararBase, prepararCatalogo,
-  resumen, secciones, sql,
+  C, api, cerebro, cuentaDeEquipo, encenderModo, guardias, limpiarEstado, navegador, ok, pacienteNuevo, prepararBase,
+  prepararCatalogo, prepararHorarios, resumen, secciones, sql,
 } from "./lib/profesionales-e2e.mjs";
 import { horaDe, hoyEnBogota, semana, sumarDias, utcDe } from "./lib/profesionales-fechas.mjs";
 import {
   LEJ1, LEJ2, LEJ3, LEJ4, NO_ATIENDE, agendar, bloquearSala, cargar, citaEn, es, exigir, filaDeCita, filaDel, filasDe,
-  guardar, horas, horizonte, limpiezaDeDiez, prepararFechas, quitar, simular, visto,
+  franja, franjas, guardar, horas, horizonte, limpiezaDeDiez, prepararFechas, proponerFranjas, quitar, simular, visto,
 } from "./lib/disponibilidad-e2e.mjs";
 
 const { LUN, MAR, MIE, SAB } = semana(new Date());
@@ -285,12 +290,170 @@ async function seccionAusencias() {
 
 // ---------------------------------------------------------------------------
 
+async function seccionPendientes() {
+  await empezar("pendientes");
+  const resolver = (id, accion) => api(`/api/agenda/solicitudes/${id}`, { method: "PATCH", body: { accion } });
+  const soltar = async (dia) => quitar("fechas", { alcance: "dia", ids: [(await filaDel("fechas", dia))?.id ?? "no_esta"] });
+  const cancelar = async (id) => exigir(await api(`/api/bookings/${id}`, { method: "PATCH", body: { action: "cancel" } }), [200], "no se canceló la cita");
+  await aCientoVeinte(async () => {
+    await cargar("fechas", [LEJ3], ["09:00", "12:00"]);
+    const sinCitas = await soltar(LEJ3);
+    ok("Y1 quitar una fecha sin citas aplica al instante (200)", sinCitas.status === 200 && sinCitas.json?.estado === "aplicado" && (await filaDel("fechas", LEJ3)) === null, visto(sinCitas));
+    const avisos = async () => (await sql`SELECT count(*)::int AS n FROM pendiente_agenda WHERE organization_id = ${C.organizationId}
+      AND profesional_id = ${C.prof.fechas} AND tipo = 'cambio_aplicado' AND estado = 'abierto'`)[0].n;
+    const antes = await avisos();
+    const propio = await guardar("fechas", [LEJ1], ["09:00", "12:00"], {}, cuentas.doctora.sesion);
+    const despues = await avisos();
+    ok("Y1 el cambio del propio doctor deja aviso en Pendientes", propio.status === 200 && despues === antes + 1, `${visto(propio)} ${antes}→${despues}`);
+
+    const cita = await citaEn(utcDe(LEJ1, "09:00"), "fechas", "periodoncia");
+    const conCita = await soltar(LEJ1);
+    ok("Y2 quitar una fecha con una cita queda en Pendientes (202) y nada cambia",
+      conCita.status === 202 && conCita.json?.afectadas === 1 && (await filaDel("fechas", LEJ1)) !== null, `${visto(conCita)} ${json(conCita.json)}`);
+    const sueltas = await horas("periodoncia", LEJ1);
+    ok("Y2 las horas que se sueltan dejan de ofrecerse", sueltas.length === 0, `${sueltas.length} horas`);
+    const otra = await guardar("fechas", [LEJ2], ["09:00", "12:00"]);
+    ok("Y4 otra fecha del mismo doctor se puede cambiar con una solicitud abierta", otra.status === 200, visto(otra));
+    const bloqueado = await simular("fechas", [LEJ1], ["14:00", "15:00"]);
+    ok("Y4 el día en Pendientes no admite otro cambio (en_pendientes)", omitidoPor(bloqueado, LEJ1, "en_pendientes"), json(bloqueado.json));
+    const temprano = await resolver(conCita.json?.solicitudId, "aprobar");
+    ok("Y3 aprobar con la cita sin resolver responde que faltan citas", es(temprano, 409, "citas_sin_resolver"), visto(temprano));
+    const rechazada = await resolver(conCita.json?.solicitudId, "rechazar");
+    const vuelven = await horas("periodoncia", LEJ1);
+    ok("Y3 rechazar deja la fecha como estaba", rechazada.status === 200 && (await filaDel("fechas", LEJ1)) !== null && vuelven.length > 0, `${visto(rechazada)} ${vuelven.length} horas`);
+    const deNuevo = await soltar(LEJ1);
+    await cancelar(cita);
+    const aprobada = await resolver(deNuevo.json?.solicitudId, "aprobar");
+    ok("Y3 con la cita cancelada, aprobar aplica el cambio",
+      deNuevo.status === 202 && aprobada.status === 200 && (await filaDel("fechas", LEJ1)) === null, `${visto(deNuevo)} ${visto(aprobada)}`);
+
+    await citaEn(utcDe(LUN, "15:00"), "ruiz", "valoracion");
+    const mananas = ["mon", "tue", "wed", "thu", "fri"].map((d) => franja(d, "08:00", "12:00"));
+    const primera = await proponerFranjas("ruiz", mananas);
+    const segunda = await proponerFranjas("ruiz", mananas);
+    ok("Y4 la regla de una solicitud de horario semanal no cambia (409 ya_hay_solicitud)", // [ya pasa]
+      primera.status === 202 && es(segunda, 409, "ya_hay_solicitud"), `${visto(primera)} ${visto(segunda)}`);
+
+    await cargar("perez", [MIE], ["14:00", "16:00"]);
+    const deLaFecha = await citaEn(utcDe(MIE, "14:00"), "perez", "ortodoncia");
+    const sabado = [franja("sat", "08:00", "11:00")];
+    const previo = await proponerFranjas("perez", sabado, true);
+    ok("Y5 un cambio del horario semanal no cuenta la cita de una fecha suelta",
+      previo.status === 200 && Array.isArray(previo.json?.afectadas) && !previo.json.afectadas.some((a) => a.bookingId === deLaFecha), `${visto(previo)} ${json(previo.json?.afectadas)}`);
+    const puesto = await proponerFranjas("perez", sabado);
+    ok("AO2 el horario semanal se guarda sin tocar la cita de la fecha suelta",
+      puesto.status === 200 && puesto.json?.estado === "aplicado" && (await filaDeCita(deLaFecha))?.status === "agendada", visto(puesto));
+    const cruza = await proponerFranjas("perez", [...sabado, franja("wed", "13:00", "17:00")]);
+    ok("Y6 un horario semanal que se cruza con una fecha suelta se rechaza (422 franjas_invalidas)",
+      es(cruza, 422, "franjas_invalidas") && /Se cruza con fechas sueltas/.test(cruza.json?.error?.message ?? ""), visto(cruza));
+
+    const solicitudes = [];
+    for (const dia of [LEJ3, LEJ4]) {
+      await cargar("fechas", [dia], ["09:00", "12:00"]);
+      await citaEn(utcDe(dia, "09:00"), "fechas", "periodoncia");
+      solicitudes.push((await soltar(dia)).json?.solicitudId ?? "sin_solicitud");
+    }
+    try {
+      const baja = await api(`/api/agenda/profesionales/${C.prof.fechas}`, { method: "PATCH", body: { activo: false, confirmarConCitas: true } });
+      const estados = await sql`SELECT estado FROM solicitud_cambio WHERE id IN ${sql(solicitudes)}`;
+      const [{ n }] = await sql`SELECT count(*)::int AS n FROM pendiente_agenda WHERE solicitud_id IN ${sql(solicitudes)} AND estado = 'abierto'`;
+      ok("Y7 desactivar al doctor retira todas sus solicitudes y sus pendientes",
+        baja.status === 200 && estados.length === 2 && estados.every((s) => s.estado === "retirada") && n === 0, `${visto(baja)} ${json(estados)} ${n} abiertos`);
+    } finally {
+      exigir(await api(`/api/agenda/profesionales/${C.prof.fechas}`, { method: "PATCH", body: { activo: true } }), [200], "no se reactivó a Dra. Fechas");
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+
+async function seccionRecursos() {
+  await empezar("recursos");
+  await aCientoVeinte(async () => {
+    await cargar("fechas", [LEJ1], ["09:00", "12:00"], { salaId: C.salas.c1 });
+    const citas = await api(`/api/bookings?from=${LEJ1}&to=${LEJ1}`, {}, cuentas.poblado.sesion);
+    const { profesionales = [], fechas = [] } = citas.json?.recursos ?? {};
+    ok("AO3 el doctor con solo fechas aparece en los recursos de Citas", profesionales.some((p) => p.id === C.prof.fechas), `${visto(citas)} ${json(profesionales)}`);
+    ok("K5 los recursos traen la fecha con su consultorio",
+      fechas.some((f) => f.profesionalId === C.prof.fechas && f.fecha === LEJ1 && f.inicio === "09:00" && f.salaId === C.salas.c1), json(fechas));
+    try {
+      for (const clave of ["ruiz", "gomez", "perez"]) await franjas(clave, []);
+      const interruptor = (agendarPorProfesional) => api("/api/calendar/settings", { method: "PUT", body: { agendarPorProfesional } });
+      await interruptor(false);
+      const encendido = await interruptor(true);
+      const { requisitos } = (await api("/api/calendar/settings")).json?.profesionales ?? {};
+      ok("AO3 con solo fechas sueltas el interruptor enciende", encendido.status === 200 && json(requisitos) === "[]", `${visto(encendido)} ${json(requisitos)}`);
+    } finally {
+      await prepararHorarios();
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+
+async function seccionCerebro() {
+  await empezar("cerebro");
+  const { conversationId } = await pacienteNuevo(0);
+  const pedir = (q) => cerebro(`/api/bot/availability?conversationId=${conversationId}&limit=12&perDay=3&days=5${q}`);
+  const deFechas = `&servicioId=${C.srv.periodoncia}`;
+  await aCientoVeinte(async () => {
+    await cargar("fechas", [LEJ1], ["09:00", "12:00"]);
+    const lejos = await pedir(deFechas);
+    const { slots = [], query = {} } = lejos.json ?? {};
+    ok("H2 sin horas cerca el reparto salta al primer día con agenda",
+      slots[0]?.dayIso === LEJ1 && query.windowStart === LEJ1 && query.emptyUntil === sumarDias(LEJ1, -1), `${visto(lejos)} ${json(query)}`);
+    ok("AO4 con fechas dentro del horizonte la lista no llega vacía", slots.length > 0 && query.motivoVacio == null, `${slots.length} ${json(query.motivoVacio)}`);
+    const cerca = await pedir("");
+    ok("H2 con horas cerca el reparto no salta", (cerca.json?.slots ?? []).length > 0 && cerca.json?.query?.emptyUntil === null, `${visto(cerca)} ${json(cerca.json?.query)}`);
+    ok("RG8 la respuesta conserva las llaves de siempre",
+      ["date", "status", "coveredUntil", "horizonEnd", "perDay"].every((llave) => llave in query), Object.keys(query).join(" "));
+    const eseDia = await pedir(`${deFechas}&date=${LEJ1}`);
+    ok("H3 un día a 75 días responde available", eseDia.json?.query?.status === "available" && (eseDia.json?.slots ?? []).length > 0, `${visto(eseDia)} ${json(eseDia.json?.query)}`);
+    const masAlla = await pedir(`${deFechas}&date=${sumarDias(hoyEnBogota(), 130)}`);
+    ok("H3 más allá del horizonte responde beyond_horizon", masAlla.json?.query?.status === "beyond_horizon", json(masAlla.json?.query)); // [ya pasa]
+    const reserva = await cerebro("/api/bot/bookings", { method: "POST", body: { conversationId, startUtc: eseDia.json?.slots?.[0]?.startUtc } });
+    const [cita] = await sql`SELECT profesional_id, servicio_id FROM booking WHERE organization_id = ${C.organizationId}
+      AND conversation_id = ${conversationId} AND status = 'agendada'`;
+    ok("H4 el agente reserva la hora lejana",
+      reserva.status < 300 && cita?.profesional_id === C.prof.fechas && cita?.servicio_id === C.srv.periodoncia, `${visto(reserva)} ${json(cita)}`);
+  });
+}
+
+// ---------------------------------------------------------------------------
+
+async function seccionPermisos() {
+  await empezar("permisos");
+  const { operador, laureles, doctora } = cuentas;
+  const PANEL = "/api/agenda/disponibilidad/profesionales";
+  await aCientoVeinte(async () => {
+    const leidas = [
+      await api(`/api/agenda/disponibilidad?profesionalId=${C.prof.fechas}&from=${LEJ1}&to=${LEJ3}`, {}, operador.sesion),
+      await api(PANEL, {}, operador.sesion),
+    ];
+    ok("RG5 un operador no lee la disponibilidad (403)", leidas.every((r) => r.status === 403), leidas.map(visto).join(" "));
+    const ajena = await guardar("fechas", [LEJ1], ["09:00", "12:00"], {}, laureles.sesion);
+    ok("RG5 un supervisor no carga fechas en una sede ajena (403)", es(ajena, 403), visto(ajena));
+    const suya = await guardar("fechas", [LEJ1], ["09:00", "12:00"], {}, doctora.sesion);
+    const deOtra = await guardar("ruiz", [sumarDias(LEJ1, 4)], ["09:00", "12:00"], {}, doctora.sesion);
+    ok("RG5 el doctor carga sus fechas y no las de otro", suya.status === 200 && es(deOtra, 403), `${visto(suya)} ${visto(deOtra)}`);
+    const panel = await api(PANEL, {}, doctora.sesion);
+    ok("L1 la cuenta del doctor solo recibe su perfil en el panel",
+      panel.json?.profesionales?.length === 1 && panel.json.profesionales[0].id === C.prof.fechas, `${visto(panel)} ${json(panel.json?.profesionales)}`);
+  });
+}
+
+// ---------------------------------------------------------------------------
+
 const SECCION = {
   festivos: seccionFestivos,
   fechas: seccionFechas,
   sala: seccionSala,
   series: seccionSeries,
   ausencias: seccionAusencias,
+  pendientes: seccionPendientes,
+  recursos: seccionRecursos,
+  cerebro: seccionCerebro,
+  permisos: seccionPermisos,
 };
 
 async function main() {
