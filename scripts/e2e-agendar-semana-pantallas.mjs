@@ -721,6 +721,108 @@ async function seccionPanel() {
 }
 
 // ---------------------------------------------------------------------------
+// hueco
+// ---------------------------------------------------------------------------
+
+const buscador = (page) => page.getByRole("dialog", { name: "Buscar hueco", exact: true });
+const abrirBuscador = async (page) => {
+  await page.getByRole("button", { name: "Buscar hueco", exact: true }).click();
+  await buscador(page).waitFor({ timeout: 20000 });
+};
+
+async function seccionHueco() {
+  console.log("== hueco ==");
+  await limpiarEstado();
+  const page = await cuentas.operador.sesion.newPage();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const buscar = buscador(page);
+  const tipoDe = (texto) => buscar.getByRole("button", { name: texto, exact: true });
+  const filas = buscar.locator("[data-hueco-fila]");
+  const textos = async () => (await filas.allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+  let consultas = 0;
+  page.on("response", (r) => {
+    if (r.url().includes("/api/calendar/availability")) consultas++;
+  });
+
+  try {
+    await abrirSemana(page);
+    await abrirBuscador(page);
+    await tipoDe("Valoración · 30 min").waitFor({ timeout: 60000 }).catch(() => {});
+    ok(
+      "H1 Buscar hueco lista los tipos de cita",
+      (await tipoDe("Valoración · 30 min").count()) === 1 && (await tipoDe("Endodoncia · 90 min").count()) === 1
+    );
+
+    await tipoDe("Valoración · 30 min").click();
+    await filas.first().waitFor({ timeout: 60000 }).catch(() => {});
+    const primeras = await textos();
+    ok(
+      "H2 salen como mucho 8 horas con doctor y consultorio",
+      primeras.length >= 1 && primeras.length <= 8 &&
+        primeras.every((t) => [RUIZ, GOMEZ, PEREZ].some((d) => t.includes(d)) && t.includes(", hasta las ")),
+      primeras.join(" | ")
+    );
+    const enRejilla = await page.locator("[data-hueco]").count();
+    ok("H2 las horas se dibujan en la rejilla", enRejilla === primeras.length, `rejilla=${enRejilla} filas=${primeras.length}`);
+    await capturar(page, "hueco-lista");
+
+    const antes = consultas;
+    const tarde = buscar.getByRole("button", { name: "Tarde", exact: true });
+    await tarde.click();
+    const deTarde = async () => (await textos()).map((t) => t.slice(0, 5));
+    const soloTarde = await until(async () => { const h = await deTarde(); return h.length > 0 && h.every((x) => x >= "12:00"); }, 10000);
+    ok("H3 Tarde deja solo horas desde las 12:00 sin volver a consultar", soloTarde && consultas === antes, `${(await deTarde()).join(" ")} consultas=${consultas - antes}`);
+
+    const primera = (await deTarde())[0];
+    await filas.first().click();
+    const panel = panelDeAgendar(page);
+    await panel.waitFor({ timeout: 20000 });
+    const marcados = async () => panel.locator('[role="radio"][aria-checked="true"]').count();
+    await until(async () => (await marcados()) === 2, 60000);
+    const tipo = await panel.getByLabel("Tipo de cita", { exact: true }).evaluate((el) => el.selectedOptions[0]?.textContent);
+    const hora = await panel.getByLabel("Hora", { exact: true }).inputValue();
+    const volver = panel.getByRole("button", { name: "Volver a los huecos", exact: true });
+    ok(
+      "H4 tocar una hora abre el panel con todo puesto",
+      tipo === "Valoración · 30 min" && hora === primera && (await marcados()) === 2 && (await volver.isVisible()),
+      `tipo=${tipo} hora=${hora}/${primera} marcados=${await marcados()}`
+    );
+    await volver.click();
+    await filas.first().waitFor({ timeout: 20000 }).catch(() => {});
+    ok(
+      "H4 Volver a los huecos regresa a la lista",
+      (await filas.count()) > 0 && (await tarde.getAttribute("aria-pressed")) === "true",
+      `filas=${await filas.count()}`
+    );
+
+    await buscar.getByRole("button", { name: "Cambiar", exact: true }).click();
+    await tipoDe("Ortodoncia · 60 min").click();
+    await tarde.click();
+    const nada = buscar.getByText("No quedan huecos de Ortodoncia en la tarde esta semana. Prueba con todo el día.", { exact: true });
+    await nada.waitFor({ timeout: 60000 }).catch(() => {});
+    const siguiente = buscar.getByRole("button", { name: "Buscar en la semana siguiente", exact: true });
+    ok("H5 sin horas lo dice y ofrece la semana siguiente", (await nada.count()) === 1 && (await siguiente.isVisible()));
+    await capturar(page, "hueco-sin-horas");
+    await siguiente.click();
+    const otra = sumarDias(LUN, 7);
+    const avanzo = await until(async () => new URL(page.url()).searchParams.get("fecha") === otra, 20000);
+    ok("H5 Buscar en la semana siguiente avanza la semana", avanzo, page.url());
+
+    await buscar.getByRole("button", { name: "Cerrar", exact: true }).click();
+    await abrirSemana(page);
+    await enfocar(page, GOMEZ);
+    await abrirBuscador(page);
+    await tipoDe("Valoración · 30 min").click({ timeout: 60000 });
+    await filas.first().waitFor({ timeout: 60000 }).catch(() => {});
+    const deGomez = await textos();
+    ok("H6 con foco en un doctor solo salen sus horas", deGomez.length > 0 && deGomez.every((t) => t.includes(GOMEZ)), deGomez.join(" | "));
+  } finally {
+    await page.close().catch(() => {});
+    await limpiarEstado();
+  }
+}
+
+// ---------------------------------------------------------------------------
 
 const porLlegar = (seccion, tarea) => async () => omitir(`${seccion}: llega en ${tarea}`);
 
@@ -728,7 +830,7 @@ const SECCION = {
   ver: seccionVer,
   franjas: seccionFranjas,
   panel: seccionPanel,
-  hueco: porLlegar("hueco", "T30"),
+  hueco: seccionHueco,
   accesible: porLlegar("accesible", "T31"),
 };
 

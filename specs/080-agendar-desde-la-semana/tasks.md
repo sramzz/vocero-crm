@@ -1377,7 +1377,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
        barra —`shift(1)` en `BookingsClient`— y repite la consulta).
   - **Hecho cuando**: gate verde; el `grep` de colores sobre `buscar-hueco.tsx` → `0`.
 
-- [ ] **T30** · Guion de pantallas: `hueco`. *Necesita: T29*
+- [x] **T30** · Guion de pantallas: `hueco`. *Necesita: T29*
   - **Entrega** · archivo: `scripts/e2e-agendar-semana-pantallas.mjs` · prueba: lo corre la Q05 · commit `test(080): guion de pantallas, Buscar hueco`
   - **Qué hacer**: las 9 filas de la sección `hueco` de e2e.md § 4.2. Quita su `omitir`.
   - **Hecho cuando**: `node --check` sale 0.
