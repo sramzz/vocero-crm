@@ -440,7 +440,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
        foco, no lleva el atributo).
   - **Hecho cuando**: `pnpm typecheck && pnpm lint` verdes.
 
-- [ ] **T05** [P] · `RielRecursos`. *Necesita: T02*
+- [x] **T05** [P] · `RielRecursos`. *Necesita: T02*
   - **Entrega** · archivo: `src/components/bookings/riel-recursos.tsx` (nuevo) · prueba: `pnpm typecheck && pnpm lint` · commit `feat(080): riel de doctores y consultorios`
   - **Qué hacer**
     1. Props `{ filas, foco, onFoco }` (plan § 8.3). `filas` es lo que
