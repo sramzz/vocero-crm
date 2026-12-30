@@ -41,6 +41,7 @@ export function PanelProfesionales({
   rango,
   editarSemanal,
   onEntrada,
+  onQuitarAusencia,
 }: {
   lista: ProfesionalDeLaLista[];
   elegido: string | null;
@@ -52,6 +53,8 @@ export function PanelProfesionales({
   editarSemanal: string | null;
   /** Abre lo cargado para cambiarlo, o para copiarlo a otros días. */
   onEntrada: (entrada: Entrada, accion: "editar" | "copiar") => void;
+  /** Quita una ausencia suelta; las de un grupo o una serie preguntan antes cuáles. */
+  onQuitarAusencia: (entrada: Entrada) => void;
 }) {
   const { profesional } = useVocabulario();
   return (
@@ -84,7 +87,7 @@ export function PanelProfesionales({
       {datos && (
         <>
           <Entradas clase="atiende" titulo="Días agregados" vacio="No hay días agregados en estos meses." datos={datos} rango={rango} onEntrada={onEntrada} />
-          <Entradas clase="no_atiende" titulo="No atiende" vacio="No hay ausencias en estos meses." datos={datos} rango={rango} onEntrada={onEntrada} />
+          <Entradas clase="no_atiende" titulo="No atiende" vacio="No hay ausencias en estos meses." datos={datos} rango={rango} onEntrada={onEntrada} onQuitar={onQuitarAusencia} />
           <CadaSemana datos={datos} editar={editarSemanal} />
         </>
       )}
@@ -106,6 +109,7 @@ function Entradas({
   datos,
   rango,
   onEntrada,
+  onQuitar,
 }: {
   clase: Entrada["clase"];
   titulo: string;
@@ -113,7 +117,9 @@ function Entradas({
   datos: DatosDelCalendario;
   rango: { from: string; to: string };
   onEntrada: (entrada: Entrada, accion: "editar" | "copiar") => void;
+  onQuitar?: (entrada: Entrada) => void;
 }) {
+  const accion = "rounded-sm font-semibold text-brand-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
   const entradas = entradasDelPanel(datos).filter((e) => e.clase === clase);
   return (
     <section aria-label={titulo} className="space-y-1.5">
@@ -131,13 +137,16 @@ function Entradas({
               >
                 <TextoDeEntrada entrada={e} datos={datos} rango={rango} />
               </button>
-              <button
-                type="button"
-                onClick={() => onEntrada(e, "copiar")}
-                className="mt-1 rounded-sm font-semibold text-brand-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                Copiar a otros días
-              </button>
+              <span className="mt-1 flex gap-3">
+                <button type="button" onClick={() => onEntrada(e, "copiar")} className={accion}>
+                  Copiar a otros días
+                </button>
+                {onQuitar && (
+                  <button type="button" onClick={() => (e.serie ? onEntrada(e, "editar") : onQuitar(e))} className={accion}>
+                    Quitar
+                  </button>
+                )}
+              </span>
             </li>
           ))}
         </ul>

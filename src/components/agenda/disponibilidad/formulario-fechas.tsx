@@ -78,13 +78,13 @@ const selectClase =
   "h-9 w-full rounded-md border border-input bg-background px-2 text-sm shadow-sm focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft";
 
 /** Los campos de un formulario nuevo para ese día: la mañana del negocio y cualquiera libre. */
-export function camposNuevos(datos: Disponibilidad, dia: string | null): CamposDeFechas {
+export function camposNuevos(datos: Disponibilidad, dia: string | null, clase: CamposDeFechas["clase"] = "atiende"): CamposDeFechas {
   const abre = (dia ? datos.weeklyHours[weekdayKeyOfDate(dia)] : undefined)?.[0] ?? { start: "08:00", end: "18:00" };
   const cuatroHoras = `${String(Math.min(Number(abre.start.slice(0, 2)) + 4, 23)).padStart(2, "0")}${abre.start.slice(2)}`;
   return {
-    clase: "atiende",
+    clase,
     rangos: [{ inicio: abre.start, fin: cuatroHoras < abre.end ? cuatroHoras : abre.end }],
-    todoElDia: false,
+    todoElDia: clase === "no_atiende",
     motivo: null,
     sedeId: sedeHabitual(datos),
     salaId: null,
@@ -146,9 +146,11 @@ export function FormularioFechas({
   const { campos, modo } = apertura;
   const cosa = apertura.modo === "editar" ? apertura.campos : null;
   const serie = cosa?.serie ?? null;
-  const { clase } = campos;
   const manana = addDaysISO(datos.hoy, 1);
-  const [rangos, setRangos] = useState<Rango[]>(campos.rangos);
+  const [clase, setClase] = useState(campos.clase);
+  const [todoElDia, setTodoElDia] = useState(campos.todoElDia);
+  const [motivo, setMotivo] = useState(campos.motivo ?? "");
+  const [rangos, setRangos] = useState<Rango[]>(() => (campos.rangos.length > 0 ? campos.rangos : camposNuevos(datos, dias[0] ?? null).rangos));
   const [sedeId, setSedeId] = useState(campos.sedeId);
   const [salaId, setSalaId] = useState(campos.salaId);
   const [simulado, setSimulado] = useState<{ llave: string; resultado: Simulacion | null; error: string | null } | null>(null);
@@ -183,28 +185,30 @@ export function FormularioFechas({
   }
 
   const atiende = clase === "atiende";
-  const horasIncompletas = rangos.some((r) => !r.inicio || !r.fin);
-  const problema = horasIncompletas ? null : validarRangos(rangos);
+  const soloQuitar = cosa?.soloQuitar ?? false;
+  const conHoras = atiende || !todoElDia;
+  const horasIncompletas = conHoras && rangos.some((r) => !r.inicio || !r.fin);
+  const problema = !conHoras || horasIncompletas ? null : validarRangos(rangos);
 
   /** Lo que se guardaría, o `null` mientras falte algo que solo el formulario sabe. */
   const cuerpo = useMemo((): GuardadoFechas | null => {
-    if (horasIncompletas || problema !== null) return null;
+    if (soloQuitar || horasIncompletas || problema !== null) return null;
     if (regla ? regla.dias.length === 0 || !regla.desde || !regla.hasta : dias.length === 0) return null;
     return {
       profesionalId: datos.profesional.id,
       clase,
       dias: regla ? null : dias,
       repetir: regla,
-      rangos,
-      todoElDia: false,
-      motivo: null,
+      rangos: conHoras ? rangos : [],
+      todoElDia: !conHoras,
+      motivo: atiende ? null : motivo.trim() || null,
       sedeId: atiende ? sedeId : null,
       salaId: atiende ? salaId : null,
       reemplaza: !cosa ? null : toda && serie
         ? { alcance: "serie", serieId: serie.id }
         : { alcance: "dia", ids: cosa.ids, ausenciaIds: cosa.ausenciaIds },
     };
-  }, [datos.profesional.id, clase, atiende, dias, regla, rangos, sedeId, salaId, horasIncompletas, problema, cosa, toda, serie]);
+  }, [datos.profesional.id, clase, atiende, conHoras, soloQuitar, dias, regla, rangos, motivo, sedeId, salaId, horasIncompletas, problema, cosa, toda, serie]);
 
   const llave = JSON.stringify(cuerpo);
   // Lo que se iba a confirmar ya no es lo que dice el formulario.
@@ -307,6 +311,18 @@ export function FormularioFechas({
       </header>
 
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+        {modo === "crear" && (
+          <Segmentos
+            opciones={(["atiende", "no_atiende"] as const).map((c) => ({
+              texto: c === "atiende" ? "Atiende" : "No atiende",
+              activa: clase === c,
+              onClick: () => {
+                setClase(c);
+                setTodoElDia(c === "no_atiende");
+              },
+            }))}
+          />
+        )}
         {serie && (
           <div role="group" aria-label="¿Qué quieres cambiar?" className="space-y-1.5">
             <p className="text-sm font-medium">¿Qué quieres cambiar?</p>
@@ -324,7 +340,7 @@ export function FormularioFechas({
             />
           </div>
         )}
-        {!regla && <Dias dias={dias} onDias={onDias} hoy={datos.hoy} conCalendario={modo === "copiar"} />}
+        {!regla && !soloQuitar && <Dias dias={dias} onDias={onDias} hoy={datos.hoy} conCalendario={modo === "copiar"} />}
         {festivo && <Aviso>{festivo}</Aviso>}
         {!regla && dias.length === 1 && (
           <YaTiene
@@ -336,44 +352,56 @@ export function FormularioFechas({
           />
         )}
 
-        <fieldset className="m-0 min-w-0 space-y-2 border-0 p-0">
-          <legend className="mb-1.5 text-sm font-medium">Horas</legend>
-          {rangos.map((r, i) => (
-            <div key={i} className="flex items-center gap-2">
-              <input
-                type="time"
-                step={300}
-                aria-label={`Franja ${i + 1}: inicio`}
-                className={horaClase}
-                value={r.inicio}
-                onChange={(e) => setRangos(rangos.map((x, j) => (j === i ? { ...x, inicio: e.target.value } : x)))}
-              />
-              <span aria-hidden className="text-text-3">a</span>
-              <input
-                type="time"
-                step={300}
-                aria-label={`Franja ${i + 1}: fin`}
-                className={horaClase}
-                value={r.fin}
-                onChange={(e) => setRangos(rangos.map((x, j) => (j === i ? { ...x, fin: e.target.value } : x)))}
-              />
-              {rangos.length > 1 && (
-                <button
-                  type="button"
-                  aria-label={`Quitar franja ${i + 1}`}
-                  className="inline-flex size-8 items-center justify-center rounded-md text-lg text-text-3 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={() => setRangos(rangos.filter((_, j) => j !== i))}
-                >
-                  ×
-                </button>
-              )}
-            </div>
-          ))}
-          {rangos.length < LIMITES_078.rangosPorDia && (
-            <BotonDeTexto onClick={() => setRangos([...rangos, franjaSiguiente(rangos)])}>+ otra franja</BotonDeTexto>
-          )}
-          {problema && <p role="alert" className="text-xs text-danger-text">{problema}</p>}
-        </fieldset>
+        {soloQuitar && (
+          <p className="text-sm text-text-2">Esta ausencia cubre varios días con horas distintas: aquí solo se puede quitar.</p>
+        )}
+        {!atiende && !soloQuitar && <Casilla marcada={todoElDia} onCambio={setTodoElDia}>Todo el día</Casilla>}
+        {conHoras && !soloQuitar && (
+          <fieldset className="m-0 min-w-0 space-y-2 border-0 p-0">
+            <legend className="mb-1.5 text-sm font-medium">Horas</legend>
+            {rangos.map((r, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <input
+                  type="time"
+                  step={300}
+                  aria-label={`Franja ${i + 1}: inicio`}
+                  className={horaClase}
+                  value={r.inicio}
+                  onChange={(e) => setRangos(rangos.map((x, j) => (j === i ? { ...x, inicio: e.target.value } : x)))}
+                />
+                <span aria-hidden className="text-text-3">a</span>
+                <input
+                  type="time"
+                  step={300}
+                  aria-label={`Franja ${i + 1}: fin`}
+                  className={horaClase}
+                  value={r.fin}
+                  onChange={(e) => setRangos(rangos.map((x, j) => (j === i ? { ...x, fin: e.target.value } : x)))}
+                />
+                {rangos.length > 1 && (
+                  <button
+                    type="button"
+                    aria-label={`Quitar franja ${i + 1}`}
+                    className="inline-flex size-8 items-center justify-center rounded-md text-lg text-text-3 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={() => setRangos(rangos.filter((_, j) => j !== i))}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            ))}
+            {rangos.length < LIMITES_078.rangosPorDia && (
+              <BotonDeTexto onClick={() => setRangos([...rangos, franjaSiguiente(rangos)])}>+ otra franja</BotonDeTexto>
+            )}
+            {problema && <p role="alert" className="text-xs text-danger-text">{problema}</p>}
+          </fieldset>
+        )}
+        {!atiende && !soloQuitar && (
+          <div className="space-y-1.5">
+            <Label htmlFor={`${id}-motivo`}>Motivo</Label>
+            <Input id={`${id}-motivo`} maxLength={LIMITES_078.motivo} placeholder="Opcional" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+          </div>
+        )}
 
         {!cosa && (
           <div className="space-y-1.5">
@@ -462,17 +490,21 @@ export function FormularioFechas({
         <footer className="flex flex-wrap items-center gap-2 border-t px-4 py-3">
           {cosa && (
             <>
-              <Button type="button" size="sm" variant="ghost" disabled={guardando} onClick={() => onAbrir({ modo: "copiar", campos }, [])}>
-                Copiar
-              </Button>
+              {!soloQuitar && (
+                <Button type="button" size="sm" variant="ghost" disabled={guardando} onClick={() => onAbrir({ modo: "copiar", campos }, [])}>
+                  Copiar
+                </Button>
+              )}
               <Button type="button" size="sm" variant="ghost" className="text-danger-text" disabled={guardando} onClick={() => void quitar()}>
                 {textoQuitar}
               </Button>
             </>
           )}
-          <Button type="button" size={cosa ? "sm" : "default"} className="ml-auto" disabled={guardables === 0 || guardando} onClick={() => void guardar()}>
-            {guardando ? "Guardando…" : textoGuardar}
-          </Button>
+          {!soloQuitar && (
+            <Button type="button" size={cosa ? "sm" : "default"} className="ml-auto" disabled={guardables === 0 || guardando} onClick={() => void guardar()}>
+              {guardando ? "Guardando…" : textoGuardar}
+            </Button>
+          )}
         </footer>
       )}
     </aside>

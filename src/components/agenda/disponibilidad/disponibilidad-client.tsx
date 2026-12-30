@@ -21,7 +21,7 @@ import {
   type Entrada,
 } from "@/lib/calendario-disponibilidad";
 import { LIMITES_078, type DiaEvaluado, type FestivoDto } from "@/lib/disponibilidad-fechas";
-import { cosasDelDia, fraseDeHecho, fraseDeOmitidos, pasosParaDeshacer, type PasoInverso } from "@/lib/formulario-fechas";
+import { cosasDelDia, fraseDeHecho, fraseDeOmitidos, pasosParaDeshacer, type CambioAplicado, type PasoInverso } from "@/lib/formulario-fechas";
 import { addMonths, coalesce, startOfMonth } from "@/lib/time/calendar";
 import { addDaysISO, eachDateInRange } from "@/lib/time/slots";
 import { enFrase } from "@/lib/vocabulario";
@@ -49,6 +49,7 @@ export function DisponibilidadClient({
   hoy,
   profesionalInicial,
   fijo,
+  abrirNoAtiende,
 }: {
   /** El día de hoy en la zona de la agenda. */
   hoy: string;
@@ -72,6 +73,7 @@ export function DisponibilidadClient({
   const [aviso, setAviso] = useState<AvisoDeCambio | null>(null);
   const [deshaciendo, setDeshaciendo] = useState(false);
   const veces = useRef(0);
+  const porAbrir = useRef(abrirNoAtiende);
   const seq = useRef(0);
   const rango = useMemo(() => rangoDeMeses(mes, MESES), [mes]);
 
@@ -134,6 +136,12 @@ export function DisponibilidadClient({
     setFormulario(null);
     setSeleccion(SIN_SELECCION);
   }, []);
+  // «Agregar ausencia» del editor semanal llega con el formulario abierto (U4).
+  useEffect(() => {
+    if (!datos || !porAbrir.current) return;
+    porAbrir.current = false;
+    abrir({ modo: "crear", campos: camposNuevos(datos, null, "no_atiende") }, []);
+  }, [datos, abrir]);
   // Escape cierra el formulario y suelta los días (L6).
   useEffect(() => {
     const alTeclear = (e: KeyboardEvent) => e.key === "Escape" && cerrar();
@@ -202,21 +210,32 @@ export function DisponibilidadClient({
     setSeleccion(siguiente);
     // Un día abre su formulario; con varios, primero se terminan de elegir («Seguir»).
     if (siguiente.varios || !siguiente.dias[0]) return;
+    // Un formulario nuevo que aún no tiene día espera justo este clic.
+    if (formulario?.modo === "crear" && seleccion.dias.length === 0) return;
     const { apertura, dias } = aperturaDelDia(datos, siguiente.dias[0]);
     abrir(apertura, dias);
-  }, [datos, seleccion, elegibles, abrir]);
+  }, [datos, formulario, seleccion, elegibles, abrir]);
   /** Los días que cambia el propio formulario. */
   const copiando = formulario?.modo === "copiar";
   const ponerDias = useCallback((dias: string[]) => {
     setSeleccion({ dias, ancla: dias.at(-1) ?? null, varios: dias.length > 1 || copiando });
   }, [copiando]);
 
+  /** Quitar una ausencia nunca deja citas fuera: no hace falta avisar antes. */
+  async function quitarAusencia(entrada: Entrada) {
+    if (!datos) return;
+    const cuerpo = { profesionalId: datos.profesional.id, alcance: "dia", ausenciaIds: entrada.ids };
+    const r = await pedir<CambioAplicado>(`${RUTA}/quitar`, "POST", cuerpo, "No se pudo quitar");
+    if (r.ok) alTerminar({ estado: "aplicado", cambio: r.json, notas: [] });
+    else setAviso({ texto: r.message, notas: [], deshacer: [] });
+  }
+
   /** Desde el panel: un grupo o una serie se abre entero. */
   function abrirEntrada(entrada: Entrada, accion: "editar" | "copiar") {
     if (!datos) return;
     const cosa = cosasDelDia(entrada.dias[0]!, datos).find((c) => [...c.ids, ...c.ausenciaIds].some((id) => entrada.ids.includes(id)));
     if (!cosa) return;
-    if (accion === "copiar") abrir({ modo: "copiar", campos: cosa }, []);
+    if (accion === "copiar" && !cosa.soloQuitar) abrir({ modo: "copiar", campos: cosa }, []);
     else abrir({ modo: "editar", campos: cosa, toda: cosa.serie !== null }, cosa.dias);
   }
 
@@ -305,6 +324,7 @@ export function DisponibilidadClient({
             rango={rango}
             editarSemanal={deElegido?.editarSemanal ?? null}
             onEntrada={abrirEntrada}
+            onQuitarAusencia={(entrada) => void quitarAusencia(entrada)}
           />
           <div className="min-w-0 flex-1 space-y-4 p-4 min-[800px]:overflow-y-auto sm:px-6">
             {deElegido ? (
