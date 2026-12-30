@@ -10,6 +10,7 @@ import { puedeConfigurarCatalogo, sedesConCapacidad } from "@/server/agenda/prof
 import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
 import { modoProfesional } from "@/server/agenda/profesionales/modo";
 import { getSettings } from "@/server/agenda/settings";
+import { getBranding } from "@/server/branding";
 
 export const dynamic = "force-dynamic";
 
@@ -62,6 +63,9 @@ export default async function BookingsPage({
   // 078 — la vista «Disponibilidad» existe con la bandera, aunque el modo aún no esté encendido.
   const conDisponibilidad = profesionalesEnabled() && puedeConfigurarCatalogo(session);
 
+  // 080 — la moneda del negocio, para el precio del tipo de cita en «Agendar cita».
+  const { currency } = await getBranding(session.organizationId);
+
   return (
     <BookingsClient
       initialView={view}
@@ -78,6 +82,7 @@ export default async function BookingsPage({
       sedesQueConfigura={sedesQueConfigura}
       conDisponibilidad={conDisponibilidad}
       abrirPendientes={params.pendientes === "1"}
+      moneda={currency}
     />
   );
 }

@@ -27,10 +27,12 @@ import {
   type Foco,
   type OcupacionSemana,
 } from "@/lib/time/semana-recursos";
+import { sePuedeAgendar, type Borrador } from "@/lib/agendar-semana";
 import { leerJson } from "@/lib/leer-json";
 import {
   LIST_DEFAULT_DAYS,
   MAX_RANGE_DAYS,
+  blockStartUtc,
   calendarVisible,
   clampListTo,
   coalesce,
@@ -54,6 +56,7 @@ import type { WeeklyHours } from "@/server/agenda/settings";
 import type { ResultadoEnvio } from "@/server/recordatorios/tipos";
 import { cn } from "@/lib/utils";
 import { AgendaList } from "./agenda-list";
+import { AgendarPanel, useOpcionesDeHora, useTiposDeCita } from "./agendar-panel";
 import { BlockDialog } from "./block-dialog";
 import { BookingDrawer, type ActResult } from "./booking-drawer";
 import type { Booking } from "./booking-look";
@@ -102,6 +105,11 @@ function writePref(key: string, value: string) {
   }
 }
 
+const minutoDe = (hora: string) => {
+  const [h = 0, m = 0] = hora.split(":").map(Number);
+  return h * 60 + m;
+};
+
 const keyOf = (r: DateRange) => `${r.from}|${r.to}`;
 
 const SIN_SEDES: string[] = [];
@@ -117,6 +125,7 @@ export function BookingsClient({
   sedesQueConfigura = SIN_SEDES,
   conDisponibilidad = false,
   abrirPendientes = false,
+  moneda,
 }: {
   initialView: CalendarView | null;
   initialDate: string;
@@ -133,6 +142,8 @@ export function BookingsClient({
   conDisponibilidad?: boolean;
   /** 078 — `?pendientes=1`: la vista «Disponibilidad» manda aquí a resolver un cambio. */
   abrirPendientes?: boolean;
+  /** 080 — la del negocio: el panel «Agendar cita» dice con ella el precio del tipo de cita. */
+  moneda: string;
 }) {
   const vocabulario = useVocabulario();
   // La vista se resuelve al montar (URL › última usada › tamaño de pantalla):
@@ -162,6 +173,11 @@ export function BookingsClient({
   // 080 — lo libre y lo ocupado de la semana, para quien agenda desde aquí. `datos` es `null` si no se pudo leer.
   const [ocupacionLeida, setOcupacionLeida] = useState<{ key: string; datos: OcupacionSemana | null } | null>(null);
   const [vueltaOcupacion, setVueltaOcupacion] = useState(0);
+  /** Lo que se está agendando desde la semana; con él, el panel ocupa el lugar del riel. */
+  const [borrador, setBorrador] = useState<Borrador | null>(null);
+  const [agendada, setAgendada] = useState<{ bookingId: string; texto: string } | null>(null);
+  /** Lo que tenía el foco del teclado al abrir: ahí vuelve al cerrar. */
+  const abiertoDesde = useRef<Element | null>(null);
   // 075 (T55) — «Pendientes»: solo con el modo por profesional encendido.
   const [pendientesAbierto, setPendientesAbierto] = useState(abrirPendientes);
   const [pendientesCuenta, setPendientesCuenta] = useState<number | null>(null);
@@ -372,8 +388,44 @@ export function BookingsClient({
     if (foco && filas && !enFoco) setFoco(null);
   }, [foco, filas, enFoco]);
 
+  // Agendar desde la semana: el borrador, y lo que el servidor dice de él.
+  const cambiarBorrador = useCallback(
+    (cambio: (actual: Borrador) => Borrador) => setBorrador((actual) => actual && cambio(actual)),
+    []
+  );
+  const lateralAbierto = borrador !== null;
+  const lectura = useOpcionesDeHora(borrador, timezone, cambiarBorrador);
+  const lecturaDeTipos = useTiposDeCita(lateralAbierto);
+  const { opciones } = lectura;
+  const fantasma = borrador && {
+    dia: borrador.dia,
+    inicioMin: minutoDe(borrador.hora),
+    minutos: opciones ? (Date.parse(opciones.hora.endUtc) - Date.parse(opciones.hora.startUtc)) / 60_000 : 30,
+    titulo: borrador.persona?.nombre ?? "Nueva cita",
+    detalle: [
+      borrador.hora,
+      opciones?.salas.find((s) => s.id === borrador.salaId)?.nombre,
+      lecturaDeTipos.tipos?.find((t) => t.id === borrador.servicioId)?.nombre,
+    ].filter(Boolean).join(" · "),
+    valido: opciones === null || sePuedeAgendar(borrador, opciones),
+  };
+  // Fuera de la semana (o sin permiso para agendar) no hay panel que valga.
+  useEffect(() => {
+    if (!agendaAqui) setBorrador(null);
+  }, [agendaAqui]);
+  // Al cerrar, el teclado vuelve a donde estaba; si eso ya no existe, al riel.
+  useEffect(() => {
+    if (lateralAbierto || !abiertoDesde.current) return;
+    const antes = abiertoDesde.current;
+    abiertoDesde.current = null;
+    const destino = antes !== document.body && antes.isConnected
+      ? antes
+      : [...document.querySelectorAll<HTMLElement>("[data-lateral] button, [data-lateral] select")].find((el) => el.offsetParent !== null);
+    if (destino instanceof HTMLElement) destino.focus();
+  }, [lateralAbierto]);
+
   // Esc quita el foco, salvo que haya algo abierto encima: eso se cierra primero y con su propia tecla.
-  const algoAbierto = selected !== null || blockDraft !== null || pendientesAbierto || resolviendo !== null;
+  const algoAbierto = lateralAbierto || selected !== null || blockDraft !== null || pendientesAbierto || resolviendo !== null;
   useEffect(() => {
     if (!foco || !semanaRecursos || algoAbierto) return;
     const alPulsar = (e: KeyboardEvent) => {
@@ -434,6 +486,32 @@ export function BookingsClient({
   function openDay(day: string) {
     setAnchor(day);
     setView("dia");
+  }
+
+  /** 080 — Se tocó una hora de la semana: abre el panel ahí o, si ya está abierto, solo cambia el día y la hora. */
+  function agendarEn(dia: string, minuto: number) {
+    const hora = hhmm(minuto);
+    const inicio = blockStartUtc(dia, hora, timezone);
+    if (!inicio || Date.parse(inicio) < Date.now()) {
+      setNotice("Esa hora ya pasó. Elige una desde ahora.");
+      return;
+    }
+    setNotice(null);
+    setSelectedId(null);
+    abiertoDesde.current ??= document.activeElement ?? document.body;
+    const delFoco = (tipo: Foco["tipo"]) => (foco?.tipo === tipo ? foco.id : null);
+    setBorrador((actual) =>
+      actual
+        ? { ...actual, dia, hora }
+        : {
+            persona: null, dia, hora, servicioId: null,
+            profesionalId: delFoco("profesional"), salaId: delFoco("sala"),
+            origen: {
+              profesional: foco?.tipo === "profesional" ? "foco" : "sugerencia",
+              sala: foco?.tipo === "sala" ? "foco" : "sugerencia",
+            },
+          }
+    );
   }
 
   /**
@@ -516,6 +594,7 @@ export function BookingsClient({
   }
 
   const ready = loaded?.key === rangeKey;
+  const citaAgendada = agendada && all.find((b) => b.id === agendada.bookingId);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -575,7 +654,22 @@ export function BookingsClient({
                   completas.
                 </p>
               )}
-              {notice && <p className="text-sm text-text-2">{notice}</p>}
+              {notice && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <p role="status" className="text-sm text-text-2">{notice}</p>
+                  {agendada?.texto === notice && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!citaAgendada}
+                      onClick={() => citaAgendada && select(citaAgendada)}
+                    >
+                      Ver cita
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -623,8 +717,37 @@ export function BookingsClient({
               />
             ) : semanaRecursos && filas ? (
               <div className="flex min-h-0 flex-1 flex-col gap-2 lg:flex-row lg:gap-3">
-                <div className="flex min-h-0 shrink-0 flex-col lg:w-[276px]">
-                  <RielRecursos filas={filas} foco={foco} onFoco={setFoco} />
+                <div data-lateral className="flex min-h-0 shrink-0 flex-col lg:w-[276px]">
+                  {/* En pantalla ancha el panel ocupa su lugar; en una angosta es una hoja encima. */}
+                  <div className={cn("flex min-h-0 flex-col", lateralAbierto && "lg:hidden")}>
+                    <RielRecursos filas={filas} foco={foco} onFoco={setFoco} />
+                  </div>
+                  {borrador && (
+                    <AgendarPanel
+                      borrador={borrador}
+                      onBorrador={cambiarBorrador}
+                      lectura={lectura}
+                      lecturaDeTipos={lecturaDeTipos}
+                      ocupacion={ocupacion}
+                      timezone={timezone}
+                      weeklyHours={weeklyHours}
+                      dias={days}
+                      hoy={today}
+                      debajo={selected !== null}
+                      moneda={moneda}
+                      onProfesional={(id) => {
+                        if (foco?.tipo !== "sala") setFoco({ tipo: "profesional", id });
+                      }}
+                      onCerrar={() => setBorrador(null)}
+                      onAgendada={(cita) => {
+                        setBorrador(null);
+                        setAgendada(cita);
+                        setNotice(cita.texto);
+                        void reload();
+                      }}
+                      onOcupada={() => void reload()}
+                    />
+                  )}
                 </div>
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
                   <div data-contexto className="flex min-h-9 items-center justify-between gap-3 text-sm text-text-2">
@@ -633,6 +756,7 @@ export function BookingsClient({
                         foco: enFoco ? { nombre: enFoco.nombre } : null,
                         citas: visible.filter((b) => cuentaComoCita(b) && esDelFoco(b, enFoco ? foco : null)).length,
                         minutosLibres,
+                        conPanel: lateralAbierto,
                         v: vocabulario,
                       })}
                     </p>
@@ -661,11 +785,12 @@ export function BookingsClient({
                     recursos={semanaRecursos}
                     foco={enFoco ? foco : null}
                     ocupacion={ocupacion}
-                    fantasma={null}
+                    fantasma={fantasma}
                     selectedId={selectedId}
                     ready={ready}
                     onSelect={select}
                     onOpenDay={openDay}
+                    onAgendar={agendaAqui ? agendarEn : undefined}
                   />
                 </div>
               </div>

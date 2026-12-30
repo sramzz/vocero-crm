@@ -1261,7 +1261,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
        «Reintentar».
   - **Hecho cuando**: `pnpm typecheck && pnpm lint` verdes; el `grep` de colores → `0`.
 
-- [ ] **T26** · Abrir, cerrar, fantasma y aviso. *Necesita: T22, T25*
+- [x] **T26** · Abrir, cerrar, fantasma y aviso. *Necesita: T22, T25*
   - **Entrega** · archivos: `src/components/bookings/bookings-client.tsx`, `src/app/(app)/bookings/page.tsx` · prueba: gate · commit `feat(080): agendar desde la semana, de punta a punta`
   - **Qué hacer**
     1. Estado `lateral: "riel" | "panel" | "huecos"` y `borrador`.
