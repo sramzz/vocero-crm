@@ -1563,7 +1563,8 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
 
 Cada paso que toca producción lo **confirma el dueño** antes de hacerse.
 
-- [ ] **O01** · Respaldo y despliegue. *Necesita: Q06*
+- [x] **O01** · Respaldo y despliegue. *Necesita: Q06*
+  - **Hecha el 30 de diciembre de 2026** (junto con la 078 y la 079): respaldo de la base `success` (ejecución creada 17:44:28 UTC) y de los archivos `success` (17:44:36 UTC), uno tras otro; push de `f865b66` a `vocero` y `origin`; despliegue `bzxxgl08xnzm2quhpmq4wy89` → `finished`; `/api/health` 200 tres veces con `commit: f865b66`, `commitVerified: true`, `features.profesionales: true`. Con sesión de propietario: `GET /api/agenda/ocupacion?from=2027-01-04&to=2027-01-10` → 200 con `ventanas` y `ocupado` (no se contó el número de ventanas); `GET /api/bookings` de esa semana → 200 con `recursos.puedoAgendar: true`.
   1. Respaldo de la base de Oral 10 desde Coolify (y de los archivos, uno
      tras otro); anota las dos horas en UTC.
   2. Fusiona `080-agendar-desde-la-semana` en `codex/coolify-deploy` y haz

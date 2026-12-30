@@ -1074,7 +1074,8 @@ registro de rutas (regla 15): van una detrás de otra.
 
 ## Fase 8 · Salida a Oral 10 — hito H8
 
-- [ ] **O01** · Respaldo y despliegue. *Necesita: Q09*
+- [x] **O01** · Respaldo y despliegue. *Necesita: Q09*
+  - **Hecha el 30 de diciembre de 2026** (junto con la 079 y la 080): respaldo de la base `success` (ejecución creada 17:44:28 UTC) y de los archivos `success` (17:44:36 UTC), uno tras otro; push de `f865b66` a `vocero` y `origin`; despliegue `bzxxgl08xnzm2quhpmq4wy89` → `finished`; `/api/health` 200 tres veces con `commit: f865b66`, `commitVerified: true`, `features.profesionales: true`. Con sesión de propietario: `GET /api/agenda/festivos` → 200 con 0 festivos; `GET /api/calendar/settings` → `maxDaysAhead: 60` (sin cambio), `requisitos: []`; `GET /api/agenda/disponibilidad?profesionalId=…` → 200. El cerebro sigue conectado (`2.1.0-fork.5`, alcanzable).
   1. Respaldo de la base de Oral 10 y de sus archivos desde Coolify; anota
      las dos horas (UTC).
   2. Fusiona `078-disponibilidad-por-fecha` en `codex/coolify-deploy` y haz

@@ -1367,6 +1367,7 @@ Q05 lo busca; y la 077 ya estaba en la rama, así que la T20 lleva sus dos casos
 Cada paso que toca producción lo **confirma el dueño** antes de hacerse.
 
 - [ ] **O01** · Respaldo, despliegue y «nada cambió». *Necesita: Q08*
+  - **Pasos 1 a 3 hechos el 30 de diciembre de 2026** (junto con la 078 y la 080): respaldo de la base `success` (ejecución creada 17:44:28 UTC) y de los archivos `success` (17:44:36 UTC), uno tras otro; push de `f865b66` a `vocero` y `origin`; despliegue `bzxxgl08xnzm2quhpmq4wy89` → `finished`; `/api/health` 200 tres veces con `commit: f865b66`, `commitVerified: true`, `features.profesionales: true`. Del paso 4 se comprobó: `GET /api/agenda/servicios` → 200, 10 tipos, con los campos `precioCentavos`, `sesiones`, `salaIds` y `ocultoAlAgente`, ninguno oculto y ninguno con especialidad; `GET /api/agenda/profesionales` → 200, 8 doctores, con la llave `serviciosExcluidos`; `reglaProfesional: "orden"`. **Falta**: mirar que cada especialidad de cada doctor trae `orden` igual al del doctor y `peso: 1`, y el paso 5 (el mismo doctor a la primera hora antes y después).
   1. Respaldo de la base de Oral 10 desde Coolify; anota la hora.
   2. Fusiona `079-tipos-de-cita-y-preferencia` en `codex/coolify-deploy` y
      haz `push` a los dos remotos (`vocero` y `origin`). Nunca con `--force`.
