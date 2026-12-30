@@ -270,13 +270,16 @@ describe("PATCH /api/agenda/profesionales/{id}", () => {
   it("edita el nombre, el orden y las especialidades (200)", async () => {
     falsa.con(schema.profesional, [fila("prof_1", "Dra. Ruiz")]);
     falsa.con(schema.especialidad, [{ id: "esp_2" }]);
+    falsa.con(schema.profesionalEspecialidad, [
+      { organizationId: "org_1", profesionalId: "prof_1", especialidadId: "esp_1", orden: 4, peso: 60 },
+    ]);
     const res = await patch({ nombre: "Dra. Ruiz M.", orden: 2, especialidadIds: ["esp_2"] });
     expect(res.status).toBe(200);
     const [cambio] = falsa.de(schema.profesional, "update");
     expect(cambio?.valores).toMatchObject({ nombre: "Dra. Ruiz M.", orden: 2 });
     expect(falsa.de(schema.profesionalEspecialidad, "delete")).toHaveLength(1);
     expect(falsa.de(schema.profesionalEspecialidad, "insert")[0]?.valores).toEqual([
-      { organizationId: "org_1", profesionalId: "prof_1", especialidadId: "esp_2" },
+      { organizationId: "org_1", profesionalId: "prof_1", especialidadId: "esp_2", orden: 1, peso: 1 },
     ]);
   });
 
