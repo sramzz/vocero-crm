@@ -36,12 +36,14 @@ const DESHACER_MS = 8000;
 type AvisoDeCambio = { texto: string; notas: string[]; deshacer: PasoInverso[] };
 
 /** `GET /api/agenda/disponibilidad` (contrato § 2.2). */
-export type Disponibilidad = DatosDelCalendario & {
+export type Disponibilidad = Omit<DatosDelCalendario, "solicitudes"> & {
   profesional: { id: string; nombre: string };
   puedo: "directo" | "propio";
   maxDaysAhead: number;
   sedes: { id: string; nombre: string }[];
   editarSemanal: string;
+  /** Las que siguen abiertas, con el id para retirarlas. */
+  solicitudes: { id: string; tipo: "horario" | "ausencia" | "fechas"; dias: string[] }[];
 };
 
 /** 078 — La vista «Disponibilidad»: tres meses de un profesional (spec L1–L9). */
@@ -165,6 +167,9 @@ export function DisponibilidadClient({
         ? "Quedó en Pendientes: resuelve las citas para aplicar el cambio."
         : "Se envió al supervisor: el cambio se aplica cuando resuelva las citas.";
       return setAviso({ texto, notas: [], deshacer: [] });
+    }
+    if (hecho.estado === "retirada") {
+      return setAviso({ texto: "Solicitud retirada: el día sigue como estaba.", notas: [], deshacer: [] });
     }
     const { cambio, notas } = hecho;
     const deshacer = pasosParaDeshacer({

@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { X } from "lucide-react";
 import { pedir } from "@/components/agenda/catalogo-ui";
 import type { Disponibilidad } from "@/components/agenda/disponibilidad/disponibilidad-client";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useVocabulario } from "@/components/vocabulario";
@@ -62,7 +63,8 @@ type Simulacion = {
 /** Cómo terminó: aplicado (se puede deshacer) o en Pendientes. `notas`: lo que no entró o cambió. */
 export type Hecho =
   | { estado: "aplicado"; cambio: CambioAplicado; notas: string[] }
-  | { estado: "pendiente" };
+  | { estado: "pendiente" }
+  | { estado: "retirada" };
 
 export const RUTA = "/api/agenda/disponibilidad/fechas";
 const ESPERA_DE_SIMULACION_MS = 250;
@@ -162,8 +164,8 @@ export function FormularioFechas({
   const [guardando, setGuardando] = useState(false);
   const [errorGuardar, setErrorGuardar] = useState<string | null>(null);
 
-  const raiz = useRef<HTMLElement>(null);
-  useEffect(() => raiz.current?.focus(), []);
+  // Un día con un cambio en Pendientes no admite otro (Y4): primero se resuelve o se retira ese.
+  const pendiente = dias.length === 1 && !regla ? (datos.solicitudes.find((s) => s.tipo === "fechas" && s.dias.includes(dias[0]!)) ?? null) : null;
 
   // Un grupo puede seguir en meses que no se ven: sus días se leen enteros antes de ofrecer cambiarlos todos.
   const grupoId = serie && !serie.repite ? serie.id : null;
@@ -192,7 +194,7 @@ export function FormularioFechas({
 
   /** Lo que se guardaría, o `null` mientras falte algo que solo el formulario sabe. */
   const cuerpo = useMemo((): GuardadoFechas | null => {
-    if (soloQuitar || horasIncompletas || problema !== null) return null;
+    if (pendiente || soloQuitar || horasIncompletas || problema !== null) return null;
     if (regla ? regla.dias.length === 0 || !regla.desde || !regla.hasta : dias.length === 0) return null;
     return {
       profesionalId: datos.profesional.id,
@@ -208,7 +210,7 @@ export function FormularioFechas({
         ? { alcance: "serie", serieId: serie.id }
         : { alcance: "dia", ids: cosa.ids, ausenciaIds: cosa.ausenciaIds },
     };
-  }, [datos.profesional.id, clase, atiende, conHoras, soloQuitar, dias, regla, rangos, motivo, sedeId, salaId, horasIncompletas, problema, cosa, toda, serie]);
+  }, [datos.profesional.id, clase, atiende, conHoras, pendiente, soloQuitar, dias, regla, rangos, motivo, sedeId, salaId, horasIncompletas, problema, cosa, toda, serie]);
 
   const llave = JSON.stringify(cuerpo);
   // Lo que se iba a confirmar ya no es lo que dice el formulario.
@@ -262,6 +264,16 @@ export function FormularioFechas({
     onHecho({ estado: "aplicado", cambio: r.json, notas });
   }
 
+  /** Quien lo pidió, o quien puede aprobarlo, lo anula: el día queda como estaba (Y3). */
+  async function retirar(solicitudId: string) {
+    setErrorGuardar(null);
+    setGuardando(true);
+    const r = await pedir(`/api/agenda/solicitudes/${encodeURIComponent(solicitudId)}`, "PATCH", { accion: "retirar" }, "No se pudo retirar la solicitud");
+    setGuardando(false);
+    if (!r.ok) return setErrorGuardar(r.message);
+    onHecho({ estado: "retirada" });
+  }
+
   async function quitar(confirmado = false) {
     if (!cosa) return;
     const que: QuitadoFechas = {
@@ -286,30 +298,21 @@ export function FormularioFechas({
     }
   }
 
+  if (pendiente) {
+    return (
+      <Marco titulo={titulo} subtitulo={datos.profesional.nombre} onCerrar={onCerrar}>
+        <EnPendientes
+          dia={dias[0]!}
+          puedo={datos.puedo}
+          trabajando={guardando}
+          error={errorGuardar}
+          onRetirar={() => void retirar(pendiente.id)}
+        />
+      </Marco>
+    );
+  }
   return (
-    <aside
-      ref={raiz}
-      role="dialog"
-      aria-modal="false"
-      aria-label={titulo}
-      tabIndex={-1}
-      className="fixed inset-y-0 right-0 z-50 flex w-[min(380px,94vw)] flex-col border-l bg-popover shadow-pop focus:outline-none lg:static lg:z-auto lg:w-[360px] lg:shrink-0 lg:shadow-none"
-    >
-      <header className="flex items-start justify-between gap-3 border-b px-4 py-3">
-        <div className="min-w-0">
-          <h2 className="text-[15px] font-bold tracking-tight">{titulo}</h2>
-          <p className="truncate text-xs text-text-2">{datos.profesional.nombre}</p>
-        </div>
-        <button
-          type="button"
-          aria-label="Cerrar"
-          onClick={onCerrar}
-          className="flex size-8 shrink-0 items-center justify-center rounded-full text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <X className="size-4" aria-hidden />
-        </button>
-      </header>
-
+    <Marco titulo={titulo} subtitulo={datos.profesional.nombre} onCerrar={onCerrar}>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
         {modo === "crear" && (
           <Segmentos
@@ -507,7 +510,78 @@ export function FormularioFechas({
           )}
         </footer>
       )}
+    </Marco>
+  );
+}
+
+/** El panel lateral: empuja el calendario en pantallas anchas y lo tapa en las angostas. */
+function Marco({ titulo, subtitulo, onCerrar, children }: { titulo: string; subtitulo: string; onCerrar: () => void; children: React.ReactNode }) {
+  const raiz = useRef<HTMLElement>(null);
+  // Al abrirse recibe el foco, para que se lea qué se abrió.
+  useEffect(() => raiz.current?.focus(), []);
+  return (
+    <aside
+      ref={raiz}
+      role="dialog"
+      aria-modal="false"
+      aria-label={titulo}
+      tabIndex={-1}
+      className="fixed inset-y-0 right-0 z-50 flex w-[min(380px,94vw)] flex-col border-l bg-popover shadow-pop focus:outline-none lg:static lg:z-auto lg:w-[360px] lg:shrink-0 lg:shadow-none"
+    >
+      <header className="flex items-start justify-between gap-3 border-b px-4 py-3">
+        <div className="min-w-0">
+          <h2 className="text-[15px] font-bold tracking-tight">{titulo}</h2>
+          <p className="truncate text-xs text-text-2">{subtitulo}</p>
+        </div>
+        <button
+          type="button"
+          aria-label="Cerrar"
+          onClick={onCerrar}
+          className="flex size-8 shrink-0 items-center justify-center rounded-full text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <X className="size-4" aria-hidden />
+        </button>
+      </header>
+      {children}
     </aside>
+  );
+}
+
+/** El día espera a que se resuelvan sus citas: aquí no se cambia. */
+function EnPendientes({
+  dia,
+  puedo,
+  trabajando,
+  error,
+  onRetirar,
+}: {
+  dia: string;
+  puedo: Disponibilidad["puedo"];
+  trabajando: boolean;
+  error: string | null;
+  onRetirar: () => void;
+}) {
+  return (
+    <div className="space-y-3 p-4 text-sm">
+      <p className="font-medium first-letter:uppercase">{diaLargo(dia)}</p>
+      <Aviso>Este día tiene un cambio en Pendientes.</Aviso>
+      {puedo === "directo" ? (
+        <>
+          <p className="text-text-2">Resuelve sus citas para aplicarlo, o recházalo, y podrás cambiar este día.</p>
+          <Link href="/bookings?pendientes=1" className={buttonVariants({ variant: "outline", size: "sm" })}>
+            Ver en Pendientes
+          </Link>
+        </>
+      ) : (
+        <>
+          <p className="text-text-2">Se aplica cuando el supervisor resuelva las citas. Si lo retiras, el día queda como estaba.</p>
+          <Button type="button" size="sm" variant="outline" disabled={trabajando} onClick={onRetirar}>
+            {trabajando ? "Retirando…" : "Retirar solicitud"}
+          </Button>
+        </>
+      )}
+      {error && <p role="alert" className="text-danger-text">{error}</p>}
+    </div>
   );
 }
 

@@ -13,7 +13,7 @@ import { getSettings } from "@/server/agenda/settings";
 
 export const dynamic = "force-dynamic";
 
-type Params = { vista?: string; fecha?: string; desde?: string; hasta?: string };
+type Params = { vista?: string; fecha?: string; desde?: string; hasta?: string; pendientes?: string };
 
 /**
  * 215 — Citas en calendario. La vista y la fecha viven en la URL
@@ -77,6 +77,7 @@ export default async function BookingsPage({
       esPropietario={session.role === "owner"}
       sedesQueConfigura={sedesQueConfigura}
       conDisponibilidad={conDisponibilidad}
+      abrirPendientes={params.pendientes === "1"}
     />
   );
 }
