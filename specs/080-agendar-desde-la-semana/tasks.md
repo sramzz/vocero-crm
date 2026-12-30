@@ -510,7 +510,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     archivos (cuatro si la etiqueta `V2…` también estaba en el `tasks.md` de
     la 075).
 
-- [ ] **T07** · Guion de pantallas: arnés y sección `ver`. *Necesita: T06*
+- [x] **T07** · Guion de pantallas: arnés y sección `ver`. *Necesita: T06*
   - **Entrega** · archivo: `scripts/e2e-agendar-semana-pantallas.mjs` (nuevo) · prueba: lo corre la Q02 · commit `test(080): guion de pantallas, sección ver`
   - **Qué hacer**
     1. Copia de `scripts/e2e-profesionales-pantallas.mjs` la cabecera, los
