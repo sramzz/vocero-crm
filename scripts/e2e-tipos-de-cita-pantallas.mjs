@@ -1,0 +1,319 @@
+/**
+ * Self-test E2E de comportamiento — 079: lo que se VE de los tipos de cita y
+ * de la preferencia entre doctores, con Playwright contra la app real.
+ * Diseño: specs/079-tipos-de-cita-y-preferencia/e2e.md § 4.2
+ *
+ * Secciones (en este orden; `SECCIONES=a,b` corre solo esas):
+ *   tipos       — Ajustes → Tipos de cita, agrupados por especialidad; las
+ *                 especialidades se crean, se renombran y se borran ahí.
+ *   ficha       — la ficha del doctor: lo que atiende.
+ *   horario     — «Solo algunos» lista solo lo que el doctor atiende.
+ *   agendar     — el diálogo «Agendar cita»: quién hace ese tipo.
+ *   preferencia — «A quién se ofrece primero» y la regla de la agenda.
+ *
+ * Cada fila de la tabla del diseño es UNA llamada a `ok(`. Los datos se
+ * preparan por API; el navegador se usa solo para lo que se ve.
+ *
+ * Uso: node --env-file=.env.e2e-079 scripts/e2e-tipos-de-cita-pantallas.mjs
+ * Requiere la app local en :3290 con AGENDA=on, PROFESIONALES=on y los mocks,
+ * sobre la base `vocero_079_e2e` (ver scratch/app-079.sh).
+ */
+import {
+  BASE,
+  C,
+  CORRIDA,
+  DATOS,
+  api,
+  asumir,
+  conReintento,
+  encenderModo,
+  guardias,
+  navegador,
+  ok,
+  omitir,
+  pacienteNuevo,
+  prepararBase,
+  prepararCatalogo,
+  prepararHorarios,
+  resumen,
+  secciones,
+  sesionDelPropietario,
+  sql,
+  until,
+} from "./lib/profesionales-e2e.mjs";
+import { C79, DATOS_079, limpiarEstado079, prepararCatalogo079 } from "./lib/tipos-de-cita-e2e.mjs";
+
+const SECCIONES = ["tipos", "ficha", "horario", "agendar", "preferencia"];
+
+/** Los nombres de la clínica de prueba, como salen en pantalla. */
+const { ruiz: RUIZ, gomez: GOMEZ, perez: PEREZ } = Object.fromEntries(
+  Object.entries(DATOS.profesionales).map(([clave, d]) => [clave, d.nombre])
+);
+
+// ---------------------------------------------------------------------------
+// Ayudantes propios del guion
+// ---------------------------------------------------------------------------
+
+/** La primera visita espera a que `next dev` compile la página (la de e2e-profesionales-pantallas.mjs). */
+async function visitar(page, ruta) {
+  const ir = async () => {
+    await page.goto(`${BASE}${ruta}`, { waitUntil: "domcontentloaded", timeout: 90000 });
+    await page.waitForLoadState("load", { timeout: 90000 });
+  };
+  try {
+    await conReintento(ir, `GET ${ruta}`);
+  } catch (e) {
+    if (!/Timeout/.test(String(e?.message))) throw e;
+    console.log(`  (la navegación a ${ruta} agotó el plazo: se espera a la app y se repite una vez)`);
+    await until(async () => (await fetch(`${BASE}/api/health`, { signal: AbortSignal.timeout(5000) })).status === 200, 120000);
+    await ir();
+  }
+}
+
+/** El texto de un elemento, en una sola línea. */
+const textoDe = async (locator) => (await locator.innerText()).replace(/\s+/g, " ").trim();
+
+/** ¿El texto de ese elemento cumple la condición antes de `ms`? */
+const dice = (locator, cumple, ms = 20000) => until(async () => cumple(await textoDe(locator)), ms);
+
+/** Pulsa el botón hasta que su diálogo se abre (antes de hidratar, el clic no hace nada). */
+async function abrir(page, boton, nombre) {
+  const dialogo = page.getByRole("dialog", { name: nombre, exact: true });
+  const abierto = await until(async () => {
+    if (await dialogo.isVisible()) return true;
+    await boton.click({ timeout: 2000 });
+    return dialogo.isVisible();
+  }, 60000);
+  if (!abierto) throw new Error(`no se abrió el diálogo «${nombre}»`);
+  return dialogo;
+}
+
+/** Hace `accion` y espera la respuesta de esa llamada a la API. */
+async function conRespuesta(page, metodo, ruta, accion) {
+  const [respuesta] = await Promise.all([
+    page.waitForResponse((r) => r.request().method() === metodo && new URL(r.url()).pathname === ruta, { timeout: 60000 }),
+    accion(),
+  ]);
+  return respuesta.status();
+}
+
+// ---------------------------------------------------------------------------
+// tipos
+// ---------------------------------------------------------------------------
+
+async function seccionTipos() {
+  console.log("== tipos ==");
+  await limpiarEstado079();
+  const { esp } = C;
+  const { resina } = DATOS_079;
+  const page = await sesionDelPropietario().newPage();
+  const grupo = (id) => page.locator(`[data-testid="grupo-especialidad"][data-especialidad="${id}"]`);
+  const fila = (nombre) => page.getByRole("row", { name: nombre, exact: true });
+  const nueva = `079 Pantalla ${CORRIDA}`;
+
+  try {
+    // -- Los grupos (ES1, ES3) --------------------------------------------------
+    await visitar(page, "/settings/servicios");
+    await fila(resina.nombre).waitFor({ timeout: 60000 });
+    const deSonrisa = await textoDe(grupo(esp.sonrisa));
+    const deOrtodoncia = await textoDe(grupo(esp.ortodoncia));
+    ok(
+      "ES1 hay un grupo por especialidad con sus tipos",
+      deSonrisa.includes("Diseño de sonrisa") && deSonrisa.includes(resina.nombre) && deOrtodoncia.includes("Ortodoncia"),
+      `sonrisa="${deSonrisa.slice(0, 200)}" ortodoncia="${deOrtodoncia.slice(0, 200)}"`
+    );
+    ok("ES1 el grupo dice quién lo atiende", deSonrisa.includes(`Lo atienden: ${RUIZ}, ${GOMEZ}`), deSonrisa.slice(0, 200));
+    const ultimo = page.getByTestId("grupo-especialidad").last();
+    const deSin = await textoDe(ultimo);
+    ok(
+      "ES3 los tipos sin especialidad van al final con su aviso",
+      (await ultimo.getAttribute("data-especialidad")) === "sin" && deSin.includes("Valoración") &&
+        deSin.includes("Lo puede atender cualquier doctor. Asígnale una especialidad."),
+      deSin.slice(0, 200)
+    );
+
+    // -- Las especialidades se gestionan aquí (ES2) -----------------------------
+    const crear = await abrir(page, page.getByRole("button", { name: "Agregar especialidad", exact: true }), "Agregar especialidad");
+    await crear.getByLabel("Nombre", { exact: true }).fill(nueva);
+    await crear.getByRole("button", { name: "Agregar", exact: true }).click();
+    const suGrupo = (nombre) => page.getByTestId("grupo-especialidad").filter({ has: page.getByRole("heading", { name: nombre, exact: true }) });
+    const aparece = await dice(suGrupo(nueva), (t) => t.includes("Nadie activo tiene esta especialidad."));
+    ok("ES2 se crea una especialidad desde la pantalla", aparece);
+
+    const renombrar = await abrir(page, page.getByRole("button", { name: `Renombrar ${nueva}`, exact: true }), `Renombrar ${nueva}`);
+    await renombrar.getByLabel("Nombre", { exact: true }).fill(`${nueva} b`);
+    await renombrar.getByRole("button", { name: "Guardar", exact: true }).click();
+    ok("ES2 se renombra desde la pantalla", await until(() => suGrupo(`${nueva} b`).isVisible()));
+
+    const enUso = await abrir(page, page.getByRole("button", { name: "Borrar Diseño de sonrisa", exact: true }), "Borrar Diseño de sonrisa");
+    await enUso.getByRole("button", { name: "Borrar", exact: true }).click();
+    const avisa = await until(() =>
+      enUso.getByText("Tiene tipos de cita o doctores: muévelos o quítalos antes.", { exact: true }).isVisible());
+    await enUso.getByRole("button", { name: "Cancelar", exact: true }).click();
+    ok("ES2 borrar una con tipos avisa", avisa && (await grupo(esp.sonrisa).isVisible()), `aviso=${avisa}`);
+
+    const vacia = await abrir(page, page.getByRole("button", { name: `Borrar ${nueva} b`, exact: true }), `Borrar ${nueva} b`);
+    await vacia.getByRole("button", { name: "Borrar", exact: true }).click();
+    ok("ES2 se borra la vacía", await until(async () => (await suGrupo(`${nueva} b`).count()) === 0));
+  } finally {
+    await page.close().catch(() => {});
+    // Si una comprobación cayó a medias, la especialidad creada no se queda.
+    const sobras = ((await api("/api/agenda/especialidades")).json?.especialidades ?? []).filter((e) => e.nombre.startsWith(nueva));
+    for (const e of sobras) await api(`/api/agenda/especialidades/${e.id}`, { method: "DELETE" });
+    await limpiarEstado079();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// ficha
+// ---------------------------------------------------------------------------
+
+async function seccionFicha() {
+  console.log("== ficha ==");
+  await limpiarEstado079();
+  const { resina } = DATOS_079;
+  const page = await sesionDelPropietario().newPage();
+  const abrirFicha = async () => {
+    await visitar(page, "/settings/profesionales");
+    const fila = page.getByRole("row", { name: RUIZ, exact: true });
+    await fila.waitFor({ timeout: 60000 });
+    return abrir(page, fila.getByRole("button", { name: "Editar", exact: true }), `Editar ${RUIZ}`);
+  };
+
+  try {
+    const dialogo = await abrirFicha();
+    const deSonrisa = dialogo.getByText(new RegExp(`^Atiende: .*${resina.nombre}`));
+    ok("ES4 la ficha lista los tipos de cada especialidad marcada", await until(() => deSonrisa.isVisible()));
+
+    const ortodoncia = dialogo.getByRole("checkbox", { name: "Ortodoncia", exact: true });
+    const deOrtodoncia = dialogo.getByText("Atiende: Ortodoncia", { exact: true });
+    const antes = await deOrtodoncia.count();
+    await ortodoncia.check();
+    const aparece = await until(() => deOrtodoncia.isVisible());
+    await ortodoncia.uncheck();
+    const desaparece = await until(async () => (await deOrtodoncia.count()) === 0);
+    ok("ES4 al marcar otra especialidad aparecen sus tipos", antes === 0 && aparece && desaparece, `antes=${antes} aparece=${aparece} desaparece=${desaparece}`);
+  } finally {
+    await page.close().catch(() => {});
+    await limpiarEstado079();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// horario
+// ---------------------------------------------------------------------------
+
+async function seccionHorario() {
+  console.log("== horario ==");
+  await limpiarEstado079();
+  const { resina, limpieza } = DATOS_079;
+  const page = await sesionDelPropietario().newPage();
+  /** Abre el horario de Ruiz, pone «Solo algunos…» en la primera franja y lee los tipos que ofrece. */
+  const tiposQueOfrece = async () => {
+    await visitar(page, `/settings/profesionales/${C.prof.ruiz}`);
+    const franja = page.getByRole("group", { name: "Lunes, franja 1", exact: true });
+    await franja.waitFor({ timeout: 60000 });
+    await franja.getByLabel("Lunes, franja 1: Atiende", { exact: true }).selectOption("algunos");
+    const casillas = franja.getByRole("checkbox");
+    await casillas.first().waitFor({ timeout: 20000 });
+    return casillas.evaluateAll((lista) => lista.map((c) => c.closest("label")?.textContent?.trim() ?? ""));
+  };
+
+  try {
+    const suyos = await tiposQueOfrece();
+    ok(
+      "ES6 Solo algunos lista solo lo que el doctor atiende",
+      suyos.includes("Diseño de sonrisa") && suyos.includes(resina.nombre) && suyos.includes(limpieza.nombre) &&
+        !suyos.includes("Ortodoncia") && !suyos.includes("Endodoncia"),
+      suyos.join(" | ")
+    );
+  } finally {
+    await page.close().catch(() => {});
+    await limpiarEstado079();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// agendar
+// ---------------------------------------------------------------------------
+
+/** Abre el hilo y el diálogo «Agendar cita» (el de e2e-profesionales-pantallas.mjs). */
+async function abrirDialogoAgendar(page, contactId) {
+  await visitar(page, `/inbox?contact=${contactId}`);
+  const dialogo = page.getByRole("dialog", { name: "Agendar cita" });
+  const abierto = await until(async () => {
+    if (await dialogo.isVisible()) return true;
+    await page.getByRole("button", { name: "Agendar cita", exact: true }).first().click({ timeout: 2000 });
+    return dialogo.isVisible();
+  }, 90000);
+  if (!abierto) throw new Error("no se abrió el diálogo «Agendar cita»");
+  await dialogo.getByRole("group", { name: "Horarios libres" }).waitFor({ timeout: 60000 });
+  return dialogo;
+}
+
+async function seccionAgendar() {
+  console.log("== agendar ==");
+  await limpiarEstado079();
+  const { prof, srv } = C;
+  const { resina } = C79.srv;
+  const page = await sesionDelPropietario().newPage();
+  const paciente = await pacienteNuevo(0);
+  const tomado = await asumir(paciente.conversationId);
+  if (tomado.status >= 400) throw new Error(`no se tomó el hilo de ${paciente.telefono}: ${tomado.status}`);
+
+  try {
+    const dialogo = await abrirDialogoAgendar(page, paciente.contactId);
+    const tipo = dialogo.locator("#agendar-servicio");
+    const doctor = dialogo.locator("#agendar-profesional");
+    await tipo.waitFor({ timeout: 60000 });
+    const doctores = () => doctor.evaluate((el) => [...el.options].slice(1).map((o) => o.textContent?.trim()));
+
+    // -- Solo quien hace ese tipo (ES7) -----------------------------------------
+    await tipo.selectOption(srv.ortodoncia);
+    const soloPerez = await until(async () => JSON.stringify(await doctores()) === JSON.stringify([PEREZ]));
+    ok("ES7 el selector de doctor lista solo a quien hace ese tipo", soloPerez, JSON.stringify(await doctores()));
+    await tipo.selectOption(resina);
+    await until(async () => (await doctores()).includes(GOMEZ));
+    await doctor.selectOption(prof.gomez);
+    const elegido = await doctor.inputValue();
+    await tipo.selectOption(srv.ortodoncia);
+    const vuelve = await until(async () => (await doctor.inputValue()) === "");
+    ok("ES7 al cambiar de tipo vuelve a El que toque si el doctor no lo hace", elegido === prof.gomez && vuelve, `antes=${elegido} después=${await doctor.inputValue()}`);
+  } finally {
+    await page.close().catch(() => {});
+    await limpiarEstado079();
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+const SECCION = {
+  tipos: seccionTipos,
+  ficha: seccionFicha,
+  horario: seccionHorario,
+  agendar: seccionAgendar,
+  preferencia: () => omitir("preferencia: fase posterior"),
+};
+
+async function main() {
+  await guardias({ profesionales: true });
+  const corren = secciones(SECCIONES);
+  await prepararBase();
+  await prepararCatalogo();
+  await prepararHorarios();
+  await encenderModo();
+  await prepararCatalogo079();
+  try {
+    for (const nombre of corren) await SECCION[nombre]();
+  } finally {
+    await (await navegador()).close();
+    await sql.end();
+  }
+}
+
+main()
+  .then(() => resumen())
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });

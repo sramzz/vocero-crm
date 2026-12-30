@@ -34,6 +34,7 @@
     "test:e2e:disponibilidad-pantallas": "node --env-file=.env scripts/e2e-disponibilidad-pantallas.mjs",
     "test:e2e:disponibilidad-sin-bandera": "node --env-file=.env scripts/e2e-disponibilidad-sin-bandera.mjs",
     "test:e2e:tipos-de-cita": "node --env-file=.env scripts/e2e-tipos-de-cita.mjs",
+    "test:e2e:tipos-de-cita-pantallas": "node --env-file=.env scripts/e2e-tipos-de-cita-pantallas.mjs",
     "test:e2e:tipos-de-cita-migracion": "node --env-file=.env scripts/e2e-tipos-de-cita-migracion.mjs",
     "test:e2e:profesionales-migracion": "node --env-file=.env scripts/e2e-profesionales-migracion.mjs",
     "test:e2e:profesionales": "node --env-file=.env scripts/e2e-profesionales.mjs",
