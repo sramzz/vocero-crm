@@ -65,7 +65,7 @@ const aMinutos = (hhmm: string) => {
 };
 
 /** Lo que queda fuera de las bandas «abiertas» (unidas si se tocan o cruzan), en 0–1440. */
-function fueraDe(abiertas: Banda[]): Banda[] {
+export function fueraDe(abiertas: Banda[]): Banda[] {
   const orden = abiertas.filter((b) => b.endMin > b.startMin).sort((a, b) => a.startMin - b.startMin);
   const sombras: Banda[] = [];
   let cursor = 0;

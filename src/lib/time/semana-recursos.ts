@@ -1,7 +1,9 @@
 import type { RecursosCalendario } from "@/lib/agenda-profesionales";
-import { bookingSegments, hhmm, longDayLabel, wallClock, weekdayKeyOfDate } from "@/lib/time/calendar";
-import type { CitaRejilla } from "@/lib/time/rejilla-recursos";
+import { z } from "zod";
+import { bookingSegments, hhmm, longDayLabel, wallClock, weekdayKeyOfDate, workingBands } from "@/lib/time/calendar";
+import { fueraDe, type Banda, type CitaRejilla } from "@/lib/time/rejilla-recursos";
 import { enFrase, type Vocabulario } from "@/lib/vocabulario";
+import type { WeeklyHours } from "@/server/agenda/settings";
 
 /**
  * 080 — La parte pura de la vista Semana con el modo por profesional (plan
@@ -230,6 +232,8 @@ export function textoDeContexto(input: {
   foco: { nombre: string } | null;
   citas: number;
   minutosLibres: number | null;
+  /** Con el panel abierto, tocar otra franja solo cambia la hora. */
+  conPanel?: boolean;
   v: Pick<Vocabulario, "profesional" | "sala">;
 }): string {
   const { foco, minutosLibres, v } = input;
@@ -238,5 +242,152 @@ export function textoDeContexto(input: {
     return `${citas} esta semana. Elige ${enFrase(v.profesional.uno)} o ${enFrase(v.sala.uno)} para ver sus horas libres.`;
   }
   if (minutosLibres === null) return `${foco.nombre}: ${citas} esta semana.`;
-  return `${foco.nombre}: ${citas} y ${textoDeLibres(minutosLibres)} esta semana. Toca una franja libre para agendar.`;
+  return `${foco.nombre}: ${citas} y ${textoDeLibres(minutosLibres)} esta semana. ${
+    input.conPanel ? "Toca otra franja para cambiar la hora." : "Toca una franja libre para agendar."
+  }`;
+}
+
+/* ------------------------------------------- sombras y franjas libres (fase 2) */
+
+/**
+ * Lo que responde `GET /api/agenda/ocupacion` (contrato § 2), sin datos de nadie.
+ * Se declara aquí para que una biblioteca de cliente no importe de `@/server`;
+ * la prueba comprueba que lo que arma el servidor cabe en este tipo.
+ */
+const tramosUtc = z.array(z.object({ startUtc: z.string(), endUtc: z.string() }));
+export const ocupacionSemanaSchema = z.object({
+  timezone: z.string(),
+  pasoMinutos: z.number().positive(),
+  desdeUtc: z.string(),
+  hastaDia: z.string(),
+  ventanas: z.array(z.object({
+    profesionalId: z.string(), sedeId: z.string(), dia: z.string(), inicio: z.string(), fin: z.string(), salaId: z.string().nullable(),
+  })),
+  ocupado: z.object({ profesionales: z.record(z.string(), tramosUtc), salas: z.record(z.string(), tramosUtc), cierres: tramosUtc }),
+});
+export type OcupacionSemana = z.infer<typeof ocupacionSemanaSchema>;
+
+const minutoDe = (hora: string) => {
+  const [h = 0, m = 0] = hora.split(":").map(Number);
+  return h * 60 + m;
+};
+
+/** Lo que tienen en común dos listas. Cada una va ordenada y sin tramos que se crucen entre sí. */
+function cruzar(a: Banda[], b: Banda[]): Banda[] {
+  return a.flatMap((x) =>
+    b.map((y) => ({ startMin: Math.max(x.startMin, y.startMin), endMin: Math.min(x.endMin, y.endMin) }))
+      .filter((c) => c.startMin < c.endMin)
+  );
+}
+
+/** Los tramos pegados o cruzados, en uno solo y en orden. */
+const unir = (bandas: Banda[]): Banda[] => fueraDe(fueraDe(bandas));
+
+const restar = (bandas: Banda[], ocupadas: Banda[]): Banda[] => cruzar(unir(bandas), fueraDe(ocupadas));
+
+/** Tramos en UTC → minutos de ese día en la zona del negocio; lo que cruza la medianoche se recorta. */
+function enElDia(tramos: z.infer<typeof tramosUtc> | undefined, dia: string, timezone: string): Banda[] {
+  const minuto = (instante: string) => {
+    const reloj = wallClock(instante, timezone);
+    return reloj.day < dia ? 0 : reloj.day > dia ? 1440 : reloj.minutes;
+  };
+  return (tramos ?? [])
+    .map((t) => ({ startMin: minuto(t.startUtc), endMin: minuto(t.endUtc) }))
+    .filter((b) => b.startMin < b.endMin);
+}
+
+type DelFoco = { ocupacion: OcupacionSemana; foco: Foco; dia: string; weeklyHours: WeeklyHours };
+
+const bandaDe = (v: { inicio: string; fin: string }): Banda => ({ startMin: minutoDe(v.inicio), endMin: minutoDe(v.fin) });
+
+/** Cuándo atiende el foco ese día. Una sala no tiene horario propio: el del negocio. */
+export function ventanasDelFoco({ ocupacion, foco, dia, weeklyHours }: DelFoco): Banda[] {
+  if (foco.tipo === "sala") return unir(workingBands(weeklyHours, dia));
+  return unir(ocupacion.ventanas.filter((v) => v.profesionalId === foco.id && v.dia === dia).map(bandaDe));
+}
+
+/** Lo que se sombrea con foco (V5). */
+export function sombrasDelFoco(input: DelFoco): Banda[] {
+  return fueraDe(ventanasDelFoco(input));
+}
+
+/**
+ * Las horas libres del foco (L1): de un profesional, cuando atiende, no tiene
+ * nada y hay una sala que pueda usar; de una sala, cuando está libre y hay un
+ * profesional que atienda en su sede. Sale de la ocupación, no de las citas que
+ * hay en pantalla (L2), y nunca deja fuera una hora que el motor ofrecería (L3).
+ */
+export function franjasLibres(
+  input: DelFoco & { salas: RecursosCalendario["salas"]; timezone: string }
+): Banda[] {
+  const { ocupacion, foco, dia, salas, timezone } = input;
+  const { ocupado, pasoMinutos } = ocupacion;
+  const ventanas = ocupacion.ventanas.filter((v) => v.dia === dia);
+
+  /** Cuándo puede usar `profesionalId` esa sala: ni ocupada, ni fija de otro en una fecha suelta (078). */
+  const salaLibre = (salaId: string, profesionalId: string): Banda[] =>
+    fueraDe([
+      ...enElDia(ocupado.salas[salaId], dia, timezone),
+      ...ventanas.filter((v) => v.salaId === salaId && v.profesionalId !== profesionalId).map(bandaDe),
+    ]);
+  /** Los ratos de una ventana en que su profesional está libre y tiene dónde atender. */
+  const conSala = (v: (typeof ventanas)[number], posibles: string[]): Banda[] =>
+    cruzar(
+      restar([bandaDe(v)], enElDia(ocupado.profesionales[v.profesionalId], dia, timezone)),
+      unir(posibles.flatMap((id) => salaLibre(id, v.profesionalId)))
+    );
+
+  const libres = foco.tipo === "profesional"
+    ? ventanas
+        .filter((v) => v.profesionalId === foco.id)
+        .flatMap((v) => conSala(v, v.salaId ? [v.salaId] : salas.filter((s) => s.sedeId === v.sedeId).map((s) => s.id)))
+    : cruzar(
+        ventanasDelFoco(input),
+        unir(ventanas
+          .filter((v) => (v.salaId ? v.salaId === foco.id : salas.some((s) => s.id === foco.id && s.sedeId === v.sedeId)))
+          .flatMap((v) => conSala(v, [foco.id])))
+      );
+
+  // Lo pasado y el aviso mínimo: la franja empieza en la primera hora que se puede pedir.
+  const desde = wallClock(ocupacion.desdeUtc, timezone);
+  if (dia < desde.day || dia > ocupacion.hastaDia) return [];
+  const primerMinuto = dia === desde.day ? Math.ceil(desde.minutes / pasoMinutos) * pasoMinutos : 0;
+  return cruzar(
+    restar(libres, enElDia(ocupado.cierres, dia, timezone)),
+    [{ startMin: primerMinuto, endMin: 1440 }]
+  ).filter((b) => b.endMin - b.startMin >= pasoMinutos);
+}
+
+export const minutosDe = (bandas: readonly Banda[]): number => bandas.reduce((n, b) => n + b.endMin - b.startMin, 0);
+
+/** Lo que dice la cabecera de cada día (V5). */
+export function resumenDelDia(input: {
+  foco: Foco | null;
+  dia: string;
+  hoy: string;
+  ventanas: Banda[];
+  libres: Banda[];
+  citas: number;
+}): string {
+  if (!input.foco || input.dia < input.hoy) return textoDeCitas(input.citas);
+  if (input.ventanas.length === 0) return "No atiende";
+  const minutos = minutosDe(input.libres);
+  return minutos === 0 ? "Sin espacio" : textoDeLibres(minutos);
+}
+
+/** 580 con paso de 30 → 570 (L4). */
+export function bajarAlPaso(minuto: number, pasoMinutos: number): number {
+  return Math.floor(minuto / pasoMinutos) * pasoMinutos;
+}
+
+/**
+ * La hora que se pide al tocar una franja: el punto tocado bajado al paso, sin
+ * salirse de la franja. Una que empieza a las 10:40 (la limpieza de la cita
+ * anterior) no puede pedir las 10:30, ni las 10:40 si se agenda cada 30 min.
+ * Sin punto (con teclado), la primera hora de la franja.
+ */
+export function horaDeLaFranja(franja: Banda, pasoMinutos: number, minuto: number | null): number {
+  const primera = Math.ceil(franja.startMin / pasoMinutos) * pasoMinutos;
+  const inicio = primera < franja.endMin ? primera : franja.startMin;
+  return minuto === null ? inicio : Math.max(inicio, bajarAlPaso(minuto, pasoMinutos));
 }

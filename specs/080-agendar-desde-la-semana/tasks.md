@@ -1023,7 +1023,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     ya no están en e2e.md).
   - **Hecho cuando**: `node --check` sale 0 y `grep -c "omitir(" scripts/e2e-agendar-semana.mjs` → `0`.
 
-- [ ] **Q03** · El servidor de la fase 2. *Necesita: T08–T20 (con T08b y T17b)*
+- [x] **Q03** · El servidor de la fase 2. *Necesita: T08–T20 (con T08b y T17b)*
   1. `git status --short` → vacío.
   2. `pnpm typecheck && pnpm lint && pnpm test > scratch/q03-test.log 2>&1; echo "exit=$?"` → `exit=0`.
      Con las banderas: `AGENDA=on PROFESIONALES=on pnpm test > scratch/q03-test-on.log 2>&1; echo "exit=$?"` → `exit=0`.
@@ -1055,7 +1055,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
 
 ### Cliente
 
-- [ ] **T21** · Reglas puras de sombras y franjas. *Necesita: Q03*
+- [x] **T21** · Reglas puras de sombras y franjas. *Necesita: Q03*
   - **Entrega** · archivos: `src/lib/time/semana-recursos.ts`, `src/lib/time/rejilla-recursos.ts` (solo `export` delante de `function fueraDe`), `tests/unit/agendar-semana-franjas.test.ts` · commit `feat(080): sombras y franjas libres del foco`
   - **Casos con nombre**: `080 V5 sombrasDelFoco es lo que queda fuera de las ventanas` · `080 V5 resumenDelDia dice No atiende, Sin espacio, libres y citas` · `080 L1 franjasLibres de un doctor: horario menos ocupado y con sala libre` · `080 L1 franjasLibres de un consultorio exige un doctor libre` · `080 L1 no hay franjas antes de desdeUtc ni más cortas que el paso` · `080 L1 un consultorio fijado a otro doctor no cuenta` · `080 L3 toda hora del motor cae dentro de una franja de su doctor y de su consultorio` · `080 L4 bajarAlPaso baja al múltiplo del paso`
   - **Qué hacer**
