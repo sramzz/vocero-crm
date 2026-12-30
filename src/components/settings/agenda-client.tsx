@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { etiquetasDelPaso, textoDelInterruptor, type ReglaProfesional } from "@/lib/agenda-profesionales";
+import { etiquetasDelPaso, TEXTO_REGLA, textoDelInterruptor, type ReglaProfesional } from "@/lib/agenda-profesionales";
 import {
   CONNECTOR_META,
   CONNECTOR_ORDER,
@@ -25,7 +25,7 @@ import { RecordatoriosCard } from "@/components/settings/recordatorios-card";
 import { FestivosCard } from "@/components/settings/festivos-card";
 import { guardarEquipo } from "@/components/settings/guardar-equipo";
 import { useVocabulario } from "@/components/vocabulario";
-import { VOCABULARIOS, type Vocabulario } from "@/lib/vocabulario";
+import { enFrase, VOCABULARIOS, type Vocabulario } from "@/lib/vocabulario";
 
 /**
  * 015 — Ajustes → Agenda: cuándo atiende el negocio y cómo se entrega la
@@ -179,10 +179,7 @@ function PalabrasCard() {
   );
 }
 
-const REGLAS: { valor: ReglaProfesional; texto: string }[] = [
-  { valor: "orden", texto: "Seguir el orden de la lista" },
-  { valor: "menos_citas", texto: "Quien tenga menos citas ese día" },
-];
+const REGLAS = Object.entries(TEXTO_REGLA).map(([valor, texto]) => ({ valor, texto }));
 
 /**
  * 075 — «Agendar por {profesional}» (T34): el interruptor del modo y la regla
@@ -278,6 +275,11 @@ function ModoProfesionalCard({
               </option>
             ))}
           </select>
+          {(regla === "azar" || regla === "reparto") && (
+            <p className="text-xs text-text-3">
+              {`Cada persona ve siempre al mismo ${enFrase(vocabulario.profesional.uno)}. Los pesos se ajustan en Ajustes → ${vocabulario.profesional.varios}.`}
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-3" aria-live="polite">
           {guardando && <span className="text-sm text-text-3">Guardando…</span>}
