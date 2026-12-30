@@ -29,6 +29,14 @@ export const LIMITES_079 = {
 
 export type ReglaProfesional = "orden" | "menos_citas" | "azar" | "reparto";
 
+/** Cómo se dice cada regla en las pantallas, en el orden en que se eligen. */
+export const TEXTO_REGLA: Record<ReglaProfesional, string> = {
+  orden: "Seguir el orden de la lista",
+  menos_citas: "Quien tenga menos citas ese día",
+  azar: "Repartir al azar",
+  reparto: "Repartir por porcentaje",
+};
+
 /** Una franja tal como viaja entre pantalla y servidor. */
 export type FranjaDto = {
   dia: WeekdayKey;

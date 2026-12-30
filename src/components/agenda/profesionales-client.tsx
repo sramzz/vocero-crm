@@ -9,12 +9,14 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialogo, pedir } from "@/components/agenda/catalogo-ui";
+import { OrdenEspecialidad } from "@/components/agenda/orden-especialidad";
 import { useVocabulario } from "@/components/vocabulario";
 import {
   avisoDeCuentaDeInactivo,
   cuentasParaVincular,
   type EspecialidadDto,
   type ProfesionalDto,
+  type ReglaProfesional,
   type ServicioDto,
 } from "@/lib/agenda-profesionales";
 import type { MiembroEquipo } from "@/lib/equipo";
@@ -285,7 +287,7 @@ function FormularioProfesional({
             onChange={(e) => setOrden(e.target.value)}
           />
           <p id="profesional-orden-ayuda" className="text-xs text-text-3">
-            El menor se ofrece primero
+            {`Lugar en la lista y en los ${enFrase(servicio.varios)} sin especialidad. El orden dentro de cada especialidad está en «A quién se ofrece primero».`}
           </p>
         </div>
 
@@ -307,7 +309,14 @@ function FormularioProfesional({
   );
 }
 
-export function ProfesionalesClient({ puedeVincular = false }: { puedeVincular?: boolean }) {
+export function ProfesionalesClient({
+  puedeVincular = false,
+  regla,
+}: {
+  puedeVincular?: boolean;
+  /** 079 — La regla vigente de a quién se ofrece una hora (Ajustes → Agenda). */
+  regla: ReglaProfesional;
+}) {
   const { profesional, servicio } = useVocabulario();
   const [lista, setLista] = useState<ProfesionalDto[] | null>(null);
   const [especialidades, setEspecialidades] = useState<EspecialidadDto[]>([]);
@@ -497,6 +506,9 @@ export function ProfesionalesClient({ puedeVincular = false }: { puedeVincular?:
         </p>
       )}
       {cuerpo()}
+      {lista && (
+        <OrdenEspecialidad regla={regla} especialidades={especialidades} profesionales={lista} alGuardar={cargar} />
+      )}
 
       <Dialogo
         abierto={baja !== null}
