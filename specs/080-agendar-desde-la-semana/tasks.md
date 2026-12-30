@@ -1206,7 +1206,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     5. Todo `fetch` trata como fallo una respuesta que no valida.
   - **Hecho cuando**: `pnpm typecheck && pnpm lint` verdes.
 
-- [ ] **T25** · `AgendarPanel`: cuándo, tipo, doctor, consultorio y guardar. *Necesita: T24*
+- [x] **T25** · `AgendarPanel`: cuándo, tipo, doctor, consultorio y guardar. *Necesita: T24*
   - **Entrega** · archivo: `src/components/bookings/agendar-panel.tsx` · prueba: `pnpm typecheck && pnpm lint` · commit `feat(080): panel Agendar cita, opciones con motivo y guardar`
   - **Qué hacer**
     1. «Día»: `<select>` con `diasParaAgendar(…)`; «Hora»: `<select>` con
