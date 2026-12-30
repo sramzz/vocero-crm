@@ -829,7 +829,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
   - **Prueba**: el caso con nombre; `422` para cada error de fechas.
   - **Hecho cuando**: gate verde.
 
-- [ ] **T16** · La disponibilidad dice el consultorio. *Necesita: T10*
+- [x] **T16** · La disponibilidad dice el consultorio. *Necesita: T10*
   - **Entrega** · archivos: `src/app/api/calendar/availability/route.ts`, `tests/unit/agendar-semana-rutas.test.ts`, `tests/unit/agendar-semana-cerebro.test.ts` (nuevo) · commit `feat(080): cada hora de la disponibilidad trae su consultorio`
   - **Casos con nombre**: `080 H2 cada hora de la disponibilidad trae sala` · `080 H6 salaId llega al motor como salaPedidaId` · `080 R6 las respuestas del cerebro no ganan llaves`
   - **Qué hacer**

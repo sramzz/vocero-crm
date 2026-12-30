@@ -30,6 +30,8 @@ const h = vi.hoisted(() => ({
   servicios: [] as { id: string }[],
   /** Con qué se llamó a `impedimentoDeCita`. */
   impedimentos: [] as unknown[],
+  /** Lo que recibe `huecosProfesional`. */
+  consultas: [] as Record<string, unknown>[],
 }));
 
 vi.mock("@/lib/auth/session", () => ({
@@ -90,7 +92,30 @@ vi.mock("@/server/agenda/profesionales/contexto", () => ({
   recursosParaCalendario: async () => ({ profesionales: [{ id: "pr_ruiz", nombre: "Dra. Ruiz", especialidades: "" }], salas: [] }),
   sedesDelCalendario: async () => h.sedes,
 }));
-vi.mock("@/server/agenda/profesionales/servicios", () => ({ listarServicios: async () => h.servicios }));
+vi.mock("@/server/agenda/profesionales/servicios", () => ({
+  listarServicios: async () => h.servicios,
+  servicioPredeterminado: async () => ({ id: "sv_val" }),
+}));
+vi.mock("@/server/agenda/profesionales/profesionales", () => ({ listarProfesionales: async () => [] }));
+vi.mock("@/server/branding", () => ({ getBranding: async () => ({ currency: "COP" }) }));
+vi.mock("@/server/agenda/sede", () => ({ sedesActivas: async () => [], resolverSedeDeCita: async () => null }));
+vi.mock("@/server/agenda/availability", () => ({
+  computeAvailability: async () => [{ startUtc: "2027-01-04T14:00:00.000Z", endUtc: "2027-01-04T14:30:00.000Z", label: "lun 4 ene, 09:00" }],
+}));
+vi.mock("@/server/agenda/profesionales/disponibilidad", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/agenda/profesionales/disponibilidad")>()),
+  huecosProfesional: async (_org: string, consulta: Record<string, unknown>) => {
+    h.consultas.push(consulta);
+    return {
+      huecos: [{
+        startUtc: "2027-01-04T14:00:00.000Z", endUtc: "2027-01-04T14:30:00.000Z", label: "lun 4 ene, 09:00",
+        profesional: { id: "pr_ruiz", nombre: "Dra. Ruiz" }, sede: { id: "sede_poblado", nombre: "Poblado" },
+        salaId: "sa_c1", sala: { id: "sa_c1", nombre: "Consultorio 1" }, motivo: "orden",
+      }],
+      preferido: null, motivoVacio: null,
+    };
+  },
+}));
 vi.mock("@/server/recordatorios/planificar", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/server/recordatorios/planificar")>();
   return {
@@ -126,6 +151,7 @@ const CARGADA = {
 
 const { POST } = await import("@/app/api/bookings/route");
 const { GET: GET_OPCIONES } = await import("@/app/api/agenda/opciones-de-hora/route");
+const { GET: GET_DISPONIBILIDAD } = await import("@/app/api/calendar/availability/route");
 const { GET: GET_OCUPACION } = await import("@/app/api/agenda/ocupacion/route");
 
 function comoRol(role: string) {
@@ -157,6 +183,7 @@ beforeEach(() => {
   h.tipoActivo = true;
   h.servicios = [];
   h.impedimentos = [];
+  h.consultas = [];
   falsa.reset();
   falsa.con(schema.contact, [{ canal: "whatsapp", sinRecordatorios: false, profesionalHabitualId: null }]);
   comoRol("member");
@@ -385,5 +412,41 @@ describe("GET /api/agenda/ocupacion", () => {
 
   it("31 días justos sí", async () => {
     expect((await pedir("2027-01-01", "2027-01-31")).status).toBe(200);
+  });
+});
+
+/* ───────────── GET /api/calendar/availability ───────────── */
+
+describe("GET /api/calendar/availability y el consultorio", () => {
+  const horas = async (qs: Record<string, string> = {}) => {
+    const { status, json } = await consultar(GET_DISPONIBILIDAD, { servicioId: "sv_val", ...qs });
+    expect(status).toBe(200);
+    return (json as { slots: Record<string, unknown>[] }).slots;
+  };
+
+  it("080 H2 cada hora de la disponibilidad trae sala", async () => {
+    expect(await horas()).toEqual([expect.objectContaining({
+      time: "09:00", sala: { id: "sa_c1", nombre: "Consultorio 1" }, sede: { id: "sede_poblado", nombre: "Poblado" },
+    })]);
+    expect(h.consultas[0]).not.toHaveProperty("salaId");
+  });
+
+  it("080 H6 salaId llega al motor como salaPedidaId", async () => {
+    // La ruta lo pasa a la fachada; que la fachada lo dé al motor, en agendar-semana-motor y en el guion.
+    await horas({ salaId: "sa_c1" });
+    expect(h.consultas[0]).toMatchObject({ salaId: "sa_c1" });
+  });
+
+  it.each(["sa_fantasma", "sa_vieja"])("una sala que no existe o está inactiva (%s) se ignora", async (salaId) => {
+    expect(await horas({ salaId })).toHaveLength(1);
+    expect(h.consultas[0]).not.toHaveProperty("salaId");
+  });
+
+  it("con el modo apagado no hay sala ni se mira salaId", async () => {
+    h.modo = false;
+    const [hora] = await horas({ salaId: "sa_c1" });
+    expect(hora).not.toHaveProperty("sala");
+    expect(h.llamadas).toEqual([]);
+    expect(h.consultas).toEqual([]);
   });
 });
