@@ -1314,7 +1314,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     preparación de `franjas` con el propietario.
   - **Hecho cuando**: `node --check` sale 0.
 
-- [ ] **Q04** · Hito H2: se agenda desde la semana. *Necesita: T21–T27*
+- [x] **Q04** · Hito H2: se agenda desde la semana. *Necesita: T21–T27*
   1. `git status --short` → vacío. Gate:
      `pnpm typecheck && pnpm lint && pnpm test > scratch/q04-test.log 2>&1; echo "exit=$?"` → `exit=0`.
      `pnpm build > /dev/null 2>&1; echo "build=$?"` → `build=0` (app parada).
@@ -1333,7 +1333,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
 
 ## Fase 3 · Buscar hueco [H1–H6] — hito H3
 
-- [ ] **T28** · Reglas puras de «Buscar hueco». *Necesita: Q04*
+- [x] **T28** · Reglas puras de «Buscar hueco». *Necesita: Q04*
   - **Entrega** · archivos: `src/lib/agendar-semana.ts`, `tests/unit/agendar-semana-panel.test.ts` · commit `feat(080): reglas de Buscar hueco`
   - **Casos con nombre**: `080 H2 huecosDeLaLista da como mucho 8 y solo de mis sedes` · `080 H3 la jornada parte en las 12:00` · `080 H5 textoSinHuecos de cada jornada`
   - **Qué hacer**: `huecosDeLaLista` (orden por `startUtc`; filtra por

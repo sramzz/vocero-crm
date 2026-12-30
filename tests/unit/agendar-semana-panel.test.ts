@@ -9,14 +9,17 @@ import {
   cuerpoDeAgendar,
   diasParaAgendar,
   horasDelDia,
+  huecosDeLaLista,
   sePuedeAgendar,
   telefonoLimpio,
   telefonoValido,
   textoDeCitaAgendada,
+  textoDeHuecos,
   textoDeLaSugerencia,
   textoDelMotivoProfesional,
   textoDelMotivoSala,
   textoDelProblema,
+  textoSinHuecos,
   type Borrador,
   type EstadoDelPanel,
   type MotivoProfesional,
@@ -240,6 +243,34 @@ describe("los mensajes", () => {
 
   it("080 X5 los textos usan el vocabulario que reciben", () => {
     expect(textoDelMotivoProfesional({ codigo: "sin_sala" }, VOCABULARIOS.general, "lunes")).toBe("Sin sala libre a esa hora.");
+  });
+});
+
+describe("Buscar hueco", () => {
+  const hueco = (time: string, sede = "sd_mia") => ({ startUtc: `2027-01-04T${time}:00.000Z`, time, sede: { id: sede } });
+  const horas = (slots: { time: string }[]) => slots.map((s) => s.time);
+
+  it("080 H2 huecosDeLaLista da como mucho 8 y solo de mis sedes", () => {
+    const slots = [hueco("09:00", "sd_otra"), ...["10", "08", "09", "11", "12", "13", "14", "15", "16"].map((h) => hueco(`${h}:30`))];
+    const lista = huecosDeLaLista(slots, { jornada: "todo", sedeIds: ["sd_mia"], max: 8 });
+    expect(horas(lista)).toEqual(["08:30", "09:30", "10:30", "11:30", "12:30", "13:30", "14:30", "15:30"]);
+  });
+
+  it("080 H3 la jornada parte en las 12:00", () => {
+    const slots = [hueco("11:30"), hueco("12:00"), hueco("12:30")];
+    const de = (jornada: "manana" | "tarde") => horas(huecosDeLaLista(slots, { jornada, sedeIds: ["sd_mia"], max: 8 }));
+    expect([de("manana"), de("tarde")]).toEqual([["11:30"], ["12:00", "12:30"]]);
+  });
+
+  it("080 H5 textoSinHuecos de cada jornada", () => {
+    expect((["todo", "manana", "tarde"] as const).map((j) => textoSinHuecos("Ortodoncia", j))).toEqual([
+      "No quedan huecos de Ortodoncia esta semana.",
+      "No quedan huecos de Ortodoncia en la mañana esta semana. Prueba con todo el día.",
+      "No quedan huecos de Ortodoncia en la tarde esta semana. Prueba con todo el día.",
+    ]);
+    expect([textoDeHuecos("Valoración", 8), textoDeHuecos("Valoración", 1)]).toEqual([
+      "Valoración: 8 huecos esta semana. Toca uno para agendar.", "Valoración: 1 hueco esta semana. Tócalo para agendar.",
+    ]);
   });
 });
 

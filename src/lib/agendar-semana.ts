@@ -245,3 +245,30 @@ export function textoDeCitaAgendada(input: {
 }): string {
   return `Cita agendada: ${input.persona}, ${input.diaLargo} a las ${input.hora}, con ${input.profesional} en ${input.sala}.`;
 }
+
+/* ----------------------------------------------------------- Buscar hueco */
+
+export type Jornada = "todo" | "manana" | "tarde";
+
+/** Las primeras horas que se enseñan (H2, H3): de las sedes de quien mira y de esa parte del día. */
+export function huecosDeLaLista<T extends { startUtc: string; time: string; sede: { id: string } }>(
+  slots: readonly T[],
+  filtro: { jornada: Jornada; sedeIds: string[]; max: number }
+): T[] {
+  const { jornada } = filtro;
+  return slots
+    .filter((s) => filtro.sedeIds.includes(s.sede.id))
+    .filter((s) => jornada === "todo" || (s.time < "12:00") === (jornada === "manana"))
+    .sort((a, b) => Date.parse(a.startUtc) - Date.parse(b.startUtc))
+    .slice(0, filtro.max);
+}
+
+export function textoSinHuecos(servicio: string, jornada: Jornada): string {
+  if (jornada === "todo") return `No quedan huecos de ${servicio} esta semana.`;
+  return `No quedan huecos de ${servicio} en la ${jornada === "manana" ? "mañana" : "tarde"} esta semana. Prueba con todo el día.`;
+}
+
+/** Lo que dice la franja de contexto mientras hay huecos en la rejilla. */
+export function textoDeHuecos(servicio: string, n: number): string {
+  return `${servicio}: ${n === 1 ? "1 hueco" : `${n} huecos`} esta semana. ${n === 1 ? "Tócalo" : "Toca uno"} para agendar.`;
+}
