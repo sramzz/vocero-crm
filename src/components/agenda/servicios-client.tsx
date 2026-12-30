@@ -14,11 +14,14 @@ import {
   agruparPorEspecialidad,
   claveEquipamiento,
   LIMITES_075,
+  LIMITES_079,
+  textoSesiones,
   type EspecialidadDto,
   type ProfesionalDto,
   type SalaDto,
   type ServicioDto,
 } from "@/lib/agenda-profesionales";
+import { formatMoneyCents, parseMoneyToCents } from "@/lib/money";
 import { enFrase } from "@/lib/vocabulario";
 import { cn } from "@/lib/utils";
 
@@ -30,13 +33,20 @@ import { cn } from "@/lib/utils";
  *
  * 079 — Se ven agrupados por especialidad: cada grupo dice quién lo atiende, y
  * los tipos sin especialidad van al final con su aviso. Las especialidades se
- * crean, se renombran y se borran desde aquí.
+ * crean, se renombran y se borran desde aquí. Cada tipo guarda además su
+ * precio, sus sesiones, en qué salas se hace y si el agente no debe verlo.
  */
 
 type Formulario = { modo: "crear"; especialidadId: string } | { modo: "editar"; servicio: ServicioDto } | null;
 
+/** El precio guardado, como se escribe en el campo («1800000» o «1800000.50»). */
+const precioEscrito = (centavos: number | null) =>
+  centavos === null ? "" : centavos % 100 === 0 ? String(centavos / 100) : (centavos / 100).toFixed(2);
+
 function FormularioServicio({
   servicio,
+  sala,
+  salas,
   existente,
   especialidadInicial,
   especialidades,
@@ -45,6 +55,9 @@ function FormularioServicio({
   alCancelar,
 }: {
   servicio: { uno: string };
+  sala: { uno: string };
+  /** Las activas: entre ellas se elige dónde se hace. */
+  salas: SalaDto[];
   existente: ServicioDto | null;
   /** Al crear desde el grupo de una especialidad, la suya ya va puesta. */
   especialidadInicial: string;
@@ -61,11 +74,24 @@ function FormularioServicio({
   const [equipamiento, setEquipamiento] = useState(existente?.equipamientoRequerido ?? "");
   const [agendable, setAgendable] = useState(existente?.agendablePorAgente ?? true);
   const [predeterminado, setPredeterminado] = useState(existente?.predeterminado ?? false);
+  const [precio, setPrecio] = useState(precioEscrito(existente?.precioCentavos ?? null));
+  const [sesiones, setSesiones] = useState(existente?.sesiones ? String(existente.sesiones) : "");
+  const [soloAlgunas, setSoloAlgunas] = useState(Boolean(existente?.salaIds));
+  // Una sala de la lista que ya se desactivó no se puede volver a guardar: sale.
+  const [salaIds, setSalaIds] = useState<string[]>(
+    () => (existente?.salaIds ?? []).filter((id) => salas.some((s) => s.id === id))
+  );
+  const [oculto, setOculto] = useState(existente?.ocultoAlAgente ?? false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function guardar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
+    const precioCentavos = precio.trim() ? parseMoneyToCents(precio) : null;
+    if (precio.trim() && (precioCentavos === null || precioCentavos < 0)) {
+      return setError("Escribe un precio o déjalo vacío.");
+    }
+    if (soloAlgunas && salaIds.length === 0) return setError(`Marca al menos un ${enFrase(sala.uno)}.`);
     setGuardando(true);
     setError(null);
     const cuerpo = {
@@ -74,8 +100,12 @@ function FormularioServicio({
       duracionMinutos: Number(duracion),
       especialidadId: especialidadId || null,
       equipamientoRequerido: equipamiento.trim() || null,
-      agendablePorAgente: agendable,
+      agendablePorAgente: agendable && !oculto,
       predeterminado,
+      precioCentavos,
+      sesiones: sesiones.trim() ? Number(sesiones) : null,
+      salaIds: soloAlgunas ? salaIds : null,
+      ocultoAlAgente: oculto,
     };
     const r = existente
       ? await pedir(`/api/agenda/servicios/${encodeURIComponent(existente.id)}`, "PATCH", cuerpo, "No se pudo guardar")
@@ -166,9 +196,85 @@ function FormularioServicio({
             ))}
           </datalist>
         </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="servicio-donde">Dónde se hace</Label>
+          <select
+            id="servicio-donde"
+            disabled={guardando}
+            value={soloAlgunas ? "algunas" : "cualquiera"}
+            onChange={(e) => setSoloAlgunas(e.target.value === "algunas")}
+            className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+          >
+            <option value="cualquiera">{`Cualquier ${enFrase(sala.uno)}`}</option>
+            <option value="algunas">Solo en algunos…</option>
+          </select>
+          {soloAlgunas && (
+            <ul className="space-y-1 pt-1">
+              {salas.map((s) => (
+                <li key={s.id}>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="size-4 accent-[var(--brand)]"
+                      disabled={guardando}
+                      checked={salaIds.includes(s.id)}
+                      onChange={(e) =>
+                        setSalaIds((previas) => (e.target.checked ? [...previas, s.id] : previas.filter((id) => id !== s.id)))
+                      }
+                    />
+                    {`${s.nombre} · ${s.sedeNombre}`}
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="servicio-precio">Precio</Label>
+            <Input
+              id="servicio-precio"
+              inputMode="decimal"
+              disabled={guardando}
+              aria-describedby="servicio-precio-ayuda"
+              value={precio}
+              onChange={(e) => setPrecio(e.target.value)}
+            />
+            <p id="servicio-precio-ayuda" className="text-xs text-text-3">Solo lo ve el equipo. El agente no lo dice.</p>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="servicio-sesiones">Sesiones</Label>
+            <Input
+              id="servicio-sesiones"
+              type="number"
+              min={LIMITES_079.sesiones.min}
+              max={LIMITES_079.sesiones.max}
+              step={1}
+              disabled={guardando}
+              aria-describedby="servicio-sesiones-ayuda"
+              value={sesiones}
+              onChange={(e) => setSesiones(e.target.value)}
+            />
+            <p id="servicio-sesiones-ayuda" className="text-xs text-text-3">Informativo: agendar crea una sola cita.</p>
+          </div>
+        </div>
         <div className="flex items-center justify-between gap-3">
           <span className="text-sm">El agente puede agendarlo</span>
-          <Switch label="El agente puede agendarlo" checked={agendable} disabled={guardando} onCheckedChange={setAgendable} />
+          <Switch
+            label="El agente puede agendarlo"
+            checked={agendable && !oculto}
+            disabled={guardando || oculto}
+            onCheckedChange={setAgendable}
+          />
+        </div>
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-sm">Ocultar al agente</span>
+            <Switch label="Ocultar al agente" checked={oculto} disabled={guardando || predeterminado} onCheckedChange={setOculto} />
+          </div>
+          {predeterminado && (
+            <p className="text-xs text-text-3">El que se agenda por defecto no se puede ocultar.</p>
+          )}
         </div>
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-3">
@@ -177,7 +283,7 @@ function FormularioServicio({
               label="Es el que se agenda cuando no está claro"
               checked={predeterminado}
               // El que ya es el de por defecto no se desmarca: se marca otro.
-              disabled={guardando || Boolean(existente?.predeterminado)}
+              disabled={guardando || oculto || Boolean(existente?.predeterminado)}
               onCheckedChange={setPredeterminado}
             />
           </div>
@@ -325,7 +431,8 @@ function BorrarEspecialidad({
   );
 }
 
-export function ServiciosClient() {
+/** `moneda`: la del negocio, en la que se escriben y se ven los precios. */
+export function ServiciosClient({ moneda }: { moneda: string }) {
   const { servicio, profesional, sala } = useVocabulario();
   const [servicios, setServicios] = useState<ServicioDto[] | null>(null);
   const [sinProfesional, setSinProfesional] = useState<string[]>([]);
@@ -497,6 +604,12 @@ export function ServiciosClient() {
     );
   }
 
+  /** «Cualquier consultorio», o los nombres de los de su lista que siguen activos. */
+  const dondeSeHace = (s: ServicioDto) =>
+    s.salaIds === null
+      ? `Cualquier ${enFrase(sala.uno)}`
+      : salas.filter((x) => s.salaIds!.includes(x.id)).map((x) => x.nombre).join(", ") || `Ningún ${enFrase(sala.uno)} activo`;
+
   function tabla(nombre: string, suyos: ServicioDto[]) {
     return (
       <div className="overflow-x-auto border-t">
@@ -505,7 +618,7 @@ export function ServiciosClient() {
             <tr>
               <th scope="col" className="w-[34%] px-3 py-2 font-medium">Nombre</th>
               <th scope="col" className="w-[12%] px-3 py-2 font-medium">Duración</th>
-              <th scope="col" className="px-3 py-2 font-medium">Necesita</th>
+              <th scope="col" className="px-3 py-2 font-medium">Dónde se hace</th>
               <th scope="col" className="px-3 py-2 font-medium">Quién agenda</th>
               <th scope="col" className="w-[13rem] px-3 py-2"><span className="sr-only">Acciones</span></th>
             </tr>
@@ -517,8 +630,15 @@ export function ServiciosClient() {
                   <span className="flex flex-wrap items-center gap-1.5">
                     {s.nombre}
                     {s.predeterminado && <Badge variant="default">Por defecto</Badge>}
+                    {s.ocultoAlAgente && <Badge variant="secondary">Oculto al agente</Badge>}
                     {!s.activo && <Badge variant="outline">Inactivo</Badge>}
                   </span>
+                  {(s.precioCentavos !== null || s.sesiones !== null) && (
+                    <span className="mt-0.5 block text-xs font-normal text-text-3">
+                      {[formatMoneyCents(s.precioCentavos, moneda), s.sesiones === null ? null : textoSesiones(s.sesiones)]
+                        .filter(Boolean).join(" · ")}
+                    </span>
+                  )}
                   {sinProfesional.includes(s.id) && (
                     <span className="mt-1 block rounded-sm border border-warning-soft bg-warning-tint px-2 py-1 text-xs font-normal text-warning-text">
                       {s.especialidad && quienesLaTienen(s.especialidad.id).length === 0
@@ -534,7 +654,10 @@ export function ServiciosClient() {
                 </th>
                 <td className="px-3 py-2.5 tabular-nums">{`${s.duracionMinutos} min`}</td>
                 <td className="px-3 py-2.5">
-                  {s.equipamientoRequerido ? s.equipamientoRequerido : `Cualquier ${enFrase(sala.uno)}`}
+                  {dondeSeHace(s)}
+                  {s.equipamientoRequerido && (
+                    <span className="block text-xs text-text-3">{`Necesita: ${s.equipamientoRequerido}`}</span>
+                  )}
                 </td>
                 <td className="px-3 py-2.5">{s.agendablePorAgente ? "Agente y personal" : "Solo personal"}</td>
                 <td className="px-3 py-2.5">
@@ -599,6 +722,8 @@ export function ServiciosClient() {
           <FormularioServicio
             key={formulario.modo === "editar" ? formulario.servicio.id : "nuevo"}
             servicio={servicio}
+            sala={sala}
+            salas={salas}
             existente={formulario.modo === "editar" ? formulario.servicio : null}
             especialidadInicial={formulario.modo === "crear" ? formulario.especialidadId : ""}
             especialidades={especialidades}

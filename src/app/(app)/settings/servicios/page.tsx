@@ -3,6 +3,7 @@ import { ServiciosClient } from "@/components/agenda/servicios-client";
 import { getSessionOrNull } from "@/lib/auth/session";
 import { puedeConfigurarCatalogo } from "@/server/agenda/profesionales/acceso";
 import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
+import { getBranding } from "@/server/branding";
 
 export const dynamic = "force-dynamic";
 
@@ -13,5 +14,7 @@ export default async function ServiciosPage() {
   const session = await getSessionOrNull();
   if (!session) redirect("/login");
   if (!puedeConfigurarCatalogo(session)) redirect("/settings");
-  return <ServiciosClient />;
+  // Los precios van en la moneda del negocio (079).
+  const { currency } = await getBranding(session.organizationId);
+  return <ServiciosClient moneda={currency} />;
 }

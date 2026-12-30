@@ -1,3 +1,4 @@
+import { formatMoneyCents } from "@/lib/money";
 import { addDaysISO, dayIsoInTz, labelInTz, timeInTz, zonedWallClockToUtc, type WeekdayKey } from "@/lib/time/slots";
 import type { OperacionFechas } from "@/lib/disponibilidad-fechas";
 import { enFrase, type Vocabulario } from "@/lib/vocabulario";
@@ -445,6 +446,25 @@ export function textoSinHoras(motivoVacio: string | null, profesionalNombre: str
 /** Una opción de la lista de tipos de cita: «Valoración · 30 min». */
 export function textoServicioDeLista(s: { nombre: string; duracionMinutos: number }): string {
   return `${s.nombre} · ${s.duracionMinutos} min`;
+}
+
+/** 079 — «1 sesión», «2 sesiones»: cuántas lleva un tipo de cita. */
+export const textoSesiones = (n: number): string => (n === 1 ? "1 sesión" : `${n} sesiones`);
+
+/**
+ * 079 — Lo que el equipo ve de un tipo de cita al agendarlo: «Precio: $ 1,800.00
+ * · 2 sesiones», con lo que haya. `null` ⇒ no hay nada que decir.
+ */
+export function textoDelDetalleDelTipo(
+  tipo: { precioCentavos?: number | null; sesiones?: number | null },
+  moneda: string
+): string | null {
+  const precio = formatMoneyCents(tipo.precioCentavos, moneda);
+  const partes = [
+    precio === null ? null : `Precio: ${precio}`,
+    typeof tipo.sesiones === "number" ? textoSesiones(tipo.sesiones) : null,
+  ].filter((p) => p !== null);
+  return partes.length ? partes.join(" · ") : null;
 }
 
 /**
