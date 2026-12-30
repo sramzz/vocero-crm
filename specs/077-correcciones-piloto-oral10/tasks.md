@@ -3,7 +3,7 @@
 [Spec](spec.md) · [Plan, firmas y guion](plan.md) ·
 [Contrato](contracts/correcciones-piloto.md) · [Encargo Nea](nea.md)
 
-> **Estado (29 de diciembre de 2026): construido y verificado; faltan las `O`.**
+> **Estado (30 de diciembre de 2026): en producción en Oral 10 (`18b5660`, Nea `2.1.0-fork.5`); falta la prueba en vivo del dueño (O05).**
 > Son **22 `T`, 7 `Q` y 5 `O`**. Las construyen y verifican agentes, sin una
 > persona en el bucle: ninguna `Q` pide mirar la pantalla. Cada criterio de
 > la spec tiene una prueba unitaria con nombre o una comprobación de guion
@@ -1044,7 +1044,8 @@ sh scratch/parar-075.sh
 **Las hace el dueño, o el agente `deploy-ops` con su aprobación escrita en
 cada paso. Ningún agente hace `push`, une ramas ni despliega por su cuenta.**
 
-- [ ] **O01** [P] · El encargo de Nea. *Necesita: la aprobación del dueño.*
+- [x] **O01** [P] · El encargo de Nea. *Necesita: la aprobación del dueño.*
+  > **Hecho el 30 de diciembre de 2026.** Lo hizo un agente en el proyecto de Nea: PR #6 (N1–N8) y PR #7 (`pypdf` 7.4.2, que corregía la auditoría de dependencias en rojo), los dos unidos a `main` del fork con sus cuatro comprobaciones en verde. Versión `v2.1.0-fork.5`, commit `dd3c7d5`. Sin probar: nada con un modelo real ni contra un CRM real con la 077.
   1. Un agente en el proyecto Nea (`sramzz/nea-agent`) recibe
      [nea.md](nea.md) y el [contrato](contracts/correcciones-piloto.md).
      Nea no se edita desde este repositorio. Puede empezar el primer día:
@@ -1056,7 +1057,8 @@ cada paso. Ningún agente hace `push`, une ramas ni despliega por su cuenta.**
   4. Informa con: PR, etiqueta y digest de la imagen (se espera
      `2.1.0-fork.5`), y la prueba de cada punto N1–N8.
 
-- [ ] **O02** · Unir, respaldar y desplegar el CRM. *Necesita: T22 y la aprobación escrita del dueño.*
+- [x] **O02** · Unir, respaldar y desplegar el CRM. *Necesita: T22 y la aprobación escrita del dueño.*
+  > **Hecho el 30 de diciembre de 2026.** Rama unida a `codex/coolify-deploy` tras repetir el orquestador la compuerta (258 archivos, 4150 pruebas) y los guiones `e2e-correcciones-piloto` (27/27, dos veces) y `e2e-profesionales-cerebro` (28/28, dos veces). Copias de la base y de los archivos en `success` (06:49 UTC), una después de la otra. Despliegue `ywbk7c04n0efpel71j5kdrnj` terminado; `/api/health` 200 tres veces con `commit 18b5660`, `commitVerified: true`. Sin mirar: los registros del arranque (el token no los lee) y las filas de `session` de producción.
   1. Une `077-correcciones-piloto-oral10` a `codex/coolify-deploy`. No hay
      migración. Conflictos posibles si la 078, la 079 o la 080 ya entraron:
      `docs/openapi.json`, `src/server/agenda/service.ts`,
@@ -1081,7 +1083,8 @@ cada paso. Ningún agente hace `push`, une ramas ni despliega por su cuenta.**
        tras abrir la app el dueño, su fila pasa a expirar a 30 días.
   5. Si algo falla: `deploy-ops` vuelve a la imagen anterior y avisa.
 
-- [ ] **O03** · El texto del trato en el perfil. *Necesita: la aprobación del dueño.* [U1]
+- [x] **O03** · El texto del trato en el perfil. *Necesita: la aprobación del dueño.* [U1]
+  > **Hecho el 30 de diciembre de 2026.** Con la sesión del dueño. `tone` quedó en 412 caracteres y contiene «señal inequívoca»; `instructions` contiene «No cuentan» y ya no «aunque sea una vez»; el resto de los dos textos, igual. Se conservaron «Los ejemplos con tú… se adaptan igual» y «Nunca mezcles tú y usted». La copia de antes quedó fuera del repositorio.
   1. Con la sesión del dueño: `GET /api/agent/profile` → guarda `tone` e
      `instructions` en un archivo fuera del repositorio (la copia para
      volver atrás).
@@ -1096,7 +1099,8 @@ cada paso. Ningún agente hace `push`, une ramas ni despliega por su cuenta.**
      vez».
   5. **Vuelta atrás**: `PUT` con la copia del paso 1.
 
-- [ ] **O04** · La versión nueva de Nea. *Necesita: O01, O02 y la aprobación escrita del dueño.*
+- [x] **O04** · La versión nueva de Nea. *Necesita: O01, O02 y la aprobación escrita del dueño.*
+  > **Hecho el 30 de diciembre de 2026.** Commit `18b5660` (`2.1.0-fork.5@sha256:252929a3…`, el digest comprobado en el registro), desplegado junto con la O02. Con la sesión del dueño, `GET /api/agent/brain-status`: versión `2.1.0-fork.5`, commit `dd3c7d5`, alcanzable, despacho activo.
   1. En `integraciones/nea/Dockerfile`, la línea `FROM` pasa a la etiqueta y
      el digest que informó la O01
      (`FROM ghcr.io/sramzz/nea-agent:<etiqueta>@sha256:<digest>`). Un commit

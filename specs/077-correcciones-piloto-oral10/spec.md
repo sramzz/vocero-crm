@@ -1,7 +1,7 @@
 # 077 — Correcciones del piloto de Oral 10
 
-**Estado**: construido y verificado; falta la salida a Oral 10 (O01–O05)
-(29 de diciembre de 2026)
+**Estado**: en producción en Oral 10 desde el 30 de diciembre de 2026
+(`18b5660`, Nea `2.1.0-fork.5`); falta la prueba en vivo del dueño (O05)
 · **Ciclo**: completo (spec → plan → tareas), porque toca el contrato `/api/bot/*`
 · **Rama**: `077-correcciones-piloto-oral10`, que sale de `codex/coolify-deploy`
 y vuelve a ella
