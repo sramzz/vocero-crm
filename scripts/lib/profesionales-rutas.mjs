@@ -36,6 +36,8 @@ export const RUTAS_ROL_PROFESIONAL = {
   "/api/agenda/profesionales": "libre",
   "/api/agenda/salas": "libre",
   "/api/agenda/servicios": "libre",
+  // 080 — agendar desde la semana es del personal: la cuenta del doctor no tiene `agenda.agendar`.
+  "/api/agenda/opciones-de-hora": "403",
   // Los pendientes son de quien opera la sede: el rol recibe la lista vacía.
   "/api/agenda/pendientes": "sin-datos",
   "/api/agenda/pendientes/cuenta": "sin-datos",

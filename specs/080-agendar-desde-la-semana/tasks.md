@@ -759,7 +759,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     contiene ese inicio.
   - **Hecho cuando**: el archivo de pruebas, verde.
 
-- [ ] **T13** · `GET /api/agenda/opciones-de-hora`. *Necesita: T08, T12*
+- [x] **T13** · `GET /api/agenda/opciones-de-hora`. *Necesita: T08, T12*
   - **Entrega** · archivos: `src/server/agenda/profesionales/opciones-hora.ts`, `src/app/api/agenda/opciones-de-hora/route.ts` (nuevo), `scripts/lib/profesionales-rutas.mjs`, `tests/unit/agendar-semana-rutas.test.ts` · commit `feat(080): ruta de las opciones de una hora`
   - **Casos con nombre**: `080 M2 opciones-de-hora calcula el impedimento con impedimentoDeCita` · `080 P3 el rol profesional recibe 403` · `080 P5 con la bandera apagada las rutas nuevas son 404`
   - **Qué hacer**

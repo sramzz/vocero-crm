@@ -89,6 +89,22 @@ async function leerHabitual(organizationId: string, contactId: string): Promise<
 }
 
 /**
+ * 079 — El doctor anterior de una persona entre los que atienden el servicio
+ * (`doctorAnterior`), leído de la base; `null` sin persona. Sus citas solo se
+ * leen si su habitual no sirve.
+ */
+export async function leerDoctorAnterior(
+  organizationId: string,
+  contactId: string | null | undefined,
+  aptos: string[]
+): Promise<{ id: string; origen: OrigenAnterior } | null> {
+  if (!contactId) return null;
+  const habitualId = await leerHabitual(organizationId, contactId);
+  const citas = habitualId && aptos.includes(habitualId) ? [] : await leerCitasConDoctor(organizationId, contactId);
+  return doctorAnterior({ habitualId, aptos, citas });
+}
+
+/**
  * Las horas que se pueden ofrecer, con quién y dónde. Ventana por defecto,
  * igual que `computeAvailability`: de hoy a `hoy + settings.maxDaysAhead`.
  * Sede preferida: `c.sedeId`, o la que devuelva `resolverSedeDeCita` cuando
@@ -122,12 +138,8 @@ export async function huecosProfesional(organizationId: string, c: ConsultaProfe
   if (cargada === null) return { huecos: [], preferido: null, motivoVacio: "servicio_invalido" };
   const { entrada, nombres } = cargada;
 
-  const habitualId = c.contactId ? await leerHabitual(organizationId, c.contactId) : null;
   const aptos = profesionalesAptos(entrada.servicio, entrada.profesionales).map((p) => p.id);
-  const citas = c.contactId && !(habitualId && aptos.includes(habitualId))
-    ? await leerCitasConDoctor(organizationId, c.contactId)
-    : [];
-  const anterior = doctorAnterior({ habitualId, aptos, citas });
+  const anterior = await leerDoctorAnterior(organizationId, c.contactId, aptos);
   const preferido = resolverPreferido({
     pedidoId: c.profesionalId ?? null, habitualId: anterior?.id ?? null, aptos, cualquiera: c.cualquierProfesional === true,
   });

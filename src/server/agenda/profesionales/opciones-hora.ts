@@ -7,8 +7,17 @@
  * «puede» es exactamente lo que `calcularHuecos` ofrecería y lo que
  * `POST /api/bookings` confirmaría (R2). No reserva nada.
  */
+import { eq } from "drizzle-orm";
 import { claveEquipamiento } from "@/lib/agenda-profesionales";
+import type { SessionContext } from "@/lib/auth/session";
+import { getDb, schema } from "@/lib/db";
+import { scoped } from "@/lib/db/tenant";
 import { addDaysISO, dayIsoInTz, timeInTz, weekdayKeyOf, zonedWallClockToUtc } from "@/lib/time/slots";
+import { contactoLegible } from "@/server/agenda/acceso";
+import { sedesDondeAgenda } from "@/server/agenda/profesionales/acceso";
+import { cargarEntrada } from "@/server/agenda/profesionales/carga";
+import { recursosParaCalendario } from "@/server/agenda/profesionales/contexto";
+import { leerDoctorAnterior, resolverPreferido } from "@/server/agenda/profesionales/disponibilidad";
 import {
   elegirProfesional,
   elegirSala,
@@ -24,6 +33,11 @@ import {
   type SalaMotor,
   type Tramo,
 } from "@/server/agenda/profesionales/motor";
+import { semillaDeReparto } from "@/server/agenda/profesionales/reparto";
+import { getSettings } from "@/server/agenda/settings";
+import { conversacionRealDe } from "@/server/agenda/unir-chat";
+import { impedimentoDeCita } from "@/server/recordatorios/planificar";
+import type { MotivoOmision } from "@/server/recordatorios/tipos";
 
 export type ProblemaDeHora =
   | { codigo: "ya_paso" }
@@ -256,4 +270,91 @@ export function opcionesDelInstante(entrada: EntradaMotor, pedido: PedidoDeOpcio
       : null,
     salas,
   };
+}
+
+/** Lo que el actor recibe: las opciones y, con una persona que puede leer, si le llegarían los mensajes de su cita. */
+export type RespuestaDeOpciones = OpcionesDeHora & { mensajes: { impedimento: MotivoOmision | null } | null };
+
+/**
+ * Las opciones de una hora para este actor. `null` ⇒ el tipo de cita no existe
+ * o está inactivo. Un profesional o un consultorio que el actor no ve, y una
+ * persona que no puede leer, se ignoran: como si no hubieran venido.
+ */
+export async function opcionesDeHora(
+  organizationId: string,
+  actor: SessionContext,
+  consulta: {
+    startUtc: string; servicioId: string;
+    profesionalId?: string | null; salaId?: string | null; contactId?: string | null;
+    now?: Date;
+  }
+): Promise<RespuestaDeOpciones | null> {
+  const now = consulta.now ?? new Date();
+  const inicioMs = Date.parse(consulta.startUtc);
+  const settings = await getSettings(organizationId);
+  const dia = dayIsoInTz(new Date(inicioMs), settings.timezone);
+  const rango = { from: addDaysISO(dia, -1), to: addDaysISO(dia, 1) };
+
+  const [cargada, recursos, sedes, legible] = await Promise.all([
+    cargarEntrada(organizationId, { servicioId: consulta.servicioId, fromISO: rango.from, toISO: rango.to, now, settings }),
+    recursosParaCalendario(organizationId, actor, settings, rango),
+    sedesDondeAgenda(actor),
+    consulta.contactId ? contactoLegible(actor, consulta.contactId) : Promise.resolve(false),
+  ]);
+  if (cargada === null) return null;
+  const { entrada, nombres } = cargada;
+  const contactId = legible && consulta.contactId ? consulta.contactId : null;
+
+  const aptos = profesionalesAptos(entrada.servicio, entrada.profesionales).map((p) => p.id);
+  const anterior = await leerDoctorAnterior(organizationId, contactId, aptos);
+  // `cualquiera`: el habitual solo gana los empates; aquí se muestran todos.
+  const preferido = resolverPreferido({ pedidoId: null, habitualId: anterior?.id ?? null, aptos, cualquiera: true });
+
+  const visibles = new Set(recursos.profesionales.map((p) => p.id));
+  const salaIdsVisibles = entrada.salas.filter((s) => sedes === "todas" || sedes.includes(s.sedeId)).map((s) => s.id);
+  const opciones = opcionesDelInstante(
+    {
+      ...entrada,
+      preferidoId: preferido.preferidoId,
+      motivoPreferido: preferido.motivo,
+      soloPreferido: false,
+      sedePreferidaId: null,
+      semilla: semillaDeReparto(contactId, entrada.servicio.especialidadId),
+    },
+    {
+      inicioMs,
+      ahoraMs: now.getTime(),
+      profesionalId: consulta.profesionalId && visibles.has(consulta.profesionalId) ? consulta.profesionalId : null,
+      salaId: consulta.salaId && salaIdsVisibles.includes(consulta.salaId) ? consulta.salaId : null,
+      salaIdsVisibles,
+      sedes,
+      nombres,
+      maxDiasAdelante: settings.maxDaysAhead,
+      origenPreferido: anterior?.origen ?? null,
+    }
+  );
+
+  return {
+    ...opciones,
+    // Se decide con todos (quién es el único que atiende un tipo no depende de quién mira) y se enseñan los suyos.
+    profesionales: opciones.profesionales.filter((p) => visibles.has(p.id)),
+    mensajes: contactId ? { impedimento: await impedimentoDeMensajes(organizationId, contactId) } : null,
+  };
+}
+
+/** El motivo con que la 070 omitiría un recordatorio de la cita que se está agendando, o `null` si le llegaría. */
+async function impedimentoDeMensajes(organizationId: string, contactId: string): Promise<MotivoOmision | null> {
+  const { contact } = schema;
+  const [[persona], conversationId] = await Promise.all([
+    getDb()
+      .select({ canal: contact.channel, sinRecordatorios: contact.sinRecordatorios })
+      .from(contact)
+      .where(scoped(contact.organizationId, organizationId, eq(contact.id, contactId)))
+      .limit(1),
+    conversacionRealDe(organizationId, contactId),
+  ]);
+  if (!persona) return null;
+  return impedimentoDeCita({
+    sinRecordatorios: false, contactoSinRecordatorios: persona.sinRecordatorios, conversationId, canal: persona.canal,
+  });
 }

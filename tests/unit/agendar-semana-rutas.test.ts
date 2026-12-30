@@ -1,5 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { politicaDelRol, type Politica } from "@/lib/auth/capacidades";
+import { schema } from "@/lib/db";
+import { falsa } from "./helpers/db-falsa-075";
 
 /**
  * 080 — Las rutas de «Agendar desde la semana» por dentro: qué deciden y qué
@@ -23,6 +25,11 @@ const h = vi.hoisted(() => ({
   salas: {} as Record<string, { id: string; nombre: string; sedeId: string; activa: boolean }>,
   llamadas: [] as string[],
   creaciones: [] as Record<string, unknown>[],
+  /** Lo que devuelve `cargarEntrada`; `null` ⇒ el tipo no existe o está inactivo. */
+  tipoActivo: true,
+  servicios: [] as { id: string }[],
+  /** Con qué se llamó a `impedimentoDeCita`. */
+  impedimentos: [] as unknown[],
 }));
 
 vi.mock("@/lib/auth/session", () => ({
@@ -40,7 +47,7 @@ vi.mock("@/server/agenda/profesionales/flag", () => ({
 }));
 vi.mock("@/server/agenda/profesionales/modo", () => ({ modoProfesional: async () => h.bandera && h.modo }));
 vi.mock("@/server/agenda/settings", () => ({
-  getSettings: async () => ({ timezone: "America/Bogota", slotMinutes: 30, connector: "enlace-fijo", googleMeetPorDefecto: false }),
+  getSettings: async () => ({ timezone: "America/Bogota", slotMinutes: 30, maxDaysAhead: 14, connector: "enlace-fijo", googleMeetPorDefecto: false }),
 }));
 vi.mock("@/server/equipo/acceso", () => ({ listarSedes: async () => h.sedes.map((id) => ({ id })) }));
 vi.mock("@/server/agenda/profesionales/salas", () => ({
@@ -71,6 +78,27 @@ vi.mock("@/server/agenda/acceso", async (importOriginal) => {
       !h.ve ? "sin_contacto" : (await puedeAgendarEnSede(actor, input.sedeId)) ? "si" : "fuera_de_sede",
   };
 });
+vi.mock("@/lib/db", async (importOriginal) => {
+  const { dbFalsa } = await import("./helpers/db-falsa-075");
+  return { ...(await importOriginal<typeof import("@/lib/db")>()), getDb: () => dbFalsa() };
+});
+vi.mock("@/server/agenda/profesionales/carga", () => ({
+  cargarEntrada: async () => (h.tipoActivo ? CARGADA : null),
+}));
+vi.mock("@/server/agenda/profesionales/contexto", () => ({
+  recursosParaCalendario: async () => ({ profesionales: [{ id: "pr_ruiz", nombre: "Dra. Ruiz", especialidades: "" }], salas: [] }),
+}));
+vi.mock("@/server/agenda/profesionales/servicios", () => ({ listarServicios: async () => h.servicios }));
+vi.mock("@/server/recordatorios/planificar", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/server/recordatorios/planificar")>();
+  return {
+    ...real,
+    impedimentoDeCita: (cita: Parameters<typeof real.impedimentoDeCita>[0]) => {
+      h.impedimentos.push(cita);
+      return real.impedimentoDeCita(cita);
+    },
+  };
+});
 vi.mock("@/server/agenda/service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/agenda/service")>()),
   createSessionBooking: async (input: Record<string, unknown>) => {
@@ -79,7 +107,23 @@ vi.mock("@/server/agenda/service", async (importOriginal) => ({
   },
 }));
 
+/** Ruiz atiende los lunes de 08:00 a 12:00 en el Consultorio 1 de Poblado. */
+const CARGADA = {
+  entrada: {
+    servicio: { id: "sv_val", duracionMinutos: 30, especialidadId: null, equipamientoRequerido: null },
+    profesionales: [{ id: "pr_ruiz", nombre: "Dra. Ruiz", orden: 1, especialidadIds: [] }],
+    franjas: [{ profesionalId: "pr_ruiz", sedeId: "sede_poblado", dia: "mon", inicio: "08:00", fin: "12:00", servicioIds: null }],
+    salas: [{ id: "sa_c1", sedeId: "sede_poblado", orden: 1, equipamiento: [], limpiezaMinutos: 0 }],
+    ocupadoProfesional: {}, ocupadoSala: {}, cierres: [],
+    horarioNegocio: { mon: [{ start: "08:00", end: "18:00" }] },
+    timezone: "America/Bogota", pasoMinutos: 30, desdeISO: "2027-01-03", hastaISO: "2027-01-05", minInicioMs: 0,
+    regla: "orden", citasPorDia: {},
+  },
+  nombres: { profesional: { pr_ruiz: "Dra. Ruiz" }, sede: { sede_poblado: "Poblado" }, sala: { sa_c1: "Consultorio 1" } },
+};
+
 const { POST } = await import("@/app/api/bookings/route");
+const { GET: GET_OPCIONES } = await import("@/app/api/agenda/opciones-de-hora/route");
 
 function comoRol(role: string) {
   h.sesion = { ...h.sesion, role, politica: politicaDelRol(role)! };
@@ -107,7 +151,17 @@ beforeEach(() => {
   };
   h.llamadas = [];
   h.creaciones = [];
+  h.tipoActivo = true;
+  h.servicios = [];
+  h.impedimentos = [];
+  falsa.reset();
+  falsa.con(schema.contact, [{ canal: "whatsapp", sinRecordatorios: false, profesionalHabitualId: null }]);
   comoRol("member");
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-30T15:00:00.000Z"));
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("POST /api/bookings desde la semana", () => {
@@ -191,5 +245,100 @@ describe("POST /api/bookings desde la semana", () => {
       status: 422, json: { error: { code: "invalid_body", message: "Esa sala no existe." } },
     });
     expect(h.creaciones).toEqual([]);
+  });
+});
+
+/* ───────────── GET /api/agenda/opciones-de-hora ───────────── */
+
+const consultar = async (ruta: (req: Request, ctx: never) => Promise<Response>, qs: Record<string, string>) =>
+  respuesta(await ruta(new Request(`http://localhost/api?${new URLSearchParams(qs)}`), undefined as never));
+
+/** Las rutas nuevas de lectura, con una consulta que vale. */
+const RUTAS_NUEVAS = [
+  { nombre: "opciones-de-hora", pedir: () => consultar(GET_OPCIONES, { startUtc: "2027-01-04T14:00:00.000Z", servicioId: "sv_val" }) },
+];
+
+describe("las rutas nuevas: quién entra", () => {
+  it("080 P3 el rol profesional recibe 403", async () => {
+    comoRol("profesional");
+    for (const { nombre, pedir } of RUTAS_NUEVAS) {
+      expect(await pedir(), nombre).toEqual({
+        status: 403, json: { error: { code: "forbidden", message: "No disponible para esta cuenta" } },
+      });
+    }
+  });
+
+  it("080 P5 con la bandera apagada las rutas nuevas son 404", async () => {
+    h.bandera = false;
+    comoRol("owner");
+    for (const { nombre, pedir } of RUTAS_NUEVAS) expect((await pedir()).status, nombre).toBe(404);
+  });
+
+  it("con el interruptor apagado también son 404, y sin agenda.agendar (admin) son 403", async () => {
+    for (const { nombre, pedir } of RUTAS_NUEVAS) {
+      h.modo = false;
+      expect(await pedir(), nombre).toEqual({ status: 404, json: { error: { code: "not_found", message: "No disponible" } } });
+      h.modo = true;
+      comoRol("admin");
+      expect(await pedir(), nombre).toEqual({
+        status: 403, json: { error: { code: "forbidden", message: "No puedes agendar desde Citas." } },
+      });
+      comoRol("member");
+    }
+  });
+});
+
+describe("GET /api/agenda/opciones-de-hora", () => {
+  const pedir = (extra: Record<string, string> = {}) =>
+    consultar(GET_OPCIONES, { startUtc: "2027-01-04T14:00:00.000Z", servicioId: "sv_val", ...extra });
+
+  it("dice quién y dónde puede, y sin persona no habla de mensajes", async () => {
+    const { status, json } = await pedir();
+    expect(status).toBe(200);
+    expect(json).toMatchObject({
+      hora: { termina: "09:30", problema: null },
+      profesionales: [{ id: "pr_ruiz", puede: true, sugerido: true, motivo: null }],
+      sugerencia: { motivo: "unico", origen: null },
+      salas: [{ id: "sa_c1", puede: true, sugerida: true, motivo: null }],
+      mensajes: null,
+    });
+  });
+
+  it("080 M2 opciones-de-hora calcula el impedimento con impedimentoDeCita", async () => {
+    // Sin chat: la persona no recibiría nada, y el motivo es el de la 070.
+    expect((await pedir({ contactId: "ct_1" })).json?.mensajes).toEqual({ impedimento: "sin_conversacion" });
+    expect(h.impedimentos).toEqual([
+      { sinRecordatorios: false, contactoSinRecordatorios: false, conversationId: null, canal: "whatsapp" },
+    ]);
+    h.chat = "cv_real";
+    expect((await pedir({ contactId: "ct_1" })).json?.mensajes).toEqual({ impedimento: null });
+    falsa.con(schema.contact, [{ canal: "instagram", sinRecordatorios: false }]);
+    expect((await pedir({ contactId: "ct_1" })).json?.mensajes).toEqual({ impedimento: "sin_whatsapp" });
+    falsa.con(schema.contact, [{ canal: "whatsapp", sinRecordatorios: true }]);
+    expect((await pedir({ contactId: "ct_1" })).json?.mensajes).toEqual({ impedimento: "contacto_sin_recordatorios" });
+  });
+
+  it("una persona que no puede leer se ignora: mensajes null, sin mirar nada de ella", async () => {
+    h.ve = false;
+    expect((await pedir({ contactId: "ct_ajeno" })).json?.mensajes).toBeNull();
+    expect(h.impedimentos).toEqual([]);
+    expect(h.llamadas).toEqual([]);
+  });
+
+  it.each([
+    [{ startUtc: "mañana a las 9" }], [{ startUtc: "2027-01-04T09:00:00-05:00" }], [{ servicioId: "" }],
+  ])("una consulta que no vale es 422 (%o)", async (extra) => {
+    const { status, json } = await pedir(extra);
+    expect(status).toBe(422);
+    expect(json).toMatchObject({ error: { code: "invalid_body" } });
+  });
+
+  it("un tipo que no existe o está inactivo es 422, cada uno con su mensaje", async () => {
+    h.tipoActivo = false;
+    expect((await pedir()).json).toEqual({ error: { code: "invalid_body", message: "Ese servicio no existe." } });
+    h.servicios = [{ id: "sv_val" }];
+    expect(await pedir()).toEqual({
+      status: 422, json: { error: { code: "invalid_body", message: "Ese servicio no está disponible." } },
+    });
   });
 });
