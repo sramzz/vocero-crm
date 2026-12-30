@@ -85,7 +85,7 @@ describe("ventanasDelDia", () => {
       franjas: [franja({ dia: "mon", inicio: "07:00", fin: "12:00" })],
       horarioNegocio: NEGOCIO,
     });
-    expect(tramos).toEqual([{ sedeId: "sd_poblado", desdeMs: ms(LUNES, "08:00"), hastaMs: ms(LUNES, "12:00") }]);
+    expect(tramos).toEqual([{ sedeId: "sd_poblado", desdeMs: ms(LUNES, "08:00"), hastaMs: ms(LUNES, "12:00"), salaId: null, deFecha: false }]);
   });
 
   it("075 D4 una franja que termina después del cierre del negocio se recorta por el final", () => {
@@ -94,7 +94,7 @@ describe("ventanasDelDia", () => {
       franjas: [franja({ dia: "mon", inicio: "16:00", fin: "20:00" })],
       horarioNegocio: NEGOCIO,
     });
-    expect(tramos).toEqual([{ sedeId: "sd_poblado", desdeMs: ms(LUNES, "16:00"), hastaMs: ms(LUNES, "18:00") }]);
+    expect(tramos).toEqual([{ sedeId: "sd_poblado", desdeMs: ms(LUNES, "16:00"), hastaMs: ms(LUNES, "18:00"), salaId: null, deFecha: false }]);
   });
 
   it("una franja que admite otro servicio no da tramos", () => {
@@ -132,8 +132,8 @@ describe("ventanasDelDia", () => {
       horarioNegocio: negocio,
     });
     expect(tramos).toEqual([
-      { sedeId: "sd_poblado", desdeMs: ms(LUNES, "10:00"), hastaMs: ms(LUNES, "12:00") },
-      { sedeId: "sd_poblado", desdeMs: ms(LUNES, "14:00"), hastaMs: ms(LUNES, "16:00") },
+      { sedeId: "sd_poblado", desdeMs: ms(LUNES, "10:00"), hastaMs: ms(LUNES, "12:00"), salaId: null, deFecha: false },
+      { sedeId: "sd_poblado", desdeMs: ms(LUNES, "14:00"), hastaMs: ms(LUNES, "16:00"), salaId: null, deFecha: false },
     ]);
   });
 

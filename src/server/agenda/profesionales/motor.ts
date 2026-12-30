@@ -24,6 +24,13 @@ export type ProfesionalMotor = { id: string; nombre: string; orden: number; espe
 export type FranjaMotor = {
   profesionalId: string; sedeId: string; dia: WeekdayKey;
   inicio: string; fin: string; servicioIds: string[] | null;
+  /**
+   * 078 — Fecha suelta: «YYYY-MM-DD». Ausente o null = franja semanal. Con
+   * fecha, `dia` es su día de la semana.
+   */
+  fecha?: string | null;
+  /** 078 — Solo con `fecha`: consultorio fijo. Ausente o null = cualquiera libre. */
+  salaId?: string | null;
 };
 export type SalaMotor = { id: string; sedeId: string; orden: number; equipamiento: string[]; limpiezaMinutos: number };
 export type ServicioMotor = {
@@ -85,10 +92,14 @@ export function profesionalesAptos(servicio: ServicioMotor, profesionales: Profe
   return profesionales.filter((p) => p.especialidadIds.includes(exigida));
 }
 
+/** Un tramo atendible de un día, con el consultorio fijo si la fecha suelta lo trae. */
+type Tramo = { sedeId: string; desdeMs: number; hastaMs: number; salaId: string | null; deFecha: boolean };
+
 /**
  * Tramos de un día en que el profesional puede atender ESE servicio:
- * cada franja de ese día de la semana que admite el servicio, recortada al
- * horario del negocio de ese día. Devuelve milisegundos UTC.
+ * cada franja de ese día de la semana —o de esa fecha exacta, si es una fecha
+ * suelta (078 F1)— que admite el servicio, recortada al horario del negocio
+ * de ese día. Devuelve milisegundos UTC.
  *
  * El recorte se hace contra CADA intervalo del negocio ese día (el mayor de
  * los inicios, el menor de los fines) y se descarta lo que queda vacío o con
@@ -98,16 +109,17 @@ export function ventanasDelDia(input: {
   diaISO: string; timezone: string; servicioId: string;
   franjas: FranjaMotor[];          // las de UN profesional
   horarioNegocio: WeeklyHours;
-}): { sedeId: string; desdeMs: number; hastaMs: number }[] {
+}): Tramo[] {
   const { diaISO, timezone, servicioId, franjas, horarioNegocio } = input;
   const dia = weekdayKeyOf(diaISO, timezone);
   if (dia === null) return [];
   const abierto = horarioNegocio[dia] ?? [];
   if (abierto.length === 0) return [];
 
-  const tramos: { sedeId: string; desdeMs: number; hastaMs: number }[] = [];
+  const tramos: Tramo[] = [];
   for (const franja of franjas) {
-    if (franja.dia !== dia) continue;
+    const deFecha = franja.fecha != null;
+    if (deFecha ? franja.fecha !== diaISO : franja.dia !== dia) continue;
     if (franja.servicioIds !== null && !franja.servicioIds.includes(servicioId)) continue;
     for (const intervalo of abierto) {
       const inicio = franja.inicio > intervalo.start ? franja.inicio : intervalo.start;
@@ -119,7 +131,7 @@ export function ventanasDelDia(input: {
       const desdeMs = desde.getTime();
       const hastaMs = hasta.getTime();
       if (hastaMs <= desdeMs) continue;
-      tramos.push({ sedeId: franja.sedeId, desdeMs, hastaMs });
+      tramos.push({ sedeId: franja.sedeId, desdeMs, hastaMs, salaId: franja.salaId ?? null, deFecha });
     }
   }
   return tramos;
@@ -359,6 +371,7 @@ export function calcularHuecos(e: EntradaMotor): HuecoMotor[] {
         diaISO, timezone: e.timezone, servicioId: e.servicio.id,
         franjas: franjasDe.get(profesional.id) ?? [], horarioNegocio: e.horarioNegocio,
       });
+      const deFecha = tramos.filter((tramo) => tramo.deFecha);
       for (const tramo of tramos) {
         const inicios = iniciosAlineados({
           desdeMs: tramo.desdeMs, hastaMs: tramo.hastaMs, medianocheMs,
@@ -367,6 +380,9 @@ export function calcularHuecos(e: EntradaMotor): HuecoMotor[] {
         });
         for (const t of inicios) {
           if (t < e.minInicioMs) continue;
+          // 078 — Los datos no deben traer una franja semanal cruzada con una
+          // fecha suelta del mismo doctor (F3, Y6); si la traen, manda la fecha.
+          if (!tramo.deFecha && deFecha.some((f) => t < f.hastaMs && t + duracionMs > f.desdeMs)) continue;
           if (!estaLibre(e.ocupadoProfesional[profesional.id] ?? [], t, t + duracionMs)) continue;
           if (!estaLibre(e.cierres, t, t + duracionMs)) continue;
           const sala = elegirSala({
