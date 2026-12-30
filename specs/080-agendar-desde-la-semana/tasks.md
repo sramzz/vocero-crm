@@ -556,7 +556,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
 
 ### Servidor
 
-- [ ] **T08** [P] · Capacidad `agenda.agendar` y sus preguntas. *Necesita: Q02*
+- [x] **T08** [P] · Capacidad `agenda.agendar` y sus preguntas. *Necesita: Q02*
   - **Entrega** · archivos: `src/lib/auth/capacidades.ts`, `src/server/agenda/profesionales/acceso.ts`, `src/server/agenda/acceso.ts`, `tests/unit/agendar-semana-capacidad.test.ts` (y las pruebas de T00 fila N14 que fijen el catálogo) · commit `feat(080): capacidad agenda.agendar`
   - **Casos con nombre**: `080 P1 owner, supervisor y member tienen agenda.agendar` · `080 P3 admin y profesional no tienen agenda.agendar` · `080 P4 gestionaCitaSinChat exige sin conversación y sede propia`
   - **Qué hacer**

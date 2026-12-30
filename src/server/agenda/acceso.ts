@@ -2,7 +2,12 @@ import { and, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import { perfilDelActor, sedesConCapacidad } from "@/server/agenda/profesionales/acceso";
+import {
+  perfilDelActor,
+  puedeAgendarEnSede,
+  puedeGestionarCitaEn,
+  sedesConCapacidad,
+} from "@/server/agenda/profesionales/acceso";
 import { profesionalesEnabled } from "@/server/agenda/profesionales/flag";
 import { contactoVisible, conversacionVisible } from "@/server/inbox/acceso-tramos";
 import { contactoOperable } from "@/server/trabajo/acceso";
@@ -164,4 +169,27 @@ export async function puedeOperarCita(
   if (!booking) return false;
   if (!booking.contactId) return actor.role === "owner";
   return puedeOperarContactoCita(actor, booking.contactId);
+}
+
+/**
+ * 080 — Agendar desde Citas sin llevar el chat: la persona tiene que ser
+ * visible y la sede, una donde el actor agenda.
+ */
+export async function puedeAgendarDesdeCitas(
+  actor: SessionContext,
+  input: { contactId: string; sedeId: string }
+): Promise<"si" | "sin_contacto" | "fuera_de_sede"> {
+  if (!(await contactoLegible(actor, input.contactId))) return "sin_contacto";
+  return (await puedeAgendarEnSede(actor, input.sedeId)) ? "si" : "fuera_de_sede";
+}
+
+/**
+ * 080 — PURA (P4 y P10): una cita sin conversación la gestiona, y le marca el
+ * resultado, quien agenda en su sede (`sedes`: las de `sedesDondeAgenda`).
+ */
+export function gestionaCitaSinChat(
+  sedes: "todas" | string[],
+  cita: { conversationId: string | null; sedeId: string | null }
+): boolean {
+  return cita.conversationId === null && puedeGestionarCitaEn(sedes, cita.sedeId);
 }
