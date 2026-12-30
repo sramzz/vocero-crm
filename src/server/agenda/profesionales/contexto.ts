@@ -102,7 +102,8 @@ async function leerHabitual(organizationId: string, contactId: string): Promise<
  * profesional no corre en esta organización. `settings` es opcional: quien ya
  * los leyó evita una consulta más.
  *
- * Solo salen los ACTIVOS. El habitual es `null` si no hay o si ya no atiende
+ * Solo salen los ACTIVOS y, de los servicios, los que el negocio no ocultó al
+ * agente (079 AN2). El habitual es `null` si no hay o si ya no atiende
  * (el cerebro no debe ofrecer a quien no está en `agendas`).
  */
 export async function catalogoParaCerebro(
@@ -128,7 +129,7 @@ export async function catalogoParaCerebro(
         p.sedes.map((s) => s.nombre)
       ),
     })),
-    servicios: servicios.map((s) => ({
+    servicios: servicios.filter((s) => !s.ocultoAlAgente).map((s) => ({
       id: s.id,
       name: s.nombre,
       description: s.descripcion?.trim() || null,

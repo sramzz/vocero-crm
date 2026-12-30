@@ -103,6 +103,8 @@ async function profesionalHaceElServicio(
 /**
  * Qué profesional, sala y sede tendrá la cita. Lanza `BookingError`:
  *  - `invalid` si falta el servicio, no existe o está inactivo;
+ *  - `invalid` («Ese servicio no existe.») si `porAgente` y está oculto al
+ *    agente (079);
  *  - `invalid` («Ese servicio lo agenda el personal.») si `porAgente` y el
  *    servicio no es agendable por el agente;
  *  - `invalid` («Ese profesional no hace ese servicio.») si viene
@@ -130,6 +132,9 @@ export async function resolverRecursos(input: {
 }): Promise<RecursosDeCita> {
   const servicio = await leerServicio(input.organizationId, input.servicioId);
   if (!servicio.activo) throw new BookingError("invalid", "Ese servicio no está disponible.");
+  // 079 AN2 — Antes que la de abajo: uno oculto tampoco lo agenda el agente, y
+  // «lo agenda el personal» le diría que existe.
+  if (input.porAgente && servicio.ocultoAlAgente) throw new BookingError("invalid", "Ese servicio no existe.");
   if (input.porAgente && !servicio.agendablePorAgente) {
     throw new BookingError("invalid", "Ese servicio lo agenda el personal.");
   }

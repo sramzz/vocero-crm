@@ -91,3 +91,20 @@ describe("quienesPueden — dónde se puede hacer el tipo", () => {
     expect(quienesPueden(entrada(null), cita).salaIds).toEqual(["sala_1", "sala_3"]);
   });
 });
+
+describe("resolverRecursos — un tipo oculto al agente", () => {
+  const oculta = { ...resina, agendablePorAgente: false, ocultoAlAgente: true };
+
+  it("079 AN2 el agente no reserva un tipo oculto", async () => {
+    falsa.con(schema.servicio, [oculta]);
+    // No dice que lo agenda el personal: para el agente ese tipo no existe.
+    expect(await fallo(reservar({ porAgente: true }))).toMatchObject({ code: "invalid", message: "Ese servicio no existe." });
+    expect(h.consultas).toEqual([]);
+  });
+
+  it("079 TC4 el personal sí reserva un tipo oculto", async () => {
+    falsa.con(schema.servicio, [oculta]);
+    await expect(reservar()).resolves.toMatchObject({ servicioId: resina.id });
+    expect(h.consultas).toHaveLength(1);
+  });
+});
