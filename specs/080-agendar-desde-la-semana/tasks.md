@@ -425,7 +425,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
   - **Hecho cuando**: `pnpm typecheck && pnpm lint` verdes y
     `grep -cE "#[0-9a-fA-F]{3,8}\b|rgb\(|hsl\(" src/components/bookings/semana-recursos.tsx` → `0`.
 
-- [ ] **T04** · `SemanaRecursos`: primer plano y tira. *Necesita: T03*
+- [x] **T04** · `SemanaRecursos`: primer plano y tira. *Necesita: T03*
   - **Entrega** · archivo: `src/components/bookings/semana-recursos.tsx` · prueba: `pnpm typecheck && pnpm lint` · commit `feat(080): foco en un doctor o un consultorio`
   - **Qué hacer**
     1. Con `foco !== null`: por día, `repartirPorFoco(citasDelDia, foco)`.

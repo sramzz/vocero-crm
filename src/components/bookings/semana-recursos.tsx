@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { AlertTriangle, Sparkles } from "lucide-react";
+import type { RecursosCalendario } from "@/lib/agenda-profesionales";
 import {
   bookingSegments,
   dayHeading,
@@ -13,6 +14,7 @@ import {
 } from "@/lib/time/calendar";
 import {
   abreviarSala,
+  carrilesDeLaTira,
   contenidoDeCita,
   cuentaComoCita,
   inicialesDe,
@@ -42,6 +44,8 @@ const HOUR_PX = 48;
 const DAY_PX = HOUR_PX * 24;
 const MIN_EVENT_PX = 18;
 const DEFAULT_SCROLL_MIN = 8 * 60;
+/** Ancho de cada columna de la tira. */
+const CARRIL_PX = 16;
 
 const aPx = (minutos: number) => (minutos / 60) * HOUR_PX;
 /** «HH:mm» de un borde de banda: el final del día es 24:00, no 00:00. */
@@ -58,6 +62,7 @@ export function SemanaRecursos({
   today,
   nowMinutes,
   tzLabel,
+  recursos,
   foco,
   selectedId,
   ready,
@@ -72,6 +77,7 @@ export function SemanaRecursos({
   nowMinutes: number;
   /** "GMT-5": la esquina dice en qué hora está pintada la rejilla. */
   tzLabel: string;
+  recursos: RecursosCalendario;
   foco: Foco | null;
   selectedId: string | null;
   /** Las citas de ESTA semana ya llegaron: solo entonces se decide el scroll. */
@@ -169,6 +175,7 @@ export function SemanaRecursos({
             tramos={porDia.get(day) ?? []}
             timezone={timezone}
             weeklyHours={weeklyHours}
+            recursos={recursos}
             foco={foco}
             nowMinutes={day === today ? nowMinutes : null}
             selectedId={selectedId}
@@ -185,6 +192,7 @@ function Dia({
   tramos,
   timezone,
   weeklyHours,
+  recursos,
   foco,
   nowMinutes,
   selectedId,
@@ -194,15 +202,21 @@ function Dia({
   tramos: Tramo[];
   timezone: string;
   weeklyHours: WeeklyHours;
+  recursos: RecursosCalendario;
   foco: Foco | null;
   nowMinutes: number | null;
   selectedId: string | null;
   onSelect: (b: Booking) => void;
 }) {
-  const { frente } = useMemo(() => {
-    const delFrente = new Set(repartirPorFoco(tramos.map((t) => t.booking), foco).frente);
-    return { frente: layoutOverlaps(tramos.filter((t) => delFrente.has(t.booking))) };
-  }, [tramos, foco]);
+  const { frente, carriles } = useMemo(() => {
+    const reparto = repartirPorFoco(tramos.map((t) => t.booking), foco);
+    const delFrente = new Set(reparto.frente);
+    return {
+      frente: layoutOverlaps(tramos.filter((t) => delFrente.has(t.booking))),
+      carriles: carrilesDeLaTira(reparto.tira, recursos.salas),
+    };
+  }, [tramos, foco, recursos.salas]);
+  const anchoTira = carriles.length * CARRIL_PX;
 
   return (
     <div data-day={day} className="cal-hours relative isolate border-l" style={{ height: DAY_PX }}>
@@ -216,7 +230,7 @@ function Dia({
         />
       ))}
 
-      <div className="absolute inset-y-0 left-0 right-0">
+      <div className="absolute inset-y-0 left-0" style={{ right: anchoTira }}>
         {frente.map((c) => (
           <Bloque
             key={c.booking.id}
@@ -227,6 +241,27 @@ function Dia({
           />
         ))}
       </div>
+
+      {carriles.length > 0 && (
+        <div data-tira className="absolute inset-y-0 right-0 z-10 flex border-l bg-card" style={{ width: anchoTira + 1 }}>
+          {carriles.map((carril) => (
+            <div key={carril.salaId ?? "sin-sala"} className="relative h-full" style={{ width: CARRIL_PX }}>
+              {tramos
+                .filter((t) => carril.citas.includes(t.booking))
+                .map((t) => (
+                  <EnLaTira
+                    key={t.booking.id}
+                    tramo={t}
+                    abreviatura={carril.abreviatura}
+                    nombre={nombreAccesibleDeCita(t.booking, day, timezone)}
+                    selected={t.booking.id === selectedId}
+                    onSelect={onSelect}
+                  />
+                ))}
+            </div>
+          ))}
+        </div>
+      )}
 
       {nowMinutes !== null && (
         <div
@@ -312,6 +347,44 @@ function Bloque({
           </span>
         </>
       )}
+    </button>
+  );
+}
+
+/** Una cita que no es del foco: solo su hora y su sala. El nombre completo va en `title` y en el nombre accesible. */
+function EnLaTira({
+  tramo,
+  abreviatura,
+  nombre,
+  selected,
+  onSelect,
+}: {
+  tramo: Tramo;
+  abreviatura: string;
+  nombre: string;
+  selected: boolean;
+  onSelect: (b: Booking) => void;
+}) {
+  const { booking: b, startMin, endMin } = tramo;
+  return (
+    <button
+      type="button"
+      data-cita={b.id}
+      onClick={(e) => {
+        e.stopPropagation();
+        onSelect(b);
+      }}
+      aria-label={nombre}
+      title={nombre}
+      className={cn(
+        BLOQUE,
+        "inset-x-0 flex items-center justify-center rounded-[4px] font-mono text-[9px] font-semibold leading-none",
+        bookingTone(b).box,
+        selected && ELEGIDO
+      )}
+      style={{ top: aPx(startMin) + 1, height: Math.max(MIN_EVENT_PX, aPx(endMin - startMin) - 2) }}
+    >
+      {abreviatura}
     </button>
   );
 }
