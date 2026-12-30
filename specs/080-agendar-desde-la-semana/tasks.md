@@ -960,7 +960,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     tocarlo en esta tarea**;
     `git diff --stat HEAD~1 -- src/components/bookings/booking-drawer.tsx | wc -l | tr -d ' '` → `0`.
 
-- [ ] **T18** · Unir las citas al chat cuando aparece. *Necesita: T11*
+- [x] **T18** · Unir las citas al chat cuando aparece. *Necesita: T11*
   - **Entrega** · archivos: `src/server/agenda/unir-chat.ts`, `src/server/inbox/ingest.ts`, `tests/unit/agendar-semana-unir-chat.test.ts` · commit `feat(080): las citas sin chat se unen a la conversación cuando se crea`
   - **Casos con nombre**: `080 M4 getOrCreateConversation une las citas solo cuando crea la conversación` · `080 M4 una cita unida antes de la hora del recordatorio se envía` · `080 M4 un recordatorio ya omitido no se recupera` · `080 R8 un fallo al unir no se propaga`
   - **Qué hacer**
