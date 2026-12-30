@@ -458,7 +458,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
        botón: 40 px.
   - **Hecho cuando**: `pnpm typecheck && pnpm lint` verdes; sin colores a mano (el `grep` de T03 sobre este archivo → `0`).
 
-- [ ] **T06** · Montarlo en Citas. *Necesita: T04, T05*
+- [x] **T06** · Montarlo en Citas. *Necesita: T04, T05*
   - **Entrega** · archivos: `src/components/bookings/bookings-client.tsx`, `scripts/e2e-profesionales-pantallas.mjs`, `specs/075-agenda-por-profesional/e2e.md` (y `specs/075-agenda-por-profesional/tasks.md` si lleva la etiqueta `V2…`) · prueba: `pnpm typecheck && pnpm lint && pnpm test` · commit `feat(080): la semana por doctor y consultorio en Citas`
   - **Qué hacer**
     1. En `BookingsClient`, estado nuevo `const [foco, setFoco] = useState<Foco | null>(null)`.

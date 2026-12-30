@@ -5,6 +5,7 @@ import { PendientesPanel } from "@/components/agenda/pendientes-panel";
 import { ResolverSolicitud } from "@/components/agenda/resolver-solicitud";
 import { useEvents } from "@/components/use-events";
 import { useVocabulario } from "@/components/vocabulario";
+import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { opcionesDeBloqueo, type RecursosCalendario } from "@/lib/agenda-profesionales";
 import {
@@ -15,6 +16,7 @@ import {
   type OpcionDeFiltro,
 } from "@/lib/filtro-citas-profesional";
 import { enFrase, type Vocabulario } from "@/lib/vocabulario";
+import { cuentaComoCita, esDelFoco, filasDelRiel, textoDeContexto, type Foco } from "@/lib/time/semana-recursos";
 import {
   LIST_DEFAULT_DAYS,
   MAX_RANGE_DAYS,
@@ -47,6 +49,8 @@ import type { Booking } from "./booking-look";
 import { CalendarToolbar } from "./calendar-toolbar";
 import { MonthGrid } from "./month-grid";
 import { RecursosGrid } from "./recursos-grid";
+import { RielRecursos } from "./riel-recursos";
+import { SemanaRecursos } from "./semana-recursos";
 import { TimeGrid } from "./time-grid";
 
 /**
@@ -142,6 +146,8 @@ export function BookingsClient({
   const [agrupar, setAgrupar] = useState<"profesional" | "sala">("profesional");
   const [sedeFiltro, setSedeFiltro] = useState<string | null>(null);
   const [profesionalFiltro, setProfesionalFiltro] = useState(FILTRO_TODOS);
+  // 080 — el profesional o la sala elegidos en el riel de la Semana.
+  const [foco, setFoco] = useState<Foco | null>(null);
   // 075 (T55) — «Pendientes»: solo con el modo por profesional encendido.
   const [pendientesAbierto, setPendientesAbierto] = useState(abrirPendientes);
   const [pendientesCuenta, setPendientesCuenta] = useState<number | null>(null);
@@ -274,14 +280,14 @@ export function BookingsClient({
   const nowMinutes = now === null ? 0 : wallClock(new Date(now), timezone).minutes;
 
   const all = useMemo(() => loaded?.bookings ?? [], [loaded]);
-  // 075 — el filtro por profesional vale en Semana, Mes y Lista; en Día mandan las columnas.
+  // 075 — el filtro por profesional vale en Mes y Lista; en Día mandan las columnas y en Semana, el riel (080).
   const opcionesProfesional = useMemo(
     () => (recursos ? opcionesDelFiltro(all, recursos, vocabulario) : []),
     [all, recursos, vocabulario]
   );
   const filtroProfesional = filtroVigente(profesionalFiltro, opcionesProfesional);
   const filtradas = useMemo(
-    () => (recursos && view !== "dia" ? filtrarPorProfesional(all, filtroProfesional) : all),
+    () => (recursos && view !== "dia" && view !== "semana" ? filtrarPorProfesional(all, filtroProfesional) : all),
     [all, recursos, view, filtroProfesional]
   );
   const visible = useMemo(
@@ -313,6 +319,32 @@ export function BookingsClient({
   }
 
   const closeDrawer = useCallback(() => setSelectedId(null), []);
+
+  // 080 — la Semana por recurso: el riel, el foco y la franja de contexto.
+  const semanaRecursos = view === "semana" ? recursos : null;
+  const filas = useMemo(
+    () => (semanaRecursos && today ? filasDelRiel({ recursos: semanaRecursos, citas: all, dias: days, hoy: today, timezone }) : null),
+    [semanaRecursos, today, all, days, timezone]
+  );
+  const enFoco = foco && filas
+    ? (foco.tipo === "profesional" ? filas.profesionales : filas.salas).find((f) => f.id === foco.id)
+    : undefined;
+  // Quien ya no está (se dio de baja, o es de otra sede) no puede seguir en el foco.
+  useEffect(() => {
+    if (foco && filas && !enFoco) setFoco(null);
+  }, [foco, filas, enFoco]);
+
+  // Esc quita el foco, salvo que haya algo abierto encima: eso se cierra primero y con su propia tecla.
+  const algoAbierto = selected !== null || blockDraft !== null || pendientesAbierto || resolviendo !== null;
+  useEffect(() => {
+    if (!foco || !semanaRecursos || algoAbierto) return;
+    const alPulsar = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
+      setFoco(null);
+    };
+    window.addEventListener("keydown", alPulsar);
+    return () => window.removeEventListener("keydown", alPulsar);
+  }, [foco, semanaRecursos, algoAbierto]);
 
   /** Lleva el calendario a un día si no se ve en pantalla. */
   function reveal(day: string) {
@@ -509,7 +541,7 @@ export function BookingsClient({
             </div>
           )}
 
-          {recursos && (
+          {recursos && view !== "semana" && (
             <ControlesDeRecursos
               vista={view}
               recursos={recursos}
@@ -551,6 +583,44 @@ export function BookingsClient({
                 selectedId={selectedId}
                 ready={ready}
               />
+            ) : semanaRecursos && filas ? (
+              <div className="flex min-h-0 flex-1 flex-col gap-2 lg:flex-row lg:gap-3">
+                <div className="flex min-h-0 shrink-0 flex-col lg:w-[276px]">
+                  <RielRecursos filas={filas} foco={foco} onFoco={setFoco} />
+                </div>
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+                  <div data-contexto className="flex min-h-9 items-center justify-between gap-3 text-sm text-text-2">
+                    <p className="min-w-0">
+                      {textoDeContexto({
+                        foco: enFoco ? { nombre: enFoco.nombre } : null,
+                        citas: visible.filter((b) => cuentaComoCita(b) && esDelFoco(b, enFoco ? foco : null)).length,
+                        minutosLibres: null,
+                        v: vocabulario,
+                      })}
+                    </p>
+                    {enFoco && (
+                      <Button type="button" size="sm" variant="outline" onClick={() => setFoco(null)}>
+                        Ver todo
+                      </Button>
+                    )}
+                  </div>
+                  <SemanaRecursos
+                    days={days}
+                    bookings={visible}
+                    timezone={timezone}
+                    weeklyHours={weeklyHours}
+                    today={today}
+                    nowMinutes={nowMinutes}
+                    tzLabel={tzOffsetLabel(timezone, new Date(now ?? Date.now()))}
+                    recursos={semanaRecursos}
+                    foco={enFoco ? foco : null}
+                    selectedId={selectedId}
+                    ready={ready}
+                    onSelect={select}
+                    onOpenDay={openDay}
+                  />
+                </div>
+              </div>
             ) : view === "dia" || view === "semana" ? (
               <TimeGrid
                 days={days}
@@ -757,7 +827,7 @@ const SELECT_CLASS =
 
 /**
  * 075 — Con el modo por profesional: en Día, «Por doctor / Por consultorio» y,
- * con más de una sede, el selector «Sede»; en Semana, Mes y Lista, el filtro
+ * con más de una sede, el selector «Sede»; en Mes y Lista, el filtro
  * por profesional. Todo se resuelve en el cliente, sobre lo ya cargado.
  */
 function ControlesDeRecursos({

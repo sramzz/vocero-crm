@@ -10,7 +10,7 @@
  *             (/settings/profesionales/{id}).
  *   agendar — el diálogo «Agendar cita» del chat con tipo de cita y doctor.
  *   citas   — la pantalla Citas: la vista Día por doctor y por consultorio,
- *             el selector de sede y el filtro por doctor de Semana, Mes y Lista.
+ *             el selector de sede y el filtro por doctor de Mes y Lista.
  *   detalle — el panel de la cita: quién, dónde y qué; «Cambiar» doctor o consultorio, «Mover a»
  *             del mismo doctor, bloquear un consultorio y el título del evento de Google.
  *   ficha   — el doctor habitual en el panel del contacto del chat.
@@ -1109,9 +1109,8 @@ async function seccionCitas() {
       `selector=${hayElSelector} opciones=${JSON.stringify(opciones)} enLaureles=${soloGomez} vueltaATodas=${todos}`
     );
 
-    // -- V2: el filtro de doctor vale en Semana, Mes y Lista --------------------------
+    // -- V2: el filtro de doctor vale en Mes y Lista (en Semana, desde la 080, manda el riel) --
     const rutas = {
-      Semana: `/bookings?vista=semana&fecha=${LUN}`,
       Mes: `/bookings?vista=mes&fecha=${LUN}`,
       Lista: `/bookings?vista=lista&desde=${LUN}&hasta=${MAR}`,
     };
@@ -1120,7 +1119,7 @@ async function seccionCitas() {
       await visitar(page, ruta);
       const filtro = page.getByLabel("Doctor", { exact: true });
       await filtro.waitFor({ timeout: 90000 });
-      // Las citas del rango ya llegaron (la de Ruiz del lunes a las 09:00 está en las tres vistas).
+      // Las citas del rango ya llegaron (la de Ruiz del lunes a las 09:00 está en las dos vistas).
       // (En la Lista la celda dice el título entero, «Valoración — Paciente …»: el nombre se busca como texto contenido.)
       await page.getByText(nombreDe(0)).first().waitFor({ timeout: 60000 });
       const pedidas = [];
@@ -1139,7 +1138,7 @@ async function seccionCitas() {
       await capturar(page, `citas-filtro-${vista.toLowerCase()}`);
     }
     ok(
-      "V2 el filtro de doctor vale en Semana, Mes y Lista",
+      "V2 el filtro de doctor vale en Mes y Lista",
       filtrado.every((f) => f.includes("sinGómez=true") && f.includes("deRuiz=1111") && f.endsWith("pedidas=0")),
       filtrado.join(" | ")
     );
@@ -1176,7 +1175,7 @@ async function seccionCitas() {
     await abrirDiaPorRecurso(page, LUN);
     cabe.push(`dia=${await ancho(page)}`);
     await visitar(page, `/bookings?vista=semana&fecha=${LUN}`);
-    await page.getByLabel("Doctor", { exact: true }).waitFor({ timeout: 90000 });
+    await page.getByLabel("Ver la semana de").waitFor({ timeout: 90000 });
     cabe.push(`semana=${await ancho(page)}`);
     await capturar(page, "citas-390");
     ok("V1 Citas cabe en 390 px", cabe.every((x) => x.endsWith("true")), cabe.join(" "));
