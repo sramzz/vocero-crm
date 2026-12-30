@@ -1727,5 +1727,5 @@ ninguna pregunta abierta.** Queda solo:
    perfil en WhatsApp, lo que se guarda como nombre es su número: recepción
    lo vería ahí, igual que hoy lo ve el supervisor.
 7. **El precio con la moneda real** del negocio (los guiones solo
-   comprueban la cifra, no el símbolo) y que «1 sesiones» —la 079 no
-   define singular— no moleste.
+   comprueban la cifra, no el símbolo). Con una sola sesión el texto dice
+   «1 sesión» (lo fija la 079).

@@ -519,8 +519,8 @@ la Q01):
 - Que con la bandera apagada el operador lee lo de hoy: prueba unitaria
   `080 P7 con la bandera apagada el operador lee lo de hoy`. (Con la bandera
   encendida y el interruptor apagado **sí** lee por sede: spec, D15.)
-- Un precio con una sola sesión («1 sesiones»): la 079 no define singular y
-  la 080 la sigue.
+- Un tipo con una sola sesión («1 sesión»): el singular lo fija la prueba
+  unitaria de la 079; la 080 usa su mismo texto.
 
 ## 5. Textos de pantalla
 

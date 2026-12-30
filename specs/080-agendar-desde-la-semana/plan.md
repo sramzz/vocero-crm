@@ -1182,9 +1182,10 @@ export function textoDeLaSugerencia(opciones: Pick<OpcionesDeHora, "profesionale
 - **`textoDelDetalleDelTipo`**: `precio = formatMoneyCents(tipo.precioCentavos, moneda)`
   (`src/lib/money.ts`; devuelve `null` sin precio). Partes, en este orden:
   `"Precio: " + precio` si `precio` no es `null`; `` `${tipo.sesiones} sesiones` ``
-  si `tipo.sesiones` es un número. Se unen con `" · "`; sin ninguna parte,
-  `null`. Es la regla de la línea `agendar-detalle` de la 079 (N15), que no
-  define singular: con una sesión dice «1 sesiones», igual que allí. **Si la
+  si `tipo.sesiones` es un número (con una sola, «1 sesión»). Se unen con
+  `" · "`; sin ninguna parte, `null`. Es la regla de la línea
+  `agendar-detalle` de la 079 (N15), que desde el 30 de diciembre de 2026
+  escribe el singular: con una sesión dice «1 sesión», igual que allí. **Si la
   079 dejó esa línea en una función exportada (T00, fila N15), se importa
   esa función y esta no se escribe.**
 - **`textoDeLaSugerencia`**: `s` = el doctor con `sugerido: true`. Si no

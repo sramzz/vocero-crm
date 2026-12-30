@@ -1,6 +1,6 @@
 # 078 — Disponibilidad por fecha: días sueltos, consultorio reservado y agenda a 120 días
 
-**Diseño previo a implementación · 29 de diciembre de 2026 · Oral 10.**
+**Construida y verificada el 30 de diciembre de 2026 (diseño del 29) · Oral 10 · sin desplegar: faltan las tareas O.**
 Carril: **ciclo completo** (toca el modelo de datos, el motor de la agenda y el
 contrato `/api/bot/*`, solo con campos nuevos).
 [Plan](plan.md) · [Modelo de datos](data-model.md) ·
