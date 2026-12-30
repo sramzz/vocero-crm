@@ -11,9 +11,11 @@ import { Switch } from "@/components/ui/switch";
 import { Dialogo, pedir } from "@/components/agenda/catalogo-ui";
 import { useVocabulario } from "@/components/vocabulario";
 import {
+  agruparPorEspecialidad,
   claveEquipamiento,
   LIMITES_075,
   type EspecialidadDto,
+  type ProfesionalDto,
   type SalaDto,
   type ServicioDto,
 } from "@/lib/agenda-profesionales";
@@ -25,13 +27,17 @@ import { cn } from "@/lib/utils";
  * exige, el equipamiento que exige y si el agente puede agendarlo. Exactamente
  * uno es «Por defecto» (el que se agenda cuando no está claro). Crear y editar
  * abren el mismo diálogo.
+ *
+ * 079 — Se ven agrupados por especialidad: cada grupo dice quién lo atiende, y
+ * los tipos sin especialidad van al final con su aviso.
  */
 
-type Formulario = { modo: "crear" } | { modo: "editar"; servicio: ServicioDto } | null;
+type Formulario = { modo: "crear"; especialidadId: string } | { modo: "editar"; servicio: ServicioDto } | null;
 
 function FormularioServicio({
   servicio,
   existente,
+  especialidadInicial,
   especialidades,
   equipamientoConocido,
   alGuardar,
@@ -39,6 +45,8 @@ function FormularioServicio({
 }: {
   servicio: { uno: string };
   existente: ServicioDto | null;
+  /** Al crear desde el grupo de una especialidad, la suya ya va puesta. */
+  especialidadInicial: string;
   especialidades: EspecialidadDto[];
   /** Etiquetas que ya tienen las salas: se sugieren con un `<datalist>`. */
   equipamientoConocido: string[];
@@ -48,7 +56,7 @@ function FormularioServicio({
   const [nombre, setNombre] = useState(existente?.nombre ?? "");
   const [descripcion, setDescripcion] = useState(existente?.descripcion ?? "");
   const [duracion, setDuracion] = useState(existente ? String(existente.duracionMinutos) : "30");
-  const [especialidadId, setEspecialidadId] = useState(existente?.especialidad?.id ?? "");
+  const [especialidadId, setEspecialidadId] = useState(existente ? (existente.especialidad?.id ?? "") : especialidadInicial);
   const [equipamiento, setEquipamiento] = useState(existente?.equipamientoRequerido ?? "");
   const [agendable, setAgendable] = useState(existente?.agendablePorAgente ?? true);
   const [predeterminado, setPredeterminado] = useState(existente?.predeterminado ?? false);
@@ -203,6 +211,7 @@ export function ServiciosClient() {
   const [sinProfesional, setSinProfesional] = useState<string[]>([]);
   const [sinSala, setSinSala] = useState<string[]>([]);
   const [especialidades, setEspecialidades] = useState<EspecialidadDto[]>([]);
+  const [profesionales, setProfesionales] = useState<ProfesionalDto[]>([]);
   const [salas, setSalas] = useState<SalaDto[]>([]);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [formulario, setFormulario] = useState<Formulario>(null);
@@ -210,23 +219,26 @@ export function ServiciosClient() {
   const [cambiando, setCambiando] = useState<string | null>(null);
 
   const cargar = useCallback(async () => {
-    const [serviciosR, especialidadesR, salasR] = await Promise.all([
+    const [serviciosR, especialidadesR, profesionalesR, salasR] = await Promise.all([
       pedir<{ servicios: ServicioDto[]; sinProfesional: string[]; sinSala: string[] }>(
         "/api/agenda/servicios?todos=1", "GET", undefined, `No se pudieron cargar los ${enFrase(servicio.varios)}`
       ),
       pedir<{ especialidades: EspecialidadDto[] }>("/api/agenda/especialidades", "GET", undefined, "No se pudieron cargar las especialidades"),
+      pedir<{ profesionales: ProfesionalDto[] }>("/api/agenda/profesionales", "GET", undefined, `No se pudieron cargar los ${enFrase(profesional.varios)}`),
       pedir<{ salas: SalaDto[] }>("/api/agenda/salas", "GET", undefined, `No se pudieron cargar los ${enFrase(sala.varios)}`),
     ]);
     if (!serviciosR.ok) return setErrorCarga(serviciosR.message);
     if (!especialidadesR.ok) return setErrorCarga(especialidadesR.message);
+    if (!profesionalesR.ok) return setErrorCarga(profesionalesR.message);
     if (!salasR.ok) return setErrorCarga(salasR.message);
     setErrorCarga(null);
     setServicios(serviciosR.json.servicios);
     setSinProfesional(serviciosR.json.sinProfesional);
     setSinSala(serviciosR.json.sinSala);
     setEspecialidades(especialidadesR.json.especialidades);
+    setProfesionales(profesionalesR.json.profesionales);
     setSalas(salasR.json.salas);
-  }, [servicio.varios, sala.varios]);
+  }, [servicio.varios, profesional.varios, sala.varios]);
 
   useEffect(() => {
     void cargar();
@@ -259,7 +271,7 @@ export function ServiciosClient() {
   }
 
   const botonAgregar = (
-    <Button type="button" onClick={() => setFormulario({ modo: "crear" })}>
+    <Button type="button" onClick={() => setFormulario({ modo: "crear", especialidadId: "" })}>
       {`Agregar ${enFrase(servicio.uno)}`}
     </Button>
   );
@@ -276,7 +288,7 @@ export function ServiciosClient() {
       );
     }
     if (!servicios) return <p className="text-sm text-text-3">Cargando…</p>;
-    if (servicios.length === 0) {
+    if (servicios.length === 0 && especialidades.length === 0) {
       return (
         <EmptyState
           icon={ClipboardList}
@@ -288,20 +300,79 @@ export function ServiciosClient() {
       );
     }
     return (
-      <div className="overflow-x-auto rounded-lg border bg-card">
-        <table className="w-full min-w-[46rem] text-left text-sm">
+      <div className="space-y-5">
+        {agruparPorEspecialidad(servicios, especialidades).map((g) => grupo(g.especialidad, g.servicios))}
+      </div>
+    );
+  }
+
+  /** Los nombres de quienes tienen esa especialidad y siguen activos. */
+  const quienesLaTienen = (especialidadId: string) =>
+    profesionales.filter((p) => p.activo && p.especialidades.some((e) => e.id === especialidadId)).map((p) => p.nombre);
+
+  function grupo(especialidad: EspecialidadDto | null, suyos: ServicioDto[]) {
+    const clave = especialidad?.id ?? "sin";
+    const nombre = especialidad?.nombre ?? "Sin especialidad";
+    const atienden = especialidad ? quienesLaTienen(especialidad.id) : [];
+    return (
+      <section
+        key={clave}
+        data-testid="grupo-especialidad"
+        data-especialidad={clave}
+        aria-labelledby={`grupo-${clave}`}
+        className="overflow-hidden rounded-lg border bg-card"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3 px-3 py-3">
+          <div className="min-w-0 space-y-1">
+            <h4 id={`grupo-${clave}`} className="font-semibold">{nombre}</h4>
+            {especialidad ? (
+              <p className="text-xs text-text-3">
+                {atienden.length ? `Lo atienden: ${atienden.join(", ")}` : "Nadie activo tiene esta especialidad."}
+              </p>
+            ) : (
+              <p className="rounded-sm border border-warning-soft bg-warning-tint px-2 py-1 text-xs text-warning-text">
+                {`Lo puede atender cualquier ${enFrase(profesional.uno)}. Asígnale una especialidad.`}
+              </p>
+            )}
+          </div>
+          {especialidad && (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                aria-label={`Agregar ${enFrase(servicio.uno)} en ${nombre}`}
+                onClick={() => setFormulario({ modo: "crear", especialidadId: especialidad.id })}
+              >
+                {`Agregar ${enFrase(servicio.uno)}`}
+              </Button>
+            </div>
+          )}
+        </div>
+        {suyos.length === 0 ? (
+          <p className="border-t px-3 py-3 text-sm text-text-3">{`Todavía no tiene ${enFrase(servicio.varios)}.`}</p>
+        ) : (
+          tabla(nombre, suyos)
+        )}
+      </section>
+    );
+  }
+
+  function tabla(nombre: string, suyos: ServicioDto[]) {
+    return (
+      <div className="overflow-x-auto border-t">
+        <table aria-label={nombre} className="w-full min-w-[42rem] table-fixed text-left text-sm">
           <thead className="border-b text-xs text-text-3">
             <tr>
-              <th scope="col" className="px-3 py-2 font-medium">Nombre</th>
-              <th scope="col" className="px-3 py-2 font-medium">Duración</th>
-              <th scope="col" className="px-3 py-2 font-medium">Lo atiende</th>
+              <th scope="col" className="w-[34%] px-3 py-2 font-medium">Nombre</th>
+              <th scope="col" className="w-[12%] px-3 py-2 font-medium">Duración</th>
               <th scope="col" className="px-3 py-2 font-medium">Necesita</th>
               <th scope="col" className="px-3 py-2 font-medium">Quién agenda</th>
-              <th scope="col" className="px-3 py-2"><span className="sr-only">Acciones</span></th>
+              <th scope="col" className="w-[13rem] px-3 py-2"><span className="sr-only">Acciones</span></th>
             </tr>
           </thead>
           <tbody className="divide-y">
-            {servicios.map((s) => (
+            {suyos.map((s) => (
               <tr key={s.id} aria-label={s.nombre} className={cn("align-top", !s.activo && "opacity-60")}>
                 <th scope="row" className="px-3 py-2.5 font-medium">
                   <span className="flex flex-wrap items-center gap-1.5">
@@ -321,9 +392,6 @@ export function ServiciosClient() {
                   )}
                 </th>
                 <td className="px-3 py-2.5 tabular-nums">{`${s.duracionMinutos} min`}</td>
-                <td className="px-3 py-2.5">
-                  {s.especialidad ? s.especialidad.nombre : `Cualquier ${enFrase(profesional.uno)}`}
-                </td>
                 <td className="px-3 py-2.5">
                   {s.equipamientoRequerido ? s.equipamientoRequerido : `Cualquier ${enFrase(sala.uno)}`}
                 </td>
@@ -356,7 +424,7 @@ export function ServiciosClient() {
     <section className="min-w-0 max-w-5xl space-y-4" aria-labelledby="servicios-titulo">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 id="servicios-titulo" className="text-lg font-semibold">{servicio.varios}</h3>
-        {servicios && servicios.length > 0 && botonAgregar}
+        {servicios && (servicios.length > 0 || especialidades.length > 0) && botonAgregar}
       </div>
       {errorCarga && servicios && (
         <p role="alert" className="text-sm text-destructive">
@@ -384,6 +452,7 @@ export function ServiciosClient() {
             key={formulario.modo === "editar" ? formulario.servicio.id : "nuevo"}
             servicio={servicio}
             existente={formulario.modo === "editar" ? formulario.servicio : null}
+            especialidadInicial={formulario.modo === "crear" ? formulario.especialidadId : ""}
             especialidades={especialidades}
             equipamientoConocido={equipamientoConocido}
             alGuardar={() => {
