@@ -124,10 +124,10 @@ La clínica de prueba de la 075 (`DATOS`), tal como la deja
 
 La 078 corre sus guiones en este mismo entorno y con estos mismos `DATOS`
 (su e2e.md § 1); la 079 usa **otra** base (`vocero_079_e2e`, app en `:3290`)
-y sus tipos de prueba (`DATOS_079`) no existen en esta. **Por comprobar en
-T00**: que ninguna de las dos haya cambiado `DATOS` ni `prepararHorarios()`
-(fila N12). Si cambiaron, los valores esperados de las tablas de abajo se
-recalculan en T00 y se corrigen **aquí** antes de escribir los guiones.
+y sus tipos de prueba (`DATOS_079`) no existen en esta. Comprobado
+en T00 (fila N12): ninguna de las dos cambió `DATOS` ni
+`prepararHorarios()`, así que los valores esperados de las tablas de abajo
+valen como están.
 
 Los guiones de la 078 dejan en la base datos propios con nombre fijo (doctor
 «Dra. Fechas», especialidad y tipo de cita «Periodoncia 078»: su e2e.md § 1,
