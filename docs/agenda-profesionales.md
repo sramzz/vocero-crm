@@ -475,7 +475,8 @@ agenda.»
   asistió»** en las citas sin chat de sus sedes (en las citas con chat, lo marca
   quien lleva el chat o el doctor). No ve solicitudes de cambio de horario.
 - **Administrador** (rol `admin`): lee todas las citas, y opera como siempre las de
-  los chats que lleva. No agenda desde la semana.
+  los chats que lleva y las de personas que no tienen ningún chat. No agenda desde
+  la semana.
 - **Doctor**: lo de arriba.
 
 Cuando alguien ve una cita y no la puede cambiar, el mensaje le dice a quién
