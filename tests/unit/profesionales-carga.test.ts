@@ -212,6 +212,7 @@ describe("cargarEntrada", () => {
     falsa.con(schema.sala, [sala("sa_1", 1)]);
     falsa.con(schema.sede, [{ id: "sd_p", nombre: "Poblado", retiradaAt: null }]);
     falsa.con(schema.booking, []);
+    falsa.con(schema.franjaFecha, []);
   }
   const cargar = (extra: Partial<Parameters<typeof cargarEntrada>[1]> = {}) =>
     cargarEntrada("org_1", { servicioId: "sv_val", fromISO: LUNES, toISO: LUNES, now: AHORA, settings: ajustes, ...extra });
@@ -346,6 +347,41 @@ describe("cargarEntrada", () => {
     expect(r!.entrada.cierres).toEqual([]);
   });
 
+  it("las fechas sueltas de la ventana llegan como franjas con día y reservan su consultorio", async () => {
+    base();
+    falsa.con(schema.franjaFecha, [
+      { id: "ff_1", profesionalId: "pr_1", sedeId: "sd_p", fecha: LUNES, inicio: "14:00", fin: "16:00", salaId: "sa_1" },
+    ]);
+    const r = await cargar();
+    expect(r!.entrada.franjas).toContainEqual({
+      profesionalId: "pr_1", sedeId: "sd_p", dia: "mon", inicio: "14:00", fin: "16:00", servicioIds: null, fecha: LUNES, salaId: "sa_1",
+    });
+    expect(r!.entrada.reservasSala).toEqual({
+      sa_1: [{ startUtc: iso(en("14:00")), endUtc: iso(en("16:00")), profesionalId: "pr_1" }],
+    });
+  });
+
+  it("una solicitud de fechas pendiente deja de ofrecer las que quita y ocupa con sus ausencias", async () => {
+    base();
+    falsa.con(schema.franjaFecha, [
+      { id: "ff_1", profesionalId: "pr_1", sedeId: "sd_p", fecha: LUNES, inicio: "14:00", fin: "16:00", salaId: "sa_1" },
+    ]);
+    falsa.con(schema.solicitudCambio, [{
+      profesionalId: "pr_1", tipo: "fechas", estado: "pendiente",
+      propuesta: {
+        tipo: "fechas", dias: [LUNES],
+        operacion: {
+          quitar: ["ff_1"], poner: [], quitarAusencias: [], series: [],
+          ausencias: [{ desdeUtc: iso(en("08:00")), hastaUtc: iso(en("09:00")), motivo: null, serieId: null }],
+        },
+      },
+    }]);
+    const r = await cargar();
+    expect(r!.entrada.franjas.filter((f) => f.fecha != null)).toEqual([]);
+    expect(r!.entrada.reservasSala!.sa_1).toHaveLength(1);
+    expect(r!.entrada.ocupadoProfesional.pr_1).toEqual([{ startUtc: iso(en("08:00")), endUtc: iso(en("09:00")) }]);
+  });
+
   it("una solicitud ya resuelta no pesa", async () => {
     base();
     falsa.con(schema.solicitudCambio, [{
@@ -423,7 +459,7 @@ describe("cargarEntrada", () => {
       base();
       await cargar();
       const tablas = [schema.servicio, schema.profesional, schema.profesionalEspecialidad, schema.franjaProfesional,
-        schema.solicitudCambio, schema.sala, schema.sede, schema.booking];
+        schema.solicitudCambio, schema.sala, schema.sede, schema.booking, schema.franjaFecha];
       for (const tabla of tablas) {
         const lecturas = deTabla(tabla);
         expect(lecturas.length, "cada tabla se lee").toBeGreaterThan(0);
