@@ -32,6 +32,9 @@ export type FranjaMotor = {
   /** 078 — Solo con `fecha`: consultorio fijo. Ausente o null = cualquiera libre. */
   salaId?: string | null;
 };
+/** 078 — Un consultorio reservado para un profesional. */
+export type ReservaSala = IntervaloUtc & { profesionalId: string };
+
 export type SalaMotor = { id: string; sedeId: string; orden: number; equipamiento: string[]; limpiezaMinutos: number };
 export type ServicioMotor = {
   id: string; duracionMinutos: number;
@@ -50,6 +53,8 @@ export type EntradaMotor = {
   ocupadoProfesional: Record<string, IntervaloUtc[]>;
   /** Por sala: citas y bloqueos, con la limpieza YA sumada al final. */
   ocupadoSala: Record<string, IntervaloUtc[]>;
+  /** 078 — salaId → reservas. Ausente = sin reservas. */
+  reservasSala?: Record<string, ReservaSala[]>;
   /** Bloqueos generales: ocupan a todos. */
   cierres: IntervaloUtc[];
   horarioNegocio: WeeklyHours;
@@ -260,28 +265,55 @@ function compararTexto(a: string, b: string): number {
 }
 
 /**
+ * 078 (K3) — ¿El consultorio está reservado para OTRO en [desdeMs, hastaMs)?
+ * Con `profesionalId` null no se sabe para quién se pregunta: cualquier
+ * reserva que cruce cuenta como ajena.
+ */
+export function reservadaParaOtro(
+  reservas: ReservaSala[] | undefined,
+  profesionalId: string | null,
+  desdeMs: number,
+  hastaMs: number
+): boolean {
+  return (reservas ?? []).some((r) =>
+    r.profesionalId !== profesionalId && Date.parse(r.startUtc) < hastaMs && Date.parse(r.endUtc) > desdeMs);
+}
+
+/**
  * La sala que se asigna: de esa sede, con el equipamiento exigido, libre
  * durante la cita MÁS su limpieza. Gana la de menor `orden`; empate, menor id.
  *
  * `ocupadoSala` ya trae la limpieza de las citas anteriores sumada a su fin;
  * aquí se suma la limpieza de ESTA cita (la de la propia sala) a la ventana
  * pedida, para que una cita nueva no deje a la sala sin tiempo de limpieza
- * antes de la siguiente.
+ * antes de la siguiente. Con esa misma ventana se mira si está reservada para
+ * otro (078 K3): la limpieza de una cita ajena tampoco entra en la reserva.
  */
 export function elegirSala(input: {
   salas: SalaMotor[]; sedeId: string; equipamientoRequerido: string | null;
   ocupadoSala: Record<string, IntervaloUtc[]>;
   inicioMs: number; duracionMinutos: number;
+  /** 078 — Para quién se busca. Sin él, toda reserva cuenta como ajena. */
+  profesionalId?: string | null;
+  /** 078 */
+  reservasSala?: Record<string, ReservaSala[]>;
+  /** 078 — Solo este consultorio sirve (consultorio fijo). null o ausente = cualquiera. */
+  soloSalaId?: string | null;
 }): SalaMotor | null {
   const { salas, sedeId, equipamientoRequerido, ocupadoSala, inicioMs, duracionMinutos } = input;
+  const profesionalId = input.profesionalId ?? null;
+  const soloSalaId = input.soloSalaId ?? null;
   const exigido = equipamientoRequerido === null ? null : claveEquipamiento(equipamientoRequerido);
   const ordenadas = salas
     .filter((s) => s.sedeId === sedeId)
     .filter((s) => exigido === null || s.equipamiento.some((e) => claveEquipamiento(e) === exigido))
+    .filter((s) => soloSalaId === null || s.id === soloSalaId)
     .sort((a, b) => a.orden - b.orden || compararTexto(a.id, b.id));
   for (const sala of ordenadas) {
     const finMs = inicioMs + (duracionMinutos + sala.limpiezaMinutos) * MS_POR_MINUTO;
-    if (estaLibre(ocupadoSala[sala.id] ?? [], inicioMs, finMs)) return sala;
+    if (!estaLibre(ocupadoSala[sala.id] ?? [], inicioMs, finMs)) continue;
+    if (reservadaParaOtro(input.reservasSala?.[sala.id], profesionalId, inicioMs, finMs)) continue;
+    return sala;
   }
   return null;
 }
@@ -388,6 +420,7 @@ export function calcularHuecos(e: EntradaMotor): HuecoMotor[] {
           const sala = elegirSala({
             salas: e.salas, sedeId: tramo.sedeId, equipamientoRequerido: e.servicio.equipamientoRequerido,
             ocupadoSala: e.ocupadoSala, inicioMs: t, duracionMinutos: duracion,
+            profesionalId: profesional.id, reservasSala: e.reservasSala, soloSalaId: tramo.salaId,
           });
           if (sala === null) continue;
           candidatos.push({ t, diaISO, profesional, sedeId: tramo.sedeId, sala });
