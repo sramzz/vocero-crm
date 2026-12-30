@@ -14,13 +14,22 @@
  * - Las horas redondas se cuentan desde la medianoche local, no desde el
  *   inicio del tramo.
  */
-import { claveEquipamiento, type MotivoOferta, type ReglaProfesional } from "@/lib/agenda-profesionales";
+import { atiendeServicio, claveEquipamiento, type MotivoOferta, type ReglaProfesional } from "@/lib/agenda-profesionales";
 import { eachDateInRange, tzOffsetMinutes, weekdayKeyOf, zonedWallClockToUtc, type WeekdayKey } from "@/lib/time/slots";
 import type { WeeklyHours } from "@/server/agenda/settings";
 
 export type IntervaloUtc = { startUtc: string; endUtc: string };
 
-export type ProfesionalMotor = { id: string; nombre: string; orden: number; especialidadIds: string[] };
+export type ProfesionalMotor = {
+  id: string; nombre: string;
+  /** Su lugar para EL SERVICIO de esta entrada: el de su especialidad o, si el servicio no tiene, el general (079). */
+  orden: number;
+  especialidadIds: string[];
+  /** 079 — Servicios que NO atiende. Ausente = ninguno. */
+  serviciosExcluidos?: string[];
+  /** 079 — Su peso en el reparto para el servicio de esta entrada. Ausente = 1. */
+  peso?: number;
+};
 export type FranjaMotor = {
   profesionalId: string; sedeId: string; dia: WeekdayKey;
   inicio: string; fin: string; servicioIds: string[] | null;
@@ -39,6 +48,8 @@ export type SalaMotor = { id: string; sedeId: string; orden: number; equipamient
 export type ServicioMotor = {
   id: string; duracionMinutos: number;
   especialidadId: string | null; equipamientoRequerido: string | null;
+  /** 079 — Salas donde se puede hacer. Ausente o null = cualquiera. */
+  salaIds?: string[] | null;
 };
 
 export type EntradaMotor = {
@@ -82,6 +93,8 @@ export type EntradaMotor = {
   sedePreferidaPorHora?: boolean;
   /** Duración a usar en vez de la del servicio (al mover una cita ya creada). */
   duracionMinutos?: number;
+  /** 079 — Persona + especialidad, para las reglas `azar` y `reparto`. Ausente o null = sin sorteo. */
+  semilla?: string | null;
 };
 
 export type HuecoMotor = IntervaloUtc & {
@@ -90,11 +103,9 @@ export type HuecoMotor = IntervaloUtc & {
 
 const MS_POR_MINUTO = 60_000;
 
-/** Quién puede atender el servicio: todos si no exige especialidad. */
+/** Quién puede atender el servicio: los de su especialidad (todos si no exige) que no lo tienen excluido (079). */
 export function profesionalesAptos(servicio: ServicioMotor, profesionales: ProfesionalMotor[]): ProfesionalMotor[] {
-  const exigida = servicio.especialidadId;
-  if (exigida === null) return [...profesionales];
-  return profesionales.filter((p) => p.especialidadIds.includes(exigida));
+  return profesionales.filter((p) => atiendeServicio(p, servicio));
 }
 
 /** Un tramo atendible de un día, con el consultorio fijo si la fecha suelta lo trae. */
