@@ -1,6 +1,6 @@
 # 079 — Tipos de cita y preferencia entre doctores
 
-**Diseño previo a implementación · 29 de diciembre de 2026 · Oral 10.**
+**Construida y verificada el 30 de diciembre de 2026 (diseño del 29) · Oral 10 · sin desplegar: faltan las tareas O.**
 Carril: **ciclo completo** (toca el modelo de datos y el motor de la agenda).
 [Plan](plan.md) · [Modelo de datos](data-model.md) ·
 [Contrato](contracts/tipos-de-cita.md) · [Guiones E2E](e2e.md) ·
