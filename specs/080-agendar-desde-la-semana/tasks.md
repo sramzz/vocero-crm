@@ -397,7 +397,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     foco, una de otro doctor en otra sala, un bloqueo).
   - **Hecho cuando**: el archivo de pruebas, verde.
 
-- [ ] **T03** · `SemanaRecursos`: la rejilla y los bloques con etiquetas. *Necesita: T02*
+- [x] **T03** · `SemanaRecursos`: la rejilla y los bloques con etiquetas. *Necesita: T02*
   - **Entrega** · archivo: `src/components/bookings/semana-recursos.tsx` (nuevo) · prueba: `pnpm typecheck && pnpm lint` (lo que se ve lo afirma T07) · commit `feat(080): la semana muestra doctor, consultorio y tipo`
   - **Qué hacer**
     1. Lee entero `src/components/bookings/time-grid.tsx` (318 líneas): la
