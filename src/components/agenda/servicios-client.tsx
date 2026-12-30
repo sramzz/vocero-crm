@@ -521,7 +521,9 @@ export function ServiciosClient() {
                   </span>
                   {sinProfesional.includes(s.id) && (
                     <span className="mt-1 block rounded-sm border border-warning-soft bg-warning-tint px-2 py-1 text-xs font-normal text-warning-text">
-                      Nadie activo tiene esta especialidad: no se ofrecerá.
+                      {s.especialidad && quienesLaTienen(s.especialidad.id).length === 0
+                        ? "Nadie activo tiene esta especialidad: no se ofrecerá."
+                        : "Nadie activo lo atiende: no se ofrecerá."}
                     </span>
                   )}
                   {sinSala.includes(s.id) && (
