@@ -65,8 +65,12 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
   const sedeElegida = sedes.find((sede) => sede.id === sedeId);
   const modoProfesional = opciones?.modoProfesional === true;
   const servicios = modoProfesional ? (opciones?.servicios ?? []) : [];
-  const profesionales = modoProfesional ? (opciones?.profesionales ?? []) : [];
   const servicioElegido = servicios.find((s) => s.id === servicioId) ?? servicios.find((s) => s.predeterminado) ?? servicios[0];
+  // 079: solo quien atiende ese tipo de cita. Quien no lo hace sale del selector
+  // y, si estaba elegido, se vuelve a «El que toque».
+  const quienesLoHacen = servicioElegido?.profesionalIds;
+  const profesionales = (modoProfesional ? (opciones?.profesionales ?? []) : [])
+    .filter((p) => !quienesLoHacen || quienesLoHacen.includes(p.id));
   const profesionalElegido = profesionales.find((p) => p.id === profesionalId);
   // Hasta saber el modo (la primera lectura) la consulta es la de siempre.
   const consulta = servicioElegido
@@ -108,6 +112,14 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
     setError(null);
     setAbierto(true);
     dialogo.current?.showModal();
+  }
+
+  /** Otro tipo de cita: el profesional elegido se conserva solo si también lo atiende. */
+  function cambiarServicio(id: string) {
+    const quienes = servicios.find((s) => s.id === id)?.profesionalIds;
+    if (quienes && !quienes.includes(profesionalId)) setProfesionalId("");
+    setCualquiera(false);
+    cambiarElegido(setServicioId, id);
   }
 
   /** Otro tipo de cita, profesional o sede cambia las horas: la elegida ya no vale. */
@@ -181,7 +193,7 @@ export function AgendarHilo({ hilo }: { hilo: ConversationDto }) {
             <div className="space-y-1.5">
               <Label htmlFor="agendar-servicio">{vocabulario.servicio.uno}</Label>
               <select id="agendar-servicio" value={servicioElegido?.id ?? ""} disabled={ocupado}
-                onChange={(e) => { setCualquiera(false); cambiarElegido(setServicioId, e.target.value); }} className={CLASE_SELECT}>
+                onChange={(e) => cambiarServicio(e.target.value)} className={CLASE_SELECT}>
                 {servicios.map((s) => <option key={s.id} value={s.id}>{textoServicioDeLista(s)}</option>)}
               </select>
             </div>
