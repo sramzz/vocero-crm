@@ -371,7 +371,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     en una tabla `it.each`); `abreviarSala` con los cinco ejemplos.
   - **Hecho cuando**: `pnpm test tests/unit/agendar-semana-bloques.test.ts` verde.
 
-- [ ] **T02** · Reglas puras del foco y del riel. *Necesita: T01*
+- [x] **T02** · Reglas puras del foco y del riel. *Necesita: T01*
   - **Entrega** · archivos: `src/lib/time/semana-recursos.ts`, `tests/unit/agendar-semana-foco.test.ts` · commit `feat(080): foco, tira y riel de la semana`
   - **Casos con nombre**: `080 V2 filasDelRiel cuenta hoy y semana por doctor y por consultorio` · `080 V3 repartirPorFoco separa frente y tira` · `080 V3 la tira tiene una columna por consultorio` · `080 V4 textoDeContexto sin foco, con foco y en singular`
   - **Qué hacer**
