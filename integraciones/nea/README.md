@@ -39,6 +39,15 @@ pruebas, no aquí (ver su `CHANGELOG.md`):
   imágenes» encendida en Agente, Nea le pide al CRM que mande fotos de un
   álbum. Si no sabe si llegaron, dice que lo intentó, no que las mandó.
 - **El enlace de la reunión sale una sola vez** (2.1.0-fork.4).
+- **Reserva el tipo de cita que dijo** (2.1.0-fork.5, spec 077): el modelo ve
+  cada identificador junto a su nombre, Nea nombra el tipo de cita al ofrecer
+  horas y al confirmar, y le dice al CRM qué reserva; si no coincide con lo
+  ofrecido, el CRM no crea la cita y Nea vuelve a consultar.
+- **Una sola pregunta para confirmar** (2.1.0-fork.5): el aviso de los
+  recordatorios sale con la primera propuesta de horas.
+- **Textos fijos sin trato** (2.1.0-fork.5): la confirmación, el aviso de
+  recordatorios y el paso al equipo ya no dicen «tú» ni «usted».
+- **`pypdf` 7.4.2** (2.1.0-fork.5): corrige una vulnerabilidad del lector de PDF.
 
 El trato (tú o usted) y las palabras que el negocio no usa los pone el tono y
 las instrucciones del perfil del agente en el CRM, no la imagen.
