@@ -1,6 +1,6 @@
 # Spec 080 — Agendar desde la semana
 
-**Estado**: borrador para aprobar · **Fecha**: 29 de diciembre de 2026 · con las decisiones del dueño del 30 de diciembre de 2026
+**Estado**: construida y verificada el 30 de diciembre de 2026; sin desplegar (faltan las tareas O) · **Diseño**: 29 de diciembre de 2026, con las decisiones del dueño del 30
 [Plan](plan.md) · [Contrato](contracts/agendar-desde-la-semana.md) · [Tareas](tasks.md) · [Guiones E2E](e2e.md)
 
 Se construye **encima de la 078** («disponibilidad por fecha») y, en el orden
