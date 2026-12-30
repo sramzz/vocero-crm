@@ -231,6 +231,18 @@ async function seccionExclusiones() {
     });
     ok("ES6 una franja con un tipo que no atiende responde 422", es(conResina, 422, "franjas_invalidas"), visto(conResina));
 
+    // -- Duplicar (TC5) -------------------------------------------------------
+    const copia = await crearTipo(`079 Copia ${CORRIDA}`, {
+      duracionMinutos: 60, especialidadId: esp.sonrisa, copiarExclusionesDe: resina,
+    });
+    try {
+      const doctores = (await api("/api/agenda/profesionales")).json?.profesionales ?? [];
+      const deRuiz = doctores.find((d) => d.id === prof.ruiz)?.serviciosExcluidos ?? [];
+      ok("TC5 duplicar copia las exclusiones", deRuiz.includes(copia.id), JSON.stringify(deRuiz));
+    } finally {
+      await desactivarTipo(copia.id);
+    }
+
     // -- Nadie lo atiende (ES8) -----------------------------------------------
     const tambienGomez = await excluir(prof.gomez, [resina]);
     if (tambienGomez.status !== 200) throw new Error(`no se excluyó la resina en Gómez: ${visto(tambienGomez)}`);
@@ -266,13 +278,219 @@ async function seccionExclusiones() {
 }
 
 // ---------------------------------------------------------------------------
+// detalles
+// ---------------------------------------------------------------------------
+
+const editarTipo = (id, body) => api(`/api/agenda/servicios/${id}`, { method: "PATCH", body });
+
+/** El tipo tal como lo lee el personal (también los inactivos). */
+const leerTipo = async (id) => ((await api("/api/agenda/servicios?todos=1")).json?.servicios ?? []).find((s) => s.id === id) ?? null;
+
+async function seccionDetalles() {
+  console.log("== detalles ==");
+  await limpiarEstado079();
+  const { LUN } = FECHAS;
+  const { resina, porcelana } = C79.srv;
+  const [A, B] = [await pacienteNuevo(0), await pacienteNuevo(1)];
+  const horas = (servicioId, paciente) => horasDe(`from=${LUN}&to=${LUN}&servicioId=${servicioId}&contactId=${paciente.contactId}`);
+  const citasDe = async (contactId) =>
+    (await sql`SELECT count(*)::int AS n FROM booking WHERE organization_id = ${C.organizationId} AND contact_id = ${contactId}`)[0].n;
+
+  // -- Precio (TC1) y sesiones (TC2) ------------------------------------------
+  const precio = await editarTipo(resina, { precioCentavos: 195000000 });
+  const conPrecio = await leerTipo(resina);
+  ok("TC1 el precio se guarda en centavos", es(precio, 200) && conPrecio?.precioCentavos === 195000000, `${visto(precio)} ${conPrecio?.precioCentavos}`);
+  const grande = await editarTipo(resina, { precioCentavos: 2500000000 });
+  const conGrande = await leerTipo(resina);
+  ok("TC1 un precio de 25 millones cabe", es(grande, 200) && conGrande?.precioCentavos === 2500000000, `${visto(grande)} ${conGrande?.precioCentavos}`);
+  const negativo = await editarTipo(resina, { precioCentavos: -1 });
+  ok("TC1 un precio negativo responde 422", es(negativo, 422, "invalid_body"), visto(negativo));
+  const sinPrecio = await editarTipo(resina, { precioCentavos: null });
+  const quitado = await leerTipo(resina);
+  ok("TC1 quitar el precio lo deja en null", es(sinPrecio, 200) && quitado?.precioCentavos === null, `${visto(sinPrecio)} ${quitado?.precioCentavos}`);
+  const tres = await editarTipo(resina, { sesiones: 3 });
+  const conTres = await leerTipo(resina);
+  ok("TC2 las sesiones se guardan", es(tres, 200) && conTres?.sesiones === 3, `${visto(tres)} ${conTres?.sesiones}`);
+  const cero = await editarTipo(resina, { sesiones: 0 });
+  ok("TC2 cero sesiones responde 422", es(cero, 422, "invalid_body"), visto(cero));
+  const { opciones } = await horas(resina, A);
+  const dePorcelana = opciones?.servicios?.find((s) => s.id === porcelana) ?? null;
+  ok(
+    "TC1 recepción recibe precio, sesiones y moneda",
+    /^[A-Z]{3}$/.test(opciones?.moneda ?? "") && dePorcelana?.precioCentavos === 450000000 && dePorcelana.sesiones === 3,
+    JSON.stringify({ moneda: opciones?.moneda, dePorcelana })
+  );
+
+  // -- Una sola cita (AN4) ----------------------------------------------------
+  const antes = await citasDe(A.contactId);
+  const cita = await agendar(A, utcDe(LUN, "09:00"), { servicioId: resina });
+  const despues = await citasDe(A.contactId);
+  ok("AN4 agendar un tipo de varias sesiones crea una sola cita", es(cita, 201) && despues === antes + 1, `${visto(cita)} ${antes} → ${despues}`);
+
+  // -- Paso de 20 minutos (TC6) -----------------------------------------------
+  try {
+    const paso = await api("/api/calendar/settings", { method: "PUT", body: { slotMinutes: 20 } });
+    if (paso.status !== 200) throw new Error(`no se puso el paso en 20 minutos: ${visto(paso)}`);
+    const { slots } = await horas(porcelana, B);
+    // [ya pasa]
+    ok(
+      "TC6 con paso de 20 un tipo de 90 minutos ofrece horas de 90",
+      slots.length > 0 &&
+        slots.every((s) => Date.parse(s.endUtc) - Date.parse(s.startUtc) === 90 * 60000 && [0, 20, 40].includes(new Date(s.startUtc).getUTCMinutes())),
+      JSON.stringify(slots.slice(0, 6).map((s) => [s.startUtc, s.endUtc]))
+    );
+    const larga = slots[0] ? await agendar(B, slots[0].startUtc, { servicioId: porcelana }) : null;
+    const fila = await filaDeCita(larga?.json?.booking?.id);
+    // [ya pasa]
+    ok("TC6 la cita queda de 90 minutos", larga?.status === 201 && fila?.duration_minutes === 90, `${larga ? visto(larga) : "sin horas"} ${JSON.stringify(fila)}`);
+  } finally {
+    await api("/api/calendar/settings", { method: "PUT", body: { slotMinutes: 30 } });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// salas
+// ---------------------------------------------------------------------------
+
+async function seccionSalas() {
+  console.log("== salas ==");
+  await limpiarEstado079();
+  const { LUN } = FECHAS;
+  const { salas } = C;
+  const { resina, porcelana } = C79.srv;
+  const [A, B] = [await pacienteNuevo(0), await pacienteNuevo(1)];
+  const horas = (servicioId, paciente) => horasDe(`from=${LUN}&to=${LUN}&servicioId=${servicioId}&contactId=${paciente.contactId}`);
+
+  const falsa = await editarTipo(resina, { salaIds: ["sala_no_existe"] });
+  ok("TC3 un consultorio que no existe responde 422", es(falsa, 422, "sala_invalida"), visto(falsa));
+  const vacia = await editarTipo(resina, { salaIds: [] });
+  ok(
+    "TC3 la lista vacía se guarda como cualquiera",
+    es(vacia, 200) && vacia.json?.servicio?.salaIds === null,
+    `${visto(vacia)} ${JSON.stringify(vacia.json?.servicio?.salaIds)}`
+  );
+  try {
+    const baja = await api(`/api/agenda/salas/${salas.c2}`, { method: "PATCH", body: { activa: false, confirmarConCitas: true } });
+    if (baja.status !== 200) throw new Error(`no se desactivó el Consultorio 2: ${visto(baja)}`);
+    const { sinSala } = (await api("/api/agenda/servicios")).json ?? {};
+    ok("TC3 sin consultorios activos en su lista sale en sinSala", Boolean(sinSala?.includes(porcelana)), JSON.stringify(sinSala));
+  } finally {
+    await api(`/api/agenda/salas/${salas.c2}`, { method: "PATCH", body: { activa: true } });
+  }
+
+  const cita = await agendar(A, utcDe(LUN, "09:00"), { servicioId: porcelana });
+  const fila = await filaDeCita(cita.json?.booking?.id);
+  ok("TC3 la cita queda en un consultorio de la lista", es(cita, 201) && fila?.sala_id === salas.c2, `${visto(cita)} ${JSON.stringify(fila)}`);
+
+  // El Consultorio 2 está ocupado de 09:00 a 10:30 y se limpia hasta las 10:40; el 1 está libre.
+  const ocupado = await horas(porcelana, B);
+  const [desde, hasta] = [Date.parse(utcDe(LUN, "08:00")), Date.parse(utcDe(LUN, "10:30"))];
+  const dentro = ocupado.slots.filter((s) => Date.parse(s.startUtc) >= desde && Date.parse(s.startUtc) <= hasta);
+  ok(
+    "TC3 con el consultorio de la lista ocupado esa hora no se ofrece",
+    ocupado.slots.length > 0 && dentro.length === 0,
+    `${ocupado.slots.length} horas; de 08:00 a 10:30: ${JSON.stringify(dentro.map((s) => s.startUtc))}`
+  );
+  const otra = await horas(resina, B);
+  ok("TC3 otro tipo sin lista sí se ofrece a esa hora", Boolean(horaEn(otra.slots, LUN, "09:00")), `${otra.slots.length} horas`);
+}
+
+// ---------------------------------------------------------------------------
+// oculto
+// ---------------------------------------------------------------------------
+
+/** Las llaves que el contrato del cerebro da a cada servicio (contrato § 4). */
+const LLAVES_DE_SERVICIO = ["id", "name", "description", "durationMinutes", "bookable", "default", "especialidad"];
+
+async function seccionOculto() {
+  console.log("== oculto ==");
+  await limpiarEstado079();
+  const { LUN } = FECHAS;
+  const { srv } = C;
+  const { resina, porcelana } = C79.srv;
+  const A = await pacienteNuevo(0);
+  const pedirAlCerebro = (servicioId) =>
+    cerebro(`/api/bot/availability?conversationId=${A.conversationId}&servicioId=${servicioId}`);
+  const mostrarResina = async () => {
+    const r = await editarTipo(resina, { ocultoAlAgente: false, agendablePorAgente: true });
+    if (r.status !== 200) throw new Error(`la resina no volvió a verse: ${visto(r)}`);
+  };
+
+  // -- Lo que lee el cerebro (AN1, AN2) ---------------------------------------
+  const contexto = await cerebro(`/api/bot/context?conversationId=${A.conversationId}`);
+  const servicios = contexto.json?.booking?.servicios ?? [];
+  const ids = servicios.map((s) => s.id);
+  ok("AN2 el contexto no lista el tipo oculto", ids.includes(resina) && !ids.includes(porcelana), JSON.stringify(servicios.map((s) => s.name)));
+  const deMas = [...new Set(servicios.flatMap((s) => Object.keys(s)))].filter((k) => !LLAVES_DE_SERVICIO.includes(k));
+  ok("AN1 cada servicio del contexto tiene solo las llaves del contrato", servicios.length > 0 && deMas.length === 0, JSON.stringify(deMas));
+  const texto = JSON.stringify(contexto.json ?? null);
+  const colados = ["precio", "sesiones", "salaIds", "180000000", "450000000"].filter((t) => texto.includes(t));
+  ok("AN1 el contexto no nombra precios ni sesiones", contexto.status === 200 && colados.length === 0, `status=${contexto.status} ${JSON.stringify(colados)}`);
+  const delOculto = await pedirAlCerebro(porcelana);
+  ok(
+    "AN2 pedir horas del tipo oculto responde servicio_invalido",
+    delOculto.status === 200 && igual(delOculto.json?.slots, []) && delOculto.json?.query?.motivoVacio === "servicio_invalido",
+    `${visto(delOculto)} ${delOculto.json?.query?.motivoVacio}`
+  );
+
+  // -- Ocultar (TC4, AN2) -----------------------------------------------------
+  try {
+    const ocultar = await editarTipo(resina, { ocultoAlAgente: true });
+    ok(
+      "TC4 ocultar fuerza que lo agende el personal",
+      es(ocultar, 200) && ocultar.json?.servicio?.agendablePorAgente === false,
+      `${visto(ocultar)} ${ocultar.json?.servicio?.agendablePorAgente}`
+    );
+  } finally {
+    await mostrarResina();
+  }
+  try {
+    const ofrecidas = (await pedirAlCerebro(resina)).json?.slots ?? [];
+    const antes = await sql`SELECT id FROM booking WHERE contact_id = ${A.contactId}`;
+    await editarTipo(resina, { ocultoAlAgente: true });
+    const reserva = ofrecidas[0]
+      ? await cerebro("/api/bot/bookings", { method: "POST", body: { conversationId: A.conversationId, startUtc: ofrecidas[0].startUtc } })
+      : null;
+    const despues = await sql`SELECT id FROM booking WHERE contact_id = ${A.contactId}`;
+    ok(
+      "AN2 el agente no reserva un tipo que se ocultó después de ofrecerlo",
+      reserva?.status === 422 && despues.length === antes.length,
+      `${ofrecidas.length} horas ${reserva ? visto(reserva) : "sin reserva"} citas ${antes.length} → ${despues.length}`
+    );
+  } finally {
+    await mostrarResina();
+  }
+  const elDeSiempre = await editarTipo(srv.valoracion, { ocultoAlAgente: true });
+  ok("TC4 el tipo por defecto no se puede ocultar", es(elDeSiempre, 409, "oculto_predeterminado"), visto(elDeSiempre));
+  const porDefecto = await editarTipo(porcelana, { predeterminado: true });
+  ok("TC4 un tipo oculto no puede ser el de por defecto", es(porDefecto, 409, "oculto_predeterminado"), visto(porDefecto));
+  const agendable = await editarTipo(porcelana, { agendablePorAgente: true });
+  ok("TC4 mostrar al agente un tipo oculto exige quitarle lo oculto", es(agendable, 409, "oculto_al_agente"), visto(agendable));
+
+  // -- Recepción sí lo ve (TC4) -----------------------------------------------
+  const { slots, opciones } = await horasDe(`from=${LUN}&to=${LUN}&servicioId=${porcelana}&contactId=${A.contactId}`);
+  const cita = slots[0] ? await agendar(A, slots[0].startUtc, { servicioId: porcelana }) : null;
+  ok(
+    "TC4 recepción lo ve y lo agenda",
+    Boolean(opciones?.servicios?.some((s) => s.id === porcelana)) && cita?.status === 201,
+    `${slots.length} horas ${cita ? visto(cita) : "sin reserva"}`
+  );
+  const { agendaPreferida } = (await pedirAlCerebro(resina)).json?.query ?? {};
+  ok(
+    "RG6 agendaPreferida conserva sus llaves",
+    agendaPreferida === null || igual(Object.keys(agendaPreferida ?? {}).sort(), ["id", "motivo", "name"]),
+    JSON.stringify(agendaPreferida)
+  );
+}
+
+// ---------------------------------------------------------------------------
 
 const SECCION = {
   grupos: seccionGrupos,
   exclusiones: seccionExclusiones,
-  detalles: () => omitir("detalles: fase posterior"),
-  salas: () => omitir("salas: fase posterior"),
-  oculto: () => omitir("oculto: fase posterior"),
+  detalles: seccionDetalles,
+  salas: seccionSalas,
+  oculto: seccionOculto,
   orden: () => omitir("orden: fase posterior"),
   anterior: () => omitir("anterior: fase posterior"),
   reparto: () => omitir("reparto: fase posterior"),
