@@ -316,7 +316,7 @@ function Bloque({
         BLOQUE,
         "flex flex-col [container-type:inline-size]",
         cols > 1 ? "px-1" : "px-1.5",
-        contenido.lineas === 3 ? "gap-0.5 py-1 text-[11.5px] leading-tight" : "justify-center text-[10.5px] leading-[1.05]",
+        contenido.lineas === 3 ? "gap-0.5 py-1 text-[11.5px] leading-tight" : "justify-center text-[10.5px] leading-none",
         bookingTone(b).box,
         selected && ELEGIDO
       )}
@@ -327,21 +327,26 @@ function Bloque({
         width: `calc(${100 / cols}% - 4px)`,
       }}
     >
-      <span className="flex w-full min-w-0 items-center gap-1">
-        {b.source === "ai" && b.kind === "session" && (
-          <Sparkles aria-hidden className="h-3 w-3 shrink-0" strokeWidth={2} />
-        )}
-        {hasDeliveryIssue(b) && <AlertTriangle aria-hidden className="h-3 w-3 shrink-0" strokeWidth={2} />}
-        <span className="min-w-0 flex-1 truncate font-semibold">{personaDeCita(b)}</span>
+      {/* Media hora son 24 px: la sala va al lado de las dos líneas, no en la primera, que la haría crecer. */}
+      <span className="flex w-full min-w-0 shrink-0 items-center gap-1">
+        <span className="min-w-0 flex-1">
+          <span className="flex min-w-0 items-center gap-1">
+            {b.source === "ai" && b.kind === "session" && (
+              <Sparkles aria-hidden className="h-2.5 w-2.5 shrink-0" strokeWidth={2} />
+            )}
+            {hasDeliveryIssue(b) && <AlertTriangle aria-hidden className="h-2.5 w-2.5 shrink-0" strokeWidth={2} />}
+            <span className="min-w-0 flex-1 truncate font-semibold">{personaDeCita(b)}</span>
+          </span>
+          {contenido.lineas === 2 && (tipo || profesional) && (
+            <span className="block truncate opacity-80">{[profesional, tipo].filter(Boolean).join(" · ")}</span>
+          )}
+        </span>
         {contenido.lineas < 3 && sala}
       </span>
-      {contenido.lineas === 2 && (tipo || profesional) && (
-        <span className="block w-full truncate opacity-80">{[profesional, tipo].filter(Boolean).join(" · ")}</span>
-      )}
       {contenido.lineas === 3 && (
         <>
-          {tipo && <span className="block w-full truncate opacity-80">{tipo}</span>}
-          <span className="flex w-full min-w-0 items-center gap-1">
+          {tipo && <span className="block w-full shrink-0 truncate opacity-80">{tipo}</span>}
+          <span className="flex w-full min-w-0 shrink-0 items-center gap-1">
             {profesional && <span className="min-w-0 flex-1 truncate opacity-80">{profesional}</span>}
             {sala}
           </span>

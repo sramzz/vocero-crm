@@ -191,6 +191,17 @@ async function seccionVer() {
       [p2.nombre, "Diseño de sonrisa", `con ${RUIZ}`, C1, "de 10:00 a 11:00"].every((t) => nombreD.includes(t)),
       nombreD
     );
+    // El nombre accesible lo dice todo aunque el bloque no lo enseñe: se mira que cada línea quepa entera.
+    const recortado = async (id) => enCita(page, id).evaluate((bloque) => {
+      const caja = bloque.getBoundingClientRect();
+      return [...bloque.querySelectorAll("span")]
+        .filter((el) => el.children.length === 0 && el.textContent.trim() && el.getClientRects().length > 0)
+        .map((el) => ({ texto: el.textContent, r: el.getBoundingClientRect() }))
+        .filter(({ r }) => r.height < 8 || r.top < caja.top - 1 || r.bottom > caja.bottom + 1)
+        .map(({ texto }) => texto);
+    });
+    const recortes = [...(await recortado(A)), ...(await recortado(B)), ...(await recortado(D))];
+    ok("V1 en el bloque caben enteras sus líneas", recortes.length === 0, recortes.join(" | "));
     const chip = (id) => enCita(page, id).locator("[data-sala-chip]");
     const visibles = [await chip(A).isVisible(), await chip(B).isVisible()];
     // `innerText`: el nombre entero y el abreviado están los dos en el bloque y el ancho decide cuál se pinta.

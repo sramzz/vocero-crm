@@ -533,7 +533,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     → `14` (las 14 etiquetas de `ver`; cuenta la cadena, esté o no en la
     misma línea que `ok(`).
 
-- [ ] **Q02** · Hito H1: se ve. *Necesita: T01–T07*
+- [x] **Q02** · Hito H1: se ve. *Necesita: T01–T07*
   1. `git status --short` → vacío. `git log --format=%s $(cat scratch/base-080.txt)..HEAD | grep -c "(080)"` ≥ `8`.
   2. `pnpm typecheck && pnpm lint && pnpm test > scratch/q02-test.log 2>&1; echo "exit=$?"` → `exit=0`.
   3. `for c in "080 V1 el consultorio nunca se oculta" "080 V3 repartirPorFoco separa frente y tira" "080 V4 textoDeContexto sin foco, con foco y en singular"; do grep -rqF "$c" tests/unit && echo ok || echo "FALTA $c"; done` → tres `ok`.
