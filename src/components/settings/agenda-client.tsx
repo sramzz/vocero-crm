@@ -536,7 +536,7 @@ export function AgendaClient({
               id="ahead"
               type="number"
               min={1}
-              max={60}
+              max={120}
               value={settings.maxDaysAhead}
               onChange={(e) => patch({ maxDaysAhead: Number(e.target.value) })}
             />

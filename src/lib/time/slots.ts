@@ -129,7 +129,7 @@ export function weekdayKeyOf(dayISODate: string, tz: string): WeekdayKey | null 
 
 /**
  * Tope de días de una ventana de horas: lo que `eachDateInRange` recorre como
- * máximo (la ventana configurable de la agenda es de 60). Una ventana más
+ * máximo (la ventana configurable de la agenda es de 120). Una ventana más
  * larga se recorta a esto en vez de cargar años de citas.
  */
 export const MAX_DIAS_VENTANA = 400;
@@ -140,7 +140,7 @@ export function eachDateInRange(fromISO: string, toISO: string): string[] {
   const from = Date.parse(`${fromISO}T00:00:00Z`);
   const to = Date.parse(`${toISO}T00:00:00Z`);
   if (Number.isNaN(from) || Number.isNaN(to) || to < from) return out;
-  // Tope defensivo: la ventana máxima configurable es de 60 días.
+  // Tope defensivo: la ventana máxima configurable es de 120 días.
   for (let t = from, i = 0; t <= to && i < MAX_DIAS_VENTANA; t += 86_400_000, i++) {
     out.push(new Date(t).toISOString().slice(0, 10));
   }

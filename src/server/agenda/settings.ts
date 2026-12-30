@@ -84,7 +84,8 @@ export const LIMITS = {
   slotMinutes: { min: 5, max: 240 },
   bufferMinutes: { min: 0, max: 120 },
   minNoticeHours: { min: 0, max: 72 },
-  maxDaysAhead: { min: 1, max: 60 },
+  // 078 (H1): el tope sube de 60 a 120 días.
+  maxDaysAhead: { min: 1, max: 120 },
 } as const;
 
 export async function getSettings(
