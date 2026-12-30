@@ -14,6 +14,7 @@ import {
   type FranjaDto,
   type SolicitudDto,
 } from "@/lib/agenda-profesionales";
+import { copiarDia, copiarHorario } from "@/lib/copiar-horario";
 import { resultadoDeSolicitud, textoDeRetirar } from "@/lib/resolver-solicitud";
 import { enFrase } from "@/lib/vocabulario";
 import { cn } from "@/lib/utils";
@@ -24,7 +25,8 @@ import { cn } from "@/lib/utils";
  * «Atiende» (todo o solo algunos tipos de cita) y «×». Un turno partido son
  * dos franjas del mismo día; trabajar en dos sedes, dos franjas con sede
  * distinta. Las ausencias se listan y se quitan aquí; se cargan en la vista
- * «Disponibilidad» (078).
+ * «Disponibilidad» (078). Quien configura la agenda puede traer el horario de
+ * otro o repetir un día en otros (078 · X1, X2): nada se guarda hasta «Guardar».
  */
 
 type Sede = { id: string; nombre: string };
@@ -74,6 +76,58 @@ const selectClase =
 const horaClase =
   "h-9 w-[6.5rem] rounded-md border border-input bg-background px-2 text-sm shadow-sm focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft disabled:cursor-not-allowed disabled:opacity-50";
 
+const enlaceClase = "text-xs text-brand-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+const sinClaves = (filas: FilaFranja[]): FranjaDto[] => filas.map(({ clave: _clave, ...franja }) => franja);
+
+/** Un tipo de cita desactivado ya no se ofrece: no se muestra ni se vuelve a enviar. */
+function soloActivos(franjas: FranjaDto[], servicios: Servicio[]): FranjaDto[] {
+  const activos = new Set(servicios.map((s) => s.id));
+  return franjas.map((f) => ({ ...f, servicioIds: f.servicioIds?.filter((id) => activos.has(id)) ?? null }));
+}
+
+/** 078 · X2 — «Copiar a…»: las franjas de este día reemplazan las de los días marcados. */
+function CopiarDia({ dia, onCopiar }: { dia: FranjaDto["dia"]; onCopiar: (destinos: FranjaDto["dia"][]) => void }) {
+  const [destinos, setDestinos] = useState<FranjaDto["dia"][] | null>(null);
+  if (destinos === null) {
+    return (
+      <button type="button" aria-label={`Copiar el ${minuscula(dia)} a…`} className={enlaceClase} onClick={() => setDestinos([])}>
+        Copiar a…
+      </button>
+    );
+  }
+  return (
+    <div role="group" aria-label={`Copiar el ${minuscula(dia)} a…`} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+      {DIAS.filter((d) => d !== dia).map((d) => (
+        <label key={d} className="flex items-center gap-1.5">
+          <input
+            type="checkbox"
+            className="size-4 accent-[var(--brand)]"
+            checked={destinos.includes(d)}
+            onChange={(e) => setDestinos(e.target.checked ? [...destinos, d] : destinos.filter((x) => x !== d))}
+          />
+          {ETIQUETA_DIA[d]}
+        </label>
+      ))}
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={destinos.length === 0}
+        onClick={() => {
+          onCopiar(destinos);
+          setDestinos(null);
+        }}
+      >
+        Copiar
+      </Button>
+      <Button type="button" size="sm" variant="ghost" onClick={() => setDestinos(null)}>
+        Cancelar
+      </Button>
+    </div>
+  );
+}
+
 export function HorarioProfesional({ profesionalId }: { profesionalId: string }) {
   const { servicio } = useVocabulario();
   const [horario, setHorario] = useState<Horario | null>(null);
@@ -92,6 +146,10 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
   const [retirando, setRetirando] = useState(false);
   const retirandoRef = useRef(false);
   const [errorRetiro, setErrorRetiro] = useState<string | null>(null);
+  /** De quién se puede copiar el horario (X1); vacío para la cuenta de un doctor, que no lee el de otro. */
+  const [otros, setOtros] = useState<{ id: string; nombre: string }[]>([]);
+  const [copiando, setCopiando] = useState(false);
+  const [resultadoCopia, setResultadoCopia] = useState<{ texto: string; error: boolean } | null>(null);
   const clave = useRef(0);
   const rutaFranjas = `/api/agenda/profesionales/${encodeURIComponent(profesionalId)}/franjas`;
 
@@ -115,21 +173,38 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
     setHorario(h.json);
     setSedes(s.json.sedes);
     setServicios(sv.json.servicios);
-    // Un tipo de cita desactivado ya no se ofrece: no se muestra ni se vuelve a enviar.
-    const activos = new Set(sv.json.servicios.map((x) => x.id));
-    setFilas(
-      conClaves(
-        h.json.franjas.map((f) => ({
-          ...f,
-          servicioIds: f.servicioIds === null ? null : f.servicioIds.filter((id) => activos.has(id)),
-        }))
-      )
-    );
+    setFilas(conClaves(soloActivos(h.json.franjas, sv.json.servicios)));
   }, [rutaFranjas, servicio.varios, conClaves]);
 
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  const puedeCopiar = horario?.puedo === "directo";
+  useEffect(() => {
+    if (!puedeCopiar) return;
+    // Sin la lista, el editor sigue sirviendo: solo no se ofrece copiar.
+    void pedir<{ profesionales: { id: string; nombre: string }[] }>("/api/agenda/profesionales").then(
+      (r) => r.ok && setOtros(r.json.profesionales.filter((p) => p.id !== profesionalId))
+    );
+  }, [puedeCopiar, profesionalId]);
+
+  /** X1 — Trae el horario de otro al formulario. Si no se puede leer, se dice y nada cambia. */
+  async function copiarDe(otroId: string) {
+    setResultadoCopia(null);
+    setAviso(null);
+    setCopiando(true);
+    const r = await pedir<Horario>(
+      `/api/agenda/profesionales/${encodeURIComponent(otroId)}/franjas`, "GET", undefined, "No se pudo copiar el horario"
+    );
+    setCopiando(false);
+    if (!r.ok) return setResultadoCopia({ texto: r.message, error: true });
+    const { franjas, fuera } = copiarHorario(r.json.franjas, sedes.map((s) => s.id));
+    setFilas(conClaves(soloActivos(franjas, servicios)));
+    const omitidas =
+      fuera === 0 ? "" : ` Se ${fuera === 1 ? "dejó fuera 1 franja" : `dejaron fuera ${fuera} franjas`} de sedes que no configuras.`;
+    setResultadoCopia({ texto: `Horario copiado de ${r.json.profesional.nombre}: revísalo y guarda.${omitidas}`, error: false });
+  }
 
   function cambiar(claveFila: number, cambio: Partial<FranjaDto>) {
     setFilas((previas) => previas.map((f) => (f.clave === claveFila ? { ...f, ...cambio } : f)));
@@ -180,13 +255,14 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
         }
       }
     }
-    return { franjas: ordenar(filas.map(({ clave: _clave, ...franja }) => franja)) };
+    return { franjas: ordenar(sinClaves(filas)) };
   }
 
   /** «Guardar»: primero se mira qué citas deja fuera; si ninguna, se guarda. */
   async function guardar() {
     setErrorGuardar(null);
     setAviso(null);
+    setResultadoCopia(null);
     const preparado = franjasParaEnviar();
     if ("error" in preparado) return setErrorGuardar(preparado.error);
     setGuardando(true);
@@ -331,7 +407,28 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
       )}
 
       <section className="space-y-1 rounded-lg border bg-card p-4">
-        <h4 id="horario-semana" className="mb-2 text-sm font-semibold">Horario de la semana</h4>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h4 id="horario-semana" className="text-sm font-semibold">Horario de la semana</h4>
+          {puedeCopiar && !soloLectura && otros.length > 0 && (
+            <select
+              aria-label="Copiar horario de…"
+              className={cn(selectClase, "max-w-full")}
+              value=""
+              disabled={copiando || guardando}
+              onChange={(e) => void copiarDe(e.target.value)}
+            >
+              <option value="" disabled>{copiando ? "Copiando…" : "Copiar horario de…"}</option>
+              {otros.map((p) => (
+                <option key={p.id} value={p.id}>{p.nombre}</option>
+              ))}
+            </select>
+          )}
+        </div>
+        {resultadoCopia && (
+          <p role={resultadoCopia.error ? "alert" : "status"} className={cn("text-sm", resultadoCopia.error ? "text-destructive" : "text-text-2")}>
+            {resultadoCopia.texto}
+          </p>
+        )}
         <fieldset
           aria-labelledby="horario-semana"
           disabled={soloLectura || guardando}
@@ -429,14 +526,17 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
                       </div>
                     );
                   })}
-                  <button
-                    type="button"
-                    aria-label={`+ otra franja del ${minuscula(dia)}`}
-                    className="text-xs text-brand-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    onClick={() => agregar(dia)}
-                  >
-                    + otra franja
-                  </button>
+                  <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+                    <button type="button" aria-label={`+ otra franja del ${minuscula(dia)}`} className={enlaceClase} onClick={() => agregar(dia)}>
+                      + otra franja
+                    </button>
+                    {puedeCopiar && !soloLectura && delDia.length > 0 && (
+                      <CopiarDia
+                        dia={dia}
+                        onCopiar={(destinos) => setFilas((previas) => conClaves(copiarDia(sinClaves(previas), dia, destinos)))}
+                      />
+                    )}
+                  </div>
                 </div>
               </div>
             );
