@@ -8,22 +8,31 @@ import {
   dayHeading,
   hhmm,
   layoutOverlaps,
+  longDayLabel,
   offHoursBands,
   workingBands,
   type DaySegment,
 } from "@/lib/time/calendar";
 import {
   abreviarSala,
+  bajarAlPaso,
   carrilesDeLaTira,
   contenidoDeCita,
   cuentaComoCita,
+  esDelFoco,
+  franjasLibres,
+  horaDeLaFranja,
   inicialesDe,
   nombreAccesibleDeCita,
   personaDeCita,
   repartirPorFoco,
-  textoDeCitas,
+  resumenDelDia,
+  sombrasDelFoco,
+  ventanasDelFoco,
   type Foco,
+  type OcupacionSemana,
 } from "@/lib/time/semana-recursos";
+import type { Banda } from "@/lib/time/rejilla-recursos";
 import { cn } from "@/lib/utils";
 import type { WeeklyHours } from "@/server/agenda/settings";
 import { bookingTone, hasDeliveryIssue, type Booking } from "./booking-look";
@@ -37,6 +46,10 @@ import { bookingTone, hasDeliveryIssue, type Booking } from "./booking-look";
  * una columna por día, línea de «ahora») sin tocarlo: esa rejilla es la de quien
  * no agenda por profesional. Qué cabe en cada bloque y qué va a la tira lo
  * decide `semana-recursos.ts` (puro, con su prueba).
+ *
+ * Con la ocupación de la semana, las horas libres del foco son botones para
+ * agendar (L1). Lo ocupado que no es una cita de la pantalla no se dibuja: solo
+ * deja de ser hora libre (L2).
  */
 
 /** Alto de una hora: el mismo de `TimeGrid` (ahí es privado). */
@@ -53,6 +66,9 @@ const aPx = (minutos: number) => (minutos / 60) * HOUR_PX;
 /** «HH:mm» de un borde de banda: el final del día es 24:00, no 00:00. */
 const borde = (minutos: number) => (minutos === 1440 ? "24:00" : hhmm(minutos));
 
+/** Lo que se está agendando: el bloque que se ve en la rejilla mientras el panel está abierto (G7). */
+export type Fantasma = { dia: string; inicioMin: number; minutos: number; titulo: string; detalle: string; valido: boolean };
+
 type Tramo = DaySegment & { booking: Booking };
 type Colocado = Tramo & { col: number; cols: number };
 
@@ -66,10 +82,13 @@ export function SemanaRecursos({
   tzLabel,
   recursos,
   foco,
+  ocupacion,
+  fantasma,
   selectedId,
   ready,
   onSelect,
   onOpenDay,
+  onAgendar,
 }: {
   days: string[];
   bookings: Booking[];
@@ -81,12 +100,17 @@ export function SemanaRecursos({
   tzLabel: string;
   recursos: RecursosCalendario;
   foco: Foco | null;
+  /** Lo libre y lo ocupado de esta semana; `null` mientras llega, si falló o si quien mira no agenda. */
+  ocupacion: OcupacionSemana | null;
+  fantasma: Fantasma | null;
   selectedId: string | null;
   /** Las citas de ESTA semana ya llegaron: solo entonces se decide el scroll. */
   ready: boolean;
   /** La cita entera, como en `TimeGrid`. */
   onSelect: (b: Booking) => void;
   onOpenDay: (day: string) => void;
+  /** Se tocó una hora: en una franja libre o en un espacio vacío. Sin él, quien mira no agenda. */
+  onAgendar?: (dia: string, minuto: number) => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrolledFor = useRef<string | null>(null);
@@ -100,6 +124,22 @@ export function SemanaRecursos({
     }
     return mapa;
   }, [bookings, days, timezone]);
+
+  // Las horas del foco, por día: cuándo atiende, qué se sombrea y qué le queda libre.
+  const delFoco = useMemo(() => {
+    if (!foco || !ocupacion) return null;
+    return new Map(days.map((dia) => {
+      const base = { ocupacion, foco, dia, weeklyHours };
+      return [dia, {
+        ventanas: ventanasDelFoco(base),
+        sombras: sombrasDelFoco(base),
+        libres: franjasLibres({ ...base, salas: recursos.salas, timezone }),
+      }] as const;
+    }));
+  }, [foco, ocupacion, days, weeklyHours, recursos.salas, timezone]);
+  const nombreDelFoco = foco
+    ? (foco.tipo === "profesional" ? recursos.profesionales : recursos.salas).find((r) => r.id === foco.id)?.nombre ?? ""
+    : "";
 
   // Abre donde empieza el día de trabajo (o antes, si hay una cita más
   // temprano), una sola vez por semana: un refresco por SSE no mueve la rejilla.
@@ -132,7 +172,10 @@ export function SemanaRecursos({
         {days.map((day) => {
           const h = dayHeading(day);
           const esHoy = day === today;
-          const citas = (porDia.get(day) ?? []).filter((t) => !t.continuesBefore && cuentaComoCita(t.booking)).length;
+          const citas = (porDia.get(day) ?? []).filter(
+            (t) => !t.continuesBefore && cuentaComoCita(t.booking) && esDelFoco(t.booking, foco)
+          ).length;
+          const horas = delFoco?.get(day);
           return (
             <div key={day} className="sticky top-0 z-30 flex flex-col items-center border-b border-l bg-card pb-1.5 pt-2">
               <button
@@ -152,7 +195,10 @@ export function SemanaRecursos({
                 </span>
               </button>
               <span data-resumen-dia={day} className="max-w-full truncate px-1 text-[11px] text-text-3">
-                {textoDeCitas(citas)}
+                {resumenDelDia({
+                  foco: horas ? foco : null, dia: day, hoy: today, citas,
+                  ventanas: horas?.ventanas ?? [], libres: horas?.libres ?? [],
+                })}
               </span>
             </div>
           );
@@ -176,7 +222,12 @@ export function SemanaRecursos({
             day={day}
             tramos={porDia.get(day) ?? []}
             timezone={timezone}
-            weeklyHours={weeklyHours}
+            sombras={delFoco?.get(day)?.sombras ?? offHoursBands(weeklyHours, day)}
+            libres={delFoco?.get(day)?.libres ?? []}
+            nombreDelFoco={nombreDelFoco}
+            pasoMinutos={ocupacion?.pasoMinutos ?? 30}
+            fantasma={fantasma?.dia === day ? fantasma : null}
+            onAgendar={onAgendar}
             recursos={recursos}
             foco={foco}
             nowMinutes={day === today ? nowMinutes : null}
@@ -193,7 +244,12 @@ function Dia({
   day,
   tramos,
   timezone,
-  weeklyHours,
+  sombras,
+  libres,
+  nombreDelFoco,
+  pasoMinutos,
+  fantasma,
+  onAgendar,
   recursos,
   foco,
   nowMinutes,
@@ -203,7 +259,12 @@ function Dia({
   day: string;
   tramos: Tramo[];
   timezone: string;
-  weeklyHours: WeeklyHours;
+  sombras: Banda[];
+  libres: Banda[];
+  nombreDelFoco: string;
+  pasoMinutos: number;
+  fantasma: Fantasma | null;
+  onAgendar?: (dia: string, minuto: number) => void;
   recursos: RecursosCalendario;
   foco: Foco | null;
   nowMinutes: number | null;
@@ -221,8 +282,14 @@ function Dia({
   const anchoTira = carriles.length * CARRIL_PX;
 
   return (
-    <div data-day={day} className="cal-hours relative isolate border-l" style={{ height: DAY_PX }}>
-      {offHoursBands(weeklyHours, day).map((b) => (
+    <div
+      data-day={day}
+      className={cn("cal-hours relative isolate border-l", onAgendar && "cursor-pointer")}
+      style={{ height: DAY_PX }}
+      // Tocar un espacio vacío agenda a esa hora; las citas y las franjas detienen el clic.
+      onClick={onAgendar && ((e) => onAgendar(day, bajarAlPaso(minutoDelClic(e), pasoMinutos)))}
+    >
+      {sombras.map((b) => (
         <div
           key={b.startMin}
           aria-hidden
@@ -233,6 +300,16 @@ function Dia({
       ))}
 
       <div className="absolute inset-y-0 left-0" style={{ right: anchoTira }}>
+        {onAgendar && libres.map((b) => (
+          <FranjaLibre
+            key={b.startMin}
+            banda={b}
+            nombre={`Agendar con ${nombreDelFoco}, ${longDayLabel(day)}, libre de ${borde(b.startMin)} a ${borde(b.endMin)}`}
+            marca={`${day}|${borde(b.startMin)}|${borde(b.endMin)}`}
+            onTocar={(minuto) => onAgendar(day, horaDeLaFranja(b, pasoMinutos, minuto))}
+          />
+        ))}
+        {fantasma && <BloqueFantasma fantasma={fantasma} />}
         {frente.map((c) => (
           <Bloque
             key={c.booking.id}
@@ -274,6 +351,60 @@ function Dia({
           <span className="absolute -left-[5px] -top-[6px] h-2.5 w-2.5 rounded-full bg-danger" />
         </div>
       )}
+    </div>
+  );
+}
+
+/** A qué minuto del día corresponde un clic en la columna. */
+function minutoDelClic(e: React.MouseEvent): number {
+  const columna = (e.currentTarget as HTMLElement).closest("[data-day]") ?? e.currentTarget;
+  const y = e.clientY - columna.getBoundingClientRect().top;
+  return Math.min(1439, Math.max(0, Math.floor((y / HOUR_PX) * 60)));
+}
+
+/** Unas horas libres del foco: un botón detrás de las citas. */
+function FranjaLibre({
+  banda,
+  nombre,
+  marca,
+  onTocar,
+}: {
+  banda: Banda;
+  nombre: string;
+  marca: string;
+  /** `null`: con teclado no hay punto tocado. */
+  onTocar: (minuto: number | null) => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-libre={marca}
+      aria-label={nombre}
+      onClick={(e) => {
+        e.stopPropagation();
+        onTocar(e.detail === 0 ? null : minutoDelClic(e));
+      }}
+      className="absolute inset-x-0.5 flex items-start overflow-hidden rounded-[6px] border border-dashed border-border-strong px-1.5 pt-0.5 text-left font-mono text-[10.5px] leading-tight text-text-3 transition-colors hover:border-brand hover:bg-brand-soft hover:text-brand-text focus-visible:border-brand focus-visible:bg-brand-soft focus-visible:text-brand-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+      style={{ top: aPx(banda.startMin) + 1, height: aPx(banda.endMin - banda.startMin) - 2 }}
+    >
+      <span className="truncate">Libre {borde(banda.startMin)}–{borde(banda.endMin)}</span>
+    </button>
+  );
+}
+
+function BloqueFantasma({ fantasma: f }: { fantasma: Fantasma }) {
+  return (
+    <div
+      data-fantasma
+      data-valido={f.valido}
+      className={cn(
+        "pointer-events-none absolute inset-x-0.5 z-[15] overflow-hidden rounded-[6px] border-2 border-dashed px-1.5 text-[11px] leading-tight shadow-sm",
+        f.valido ? "border-brand bg-brand-tint text-brand-text" : "border-danger bg-danger-tint text-danger-text"
+      )}
+      style={{ top: aPx(f.inicioMin) + 1, height: Math.max(MIN_EVENT_PX, aPx(Math.min(f.minutos, 1440 - f.inicioMin)) - 2) }}
+    >
+      <p className="truncate font-semibold">{f.titulo}</p>
+      <p className="truncate">{f.detalle}</p>
     </div>
   );
 }

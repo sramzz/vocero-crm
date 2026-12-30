@@ -1085,7 +1085,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     `franjasLibres({ foco: su sala })`.
   - **Hecho cuando**: el archivo de pruebas, verde; `pnpm test tests/unit/profesionales-rejilla.test.ts` verde sin tocarlo.
 
-- [ ] **T22** · `SemanaRecursos`: sombras, franjas, cabeceras, fantasma y clics. *Necesita: T21*
+- [x] **T22** · `SemanaRecursos`: sombras, franjas, cabeceras, fantasma y clics. *Necesita: T21*
   - **Entrega** · archivos: `src/components/bookings/semana-recursos.tsx`, `src/components/bookings/bookings-client.tsx` · prueba: `pnpm typecheck && pnpm lint` · commit `feat(080): horas libres del foco en la semana`
   - **Qué hacer**
     1. `BookingsClient`: estado `ocupacion: OcupacionSemana | null` y

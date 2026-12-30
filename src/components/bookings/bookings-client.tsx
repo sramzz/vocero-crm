@@ -16,7 +16,18 @@ import {
   type OpcionDeFiltro,
 } from "@/lib/filtro-citas-profesional";
 import { enFrase, type Vocabulario } from "@/lib/vocabulario";
-import { cuentaComoCita, esDelFoco, filasDelRiel, textoDeContexto, type Foco } from "@/lib/time/semana-recursos";
+import {
+  cuentaComoCita,
+  esDelFoco,
+  filasDelRiel,
+  franjasLibres,
+  minutosDe,
+  ocupacionSemanaSchema,
+  textoDeContexto,
+  type Foco,
+  type OcupacionSemana,
+} from "@/lib/time/semana-recursos";
+import { leerJson } from "@/lib/leer-json";
 import {
   LIST_DEFAULT_DAYS,
   MAX_RANGE_DAYS,
@@ -148,6 +159,9 @@ export function BookingsClient({
   const [profesionalFiltro, setProfesionalFiltro] = useState(FILTRO_TODOS);
   // 080 — el profesional o la sala elegidos en el riel de la Semana.
   const [foco, setFoco] = useState<Foco | null>(null);
+  // 080 — lo libre y lo ocupado de la semana, para quien agenda desde aquí. `datos` es `null` si no se pudo leer.
+  const [ocupacionLeida, setOcupacionLeida] = useState<{ key: string; datos: OcupacionSemana | null } | null>(null);
+  const [vueltaOcupacion, setVueltaOcupacion] = useState(0);
   // 075 (T55) — «Pendientes»: solo con el modo por profesional encendido.
   const [pendientesAbierto, setPendientesAbierto] = useState(abrirPendientes);
   const [pendientesCuenta, setPendientesCuenta] = useState<number | null>(null);
@@ -326,9 +340,33 @@ export function BookingsClient({
     () => (semanaRecursos && today ? filasDelRiel({ recursos: semanaRecursos, citas: all, dias: days, hoy: today, timezone }) : null),
     [semanaRecursos, today, all, days, timezone]
   );
+  // Se vuelve a pedir cada vez que se recargan las citas (también por un evento):
+  // lo que cambió una puede haber cambiado la otra.
+  const agendaAqui = semanaRecursos?.puedoAgendar === true;
+  const paraOcupacion = agendaAqui && loaded?.key === rangeKey ? loaded : null;
+  useEffect(() => {
+    if (!paraOcupacion) return;
+    const { key } = paraOcupacion;
+    const [from, to] = key.split("|") as [string, string];
+    const aborto = new AbortController();
+    void leerJson(`/api/agenda/ocupacion?from=${from}&to=${to}`, ocupacionSemanaSchema, aborto.signal).then((datos) => {
+      if (!aborto.signal.aborted) setOcupacionLeida({ key, datos });
+    });
+    return () => aborto.abort();
+  }, [paraOcupacion, vueltaOcupacion]);
+  const deEstaSemana = agendaAqui && ocupacionLeida?.key === rangeKey ? ocupacionLeida : null;
+  const ocupacion = deEstaSemana?.datos ?? null;
+  const fallaOcupacion = deEstaSemana !== null && ocupacion === null;
+
   const enFoco = foco && filas
     ? (foco.tipo === "profesional" ? filas.profesionales : filas.salas).find((f) => f.id === foco.id)
     : undefined;
+  const minutosLibres = useMemo(
+    () => (foco && ocupacion && semanaRecursos
+      ? days.reduce((n, dia) => n + minutosDe(franjasLibres({ ocupacion, foco, dia, salas: semanaRecursos.salas, weeklyHours, timezone })), 0)
+      : null),
+    [foco, ocupacion, semanaRecursos, days, weeklyHours, timezone]
+  );
   // Quien ya no está (se dio de baja, o es de otra sede) no puede seguir en el foco.
   useEffect(() => {
     if (foco && filas && !enFoco) setFoco(null);
@@ -594,7 +632,7 @@ export function BookingsClient({
                       {textoDeContexto({
                         foco: enFoco ? { nombre: enFoco.nombre } : null,
                         citas: visible.filter((b) => cuentaComoCita(b) && esDelFoco(b, enFoco ? foco : null)).length,
-                        minutosLibres: null,
+                        minutosLibres,
                         v: vocabulario,
                       })}
                     </p>
@@ -604,6 +642,14 @@ export function BookingsClient({
                       </Button>
                     )}
                   </div>
+                  {fallaOcupacion && (
+                    <p role="alert" className="text-sm text-danger-text">
+                      No se pudieron calcular las horas libres.{" "}
+                      <button type="button" onClick={() => setVueltaOcupacion((n) => n + 1)} className="font-semibold underline">
+                        Reintentar
+                      </button>
+                    </p>
+                  )}
                   <SemanaRecursos
                     days={days}
                     bookings={visible}
@@ -614,6 +660,8 @@ export function BookingsClient({
                     tzLabel={tzOffsetLabel(timezone, new Date(now ?? Date.now()))}
                     recursos={semanaRecursos}
                     foco={enFoco ? foco : null}
+                    ocupacion={ocupacion}
+                    fantasma={null}
                     selectedId={selectedId}
                     ready={ready}
                     onSelect={select}
