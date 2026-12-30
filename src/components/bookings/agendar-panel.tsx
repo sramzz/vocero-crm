@@ -407,7 +407,7 @@ function Grupo({
               onKeyDown={(e) => alPulsar(e, o.id)}
               className={cn(
                 "flex min-h-10 w-full items-center gap-2.5 rounded-md border px-2.5 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
-                marcada ? "border-brand bg-brand-soft" : "border-border",
+                marcada ? "border-brand bg-brand-tint" : "border-border",
                 o.puede ? !marcada && "hover:bg-row-hover" : "cursor-not-allowed"
               )}
             >

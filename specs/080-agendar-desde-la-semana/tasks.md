@@ -1382,7 +1382,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
   - **Qué hacer**: las 9 filas de la sección `hueco` de e2e.md § 4.2. Quita su `omitir`.
   - **Hecho cuando**: `node --check` sale 0.
 
-- [ ] **Q05** · Hito H3: Buscar hueco. *Necesita: T28–T30*
+- [x] **Q05** · Hito H3: Buscar hueco. *Necesita: T28–T30*
   1. `git status --short` → vacío. Gate → `exit=0` (como Q04, paso 1, sin el `build`).
   2. `sh scratch/base-075.sh` → base nueva.
      `sh scratch/pantallas-080.sh q05 hueco` → dos líneas con `exit=0 fallos=0`.
@@ -1395,7 +1395,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
 
 ## Fase 4 · Cierre — hito H4
 
-- [ ] **T31** · Guion de pantallas: `accesible`, y lo que haga falta arreglar. *Necesita: Q05*
+- [x] **T31** · Guion de pantallas: `accesible`, y lo que haga falta arreglar. *Necesita: Q05*
   - **Entrega** · archivos: `scripts/e2e-agendar-semana-pantallas.mjs` y los componentes de la 080 que la sección obligue a corregir · prueba: la sección en verde (la corre quien la escribe, con `sh scratch/pantallas-080.sh t31 accesible`) · commit `test(080): teclado, nombres accesibles, tema oscuro y 390 px`
   - **Qué hacer**: las 10 filas de la sección `accesible` de e2e.md § 4.2.
     Si una falla, se corrige **la pantalla**, no la etiqueta. Quita el

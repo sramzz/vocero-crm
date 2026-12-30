@@ -32,7 +32,7 @@ export function RielRecursos({
   const elegido = valorDe(foco);
   const alternar = (tipo: Foco["tipo"], id: string) => onFoco(elegido === `${tipo}:${id}` ? null : { tipo, id });
   const clases = (activa: boolean) =>
-    cn(FILA, activa ? "border-brand bg-brand-soft text-brand-text" : "border-transparent hover:bg-accent");
+    cn(FILA, activa ? "border-brand bg-brand-tint text-brand-text" : "border-transparent hover:bg-accent");
 
   return (
     <>

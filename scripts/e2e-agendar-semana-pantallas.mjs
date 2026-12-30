@@ -32,7 +32,6 @@ import {
   limpiarEstado,
   navegador,
   ok,
-  omitir,
   pacienteNuevo,
   prepararBase,
   prepararCatalogo,
@@ -823,15 +822,132 @@ async function seccionHueco() {
 }
 
 // ---------------------------------------------------------------------------
+// accesible
+// ---------------------------------------------------------------------------
 
-const porLlegar = (seccion, tarea) => async () => omitir(`${seccion}: llega en ${tarea}`);
+const APARIENCIA_DE_VOCERO = { tema: "menta", letra: "urbanist", tamano: "normal", densidad: "normal" };
+let aparienciaDeAntes = null;
+/** El negocio en el tema «noche»: las cuentas de prueba no eligieron uno propio y ven el del negocio. */
+async function temaOscuro() {
+  // `null` si el negocio nunca eligió: vale la de Vocero, y con ella se deja.
+  aparienciaDeAntes = (await api("/api/settings/appearance")).json.apariencia ?? APARIENCIA_DE_VOCERO;
+  await ponerApariencia({ ...aparienciaDeAntes, tema: "noche" });
+}
+async function ponerApariencia({ tema, letra, tamano, densidad }) {
+  const r = await api("/api/settings/appearance", { method: "PUT", body: { tema, letra, tamano, densidad } });
+  if (r.status !== 200) throw new Error(`no se guardó la apariencia: ${r.status} ${JSON.stringify(r.json)}`);
+}
+const temaDeAntes = () => (aparienciaDeAntes ? ponerApariencia(aparienciaDeAntes) : undefined);
+
+async function seccionAccesible() {
+  console.log("== accesible ==");
+  await limpiarEstado();
+  const p6 = await personaSinChat(6);
+  const A = await citaDePrueba(sesionDelPropietario(), {
+    contactId: p6.contactId, dia: LUN, hora: "10:00", servicio: C.srv.valoracion, profesional: C.prof.ruiz, sala: C.salas.c1,
+  });
+  const page = await cuentas.operador.sesion.newPage();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const panel = panelDeAgendar(page);
+
+  try {
+    await abrirSemana(page);
+    await fila(page, RUIZ).focus();
+    await page.keyboard.press("Enter");
+    ok("X1 el riel se usa con teclado", await until(() => presionada(page, RUIZ), 10000));
+
+    const primera = page.locator(`[data-day="${LUN}"] [data-libre]`).first();
+    await primera.waitFor({ timeout: 60000 });
+    const nombre = (await primera.getAttribute("aria-label")) ?? "";
+    ok("X2 cada franja tiene su nombre accesible", /^Agendar con Dra\. Ruiz, lunes, \d{1,2} de \p{L}+, libre de 08:00 a 10:00$/u.test(nombre), nombre);
+
+    await primera.focus();
+    await page.keyboard.press("Enter");
+    await panel.waitFor({ timeout: 20000 });
+    const enPersona = await panel.getByLabel("Persona", { exact: true }).evaluate((el) => document.activeElement === el);
+    ok("X1 una franja abre el panel con Enter y el cursor queda en Persona", enPersona);
+
+    await until(() => marcada(page, C1), 60000);
+    await opcion(page, C1).focus();
+    await page.keyboard.press("ArrowDown");
+    const enC2 = await until(() => marcada(page, C2), 10000);
+    // Laureles no es de quien mira: después del 2 no hay más que volver al 1.
+    await page.keyboard.press("ArrowDown");
+    const vuelve = await until(() => marcada(page, C1), 10000);
+    const conFoco = await opcion(page, C1).evaluate((el) => document.activeElement === el);
+    ok("X1 las flechas cambian de consultorio saltando los que no se pueden", enC2 && vuelve && conFoco, `C2=${enC2} C1=${vuelve} foco=${conFoco}`);
+
+    await panel.getByLabel("Tipo de cita", { exact: true }).selectOption({ label: "Ortodoncia · 60 min" });
+    await panel.getByLabel("Hora", { exact: true }).selectOption("12:00");
+    const alerta = panel.getByRole("alert");
+    await until(async () => (await alerta.count()) > 0, 60000);
+    const dicho = (await alerta.first().innerText().catch(() => "")).trim();
+    ok("X2 el problema de la hora es una alerta", dicho !== "", dicho);
+
+    await page.keyboard.press("Escape");
+    const sinPanel = await until(async () => (await panel.count()) === 0, 10000);
+    const sigue = await presionada(page, RUIZ);
+    await page.keyboard.press("Escape");
+    const suelto = await until(async () => !(await presionada(page, RUIZ)), 10000);
+    ok("X1 Esc cierra primero el panel y después quita el foco", sinPanel && sigue && suelto, `panel=${sinPanel} foco=${sigue} suelto=${suelto}`);
+
+    // -- X3: tema oscuro -------------------------------------------------------------------
+    try {
+      await temaOscuro();
+      await abrirSemana(page);
+      await enfocar(page, RUIZ);
+      await page.locator("[data-libre]").first().waitFor({ timeout: 60000 }).catch(() => {});
+      const tema = await page.evaluate(() => document.documentElement.getAttribute("data-theme"));
+      const seVen = [];
+      for (const que of [riel(page), page.locator("[data-libre]").first(), page.locator("[data-sombra]").first(), enCita(page, A)]) seVen.push(await que.isVisible());
+      ok("X3 en tema oscuro la semana tiene todo y no se desborda", tema === "dark" && seVen.every(Boolean) && (await ancho(page)), `tema=${tema} visibles=${seVen}`);
+      await capturar(page, "accesible-oscuro");
+      await page.locator(`[data-day="${LUN}"] [data-libre]`).first().click({ position: { x: 20, y: 2 } });
+      await until(() => marcada(page, C1), 60000);
+      await capturar(page, "accesible-oscuro-panel");
+      await page.keyboard.press("Escape");
+    } finally {
+      await temaDeAntes();
+    }
+
+    // -- X4: 390 px -------------------------------------------------------------------------
+    await page.setViewportSize({ width: 390, height: 844 });
+    await abrirSemana(page);
+    const selector = page.getByLabel("Ver la semana de");
+    await selector.waitFor({ timeout: 60000 });
+    ok("X4 la semana cabe en 390 px", (await ancho(page)) && (await selector.isVisible()));
+    await selector.selectOption({ label: RUIZ });
+    const tramo = page.locator(`[data-day="${LUN}"] [data-libre]`).first();
+    await tramo.waitFor({ timeout: 60000 });
+    await tramo.click({ position: { x: 20, y: 2 } });
+    await panel.waitFor({ timeout: 20000 });
+    await until(() => marcada(page, C1), 60000);
+    const caja = await panel.boundingBox();
+    ok(
+      "X4 el panel cabe en 390 px",
+      (await ancho(page)) && caja.x >= 0 && caja.y >= 0 && caja.x + caja.width <= 390 && caja.y + caja.height <= 844,
+      JSON.stringify(caja)
+    );
+    await capturar(page, "accesible-390-panel");
+    await page.keyboard.press("Escape");
+    await until(async () => (await panel.count()) === 0, 10000);
+    await abrirBuscador(page);
+    ok("X4 Buscar hueco cabe en 390 px", (await buscador(page).isVisible()) && (await ancho(page)));
+    await capturar(page, "accesible-390-hueco");
+  } finally {
+    await page.close().catch(() => {});
+    await limpiarEstado();
+  }
+}
+
+// ---------------------------------------------------------------------------
 
 const SECCION = {
   ver: seccionVer,
   franjas: seccionFranjas,
   panel: seccionPanel,
   hueco: seccionHueco,
-  accesible: porLlegar("accesible", "T31"),
+  accesible: seccionAccesible,
 };
 
 async function main() {
