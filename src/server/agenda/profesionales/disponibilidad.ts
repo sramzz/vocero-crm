@@ -8,13 +8,15 @@
  * nombres. `buscarHueco` recalcula una hora exacta (se llama AL CONFIRMAR).
  */
 import { eq } from "drizzle-orm";
-import type { MotivoOferta } from "@/lib/agenda-profesionales";
+import type { MotivoOferta, OrigenAnterior } from "@/lib/agenda-profesionales";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { addDaysISO, esDiaDelCalendario, labelInTz, normalizarVentana, todayInTz } from "@/lib/time/slots";
 import type { AvailableSlot } from "@/server/agenda/availability";
 import { cargarEntrada } from "@/server/agenda/profesionales/carga";
+import { doctorAnterior, leerCitasConDoctor } from "@/server/agenda/profesionales/habitual";
 import { calcularHuecos, profesionalesAptos } from "@/server/agenda/profesionales/motor";
+import { semillaDeReparto } from "@/server/agenda/profesionales/reparto";
 import { resolverSedeDeCita } from "@/server/agenda/sede";
 import { getSettings, type CalendarSettings } from "@/server/agenda/settings";
 
@@ -88,13 +90,18 @@ async function leerHabitual(organizationId: string, contactId: string): Promise<
  * Sede preferida: `c.sedeId`, o la que devuelva `resolverSedeDeCita` cuando
  * hay `contactId`.
  *
+ * 079 — Con `contactId`, el habitual es su doctor anterior: el guardado o, si
+ * no hay uno que atienda el servicio, el de su última cita (`preferido.origen`
+ * dice cuál; `null` cuando es el pedido). Y la persona es la semilla de las
+ * reglas de reparto: ve siempre al mismo primero.
+ *
  * `motivoVacio`: `"servicio_invalido"` (no existe o está inactivo) o
  * `"profesional_no_apto"` (el pedido no hace ese servicio); `null` si no hay
  * nada que explicar. («servicio_solo_personal» lo decide la ruta del cerebro.)
  */
 export async function huecosProfesional(organizationId: string, c: ConsultaProfesional): Promise<{
   huecos: HuecoProfesional[];
-  preferido: { id: string; nombre: string; motivo: "pedido" | "habitual" } | null;
+  preferido: { id: string; nombre: string; motivo: "pedido" | "habitual"; origen: OrigenAnterior | null } | null;
   motivoVacio: string | null;
 }> {
   const settings = c.settings ?? (await getSettings(organizationId));
@@ -113,8 +120,12 @@ export async function huecosProfesional(organizationId: string, c: ConsultaProfe
 
   const habitualId = c.contactId ? await leerHabitual(organizationId, c.contactId) : null;
   const aptos = profesionalesAptos(entrada.servicio, entrada.profesionales).map((p) => p.id);
+  const citas = c.contactId && !(habitualId && aptos.includes(habitualId))
+    ? await leerCitasConDoctor(organizationId, c.contactId)
+    : [];
+  const anterior = doctorAnterior({ habitualId, aptos, citas });
   const preferido = resolverPreferido({
-    pedidoId: c.profesionalId ?? null, habitualId, aptos, cualquiera: c.cualquierProfesional === true,
+    pedidoId: c.profesionalId ?? null, habitualId: anterior?.id ?? null, aptos, cualquiera: c.cualquierProfesional === true,
   });
   if (preferido.pedidoNoApto) return { huecos: [], preferido: null, motivoVacio: "profesional_no_apto" };
 
@@ -132,6 +143,7 @@ export async function huecosProfesional(organizationId: string, c: ConsultaProfe
     sedePreferidaId,
     sedePreferidaPorHora: c.confirmando === true,
     duracionMinutos: c.duracionMinutos,
+    semilla: semillaDeReparto(c.contactId, entrada.servicio.especialidadId),
   });
 
   return {
@@ -145,7 +157,12 @@ export async function huecosProfesional(organizationId: string, c: ConsultaProfe
       motivo: h.motivo,
     })),
     preferido: preferido.preferidoId !== null && preferido.motivo !== null
-      ? { id: preferido.preferidoId, nombre: nombres.profesional[preferido.preferidoId] ?? "", motivo: preferido.motivo }
+      ? {
+          id: preferido.preferidoId,
+          nombre: nombres.profesional[preferido.preferidoId] ?? "",
+          motivo: preferido.motivo,
+          origen: preferido.motivo === "habitual" ? (anterior?.origen ?? null) : null,
+        }
       : null,
     motivoVacio: null,
   };

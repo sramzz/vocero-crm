@@ -157,7 +157,7 @@ describe("huecosProfesional", () => {
 
   it("el profesional pedido: solo sus horas, motivo «pedido», y vuelve como preferido", async () => {
     const r = await huecosProfesional("org_1", consulta({ profesionalId: "pr_gomez" }));
-    expect(r.preferido).toEqual({ id: "pr_gomez", nombre: "Dr. Gómez", motivo: "pedido" });
+    expect(r.preferido).toEqual({ id: "pr_gomez", nombre: "Dr. Gómez", motivo: "pedido", origen: null });
     expect(r.huecos.length).toBeGreaterThan(0);
     expect(new Set(r.huecos.map((x) => x.profesional.id))).toEqual(new Set(["pr_gomez"]));
     expect(new Set(r.huecos.map((x) => x.motivo))).toEqual(new Set(["pedido"]));
@@ -166,7 +166,7 @@ describe("huecosProfesional", () => {
   it("con habitual (lo lee del contacto): solo sus horas; si pide algo antes («cualquiera»), también las de otros", async () => {
     falsa.con(schema.contact, [{ profesionalHabitualId: "pr_gomez" }]);
     const solo = await huecosProfesional("org_1", consulta({ contactId: "ct_1" }));
-    expect(solo.preferido).toEqual({ id: "pr_gomez", nombre: "Dr. Gómez", motivo: "habitual" });
+    expect(solo.preferido).toEqual({ id: "pr_gomez", nombre: "Dr. Gómez", motivo: "habitual", origen: "asistio" });
     expect(new Set(solo.huecos.map((x) => x.profesional.id))).toEqual(new Set(["pr_gomez"]));
     expect(new Set(solo.huecos.map((x) => x.motivo))).toEqual(new Set(["habitual"]));
 

@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   profesionales: [] as unknown[],
   lecturas: { servicios: 0, profesionales: 0 },
   ajustes: [] as unknown[],
+  preferido: null as unknown,
 }));
 
 vi.mock("@/lib/auth/session", () => ({
@@ -55,7 +56,7 @@ vi.mock("@/server/agenda/sede", () => ({ sedesActivas: async () => [] }));
 vi.mock("@/server/agenda/queries", () => ({ getBookingById: async () => null }));
 vi.mock("@/server/branding", () => ({ getBranding: async () => ({ currency: "COP" }) }));
 vi.mock("@/server/agenda/profesionales/disponibilidad", () => ({
-  huecosProfesional: async () => ({ huecos: [], preferido: null, motivoVacio: null }),
+  huecosProfesional: async () => ({ huecos: [], preferido: h.preferido, motivoVacio: null }),
 }));
 vi.mock("@/server/agenda/profesionales/servicios", () => ({
   listarServicios: async () => {
@@ -97,6 +98,7 @@ beforeEach(() => {
   h.modo = true;
   h.lecturas = { servicios: 0, profesionales: 0 };
   h.ajustes = [];
+  h.preferido = null;
   h.servicios = [
     servicio("srv_libre", { predeterminado: true }),
     servicio("srv_resina", { especialidad: SONRISA }),
@@ -163,5 +165,13 @@ describe("la regla de a quién se ofrece una hora", () => {
       return (await getSettings("org_1")).reglaProfesional;
     };
     expect([await leida("azar"), await leida("reparto"), await leida("loteria")]).toEqual(["azar", "reparto", "orden"]);
+  });
+});
+
+describe("GET /api/calendar/availability → preferido", () => {
+  it("079 PF2 la disponibilidad devuelve el origen del doctor anterior", async () => {
+    h.preferido = { id: "prof_gomez", nombre: "Dr. Gómez", motivo: "habitual", origen: "ultima_cita" };
+    const res = await GET(new Request("http://localhost/api/calendar/availability?contactId=ct_1"));
+    expect((await res.json()).preferido).toEqual(h.preferido);
   });
 });
