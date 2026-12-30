@@ -109,7 +109,7 @@ const recursosDe = (extra: Partial<RecursosDeCita> = {}): RecursosDeCita => ({
   hueco: {
     startUtc: NUEVA, endUtc: "2026-12-22T15:30:00.000Z", label: "mar 22 dic, 10:00",
     profesional: { id: "pr_gomez", nombre: "Dr. Gómez" }, sede: { id: "sd_poblado", nombre: "Poblado" },
-    salaId: "sa_1", motivo: "orden",
+    salaId: "sa_1", sala: { id: "sa_1", nombre: "Consultorio 1" }, motivo: "orden",
   },
   ...extra,
 });

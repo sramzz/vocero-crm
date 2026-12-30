@@ -140,6 +140,8 @@ export async function createSessionBooking(input: {
    */
   servicioId?: string | null;
   profesionalId?: string | null;
+  /** 080 — la sala que eligió la persona que agenda (solo el modo por profesional). */
+  salaId?: string | null;
   /**
    * 077 — solo con `requireOffer`; lo que el cerebro dice estar reservando. No
    * elige el servicio: si no es el de la oferta, `servicio_distinto`. Con el
@@ -292,6 +294,7 @@ export async function createSessionBooking(input: {
             startUtc: input.startUtc,
             servicioId: servicioPedido,
             profesionalId: profesionalPedido,
+            salaId: input.salaId,
             sedeId,
             contactId,
             conversationId: input.conversationId,

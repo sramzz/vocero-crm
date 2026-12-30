@@ -151,7 +151,7 @@ export function repartirFechas(filas: FilaFecha[], ctx: {
 
 export type EntradaCargada = {
   entrada: Omit<EntradaMotor, "preferidoId" | "motivoPreferido" | "soloPreferido" | "sedePreferidaId" | "duracionMinutos">;
-  nombres: { profesional: Record<string, string>; sede: Record<string, string> };
+  nombres: { profesional: Record<string, string>; sede: Record<string, string>; sala: Record<string, string> };
 };
 
 /** Los estados de una cita que todavía ocupan agenda. */
@@ -282,7 +282,7 @@ export async function cargarEntrada(organizationId: string, opts: {
       .from(solicitudCambio)
       .where(scoped(solicitudCambio.organizationId, organizationId, eq(solicitudCambio.estado, "pendiente"))),
     db.select({
-      id: sala.id, sedeId: sala.sedeId, orden: sala.orden, equipamiento: sala.equipamiento,
+      id: sala.id, nombre: sala.nombre, sedeId: sala.sedeId, orden: sala.orden, equipamiento: sala.equipamiento,
       limpiezaMinutos: sala.limpiezaMinutos, activa: sala.activa,
     })
       .from(sala)
@@ -417,6 +417,7 @@ export async function cargarEntrada(organizationId: string, opts: {
     nombres: {
       profesional: Object.fromEntries(activos.map((p) => [p.id, p.nombre])),
       sede: Object.fromEntries(sedesActivas),
+      sala: Object.fromEntries(salas.map((s) => [s.id, s.nombre])),
     },
   };
 }

@@ -53,12 +53,16 @@ export type HuecoProfesional = AvailableSlot & {   // AvailableSlot = { startUtc
   profesional: { id: string; nombre: string };
   sede: { id: string; nombre: string };
   salaId: string;
+  /** 080 — La misma sala, con su nombre. */
+  sala: { id: string; nombre: string };
   motivo: MotivoOferta;
 };
 
 export type ConsultaProfesional = {
   servicioId: string;
   profesionalId?: string | null;       // el pedido
+  /** 080 — Solo horas en esta sala. No se valida aquí: con una que no existe no hay horas. */
+  salaId?: string | null;
   contactId?: string | null;           // para leer el habitual y la sede
   conversationId?: string | null;      // para la sede del hilo
   sedeId?: string | null;              // sede elegida a mano
@@ -144,6 +148,7 @@ export async function huecosProfesional(organizationId: string, c: ConsultaProfe
     sedePreferidaPorHora: c.confirmando === true,
     duracionMinutos: c.duracionMinutos,
     semilla: semillaDeReparto(c.contactId, entrada.servicio.especialidadId),
+    salaPedidaId: c.salaId ?? null,
   });
 
   return {
@@ -154,6 +159,7 @@ export async function huecosProfesional(organizationId: string, c: ConsultaProfe
       profesional: { id: h.profesionalId, nombre: nombres.profesional[h.profesionalId] ?? "" },
       sede: { id: h.sedeId, nombre: nombres.sede[h.sedeId] ?? "" },
       salaId: h.salaId,
+      sala: { id: h.salaId, nombre: nombres.sala[h.salaId] ?? "" },
       motivo: h.motivo,
     })),
     preferido: preferido.preferidoId !== null && preferido.motivo !== null

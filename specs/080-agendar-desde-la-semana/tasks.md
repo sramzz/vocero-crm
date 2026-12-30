@@ -667,7 +667,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     `080 R1 una sala pedida distinta de la fija…`.
   - **Hecho cuando**: `pnpm test tests/unit/agendar-semana-motor.test.ts tests/unit/profesionales-motor.test.ts` verde.
 
-- [ ] **T10** · El consultorio pedido, de la consulta a la reserva. *Necesita: T09*
+- [x] **T10** · El consultorio pedido, de la consulta a la reserva. *Necesita: T09*
   - **Entrega** · archivos: `src/server/agenda/profesionales/carga.ts`, `disponibilidad.ts`, `reserva.ts`, `src/server/agenda/service.ts`, `tests/unit/agendar-semana-reserva.test.ts` · commit `feat(080): reservar en el consultorio pedido`
   - **Casos con nombre**: `080 G8 resolverRecursos devuelve la sala pedida` · `080 G9 sin hueco en la sala pedida pero sí en otra: slot_taken con su mensaje` · `080 R5 una sala de otra organización no existe`
   - **Qué hacer**

@@ -25,6 +25,7 @@ import {
   ventanasDelDia,
   type EntradaMotor,
 } from "@/server/agenda/profesionales/motor";
+import { obtenerSala } from "@/server/agenda/profesionales/salas";
 import { servicioPredeterminado } from "@/server/agenda/profesionales/servicios";
 import { publish } from "@/server/events/bus";
 import { BookingError, sincronizarTituloDeCita } from "@/server/agenda/service";
@@ -110,17 +111,23 @@ async function profesionalHaceElServicio(
  *  - `invalid` («Ese profesional no hace ese servicio.») si viene
  *    `profesionalId` y no existe, está inactivo o no hace ese servicio
  *    (→ `422 invalid_body`, contrato § 3.2). Se decide ANTES de buscar hueco;
- *  - `slot_taken` si a esa hora ya no hay profesional o sala.
+ *  - `invalid` («Esa sala no existe.») si viene `salaId` y no existe, está
+ *    inactiva o es de otra organización (080);
+ *  - `slot_taken` si a esa hora ya no hay profesional o sala. Si lo que falla
+ *    es solo la sala pedida, el mensaje lo dice (080 G9).
  *
  * Con `profesionalId` el hueco tiene que ser de ESE profesional (no se cambia
  * de doctor en silencio). Sin él, manda la regla M2 pero vale cualquier apto:
- * lo que se confirma es la hora que la persona eligió.
+ * lo que se confirma es la hora que la persona eligió. `salaId` es un filtro
+ * más del motor: la sala que se guarda la elige siempre él (080 R1).
  */
 export async function resolverRecursos(input: {
   organizationId: string;
   startUtc: string;
   servicioId: string | null | undefined;
   profesionalId: string | null | undefined;
+  /** 080 — La sala que eligió la persona que agenda. */
+  salaId?: string | null;
   sedeId: string | null;
   contactId: string;
   conversationId?: string | null;
@@ -145,7 +152,11 @@ export async function resolverRecursos(input: {
     throw new BookingError("invalid", "Ese profesional no hace ese servicio.");
   }
 
-  const hueco = await buscarHueco(input.organizationId, input.startUtc, {
+  if (input.salaId && !(await obtenerSala(input.organizationId, input.salaId))?.activa) {
+    throw new BookingError("invalid", "Esa sala no existe.");
+  }
+
+  const consulta = {
     servicioId: servicio.id,
     profesionalId: input.profesionalId ?? null,
     contactId: input.contactId,
@@ -156,8 +167,17 @@ export async function resolverRecursos(input: {
     duracionMinutos: input.duracionMinutos,
     now: input.now,
     settings: input.settings,
+  };
+  const hueco = await buscarHueco(input.organizationId, input.startUtc, {
+    ...consulta, ...(input.salaId ? { salaId: input.salaId } : {}),
   });
-  if (!hueco) throw new BookingError("slot_taken", "Ese horario acaba de ocuparse.");
+  if (!hueco) {
+    const enOtraSala = input.salaId ? await buscarHueco(input.organizationId, input.startUtc, consulta) : null;
+    throw new BookingError(
+      "slot_taken",
+      enOtraSala ? "Esa sala no se puede usar a esa hora." : "Ese horario acaba de ocuparse."
+    );
+  }
 
   // La limpieza de la sala asignada: la suya, o la del negocio si no tiene.
   const { sala } = schema;
