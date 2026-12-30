@@ -65,6 +65,7 @@ function escrituraFalsa(op: Escritura["op"], tabla: unknown, valores?: unknown, 
   const c: Record<string, unknown> = {};
   c.where = () => c;
   c.onConflictDoNothing = () => c;
+  c.onConflictDoUpdate = () => c;
   c.returning = () => ejecutar();
   c.then = (resuelve: (v: unknown) => unknown, rechaza?: (e: unknown) => unknown) =>
     ejecutar().then(resuelve, rechaza);

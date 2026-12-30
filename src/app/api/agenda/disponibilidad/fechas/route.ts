@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { apiError, parseBody, withAuth } from "@/lib/api";
+import { parseBody, withAuth } from "@/lib/api";
 import { LIMITES_078 } from "@/lib/disponibilidad-fechas";
 import { respuestaDeError } from "@/server/agenda/profesionales/errores";
-import { simularFechas, type GuardadoFechas } from "@/server/agenda/profesionales/fechas";
+import { guardarFechas, simularFechas, type GuardadoFechas } from "@/server/agenda/profesionales/fechas";
 import { respuestaDeFechas } from "@/server/agenda/profesionales/fechas-http";
 import {
   profesionalesDisabledResponse,
@@ -65,5 +65,5 @@ export const POST = withAuth(async (session, req: Request) => {
   if (new URL(req.url).searchParams.get("simular") === "1") {
     return respuestaDeFechas(await simularFechas(session, entrada));
   }
-  return apiError(501, "no_disponible", "Todavía no se puede guardar");
+  return respuestaDeFechas(await guardarFechas(session, entrada));
 });

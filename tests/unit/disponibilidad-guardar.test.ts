@@ -3,9 +3,57 @@
  * días entran, con qué consultorio, y la operación que se aplica. Zona
  * `America/Bogota`; hoy es el martes 29 de diciembre de 2026.
  */
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { schema } from "@/lib/db";
+import { falsa } from "./helpers/db-falsa-075";
+
+const h = vi.hoisted(() => ({
+  citas: [] as unknown[],
+  bloqueos: [] as Record<string, unknown>[],
+  /** Los `startUtc` que ya tienen una cita encima. */
+  ocupados: [] as string[],
+  permiso: "directo" as "directo" | "propio" | "no",
+  turnos: [] as string[],
+}));
+vi.mock("@/lib/db", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/db")>();
+  const { dbFalsa } = await import("./helpers/db-falsa-075");
+  return { ...original, getDb: () => dbFalsa() };
+});
+vi.mock("@/server/agenda/settings", () => ({
+  getSettings: async () => {
+    const abierto = [{ start: "08:00", end: "18:00" }];
+    return { timezone: "America/Bogota", maxDaysAhead: 60, weeklyHours: { tue: abierto, thu: abierto } };
+  },
+}));
+vi.mock("@/server/agenda/profesionales/acceso", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/agenda/profesionales/acceso")>()),
+  puedeEditarHorario: async () => h.permiso,
+}));
+vi.mock("@/server/agenda/profesionales/solicitudes", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/agenda/profesionales/solicitudes")>()),
+  citasFuturas: async () => h.citas,
+}));
+vi.mock("@/server/agenda/profesionales/turno", () => ({
+  tomarTurnoDeAgenda: async () => {
+    h.turnos.push("toma");
+    return () => h.turnos.push("suelta");
+  },
+}));
+vi.mock("@/server/agenda/service", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/server/agenda/service")>();
+  return {
+    ...original,
+    createBlock: async (input: { startUtc: string }) => {
+      if (h.ocupados.includes(input.startUtc)) throw new original.BookingError("slot_taken", "ocupado");
+      h.bloqueos.push(input);
+      return { id: `bk_${h.bloqueos.length}` };
+    },
+  };
+});
+
 import {
-  armarGuardado, enTramosDeDia,
+  armarGuardado, enTramosDeDia, guardarFechas,
   type ContextoDeGuardado, type GuardadoArmado, type GuardadoFechas, type RechazoFechas,
 } from "@/server/agenda/profesionales/fechas";
 import type { FranjaFechaDto } from "@/lib/disponibilidad-fechas";
@@ -219,5 +267,96 @@ describe("enTramosDeDia", () => {
       { fecha: "2027-03-09", inicio: "14:00", fin: "24:00" },
       { fecha: "2027-03-10", inicio: "00:00", fin: "24:00" },
     ]);
+  });
+});
+
+describe("guardarFechas", () => {
+  const actor = { userId: "usr_1", organizationId: "org_1", memberId: "mem_1", role: "owner", politica: {} } as never;
+  const guardar = (extra: Partial<GuardadoFechas> = {}) => guardarFechas(actor, pedir(extra), AHORA);
+  const escritas = (tabla: unknown, op?: "insert" | "delete") => falsa.de(tabla, op).length;
+
+  beforeEach(() => {
+    falsa.reset();
+    h.citas = [];
+    h.bloqueos = [];
+    h.ocupados = [];
+    h.permiso = "directo";
+    h.turnos = [];
+    falsa.con(schema.profesional, [{ id: "pr_1", nombre: "Dra. Fechas" }]);
+    falsa.con(schema.sede, [{ id: "s1", nombre: "Poblado", predeterminada: true }]);
+    falsa.con(schema.sala, [{ id: "c1", sedeId: "s1", nombre: "Consultorio 1", orden: 1, equipamiento: [], limpiezaMinutos: null, activa: true }]);
+  });
+
+  it("sin citas afectadas aplica al instante, dentro del turno", async () => {
+    const r = await guardar({ dias: [MAR9, JUE11] });
+    expect(r).toMatchObject({ estado: "aplicado", quitadas: [], dias: [{ fecha: MAR9, estado: "ok" }, { fecha: JUE11, estado: "ok" }] });
+    const [filas] = falsa.de(schema.franjaFecha, "insert").map((e) => e.valores as Record<string, unknown>[]);
+    expect(filas).toMatchObject([
+      { organizationId: "org_1", profesionalId: "pr_1", fecha: MAR9, autorUserId: "usr_1" },
+      { organizationId: "org_1", profesionalId: "pr_1", fecha: JUE11, autorUserId: "usr_1" },
+    ]);
+    expect(escritas(schema.serieFecha, "insert")).toBe(1);
+    expect(h.turnos.filter((t) => t === "toma")).toHaveLength(1);
+    expect(h.turnos.at(-1)).toBe("suelta");
+    // Quien configura no se avisa a sí mismo.
+    expect(escritas(schema.pendienteAgenda)).toBe(0);
+  });
+
+  it("078 Y2 con citas afectadas se crea la solicitud y nada cambia", async () => {
+    falsa.con(schema.franjaFecha, [fila("ff_1", MAR9)]);
+    h.citas = [{
+      id: "bk_1", scheduledAt: new Date("2027-03-09T14:00:00Z"), durationMinutes: 45, sedeId: "s1", servicioId: null,
+      contactoNombre: "Ana", servicioNombre: null,
+    }];
+    const r = await guardar({ rangos: [{ inicio: "10:00", fin: "12:00" }], reemplaza: { alcance: "dia", ids: ["ff_1"], ausenciaIds: [] } });
+    expect(r).toMatchObject({ estado: "pendiente", afectadas: 1, dias: [{ fecha: MAR9, estado: "ok" }] });
+    expect(falsa.de(schema.solicitudCambio, "insert")[0]!.valores).toMatchObject({
+      tipo: "fechas", profesionalId: "pr_1", propuesta: { tipo: "fechas", dias: [MAR9], operacion: { quitar: ["ff_1"] } },
+    });
+    expect(falsa.de(schema.pendienteAgenda, "insert")[0]!.valores).toMatchObject({ tipo: "solicitud_cambio", sedeId: "s1" });
+    expect(escritas(schema.franjaFecha)).toBe(0);
+    expect(escritas(schema.serieFecha)).toBe(0);
+    expect(h.bloqueos).toEqual([]);
+  });
+
+  it("si ningún día entra no se escribe nada, tampoco lo que se iba a reemplazar", async () => {
+    falsa.con(schema.franjaFecha, [fila("ff_1", MAR9)]);
+    const r = await guardar({ rangos: [{ inicio: "17:00", fin: "19:00" }], reemplaza: { alcance: "dia", ids: ["ff_1"], ausenciaIds: [] } });
+    expect(r).toMatchObject({ estado: "rechazado", codigo: "sin_dias_validos" });
+    expect((r as RechazoFechas).mensaje).toContain("el negocio abre de 08:00 a 18:00");
+    expect(falsa.escrituras).toEqual([]);
+  });
+
+  it("si todos los días están en Pendientes responde ya_hay_solicitud", async () => {
+    falsa.con(schema.solicitudCambio, [{ id: "sol_1", propuesta: { tipo: "fechas", operacion: {}, dias: [MAR9] } }]);
+    const r = await guardar();
+    expect(r).toMatchObject({ estado: "rechazado", codigo: "ya_hay_solicitud", mensaje: "Ya hay un cambio en Pendientes para el 9 mar." });
+  });
+
+  it("sin permiso no se escribe nada y el turno se suelta", async () => {
+    h.permiso = "no";
+    expect(await guardar()).toMatchObject({ estado: "rechazado", codigo: "sin_permiso" });
+    expect(falsa.escrituras).toEqual([]);
+    expect(h.turnos).toEqual(["toma", "suelta"]);
+  });
+
+  it("una ausencia que choca con una cita de última hora se dice y las demás entran", async () => {
+    h.ocupados = ["2027-03-09T05:00:00.000Z"];
+    const r = await guardarFechas(actor, noAtiende({ dias: [MAR9, JUE11] }), AHORA);
+    expect(r).toMatchObject({
+      estado: "aplicado",
+      ausenciasCreadas: [{ id: "bk_1", desdeUtc: "2027-03-11T05:00:00.000Z" }],
+      dias: [
+        { fecha: MAR9, estado: "omitido", detalle: "tiene una cita o una ausencia en esas horas" },
+        { fecha: JUE11, estado: "ok" },
+      ],
+    });
+    expect(h.bloqueos).toMatchObject([{ profesionalId: "pr_1", durationMinutes: 1440, serieFechaId: expect.stringMatching(/^sf_/) }]);
+  });
+
+  it("si lo hace el propio doctor queda un aviso en Pendientes", async () => {
+    h.permiso = "propio";
+    expect((await guardar()).estado).toBe("aplicado");
+    expect(falsa.de(schema.pendienteAgenda, "insert")[0]!.valores).toMatchObject({ tipo: "cambio_aplicado", profesionalId: "pr_1" });
   });
 });

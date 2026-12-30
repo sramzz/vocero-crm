@@ -13,6 +13,8 @@ import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import {
+  diaCorto,
+  enumerar,
   estadoDeSala,
   evaluarDia,
   expandirSerie,
@@ -47,25 +49,41 @@ import {
   puedeEditarHorario,
   sedesConCapacidad,
 } from "@/server/agenda/profesionales/acceso";
+import { esViolacionDeLlave } from "@/server/agenda/profesionales/errores";
 import { leerFestivos } from "@/server/agenda/profesionales/festivos";
 import { leerFranjas } from "@/server/agenda/profesionales/franjas";
 import { buscarProfesional, sedesDe } from "@/server/agenda/profesionales/horario-http";
+import { avisarPendientes, crearPendiente } from "@/server/agenda/profesionales/pendientes";
 import { listarProfesionales } from "@/server/agenda/profesionales/profesionales";
 import { listarSalas } from "@/server/agenda/profesionales/salas";
 import {
   aAfectadaDto,
   citasAfectadas,
   citasFuturas,
+  nombresDeSedes,
+  resumenDePropuesta,
+  sedesTocadas,
   solicitudesDeFechasDe,
   solicitudPendienteDe,
   type CitaDetallada,
 } from "@/server/agenda/profesionales/solicitudes";
+import { tomarTurnoDeAgenda } from "@/server/agenda/profesionales/turno";
 import { sedesActivas } from "@/server/agenda/sede";
+import { BookingError, cancelBooking, createBlock } from "@/server/agenda/service";
 import { getSettings, type WeeklyHours } from "@/server/agenda/settings";
 
 const MS_POR_MINUTO = 60_000;
 
 // ── leer ────────────────────────────────────────────────────────────────────
+
+const columnasDeFecha = () => {
+  const { franjaFecha } = schema;
+  return {
+    id: franjaFecha.id, profesionalId: franjaFecha.profesionalId, sedeId: franjaFecha.sedeId,
+    fecha: franjaFecha.fecha, inicio: franjaFecha.inicio, fin: franjaFecha.fin,
+    salaId: franjaFecha.salaId, serieId: franjaFecha.serieId,
+  };
+};
 
 /** Las fechas sueltas de la organización: de un profesional, y de un rango de días (los dos incluidos). */
 export async function leerFechas(
@@ -74,11 +92,7 @@ export async function leerFechas(
 ): Promise<FranjaFechaDto[]> {
   const { franjaFecha } = schema;
   return getDb()
-    .select({
-      id: franjaFecha.id, profesionalId: franjaFecha.profesionalId, sedeId: franjaFecha.sedeId,
-      fecha: franjaFecha.fecha, inicio: franjaFecha.inicio, fin: franjaFecha.fin,
-      salaId: franjaFecha.salaId, serieId: franjaFecha.serieId,
-    })
+    .select(columnasDeFecha())
     .from(franjaFecha)
     .where(scoped(franjaFecha.organizationId, organizationId,
       filtro.profesionalId ? eq(franjaFecha.profesionalId, filtro.profesionalId) : undefined,
@@ -108,6 +122,16 @@ export async function sedesDelProfesional(
 const medianoche = (dia: string, timezone: string): Date =>
   zonedWallClockToUtc(dia, "00:00", timezone) ?? new Date(`${dia}T00:00:00Z`);
 
+const aAusenciaDto = (f: {
+  id: string; scheduledAt: Date; durationMinutes: number; notes: string | null; serieFechaId: string | null;
+}): AusenciaDto => ({
+  id: f.id,
+  desdeUtc: f.scheduledAt.toISOString(),
+  hastaUtc: new Date(f.scheduledAt.getTime() + f.durationMinutes * MS_POR_MINUTO).toISOString(),
+  motivo: f.notes,
+  serieId: f.serieFechaId,
+});
+
 /** Los bloqueos activos de un profesional que se solapan con `[desde, hasta)`. */
 async function leerAusencias(
   organizationId: string,
@@ -127,13 +151,7 @@ async function leerAusencias(
       sql`${booking.scheduledAt} < ${hasta.toISOString()}::timestamp`,
       sql`${booking.scheduledAt} + make_interval(mins => ${booking.durationMinutes}) > ${desde.toISOString()}::timestamp`))
     .orderBy(asc(booking.scheduledAt), asc(booking.id));
-  return filas.map((f) => ({
-    id: f.id,
-    desdeUtc: f.scheduledAt.toISOString(),
-    hastaUtc: new Date(f.scheduledAt.getTime() + f.durationMinutes * MS_POR_MINUTO).toISOString(),
-    motivo: f.notes,
-    serieId: f.serieFechaId,
-  }));
+  return filas.map(aAusenciaDto);
 }
 
 async function leerSeries(organizationId: string, ids: string[]): Promise<SerieFechaDto[]> {
@@ -787,4 +805,234 @@ export async function simularFechas(
     frase: entrada.repetir ? fraseDeSerie(entrada.repetir, 0) : null,
     nota: notaDelAgente({ fechas: validos, hoy: previo.hoy, maxDaysAhead: previo.maxDaysAhead, clase: entrada.clase }),
   };
+}
+
+// ── aplicar ─────────────────────────────────────────────────────────────────
+
+/** Lo que de verdad entró. `omitidos`: los días que otro guardado o una cita ganó en el último momento. */
+export type Aplicado = {
+  creadas: FranjaFechaDto[];
+  quitadas: FranjaFechaDto[];
+  ausenciasCreadas: AusenciaDto[];
+  ausenciasQuitadas: AusenciaDto[];
+  omitidos: { fecha: string; motivo: "cruza_fecha" | "no_atiende"; detalle: string }[];
+};
+
+/**
+ * Aplica una operación ya armada (plan § 6). Las fechas van en UNA transacción;
+ * las ausencias, después y una por una: `createBlock` y `cancelBooking` usan su
+ * propia conexión. No lanza por un día que ya no cabe —lo devuelve en
+ * `omitidos` y sigue con los demás (AO7)—; sí por una sede o un consultorio que
+ * ya no existe, antes de haber escrito nada.
+ *
+ * `alGuardarFechas` corre al confirmar la transacción: quien tiene el turno de
+ * la agenda lo suelta ahí, porque las ausencias no lo necesitan (una que choca
+ * con una cita la rechaza la base).
+ */
+export async function aplicarOperacion(
+  organizationId: string,
+  profesionalId: string,
+  operacion: OperacionFechas,
+  autorUserId: string | null,
+  alGuardarFechas?: () => void
+): Promise<Aplicado> {
+  const { franjaFecha, serieFecha } = schema;
+  const { timezone } = await getSettings(organizationId);
+  const hayAusencias = operacion.quitarAusencias.length > 0;
+  const vigentes = hayAusencias ? await ausenciasPorId(organizationId, profesionalId, operacion.quitarAusencias) : [];
+
+  const { creadas, quitadas } = await getDb().transaction(async (tx) => {
+    const quitadas = operacion.quitar.length === 0 ? [] : await tx
+      .delete(franjaFecha)
+      .where(scoped(franjaFecha.organizationId, organizationId,
+        eq(franjaFecha.profesionalId, profesionalId), inArray(franjaFecha.id, operacion.quitar)))
+      .returning(columnasDeFecha());
+    for (const serie of operacion.series) {
+      const { id, ...regla } = serie;
+      // Una serie que se cambia entera conserva su id y toma la regla nueva.
+      await tx
+        .insert(serieFecha)
+        .values({ id, organizationId, profesionalId, ...regla, autorUserId })
+        .onConflictDoUpdate({
+          target: serieFecha.id,
+          set: regla,
+          setWhere: scoped(serieFecha.organizationId, organizationId, eq(serieFecha.profesionalId, profesionalId)),
+        });
+    }
+    const creadas = operacion.poner.length === 0 ? [] : await tx
+      .insert(franjaFecha)
+      .values(operacion.poner.map((f) => ({ id: newId("franjaFecha"), organizationId, profesionalId, ...f, autorUserId })))
+      // El mismo doctor, día y hora de inicio ya guardados: es el doble envío, no un error.
+      .onConflictDoNothing()
+      .returning(columnasDeFecha());
+    return { creadas, quitadas };
+  });
+  alGuardarFechas?.();
+
+  const omitidos: Aplicado["omitidos"] = operacion.poner
+    .filter((p) => !creadas.some((c) => c.fecha === p.fecha && c.inicio === p.inicio))
+    .map((p) => ({ fecha: p.fecha, motivo: "cruza_fecha", detalle: `ya tiene ${p.inicio}–${p.fin}` }));
+
+  for (const a of vigentes) await cancelBooking({ organizationId, bookingId: a.id });
+  const ausenciasCreadas: AusenciaDto[] = [];
+  for (const a of operacion.ausencias) {
+    try {
+      const bloqueo = await createBlock({
+        organizationId, profesionalId, serieFechaId: a.serieId, startUtc: a.desdeUtc, notes: a.motivo,
+        durationMinutes: Math.ceil((Date.parse(a.hastaUtc) - Date.parse(a.desdeUtc)) / MS_POR_MINUTO),
+      });
+      ausenciasCreadas.push({ id: bloqueo.id, ...a });
+    } catch (err) {
+      if (!(err instanceof BookingError) || err.code !== "slot_taken") throw err;
+      omitidos.push({
+        fecha: dayIsoInTz(new Date(a.desdeUtc), timezone), motivo: "no_atiende",
+        detalle: "tiene una cita o una ausencia en esas horas",
+      });
+    }
+  }
+  return { creadas, quitadas, ausenciasCreadas, ausenciasQuitadas: vigentes, omitidos };
+}
+
+/** De esos ids, los bloqueos activos de ese profesional. */
+async function ausenciasPorId(organizationId: string, profesionalId: string, ids: string[]): Promise<AusenciaDto[]> {
+  const { booking } = schema;
+  const filas = await getDb()
+    .select({
+      id: booking.id, scheduledAt: booking.scheduledAt, durationMinutes: booking.durationMinutes,
+      notes: booking.notes, serieFechaId: booking.serieFechaId,
+    })
+    .from(booking)
+    .where(scoped(booking.organizationId, organizationId,
+      eq(booking.profesionalId, profesionalId), eq(booking.kind, "block"), eq(booking.status, "agendada"),
+      inArray(booking.id, ids)))
+    .orderBy(asc(booking.scheduledAt), asc(booking.id));
+  return filas.map(aAusenciaDto);
+}
+
+export type ResultadoFechas =
+  | {
+      estado: "aplicado";
+      creadas: FranjaFechaDto[];
+      quitadas: FranjaFechaDto[];
+      ausenciasCreadas: AusenciaDto[];
+      ausenciasQuitadas: AusenciaDto[];
+      dias: DiaEvaluado[];
+      serieId: string | null;
+    }
+  | { estado: "pendiente"; solicitudId: string; afectadas: number; dias: DiaEvaluado[] }
+  | RechazoFechas;
+
+type CambioListo = {
+  profesionalNombre: string;
+  permiso: "directo" | "propio";
+  ctx: Pick<ContextoDeGuardado, "profesionalId" | "timezone" | "fechas" | "semanales">;
+  operacion: OperacionFechas;
+  diasTocados: string[];
+  afectadas: CitaDetallada[];
+};
+
+/**
+ * Lo que sigue a un cambio ya armado, al guardar y al quitar: con citas que
+ * quedarían fuera es una solicitud y un pendiente por sede con citas, y nada
+ * cambia (Y2); sin ellas se aplica, y si lo hizo el propio doctor queda aviso
+ * en cada sede que toca (Y1).
+ */
+async function aplicarOProponer(
+  actor: SessionContext,
+  cambio: CambioListo,
+  soltarTurno: () => void
+): Promise<{ estado: "pendiente"; solicitudId: string; afectadas: number } | ({ estado: "aplicado" } & Aplicado) | RechazoFechas> {
+  const { organizationId, userId } = actor;
+  const { ctx, operacion, afectadas } = cambio;
+  const { profesionalId } = ctx;
+  const propuesta = { tipo: "fechas" as const, operacion, dias: cambio.diasTocados };
+  const resumen = `${cambio.profesionalNombre}: ${
+    resumenDePropuesta(ctx.semanales, propuesta, await nombresDeSedes(organizationId), ctx.timezone)}`;
+
+  if (afectadas.length > 0) {
+    const solicitudId = newId("solicitudCambio");
+    const porSede = new Map<string | null, number>();
+    for (const cita of afectadas) porSede.set(cita.sedeId, (porSede.get(cita.sedeId) ?? 0) + 1);
+    await getDb().transaction(async (tx) => {
+      await tx.insert(schema.solicitudCambio).values({
+        id: solicitudId, organizationId, profesionalId, tipo: "fechas", propuesta, autorUserId: userId,
+      });
+      for (const [sedeId, cuantas] of porSede) {
+        await crearPendiente({
+          organizationId, tipo: "solicitud_cambio", sedeId, profesionalId, solicitudId, tx,
+          detalle: { tipo: "solicitud_cambio", resumen, afectadas: cuantas },
+        });
+      }
+    });
+    avisarPendientes(organizationId);
+    return { estado: "pendiente", solicitudId, afectadas: afectadas.length };
+  }
+
+  let aplicado: Aplicado;
+  try {
+    aplicado = await aplicarOperacion(organizationId, profesionalId, operacion, userId, soltarTurno);
+  } catch (err) {
+    if (esViolacionDeLlave(err)) return rechazar("datos_invalidos", "La sede o el consultorio ya no existe. Actualiza la vista.");
+    throw err;
+  }
+  const cuantos = aplicado.creadas.length + aplicado.quitadas.length + aplicado.ausenciasCreadas.length + aplicado.ausenciasQuitadas.length;
+  if (cambio.permiso === "propio" && cuantos > 0) {
+    for (const sedeId of sedesTocadas(ctx.semanales, propuesta)) {
+      await crearPendiente({
+        organizationId, tipo: "cambio_aplicado", sedeId, profesionalId,
+        detalle: { tipo: "cambio_aplicado", resumen },
+      });
+    }
+  }
+  return { estado: "aplicado", ...aplicado };
+}
+
+/** Los días que no entraron, en una frase: el motivo del primero. */
+function primerMotivo(dias: DiaEvaluado[]): string {
+  const omitido = dias.find((d) => d.estado === "omitido");
+  return omitido?.detalle ? `Ningún día se puede guardar: ${omitido.detalle}.` : "Ningún día se puede guardar.";
+}
+
+/**
+ * Guarda lo pedido (plan § 6). Todo —volver a mirar qué se puede y escribir las
+ * fechas— va dentro del turno de la agenda: la reserva de un consultorio no la
+ * protege la base (RG2).
+ *
+ * Si ningún día entra no se escribe NADA, tampoco lo que se iba a reemplazar:
+ * cambiar un día a unas horas que no caben no lo borra.
+ */
+export async function guardarFechas(
+  actor: SessionContext,
+  entrada: GuardadoFechas,
+  ahora: Date = new Date()
+): Promise<ResultadoFechas> {
+  const soltarTurno = await tomarTurnoDeAgenda(actor.organizationId);
+  try {
+    const previo = await prepararGuardado(actor, entrada, ahora);
+    if (previo.estado === "rechazado") return previo;
+    const { dias } = previo;
+    if (!dias.some((d) => d.estado === "ok")) {
+      if (dias.every((d) => d.motivo === "en_pendientes")) {
+        return rechazar("ya_hay_solicitud", `Ya hay un cambio en Pendientes para ${enumerar(dias.slice(0, 5).map((d) => `el ${diaCorto(d.fecha)}`))}.`, dias);
+      }
+      return rechazar("sin_dias_validos", primerMotivo(dias), dias);
+    }
+
+    const resultado = await aplicarOProponer(actor, previo, soltarTurno);
+    if (resultado.estado === "rechazado") return resultado;
+    if (resultado.estado === "pendiente") return { ...resultado, dias };
+
+    const { omitidos, ...cuerpo } = resultado;
+    // Lo que perdió en el último momento también se dice (AO7).
+    const alFinal = dias.map((d): DiaEvaluado => {
+      const perdido = omitidos.find((o) => o.fecha === d.fecha);
+      return perdido ? { ...d, estado: "omitido", motivo: perdido.motivo, detalle: perdido.detalle, sala: null } : d;
+    });
+    if (cuerpo.creadas.length + cuerpo.ausenciasCreadas.length + cuerpo.quitadas.length + cuerpo.ausenciasQuitadas.length === 0) {
+      return rechazar("sin_dias_validos", primerMotivo(alFinal), alFinal);
+    }
+    return { ...cuerpo, dias: alFinal, serieId: previo.operacion.series[0]?.id ?? null };
+  } finally {
+    soltarTurno();
+  }
 }

@@ -437,6 +437,8 @@ export async function createBlock(input: {
   /** 075 — la ausencia de un profesional, o la sala fuera de servicio. */
   profesionalId?: string | null;
   salaId?: string | null;
+  /** 078 — la serie o el grupo de «No atiende» con que se guardó. */
+  serieFechaId?: string | null;
 }): Promise<BookingRow> {
   if (Number.isNaN(Date.parse(input.startUtc))) {
     throw new BookingError("invalid", "Instante inválido");
@@ -455,6 +457,7 @@ export async function createBlock(input: {
         notes: input.notes ?? null,
         profesionalId: input.profesionalId ?? null,
         salaId: input.salaId ?? null,
+        serieFechaId: input.serieFechaId ?? null,
       })
       .returning();
     const block = inserted[0]!;

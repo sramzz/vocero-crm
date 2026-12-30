@@ -229,7 +229,7 @@ function resumenDeSede(
 }
 
 /** Las sedes cuyo horario cambia (o, en una ausencia, donde atiende; `null` si en ninguna). */
-function sedesTocadas(vigentes: FranjaDto[], propuesta: PropuestaCambio): (string | null)[] {
+export function sedesTocadas(vigentes: FranjaDto[], propuesta: PropuestaCambio): (string | null)[] {
   if (propuesta.tipo === "ausencia") {
     const sedes = [...new Set(vigentes.map((f) => f.sedeId))].sort();
     return sedes.length > 0 ? sedes : [null];
@@ -322,7 +322,7 @@ async function hayCitaEnElRango(
   return filas.length > 0;
 }
 
-async function nombresDeSedes(organizationId: string): Promise<NombresParaResumen> {
+export async function nombresDeSedes(organizationId: string): Promise<NombresParaResumen> {
   const { sede } = schema;
   const filas = await getDb().select({ id: sede.id, nombre: sede.nombre }).from(sede)
     .where(scoped(sede.organizationId, organizationId));
