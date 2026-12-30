@@ -1405,7 +1405,7 @@ Solo cliente, con lo que `GET /api/bookings` ya devuelve (`profesional`,
     negocio con el propietario y la devuelven en un `finally`).
   - **Hecho cuando**: `grep -c "omitir(" scripts/e2e-agendar-semana-pantallas.mjs` → `0`.
 
-- [ ] **T32** · La bandera apagada. *Necesita: Q05*
+- [x] **T32** · La bandera apagada. *Necesita: Q05*
   - **Entrega** · archivo: `scripts/e2e-profesionales-sin-bandera.mjs` · prueba: lo corre la Q06 · commit `test(080): con la bandera apagada no existe nada de la semana`
   - **Qué hacer**: lee la cabecera del guion. Sus secciones son
     `const TODAS = ["rutas", "llaves", "pantallas", "citas", "equipo"]`; la

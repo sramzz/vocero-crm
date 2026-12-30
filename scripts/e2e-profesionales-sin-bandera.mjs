@@ -32,6 +32,8 @@
  *               recibe lo mismo que antes de la 075.
  *   equipo    — el rol Profesional no se ofrece ni se acepta; una cuenta que
  *               ya lo tenía entra sin romperse.
+ *   semana    — 080: sus dos rutas dan 404, `salaId` se ignora al agendar y la
+ *               Semana de Citas es la de siempre (vale en los dos modos).
  *
  * No llama a `limpiarEstado()` ni a los `preparar*` del catálogo: sus rutas dan
  * 404 con la bandera apagada. Usa lo que dejó `e2e-profesionales-gestion.mjs`
@@ -72,7 +74,7 @@ import {
 import { RUTAS_ROL_PROFESIONAL, MUTACIONES_ROL_PROFESIONAL } from "./lib/profesionales-rutas.mjs";
 import { semana, sumarDias, utcDe } from "./lib/profesionales-fechas.mjs";
 
-const TODAS = ["rutas", "llaves", "pantallas", "citas", "equipo"];
+const TODAS = ["rutas", "llaves", "pantallas", "citas", "equipo", "semana"];
 const MODO = process.env.MODO ?? "bandera";
 const CON_BANDERA = MODO === "interruptor";
 const FECHAS = semana(new Date());
@@ -1170,8 +1172,59 @@ async function seccionEquipo() {
 }
 
 // ---------------------------------------------------------------------------
+// semana (080)
+// ---------------------------------------------------------------------------
 
-const SECCION = { rutas: seccionRutas, llaves: seccionLlaves, pantallas: seccionPantallas, citas: seccionCitas, equipo: seccionEquipo };
+async function seccionSemana() {
+  console.log("== semana ==");
+  const { MAR } = FECHAS;
+  const hora = await horaLibre(MAR, 4);
+
+  const ocupacion = await api(`/api/agenda/ocupacion?from=${MAR}&to=${MAR}`);
+  const opciones = await api(`/api/agenda/opciones-de-hora?startUtc=${encodeURIComponent(hora.startUtc)}`);
+  ok("P5 sin la bandera las dos rutas nuevas son 404", ocupacion.status === 404 && opciones.status === 404, `ocupacion=${ocupacion.status} opciones=${opciones.status}`);
+
+  const alta = await api("/api/contacts", { method: "POST", body: { name: `Semana ${CORRIDA}`, phone: `57303${CORRIDA}0` } });
+  const contactId = alta.json?.contact?.id;
+  if (!contactId) throw new Error(`no se creó el contacto de la prueba: ${visto(alta)}`);
+  const cita = await api("/api/bookings", {
+    method: "POST",
+    body: { kind: "session", contactId, startUtc: hora.startUtc, salaId: "sala_inventada" },
+  });
+  if (cita.json?.booking?.id) creadas.push(cita.json.booking.id);
+  const guardada = cita.json?.booking?.id ? await citaPorSql(cita.json.booking.id) : null;
+  ok(
+    "P5 sin la bandera salaId se ignora",
+    cita.status === 201 && guardada !== null && guardada.sala_id === null,
+    `${visto(cita)} sala=${JSON.stringify(guardada?.sala_id)}`
+  );
+
+  const page = await sesionDelPropietario().newPage();
+  const pedidas = [];
+  vigilarAgenda(page, pedidas);
+  try {
+    await visitar(page, `/bookings?vista=semana&fecha=${MAR}`);
+    await page.getByRole("button", { name: "Bloquear horario", exact: true }).waitFor({ timeout: 90000 });
+    await page.getByText(`Semana ${CORRIDA}`).first().waitFor({ timeout: 90000 });
+    await sleep(2000);
+    const nuevos = {
+      semana: await page.locator("[data-semana-recursos]").count(),
+      riel: await page.getByRole("navigation", { name: /^(Doctores|Profesionales) y / }).count(),
+      buscar: await page.getByRole("button", { name: "Buscar hueco" }).count(),
+    };
+    ok(
+      "V7 sin la bandera la Semana es la de hoy",
+      Object.values(nuevos).every((n) => n === 0) && pedidas.length === 0,
+      `${JSON.stringify(nuevos)} agenda=${JSON.stringify([...new Set(pedidas)])}`
+    );
+  } finally {
+    await page.close();
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+const SECCION = { rutas: seccionRutas, llaves: seccionLlaves, pantallas: seccionPantallas, citas: seccionCitas, equipo: seccionEquipo, semana: seccionSemana };
 
 async function main() {
   if (!["bandera", "interruptor"].includes(MODO)) {
