@@ -164,6 +164,8 @@ export function HorarioProfesional({
   const [copiando, setCopiando] = useState(false);
   const [resultadoCopia, setResultadoCopia] = useState<{ texto: string; error: boolean } | null>(null);
   const clave = useRef(0);
+  /** La última lectura que se pidió: una anterior que llega tarde pisaría lo que ya se está escribiendo. */
+  const lectura = useRef(0);
   const rutaFranjas = `/api/agenda/profesionales/${encodeURIComponent(profesionalId)}/franjas`;
 
   const conClaves = useCallback((franjas: FranjaDto[]): FilaFranja[] => {
@@ -171,16 +173,19 @@ export function HorarioProfesional({
   }, []);
 
   const cargar = useCallback(async () => {
+    const vez = ++lectura.current;
     const [h, sv] = await Promise.all([
       pedir<Horario>(rutaFranjas, "GET", undefined, "No se pudo cargar el horario"),
       pedir<{ servicios: Servicio[] }>("/api/agenda/servicios", "GET", undefined, `No se pudieron cargar los ${enFrase(servicio.varios)}`),
     ]);
+    if (vez !== lectura.current) return;
     if (!h.ok) return setErrorCarga(h.message);
     if (!sv.ok) return setErrorCarga(sv.message);
     // Quien edita lo suyo recibe las sedes con el horario; quien configura las lee de Ajustes → Sedes.
     const s = h.json.sedes
       ? { ok: true as const, json: { sedes: h.json.sedes } }
       : await pedir<{ sedes: Sede[] }>("/api/settings/sedes", "GET", undefined, "No se pudieron cargar las sedes");
+    if (vez !== lectura.current) return;
     if (!s.ok) return setErrorCarga(s.message);
     setErrorCarga(null);
     setHorario(h.json);

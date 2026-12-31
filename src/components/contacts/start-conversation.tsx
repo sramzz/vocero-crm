@@ -40,14 +40,21 @@ export function StartConversation({
   }
 
   useEffect(() => {
+    let cancelado = false;
     void (async () => {
       const res = await fetch("/api/templates").catch(() => null);
+      if (cancelado) return;
       if (!res?.ok) return setTemplates([]);
       const data = (await res.json()) as { templates: TemplateDto[] };
+      if (cancelado) return;
       const aprobadas = data.templates.filter((t) => t.status === "approved");
       setTemplates(aprobadas);
       elegir(aprobadas[0]);
     })();
+    // Una lectura que llega tarde no cambia la plantilla ya elegida.
+    return () => {
+      cancelado = true;
+    };
     // Se lee una vez, al abrir: el formulario se monta de nuevo por contacto.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
