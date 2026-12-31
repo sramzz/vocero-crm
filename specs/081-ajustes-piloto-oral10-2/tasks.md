@@ -1290,8 +1290,8 @@ Nea de la O03.
        levantado una vez antes de las secciones, y el ayudante `agente` de
        [e2e.md § 2](e2e.md#2-entorno-y-bibliotecas), tal cual. En el
        `finally`: `agente(false)`, cerrar el cerebro falso y el navegador.
-    3. Los datos: las dos plantillas, `SUP` (supervisor) y `REC` (`member`),
-       los dos con **todas** las sedes ([e2e.md § 3](e2e.md#3-datos)).
+    3. Los datos: las dos plantillas, `SUP` (supervisor, con **todas** las
+       sedes) y `REC` (`member`, con la predeterminada) ([e2e.md § 3](e2e.md#3-datos)).
     4. Las **29 filas** de la sección `atiende` de
        [e2e.md § 4.2](e2e.md#sección-atiende), **en ese orden** (varias
        filas reutilizan la conversación de una anterior). La primera es

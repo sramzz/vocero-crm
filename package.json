@@ -39,6 +39,7 @@
     "test:e2e:agendar-semana": "node --env-file=.env scripts/e2e-agendar-semana.mjs",
     "test:e2e:agendar-semana-pantallas": "node --env-file=.env scripts/e2e-agendar-semana-pantallas.mjs",
     "test:e2e:ajustes-piloto": "node --env-file=.env scripts/e2e-ajustes-piloto.mjs",
+    "test:e2e:quien-atiende": "node --env-file=.env scripts/e2e-quien-atiende.mjs",
     "test:e2e:profesionales-migracion": "node --env-file=.env scripts/e2e-profesionales-migracion.mjs",
     "test:e2e:profesionales": "node --env-file=.env scripts/e2e-profesionales.mjs",
     "test:e2e:profesionales-cerebro": "node --env-file=.env scripts/e2e-profesionales-cerebro.mjs",
