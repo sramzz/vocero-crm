@@ -38,7 +38,7 @@ async function hasta(fn, ms = 10000) {
 }
 
 mkdirSync(SALIDA, { recursive: true });
-const browser = await chromium.launch();
+const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined });
 const base = await browser.newContext();
 const errores = [];
 let antes = null;
