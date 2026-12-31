@@ -1350,6 +1350,7 @@ Nea de la O03.
 
 - [x] **T25** [E2] [P] · El contexto trae las plantillas enviadas. *Necesita: Q06* [X1–X4]
   - **Hecho**: `0a5774e` · 8 pruebas de `ajustes-piloto-contexto.test.ts` y 7 de `openapi.test.ts` en verde.
+  - **Corregido el 31 de diciembre de 2026**: `bc2a1ad` · la plantilla sigue viniendo después de que el agente contesta (K10 de la [spec](spec.md)); siguen siendo 8 pruebas y 7 de `openapi.test.ts`, en verde.
   - **Entrega** · archivos: `src/lib/plantillas-enviadas.ts` (nuevo), `src/server/inbox/plantillas-enviadas.ts` (nuevo), `src/app/api/bot/context/route.ts`, `docs/openapi.json`, `tests/unit/ajustes-piloto-contexto.test.ts` (nuevo), `tests/unit/bot-context-recordatorios.test.ts` (solo una línea `vi.mock`) · commit `feat(081): el cerebro ve las plantillas que el negocio envió`
   - **Casos con nombre**: `081 X1 trae la fecha y el texto de cada plantilla` · `081 X1 nunca más de tres y la más vieja primero` · `081 X1 nunca de hace más de treinta días, haya o no mensajes del agente` · `081 X1 una plantilla que falló no entra` · `081 X1 el texto se corta en 1024` · `081 X2 sin plantillas el contexto no trae el campo` · `081 X2 una plantilla anterior a un mensaje del agente sigue viniendo` · `081 X3 un mensaje automático no entra`
   - **Qué hacer** — [plan § 7](plan.md). **La regla es una sola** (contrato
@@ -1384,6 +1385,7 @@ Nea de la O03.
 
 - [x] **T26** [E2] · Guion: sección `cerebro`. *Necesita: T24, T25*
   - **Hecho**: `52a12b5` (un solo commit con la T24) · 6 de 6 en la Q08.
+  - **Corregido el 31 de diciembre de 2026**: `bc2a1ad` · la fila `X2` de cuando el agente contesta afirma ahora que la lista sigue igual.
   - **Entrega** · archivo: `scripts/e2e-quien-atiende.mjs` · prueba: la Q08 · commit `test(081): guion de quién atiende, sección cerebro`
   - **Qué hacer**: las **6 filas** de la sección `cerebro` de
     [e2e.md § 4.2](e2e.md#sección-cerebro), con `persona("cerebro", n)` y
@@ -1498,6 +1500,7 @@ Nea de la O03.
   11. `sh scratch/parar-075.sh` → `0`. `git status --short` → vacío.
   - **Evidencia**: las salidas de los pasos 2, 3, 4, 6, 8 y 9.
   - **Hecho el 31 de diciembre de 2026**: en `4d0ff0d`: typecheck, lint y build en 0; 309 archivos y 4768 pruebas, también con las banderas encendidas; trazabilidad completa en las dos entregas; archivos vedados `0`; `e2e-quien-atiende` ×2 35 de 35 sin SKIP y las 35 etiquetas de e2e.md en el log; `e2e-ajustes-piloto` ×2 51 de 51; `gestion` ×2 75/75, interruptor apagado `exit=0 fallos=0` y, además de lo pedido, sin bandera ×2 82/82 después de `gestion` en la misma base; los seis guiones de regresión sin fallos nuevos (paso 9, en el segundo carril: puerto 3290); llave en los logs `0`.
+  - **Repetido tras la corrección de K10, el 31 de diciembre de 2026**: en `18c4cd1`: typecheck, lint y build en 0; 309 archivos y 4768 pruebas; trazabilidad de la entrega 2 completa; `e2e-quien-atiende` ×2, cada una sobre base y app nuevas, 35 de 35 sin SKIP; `profesionales-cerebro` 28/28 y `recordatorios` 438/438 una vez cada uno.
 
 ## Fase 9 · La Entrega 2 sale con Nea — hito H9
 
