@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Plus, UserRound } from "lucide-react";
-import { pedir } from "@/components/agenda/catalogo-ui";
+import { Dialogo, pedir } from "@/components/agenda/catalogo-ui";
 import { CalendarioMeses, Leyenda, type GestoDelCalendario } from "@/components/agenda/disponibilidad/calendario-meses";
 import { aperturaDelDia, camposNuevos, FormularioFechas, RUTA, type Apertura, type Hecho } from "@/components/agenda/disponibilidad/formulario-fechas";
 import { Hoja } from "@/components/agenda/disponibilidad/hoja";
@@ -86,6 +86,8 @@ export function DisponibilidadClient({
   const [deshaciendo, setDeshaciendo] = useState(false);
   /** 081 — La hoja «Horario de la semana»: si está abierta y si tiene cambios sin guardar. */
   const [semana, setSemana] = useState(SEMANA_CERRADA);
+  /** 081 · H5 — Lo que se pidió con cambios sin guardar: espera a «Descartar cambios». */
+  const [porConfirmar, setPorConfirmar] = useState<{ accion: () => void } | null>(null);
   const veces = useRef(0);
   const porAbrir = useRef(abrirNoAtiende);
   const semanaPorAbrir = useRef(abrirSemana);
@@ -145,8 +147,20 @@ export function DisponibilidadClient({
   });
 
   const cerrarSemana = useCallback(() => setSemana(SEMANA_CERRADA), []);
+  const alEnsuciar = useCallback((sucia: boolean) => setSemana((s) => ({ ...s, sucia })), []);
+  /** 081 · H5 — Lo que cerraría la hoja del horario pregunta antes si hay cambios sin guardar. */
+  const conCambios = semana.abierta && semana.sucia;
+  const intentar = useCallback((accion: () => void) => {
+    if (conCambios) setPorConfirmar({ accion });
+    else accion();
+  }, [conCambios]);
+  const seguirEditando = useCallback(() => {
+    setPorConfirmar(null);
+    // El día que se tocó en el calendario se suelta: su formulario no llegó a abrirse.
+    setSeleccion((s) => (s.varios ? s : SIN_SELECCION));
+  }, []);
 
-  const abrir = useCallback((apertura: Apertura, dias: string[]) => {
+  const abrirDeVerdad = useCallback((apertura: Apertura, dias: string[]) => {
     setAviso(null);
     // Las dos hojas no conviven.
     cerrarSemana();
@@ -154,6 +168,10 @@ export function DisponibilidadClient({
     // Al copiar, cada clic en el calendario agrega un día.
     setSeleccion({ dias, ancla: dias.at(-1) ?? null, varios: dias.length > 1 || apertura.modo === "copiar" });
   }, [cerrarSemana]);
+  const abrir = useCallback(
+    (apertura: Apertura, dias: string[]) => intentar(() => abrirDeVerdad(apertura, dias)),
+    [intentar, abrirDeVerdad]
+  );
   const cerrar = useCallback(() => {
     setFormulario(null);
     setSeleccion(SIN_SELECCION);
@@ -181,12 +199,19 @@ export function DisponibilidadClient({
     if (vez === undefined || !window.matchMedia(ANGOSTA).matches) return;
     document.querySelector('[data-elegido="true"]')?.scrollIntoView({ block: "start" });
   }, [vez]);
-  // Escape cierra el formulario y suelta los días (L6).
+  // Escape cierra el formulario y suelta los días (L6), o cierra la hoja del horario (081 · H5).
   useEffect(() => {
-    const alTeclear = (e: KeyboardEvent) => e.key === "Escape" && cerrar();
+    const alTeclear = (e: KeyboardEvent) => {
+      // Un diálogo encima se lleva la tecla: el navegador lo cierra a él.
+      if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
+      if (!semana.abierta) return cerrar();
+      // Sin esto, la misma pulsación podría cerrar la pregunta que está abriendo.
+      if (conCambios) e.preventDefault();
+      intentar(cerrarSemana);
+    };
     window.addEventListener("keydown", alTeclear);
     return () => window.removeEventListener("keydown", alTeclear);
-  }, [cerrar]);
+  }, [cerrar, semana.abierta, conCambios, intentar, cerrarSemana]);
 
   // «Deshacer» se ofrece un rato; lo que el aviso explica (días que no entraron) se queda.
   useEffect(() => {
@@ -231,13 +256,15 @@ export function DisponibilidadClient({
 
   function elegir(id: string) {
     if (id === elegido) return;
-    cerrar();
-    cerrarSemana();
-    setAviso(null);
-    setElegido(id);
-    setDatos(null);
-    // Recargar o compartir el enlace abre con el mismo profesional.
-    window.history.replaceState(null, "", `?${new URLSearchParams({ profesional: id })}`);
+    intentar(() => {
+      cerrar();
+      cerrarSemana();
+      setAviso(null);
+      setElegido(id);
+      setDatos(null);
+      // Recargar o compartir el enlace abre con el mismo profesional.
+      window.history.replaceState(null, "", `?${new URLSearchParams({ profesional: id })}`);
+    });
   }
 
   const deElegido = datos && datos.profesional.id === elegido ? datos : null;
@@ -432,12 +459,37 @@ export function DisponibilidadClient({
             />
           )}
           {semana.abierta && deElegido && (
-            <Hoja titulo="Horario de la semana" subtitulo={deElegido.profesional.nombre} tamano="amplio" onCerrar={cerrarSemana}>
-              <HorarioProfesional key={deElegido.profesional.id} profesionalId={deElegido.profesional.id} onGuardado={() => void recargar()} />
+            <Hoja titulo="Horario de la semana" subtitulo={deElegido.profesional.nombre} tamano="amplio" onCerrar={() => intentar(cerrarSemana)}>
+              <HorarioProfesional
+                key={deElegido.profesional.id}
+                profesionalId={deElegido.profesional.id}
+                onGuardado={() => void recargar()}
+                onSucio={alEnsuciar}
+              />
             </Hoja>
           )}
         </div>
       )}
+
+      <Dialogo abierto={porConfirmar !== null} nombre="Cambios sin guardar" onCerrar={() => porConfirmar && seguirEditando()}>
+        <div className="space-y-4">
+          <p className="text-sm">Tienes cambios sin guardar en el horario de la semana.</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={seguirEditando}>
+              Seguir editando
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                porConfirmar?.accion();
+                setPorConfirmar(null);
+              }}
+            >
+              Descartar cambios
+            </Button>
+          </div>
+        </div>
+      </Dialogo>
     </div>
   );
 }
