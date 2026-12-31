@@ -445,10 +445,12 @@ const franjasDelDia = async (profesionalId, dia) =>
     .sort((a, b) => a.inicio.localeCompare(b.inicio))
     .map((f) => `${f.inicio}-${f.fin}`);
 
-/** Abre el editor de un doctor y espera a que termine de cargar («No atiende» solo existe ya cargado). */
+/** 081 — La hoja «Horario de la semana» de «Disponibilidad»: se monta antes de que el editor cargue. */
+const hojaDelHorario = (page) => page.getByRole("dialog", { name: "Horario de la semana", exact: true });
+/** Abre el editor de un doctor por su dirección de siempre (redirige a la hoja) y espera a que termine de cargar. */
 async function abrirEditor(page, profesionalId) {
   await visitar(page, `/settings/profesionales/${profesionalId}`);
-  await page.getByRole("heading", { name: "No atiende", exact: true }).waitFor({ timeout: 90000 });
+  await hojaDelHorario(page).getByRole("button", { name: "Guardar", exact: true }).waitFor({ timeout: 90000 });
 }
 
 const campo = (page, etiqueta) => page.getByLabel(etiqueta, { exact: true });
@@ -456,10 +458,9 @@ const botonGuardar = (page) => page.getByRole("button", { name: "Guardar", exact
 const esElPutDeFranjas = (profesionalId) => (r) =>
   r.url().includes(`/api/agenda/profesionales/${profesionalId}/franjas`) && r.request().method() === "PUT";
 
-/** 078 (U4) — «Agregar ausencia» del editor lleva a la vista «Disponibilidad» con «Nueva ausencia» abierta para ese doctor. */
+/** 078 (U4), 081 (H6) — La vista «Disponibilidad» con «Nueva ausencia» abierta para ese doctor. */
 async function nuevaAusencia(page, profesionalId) {
-  await abrirEditor(page, profesionalId);
-  await page.getByRole("link", { name: "Agregar ausencia", exact: true }).click();
+  await visitar(page, `/bookings/disponibilidad?profesional=${profesionalId}&accion=no-atiende`);
   const formulario = page.getByRole("dialog", { name: "Nueva ausencia", exact: true });
   await formulario.waitFor({ timeout: 90000 });
   return formulario;
@@ -601,15 +602,15 @@ async function seccionHorario() {
     if (avisoDeCita) await dialogo.getByRole("button", { name: "Cancelar", exact: true }).click();
 
     // -- D3: «No atiende» crea una ausencia y «Quitar» la borra --------------
-    // 078: se carga en la vista «Disponibilidad»; la lista y «Quitar» siguen en el editor.
+    // 081: se carga, se ve y se quita en la vista «Disponibilidad», en el bloque «No atiende» del panel.
+    const enElPanel = (motivo) => page.getByRole("region", { name: "No atiende", exact: true }).locator("li[data-entrada]").filter({ hasText: motivo });
     const motivo = `Congreso ${CORRIDA}`;
     const nueva = await nuevaAusencia(page, C.prof.ruiz);
     await campo(nueva, "Día").fill(FECHAS.LUN);
     await ponerHoras(nueva, "10:00", "12:00");
     await campo(nueva, "Motivo").fill(motivo);
     await guardarFormulario(page, nueva);
-    await abrirEditor(page, C.prof.ruiz);
-    const fila = page.getByRole("listitem").filter({ hasText: motivo });
+    const fila = enElPanel(motivo);
     const aparece = await until(() => fila.isVisible(), 30000);
     const enApi = ((await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`)).json?.ausencias ?? []).filter((a) => a.motivo === motivo);
     const textoFila = aparece ? (await fila.innerText()).replace(/\s+/g, " ") : "";
@@ -619,7 +620,7 @@ async function seccionHorario() {
     const sobrante = ((await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`)).json?.ausencias ?? []).filter((a) => a.motivo === motivo);
     ok(
       "D3 No atiende crea una ausencia y Quitar la borra",
-      aparece && enApi.length === 1 && textoFila.includes("10:00 a 12:00") && desaparece && sobrante.length === 0,
+      aparece && enApi.length === 1 && textoFila.includes("10:00–12:00") && desaparece && sobrante.length === 0,
       `aparece=${aparece} enApi=${enApi.length} fila="${textoFila}" desaparece=${desaparece} sobrante=${sobrante.length}`
     );
 
@@ -635,25 +636,27 @@ async function seccionHorario() {
     await dia(ultimoDia).click({ modifiers: ["Shift"] });
     await campo(larga, "Motivo").fill(motivoLargo);
     await guardarFormulario(page, larga, "Guardar 3 días");
-    await abrirEditor(page, C.prof.ruiz);
-    const filaLarga = page.getByRole("listitem").filter({ hasText: motivoLargo });
+    const filaLarga = enElPanel(motivoLargo);
     const apareceLarga = await until(() => filaLarga.first().isVisible(), 30000);
     const filasEnPantalla = await filaLarga.count();
     const largasEnApi = ((await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`)).json?.ausencias ?? []).filter((a) => a.motivo === motivoLargo);
     const horasDeLaAusencia = largasEnApi.map((a) => (Date.parse(a.hastaUtc) - Date.parse(a.desdeUtc)) / 3_600_000);
     const [{ series }] = await sql`SELECT count(DISTINCT serie_fecha_id)::int AS series FROM booking
       WHERE organization_id = ${C.organizationId} AND notes = ${motivoLargo} AND serie_fecha_id IS NOT NULL`;
-    let seQuita = true;
-    for (let quedanFilas = filasEnPantalla; quedanFilas > 0 && seQuita; quedanFilas--) {
-      await filaLarga.first().getByRole("button", { name: "Quitar", exact: true }).click();
-      seQuita = await until(async () => (await filaLarga.count()) === quedanFilas - 1, 30000);
-    }
+    // El panel enseña los tres días como una sola entrada; el contrato dice que comparten serie.
+    const rango = new URLSearchParams({ profesionalId: C.prof.ruiz, from: primerDia, to: ultimoDia });
+    const deLaSerie = ((await api(`/api/agenda/disponibilidad?${rango}`)).json?.ausencias ?? []).filter((a) => a.motivo === motivoLargo);
+    const mismaSerie = deLaSerie.length === 3 && deLaSerie[0].serieId && new Set(deLaSerie.map((a) => a.serieId)).size === 1;
+    // «Quitar» un grupo pregunta antes cuáles: abre su formulario con «Los 3 días» elegido.
+    await filaLarga.getByRole("button", { name: "Quitar", exact: true }).click();
+    await page.getByRole("dialog", { name: "Editar ausencia", exact: true }).getByRole("button", { name: "Quitar los 3 días", exact: true }).click({ timeout: 30000 });
+    const seQuita = await until(async () => (await filaLarga.count()) === 0, 30000);
     const quedan = ((await api(`/api/agenda/profesionales/${C.prof.ruiz}/franjas`)).json?.ausencias ?? []).filter((a) => a.motivo === motivoLargo);
     ok(
       "D3 una ausencia de varios días se guarda de una vez",
-      apareceLarga && filasEnPantalla === 3 && largasEnApi.length === 3 && horasDeLaAusencia.every((h) => h === 24) &&
+      apareceLarga && filasEnPantalla === 1 && mismaSerie && largasEnApi.length === 3 && horasDeLaAusencia.every((h) => h === 24) &&
         series === 1 && seQuita && quedan.length === 0,
-      `aparece=${apareceLarga} filas=${filasEnPantalla} api=${largasEnApi.length} horas=${horasDeLaAusencia.join(",")} series=${series} quita=${seQuita} quedan=${quedan.length}`
+      `aparece=${apareceLarga} filas=${filasEnPantalla} mismaSerie=${Boolean(mismaSerie)} api=${largasEnApi.length} horas=${horasDeLaAusencia.join(",")} series=${series} quita=${seQuita} quedan=${quedan.length}`
     );
 
     // -- D3: una ausencia que pisa una cita avisa cuántas caen ----------------
@@ -2535,18 +2538,18 @@ async function seccionDoctor() {
     // -- P3: Mi disponibilidad ----------------------------------------------------------
     await page.getByRole("link", { name: "Mi disponibilidad", exact: true }).first().click();
     const enDisponibilidad = await until(async () => rutaDe(page) === "/bookings/disponibilidad", 60000);
-    // 078 (L1, L5): el menú abre la vista de tres meses; su editor semanal está a un enlace.
+    // 078 (L1): el menú abre la vista de tres meses; 081 (H4): su semana se edita en una hoja, sin salir de ahí.
     const vista = await page.getByRole("heading", { name: "Disponibilidad", exact: true }).waitFor({ timeout: 90000 }).then(() => true, () => false);
-    await page.getByRole("link", { name: "Editar horario semanal", exact: true }).click({ timeout: 90000 });
-    const enLaSemana = await until(async () => rutaDe(page) === "/bookings/disponibilidad/semana", 60000);
+    await page.getByRole("button", { name: "Editar horario semanal", exact: true }).click({ timeout: 90000 });
+    const enLaHoja = await hojaDelHorario(page).getByRole("button", { name: "Guardar", exact: true }).waitFor({ timeout: 90000 }).then(() => true, () => false);
     const editor = await campo(page, "Lunes, franja 2: inicio").waitFor({ timeout: 90000 }).then(() => true, () => false);
-    const encabezado = await page.getByRole("heading", { name: "Horario de la semana", exact: true, level: 1 }).count();
+    const encabezado = await page.getByRole("heading", { name: "Horario de la semana", exact: true }).count();
     const inicio1 = editor ? await campo(page, "Lunes, franja 1: inicio").inputValue() : null;
     await capturar(page, "doctor-mi-disponibilidad");
     ok(
-      "P3 Mi disponibilidad es el editor de su horario",
-      enDisponibilidad && vista && enLaSemana && editor && encabezado === 1 && inicio1 === "08:00",
-      `menú=${enDisponibilidad} vista=${vista} ruta=${rutaDe(page)} editor=${editor} encabezado=${encabezado} lunes 1 inicio=${inicio1}`
+      "P3 Mi disponibilidad abre la hoja de su horario",
+      enDisponibilidad && vista && enLaHoja && rutaDe(page) === "/bookings/disponibilidad" && editor && encabezado === 1 && inicio1 === "08:00",
+      `menú=${enDisponibilidad} vista=${vista} hoja=${enLaHoja} ruta=${rutaDe(page)} editor=${editor} encabezado=${encabezado} lunes 1 inicio=${inicio1}`
     );
 
     // -- S2: un cambio con citas dice «Pendiente del supervisor» ----------------------

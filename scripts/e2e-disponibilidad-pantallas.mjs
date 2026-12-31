@@ -8,7 +8,7 @@
  *   seleccion  — elegir días con clic, arrastre, mayús y teclado.
  *   formulario — cargar días, los avisos, deshacer y lo que queda En Pendientes.
  *   series     — la repetición semanal y los grupos.
- *   noatiende  — las ausencias desde la vista y el enlace del editor semanal.
+ *   noatiende  — las ausencias desde la vista; el editor semanal ya no las lista (081).
  *   copiar     — el horario de otro doctor, un día en otros y una fecha en otras.
  *   dia        — la vista Día de Citas: la reserva del consultorio y las sombras.
  *   ajustes    — los festivos y el tope de la agenda en Ajustes → Agenda.
@@ -77,6 +77,8 @@ const celda = (page, dia) => page.locator(`[data-fecha="${dia}"]`);
 const dibujo = (page, dia, clase) => celda(page, dia).locator(`[data-clase="${clase}"]`);
 const elegidos = (page) => page.locator('[data-elegido="true"]').evaluateAll((dias) => dias.map((d) => d.dataset.fecha));
 const dialogo = (page) => page.getByRole("dialog");
+/** 081 — La hoja del horario se monta antes de que el editor cargue: está lista cuando se ve su «Guardar». */
+const hojaDelHorario = (page) => page.getByRole("dialog", { name: "Horario de la semana", exact: true });
 const boton = (donde, nombre) => donde.getByRole("button", { name: nombre, exact: true });
 /** El calendario ya trae lo del rango a la vista. */
 const alDia = (page) => page.locator('[aria-busy="false"] [data-mes]').first().waitFor({ timeout: PLAZO });
@@ -221,9 +223,10 @@ const seccionVista = () => conPagina("vista", async (page) => {
   const semana = page.getByRole("region", { name: "Cada semana", exact: true });
   const lista = await until(async () => /Lunes[\s\S]*08:00–12:00/.test(await semana.innerText()), PLAZO);
   const campos = await page.getByRole("complementary").locator("input").count();
-  await semana.getByRole("link", { name: "Editar horario semanal", exact: true }).click();
-  const enEditor = await until(async () => rutaDe(page) === `/settings/profesionales/${C.prof.ruiz}`, PLAZO);
-  ok("L5 cada semana es de solo lectura y enlaza al editor", lista && campos === 0 && enEditor, `lista=${lista} campos=${campos} ruta=${rutaDe(page)}`);
+  await boton(semana, "Editar horario semanal").click();
+  const enHoja = await seVe(boton(hojaDelHorario(page), "Guardar"));
+  ok("L5 cada semana es de solo lectura y abre la hoja del horario", lista && campos === 0 && enHoja && rutaDe(page) === VISTA,
+    `lista=${lista} campos=${campos} hoja=${enHoja} ruta=${rutaDe(page)}`);
   ok("L5 sin horario semanal lo dice", sinSemana);
 });
 
@@ -406,14 +409,13 @@ const seccionNoAtiende = () => conPagina("noatiende", async (page) => {
   ok("U1 No atiende todo el día se dibuja rayado", rayado);
 
   await visitar(page, `/settings/profesionales/${C.prof.fechas}`);
-  const titulo = await seVe(page.getByText("No atiende", { exact: true }));
-  const deAntes = await boton(page, "Guardar ausencia").count();
-  await page.getByRole("link", { name: "Agregar ausencia", exact: true }).click();
+  const hoja = hojaDelHorario(page);
+  const enHoja = await seVe(boton(hoja, "Guardar"));
+  const deAntes = (await hoja.getByText("Agregar ausencia").count()) + (await hoja.getByRole("list", { name: "Ausencias por venir" }).count());
+  await visitar(page, `${VISTA}?profesional=${C.prof.fechas}&accion=no-atiende`);
   const abierta = await seVe(page.getByRole("dialog", { name: "Nueva ausencia", exact: true }));
-  const url = new URL(page.url());
-  ok("U4 el editor semanal enlaza a la vista en No atiende",
-    titulo && deAntes === 0 && abierta && url.pathname + url.search === `${VISTA}?profesional=${C.prof.fechas}&accion=no-atiende`,
-    `título=${titulo} «Guardar ausencia»=${deAntes} formulario=${abierta} url=${url.pathname}${url.search}`);
+  ok("U4 el editor semanal ya no lista ausencias", enHoja && deAntes === 0 && abierta,
+    `hoja=${enHoja} ausencias en la hoja=${deAntes} formulario=${abierta}`);
 
   await visitar(page, "/bookings");
   const bloquear = page.getByRole("dialog", { name: "Bloquear horario" });
@@ -563,10 +565,9 @@ const seccionCuenta = () => conPagina("cuenta", async () => {
     await capturar(page, "cuenta");
     ok("L1 Mi disponibilidad abre la vista fija en el doctor", rutaDe(page) === VISTA && titulo && otros === 0 && selectores === 0,
       `ruta=${rutaDe(page)} título=${titulo} doctores=${otros} selectores=${selectores}`);
-    await page.getByRole("link", { name: "Editar horario semanal", exact: true }).click({ timeout: PLAZO });
-    const suSemana = await until(async () => rutaDe(page) === `${VISTA}/semana`, PLAZO);
-    const encabezado = await seVe(page.getByRole("heading", { name: "Horario de la semana", exact: true }));
-    ok("L5 la cuenta del doctor edita su semana en su propia ruta", suSemana && encabezado, `ruta=${rutaDe(page)} título=${encabezado}`);
+    await boton(page, "Editar horario semanal").click({ timeout: PLAZO });
+    const suSemana = await seVe(boton(hojaDelHorario(page), "Guardar"));
+    ok("L5 la cuenta del doctor edita su semana en la hoja", suSemana && rutaDe(page) === VISTA, `hoja=${suSemana} ruta=${rutaDe(page)}`);
   } finally {
     await page.close();
     await vincular(null);
