@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react";
 import { templateLanguageName } from "@/lib/template-languages";
 import type { TemplateDto } from "@/lib/types";
-import { countVariables } from "@/lib/templates";
+import { camposDePlantilla, faltantes, valoresIniciales } from "@/lib/templates";
+import { PlantillaCampos } from "@/components/plantilla-campos";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 /**
@@ -14,16 +14,18 @@ import { Label } from "@/components/ui/label";
  */
 export function TemplateSender({
   conversationId,
+  nombreContacto,
   cabeceras = {},
   onSent,
 }: {
   conversationId: string;
+  nombreContacto: string | null;
   cabeceras?: Record<string, string>;
   onSent: () => void;
 }) {
   const [templates, setTemplates] = useState<TemplateDto[] | null>(null);
   const [selectedId, setSelectedId] = useState<string>("");
-  const [variables, setVariables] = useState<string[]>([]);
+  const [valores, setValores] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -63,11 +65,9 @@ export function TemplateSender({
   }
 
   const selected = templates.find((t) => t.id === selectedId) ?? null;
-  // El cuerpo puede llevar {{1}}..{{n}}: el número de parámetros es el índice
-  // más alto, y Meta los exige todos.
-  const variableCount = selected ? countVariables(selected.body) : 0;
-  const values = Array.from({ length: variableCount }, (_, i) => variables[i] ?? "");
-  const missingValue = values.some((v) => !v.trim());
+  // Meta exige todos los parámetros del cuerpo: con uno vacío no se envía.
+  const campos = selected ? camposDePlantilla(selected.body) : [];
+  const faltan = faltantes(campos, valores);
 
   async function send() {
     if (!selected || sending) return;
@@ -80,7 +80,7 @@ export function TemplateSender({
         headers: { "content-type": "application/json", ...cabeceras },
         body: JSON.stringify({
           templateId: selected.id,
-          variables: variableCount > 0 ? values : undefined,
+          variables: campos.length > 0 ? campos.map((_, i) => (valores[i] ?? "").trim()) : undefined,
         }),
       }
     );
@@ -93,7 +93,7 @@ export function TemplateSender({
       return;
     }
     setSelectedId("");
-    setVariables([]);
+    setValores([]);
     onSent();
   }
 
@@ -105,8 +105,12 @@ export function TemplateSender({
           id="template-select"
           value={selectedId}
           onChange={(e) => {
+            const elegida = templates.find((t) => t.id === e.target.value);
             setSelectedId(e.target.value);
-            setVariables([]);
+            // Los campos de otra plantilla no le sirven a esta.
+            setValores(
+              elegida ? valoresIniciales(camposDePlantilla(elegida.body), nombreContacto) : []
+            );
           }}
           className="flex h-9 w-full rounded-md border border-input bg-card px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
@@ -119,38 +123,18 @@ export function TemplateSender({
         </select>
       </div>
       {selected && (
-        <p className="rounded-md bg-subtle p-2.5 text-xs text-muted-foreground">
-          {selected.body}
-        </p>
+        <PlantillaCampos body={selected.body} valores={valores} onValores={setValores} />
       )}
-      {values.map((value, i) => (
-        <div key={i} className="space-y-1.5">
-          <Label htmlFor={`template-variable-${i + 1}`}>
-            Valor de {`{{${i + 1}}}`}
-          </Label>
-          <Input
-            id={`template-variable-${i + 1}`}
-            value={value}
-            onChange={(e) =>
-              setVariables((prev) => {
-                const next = [...prev];
-                while (next.length < variableCount) next.push("");
-                next[i] = e.target.value;
-                return next;
-              })
-            }
-            placeholder={
-              i === 0 ? "p. ej. el nombre del cliente" : "p. ej. 12 de agosto"
-            }
-          />
-        </div>
-      ))}
       {error && <p className="text-xs text-destructive">{error}</p>}
       <Button
         onClick={() => void send()}
-        disabled={!selected || sending || missingValue}
+        disabled={!selected || sending || faltan.length > 0}
       >
-        {sending ? "Enviando…" : "Enviar plantilla"}
+        {faltan.length > 0
+          ? `Falta: ${faltan.map((c) => c.etiqueta).join(", ")}`
+          : sending
+            ? "Enviando…"
+            : "Enviar plantilla"}
       </Button>
     </div>
   );

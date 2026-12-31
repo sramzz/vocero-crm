@@ -14,7 +14,7 @@ type Params = { profesional?: string; accion?: string };
 
 /**
  * 078 · L1 — «Disponibilidad»: tres meses de un profesional, con sus fechas
- * sueltas, sus ausencias y su horario semanal. La abre quien configura la agenda;
+ * sueltas, sus ausencias y su horario semanal, que se edita aquí mismo (081). La abre quien configura la agenda;
  * la cuenta del doctor la ve fija en su perfil; los demás vuelven a Citas.
  */
 export default async function DisponibilidadPage({ searchParams }: { searchParams: Promise<Params> }) {
@@ -41,6 +41,7 @@ export default async function DisponibilidadPage({ searchParams }: { searchParam
       profesionalInicial={perfil?.id ?? params.profesional ?? null}
       fijo={cuentaDelDoctor}
       abrirNoAtiende={params.accion === "no-atiende"}
+      abrirSemana={params.accion === "semana"}
     />
   );
 }

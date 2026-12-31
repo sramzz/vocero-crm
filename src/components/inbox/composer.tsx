@@ -618,7 +618,9 @@ export function Composer({
 
   if (!conversation.windowOpen && !human) {
     return withDropZone(
-      <div className="px-[18px] py-3.5">
+      // 081 — Con la vista previa el formulario puede ser más alto que la
+      // tarjeta, que recorta: se desplaza por dentro para llegar al botón.
+      <div className="min-h-0 overflow-y-auto px-[18px] py-3.5">
         {pestanas}
         <div className="mb-3 flex items-start gap-2 rounded-md border border-warning-soft bg-warning-tint p-3 text-sm text-warning-text">
           <Clock3 className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.7} />
@@ -631,7 +633,12 @@ export function Composer({
             </p>
           </div>
         </div>
-        <TemplateSender conversationId={conversation.id} cabeceras={cabecerasDelHilo(conversation)} onSent={onSent} />
+        <TemplateSender
+          conversationId={conversation.id}
+          nombreContacto={conversation.contact.name}
+          cabeceras={cabecerasDelHilo(conversation)}
+          onSent={onSent}
+        />
       </div>,
       true
     );

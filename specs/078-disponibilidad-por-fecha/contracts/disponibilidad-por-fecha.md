@@ -145,6 +145,11 @@ Todo lo que la vista dibuja de **un** doctor.
 `editarSemanal` es `/settings/profesionales/{id}` con `puedo: "directo"` y
 `/bookings/disponibilidad/semana` con `"propio"`.
 
+> **Desde la 081** ([contrato § 1](../../081-ajustes-piloto-oral10-2/contracts/ajustes-piloto.md#1-disponibilidad--entrega-1)):
+> `editarSemanal` es `/bookings/disponibilidad?profesional={id}&accion=semana`
+> con `"directo"` y `/bookings/disponibilidad?accion=semana` con `"propio"`, y
+> `profesional` trae además `activo: boolean`.
+
 ### 2.3 `POST /api/agenda/disponibilidad/fechas` — guardar
 
 Con `?simular=1` no escribe nada.

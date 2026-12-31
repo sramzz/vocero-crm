@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Inbox } from "lucide-react";
 import {
-  ACCENT_PRESETS,
   DEFAULT_BRANDING,
-  isValidHex,
   resolveAccentSet,
   resolveNavAccentSet,
   type AccentSet,
@@ -78,10 +77,9 @@ export function BrandingClient({
       .catch(() => setLoaded(true));
   }, []);
 
-  const isPreset = accent.toLowerCase() in ACCENT_PRESETS;
-  // La vista previa muestra el acento tal como se verá en el tema activo: los
-  // presets están pensados para fondo claro y en oscuro se aclaran. La barra
-  // lateral es azul marino en los dos temas y lleva su propio cálculo.
+  // 081 — El color se elige en Apariencia; aquí solo se lee, para pintar la
+  // vista previa. La barra lateral es azul marino en los dos temas y lleva su
+  // propio cálculo.
   const previewSet = resolveAccentSet(accent, mode);
   const navSet = resolveNavAccentSet(accent);
 
@@ -92,7 +90,7 @@ export function BrandingClient({
     const res = await fetch("/api/settings/branding", {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: name.trim(), accent, currency }),
+      body: JSON.stringify({ name: name.trim(), currency }),
     }).catch(() => null);
     setSaving(false);
     if (!res?.ok) {
@@ -115,8 +113,8 @@ export function BrandingClient({
         <CardHeader>
           <CardTitle>Marca del CRM</CardTitle>
           <CardDescription>
-            Este CRM es tuyo: ponle el nombre de tu negocio y tu color. Se
-            reflejan en toda la interfaz y en la pantalla de inicio de sesión.
+            Este CRM es tuyo: ponle el nombre de tu negocio. Se refleja en toda
+            la interfaz y en la pantalla de inicio de sesión.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
@@ -156,60 +154,23 @@ export function BrandingClient({
             </p>
           </div>
 
-          <div className="space-y-2">
-            <Label>Color de acento</Label>
-            <div className="flex flex-wrap items-center gap-2">
-              {Object.entries(ACCENT_PRESETS).map(([hex, preset]) => (
-                <button
-                  key={hex}
-                  onClick={() => setAccent(hex)}
-                  title={preset.label}
-                  aria-label={preset.label}
-                  className={cn(
-                    "flex items-center gap-2 rounded-full border px-3 py-1.5 text-[12.5px] font-medium transition-colors",
-                    accent.toLowerCase() === hex
-                      ? "border-text-2 bg-secondary"
-                      : "border-border-strong hover:bg-accent"
-                  )}
-                >
-                  <span
-                    className="h-4 w-4 rounded-full"
-                    style={{ background: resolveAccentSet(hex, mode).accent }}
-                  />
-                  {preset.label}
-                </button>
-              ))}
-              <label
-                className={cn(
-                  "flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-[12.5px] font-medium transition-colors",
-                  !isPreset ? "border-text-2 bg-secondary" : "border-border-strong hover:bg-accent"
-                )}
-              >
-                <input
-                  type="color"
-                  value={isValidHex(accent) ? accent : DEFAULT_BRANDING.accent}
-                  onChange={(e) => setAccent(e.target.value)}
-                  className="h-4 w-4 cursor-pointer appearance-none border-0 bg-transparent p-0"
-                />
-                Personalizado
-              </label>
-            </div>
-            <p className="text-xs text-text-3">
-              Con un color personalizado, los tonos derivados (hover, fondos
-              suaves) se calculan solos y se ajusta el contraste.
-            </p>
-          </div>
+          <p className="text-[13px]">
+            <Link
+              href="/settings/appearance"
+              className="font-medium text-brand-text underline underline-offset-2"
+            >
+              El color de acento ahora se cambia en Apariencia.
+            </Link>
+          </p>
 
-          {/* Vista previa: el bicolor real en miniatura, con el color que se
-              está eligiendo (aún sin guardar). A la izquierda la barra, con la
-              misma clase (`nav-dark`) y el mismo renglón activo que la de
-              verdad; a la derecha la página en el tema activo, con su botón. */}
+          {/* Vista previa: la barra lateral en miniatura, con la misma clase
+              (`nav-dark`) y el mismo renglón activo que la de verdad. */}
           <div
             aria-label="Vista previa de la marca"
-            className="flex flex-col overflow-hidden rounded-md border border-border-strong sm:flex-row"
+            className="overflow-hidden rounded-md border border-border-strong sm:w-60"
           >
             <div
-              className="nav-dark shrink-0 bg-subtle p-3 text-foreground sm:w-60"
+              className="nav-dark bg-subtle p-3 text-foreground"
               style={accentVars(navSet)}
             >
               <div className="px-2 pt-0.5">
@@ -221,14 +182,6 @@ export function BrandingClient({
               <span className={cn(navItemClass(true), "mt-3")}>
                 <Inbox className="h-[17px] w-[17px] text-brand" strokeWidth={1.8} />
                 <span className="flex-1">Bandeja</span>
-              </span>
-            </div>
-            <div
-              className="flex flex-1 items-center justify-center border-t border-border-strong bg-background p-4 sm:border-l sm:border-t-0"
-              style={accentVars(previewSet)}
-            >
-              <span className="rounded-full bg-brand px-3.5 py-1.5 text-xs font-semibold text-brand-fg shadow-sm">
-                Botón de ejemplo
               </span>
             </div>
           </div>

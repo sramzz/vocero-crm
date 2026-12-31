@@ -250,7 +250,7 @@ Q09 + O03 ─ O04 ─ O05                                                       
 
 ## Fase 0 · Entorno y preparación
 
-- [ ] **Q01** [E1] · Entorno de verificación y línea base. *Necesita: la rama `081-ajustes-piloto-oral10-2` creada, con el commit de la spec que deja quien orquesta*
+- [x] **Q01** [E1] · Entorno de verificación y línea base. *Necesita: la rama `081-ajustes-piloto-oral10-2` creada, con el commit de la spec que deja quien orquesta*
   1. `git branch --show-current` → `081-ajustes-piloto-oral10-2`.
      `git status --short` → vacío. (Si sale `?? specs/081-ajustes-piloto-oral10-2/`
      o `M specs/README.md`, falta el commit de la spec: es de quien
@@ -336,8 +336,9 @@ Q09 + O03 ─ O04 ─ O05                                                       
   10. `sh scratch/parar-075.sh` → `0`. `git status --short` → vacío.
   - **Evidencia**: el hash de `scratch/base-081.txt` y las diez líneas del
     paso 9.
+  - **Hecho el 31 de diciembre de 2026**: base `823723f`; gate y build en 0 (4631 pruebas). La línea base se corrió después de escribir el código, en una copia aparte de ese commit: `profesionales-pantallas` 103/103, `disponibilidad-pantallas` 39/39, `disponibilidad` 69/69, `profesionales-cuenta` 40/40, `profesionales-gestion` 75/75, `agendar-semana` 88/88, `alta-manual` 14/14, `cuenta-de-mensajes` 36/36, `favicon` 21/21; `apariencia` sale 1 sobre base nueva en los dos commits (espera una conversación en la Bandeja y no hay).
 
-- [ ] **T00** [E1] · Confirmar lo que el plan cita del código. *Necesita: Q01*
+- [x] **T00** [E1] · Confirmar lo que el plan cita del código. *Necesita: Q01*
   - **Entrega** · archivo: este (`specs/081-ajustes-piloto-oral10-2/tasks.md`: la línea «Comprobado…» bajo la tabla y, si algo cambió, la celda «Hoy es») y, si cambia algo, `plan.md` o `e2e.md` de esta carpeta · prueba: la línea «Comprobado…» tiene fecha y hash · commit `docs(081): comprobado lo que el plan cita del código`
   - **Qué hacer**
     1. Todas las filas ya traen su respuesta: las abrió quien escribió el
@@ -377,14 +378,15 @@ Q09 + O03 ─ O04 ─ O05                                                       
     | N21 | 1 | La frase del acento en «Tema» | `grep -c "marca se queda en todos" src/components/settings/apariencia-client.tsx` | `1`. La frase está partida en dos líneas del archivo («…El acento de tu» / «marca se queda en todos.») | T16 comprueba con ese trozo, no con la frase entera |
     | N22 | 2 | Los códigos de error de `sendTemplate` | `grep -n "^export class TemplateError" -A 7 src/server/whatsapp/templates.ts` | `TemplateError` con `not_connected`, `reconnect_required`, `invalid`, `not_found`, `meta_error`, `meta_unavailable` | No cambian; la ruta los traduce con el `catch` de hoy (contrato § 2.2) |
 
-    Comprobado el … en …: …
+    Comprobado el 31 de diciembre de 2026 en `823723f`: sin cambios.
 
   - **Hecho cuando**: la línea «Comprobado…» tiene fecha y hash, y ninguna
     celda contradice al código.
 
 ## Fase 1 · El horario en Disponibilidad [H1–H11] — hito H1
 
-- [ ] **T01** [E1] [P] · Saber si el horario tiene cambios sin guardar. *Necesita: T00* [H5]
+- [x] **T01** [E1] [P] · Saber si el horario tiene cambios sin guardar. *Necesita: T00* [H5]
+  - **Hecho**: `d6acc98` · casos de `ajustes-piloto-horario.test.ts` en verde.
   - **Entrega** · archivos: `src/lib/copiar-horario.ts`, `tests/unit/ajustes-piloto-horario.test.ts` (nuevo) · commit `feat(081): saber si el horario tiene cambios sin guardar`
   - **Casos con nombre**: `081 H5 un horario igual en otro orden no tiene cambios` · `081 H5 cambiar una hora es un cambio` · `081 H5 cambiar lo que atiende una franja es un cambio` · `081 H5 Solo algunos sin nada marcado no es Todo`
   - **Qué hacer**: añade `hayCambiosDeHorario(original, actual)` con la
@@ -397,7 +399,8 @@ Q09 + O03 ─ O04 ─ O05                                                       
     franja de más → `true`; los mismos `servicioIds` en otro orden → `false`.
   - **Hecho cuando**: `pnpm test tests/unit/ajustes-piloto-horario.test.ts` verde.
 
-- [ ] **T02** [E1] [P] · La hoja compartida. *Necesita: T00*
+- [x] **T02** [E1] [P] · La hoja compartida. *Necesita: T00*
+  - **Hecho**: `4a87951` · gate en verde; las hojas de fechas y de la semana usan `Hoja`.
   - **Entrega** · archivos: `src/components/agenda/disponibilidad/hoja.tsx` (nuevo), `src/components/agenda/disponibilidad/formulario-fechas.tsx` · prueba: typecheck; la conducta la comprueban `L9` (guion de la 078) y `H1`, `H10` en la Q02 · commit `refactor(081): la hoja lateral de Disponibilidad, compartida`
   - **Qué hacer**
     1. Mueve `Marco` de `formulario-fechas.tsx` a `hoja.tsx` como `Hoja`,
@@ -416,7 +419,8 @@ Q09 + O03 ─ O04 ─ O05                                                       
     - `grep -c "min-\[800px\]:w-\[460px\]" src/components/agenda/disponibilidad/hoja.tsx` → `1`.
     - El gate en verde.
 
-- [ ] **T03** [E1] [P] · La lectura dice si el doctor está activo y a dónde va la hoja. *Necesita: T00* [H7, H9]
+- [x] **T03** [E1] [P] · La lectura dice si el doctor está activo y a dónde va la hoja. *Necesita: T00* [H7, H9]
+  - **Hecho**: `76619d0` · casos de `ajustes-piloto-horario-ruta.test.ts` en verde; ninguna prueba de otra spec tuvo que cambiar.
   - **Entrega** · archivos: `src/lib/calendario-disponibilidad.ts`, `src/server/agenda/profesionales/horario-http.ts`, `src/server/agenda/profesionales/fechas.ts`, `tests/unit/ajustes-piloto-horario-ruta.test.ts` (nuevo) · commit `feat(081): la disponibilidad dice si el doctor está activo`
   - **Casos con nombre**: `081 H7 la ruta de la hoja lleva doctor y accion` · `081 H7 sin doctor la ruta es la de la cuenta propia`
   - **Qué hacer**
@@ -435,7 +439,8 @@ Q09 + O03 ─ O04 ─ O05                                                       
     `grep -c 'settings/profesionales/\${' src/server/agenda/profesionales/fechas.ts` → `0`
     (hoy `1`); el gate en verde.
 
-- [ ] **T04** [E1] · El editor pasa a ser el contenido de la hoja. *Necesita: T01, T03* [H2, H3, H4, H6]
+- [x] **T04** [E1] · El editor pasa a ser el contenido de la hoja. *Necesita: T01, T03* [H2, H3, H4, H6]
+  - **Hecho**: `af34e79` · gate en verde; tras guardar se dan por guardadas las franjas enviadas, para que cerrar enseguida no pregunte. Después, `31e6e99`: una lectura tardía ya no pisa lo escrito.
   - **Entrega** · archivo: `src/components/agenda/horario-profesional.tsx` · prueba: typecheck; la conducta, en T09 y T10 · commit `feat(081): el editor del horario cabe en la hoja y avisa al guardar`
   - **Qué hacer** — todo está en [plan § 3.2](plan.md); en este orden:
     1. **Props.** Dos nuevas, opcionales: `onGuardado` y `onSucio`. No hay
@@ -482,7 +487,8 @@ Q09 + O03 ─ O04 ─ O05                                                       
     - `grep -c "sm:grid-cols-\[7rem" src/components/agenda/horario-profesional.tsx` → `0`.
     - El gate en verde.
 
-- [ ] **T05** [E1] · Abrir la hoja desde «Cada semana». *Necesita: T02, T03, T04* [H1, H3, H4, H7]
+- [x] **T05** [E1] · Abrir la hoja desde «Cada semana». *Necesita: T02, T03, T04* [H1, H3, H4, H7]
+  - **Hecho**: `4e87a42` · gate en verde; filas H1, H3, H4 y H7 del guion.
   - **Entrega** · archivos: `src/components/agenda/disponibilidad/panel-profesionales.tsx`, `src/components/agenda/disponibilidad/disponibilidad-client.tsx`, `src/app/(app)/bookings/disponibilidad/page.tsx` · prueba: typecheck; la conducta, en T10 · commit `feat(081): el horario de la semana se edita en Disponibilidad`
   - **Qué hacer** — [plan § 3.4](plan.md):
     1. `PanelProfesionales`: la prop `editarSemanal: string | null` pasa a
@@ -516,7 +522,8 @@ Q09 + O03 ─ O04 ─ O05                                                       
     → `0` (hoy `1`); `grep -c 'tamano="amplio"' src/components/agenda/disponibilidad/disponibilidad-client.tsx`
     → `1`; el gate en verde.
 
-- [ ] **T06** [E1] · Cambios sin guardar. *Necesita: T05* [H5]
+- [x] **T06** [E1] · Cambios sin guardar. *Necesita: T05* [H5]
+  - **Hecho**: `af524b3` · `grep` → `1`; filas H5 del guion. Al seguir editando se suelta el día tocado en el calendario. Después, `56e1c10`: el `close` atrasado del diálogo ya no cierra la pregunta.
   - **Entrega** · archivo: `src/components/agenda/disponibilidad/disponibilidad-client.tsx` · prueba: typecheck; la conducta, las siete filas `H5 …` de T10 · commit `feat(081): la hoja del horario pregunta antes de descartar cambios`
   - **Qué hacer** — [plan § 3.3](plan.md), punto por punto:
     1. `semana.sucia` (lo pone `onSucio`) y `porConfirmar`.
@@ -553,7 +560,8 @@ Q09 + O03 ─ O04 ─ O05                                                       
     → `1`; `grep -c 'dialog\[open\]' src/components/agenda/disponibilidad/disponibilidad-client.tsx`
     → `1`; el gate en verde.
 
-- [ ] **T07** [E1] · Un doctor inactivo se abre por enlace. *Necesita: T06* [H9]
+- [x] **T07** [E1] · Un doctor inactivo se abre por enlace. *Necesita: T06* [H9]
+  - **Hecho**: `36ad18e` · filas H9 del guion. `diasSemana` sale de su `semanal` (plan § 3.5 corregido); con la hoja abierta no se cambia de doctor aunque salga de la lista; si el doctor del enlace da 404 o 403, no se abre la hoja de otro.
   - **Entrega** · archivo: `src/components/agenda/disponibilidad/disponibilidad-client.tsx` · prueba: typecheck; la conducta, las cuatro filas `H9 …` de T10 · commit `feat(081): Disponibilidad abre a un doctor inactivo por enlace`
   - **Qué hacer** — [plan § 3.5](plan.md):
     1. **Conservar al elegido que vino de la dirección.** Un `ref` nuevo,
@@ -581,7 +589,8 @@ Q09 + O03 ─ O04 ─ O05                                                       
     → `1`; `grep -c "elegido === null" src/components/agenda/disponibilidad/disponibilidad-client.tsx`
     ≥ `1`; el gate en verde.
 
-- [ ] **T08** [E1] · Las direcciones viejas redirigen y Doctores enlaza a Disponibilidad. *Necesita: T05* [H7, H8, H11]
+- [x] **T08** [E1] · Las direcciones viejas redirigen y Doctores enlaza a Disponibilidad. *Necesita: T05* [H7, H8, H11]
+  - **Hecho**: `8509c8f` · filas H7 y H8 del guion.
   - **Entrega** · archivos: `src/app/(app)/settings/profesionales/[id]/page.tsx`, `src/app/(app)/bookings/disponibilidad/semana/page.tsx`, `src/components/agenda/profesionales-client.tsx` · prueba: typecheck; la conducta, `H7 …` y `H8 …` de T10 y los guiones sin bandera en la Q05 · commit `feat(081): el editor viejo redirige a Disponibilidad`
   - **Qué hacer** — [plan § 3.6](plan.md):
     1. Las dos páginas: **las mismas guardas, en el mismo orden**
@@ -600,7 +609,8 @@ Q09 + O03 ─ O04 ─ O05                                                       
     - `grep -c ">Horario<\|^ *Horario$" src/components/agenda/profesionales-client.tsx` → `0`.
     - El gate en verde.
 
-- [ ] **T09** [E1] · Los guiones que entraban al editor. *Necesita: T07, T08*
+- [x] **T09** [E1] · Los guiones que entraban al editor. *Necesita: T07, T08*
+  - **Hecho**: `70b168d` · los `grep` de «Hecho cuando» dan lo esperado.
   - **Entrega** · archivos: `scripts/e2e-profesionales-pantallas.mjs`, `scripts/e2e-disponibilidad-pantallas.mjs` · prueba: la Q02 · commit `test(081): los guiones del editor entran por la hoja`
   - **Qué hacer**: las dos tablas de
     [e2e.md § 4.3](e2e.md#43-guiones-existentes-entrega-1), fila por fila.
@@ -612,7 +622,8 @@ Q09 + O03 ─ O04 ─ O05                                                       
     → `1`; `grep -c "L5 cada semana es de solo lectura y abre la hoja del horario\|L5 la cuenta del doctor edita su semana en la hoja\|U4 el editor semanal ya no lista ausencias" scripts/e2e-disponibilidad-pantallas.mjs`
     → `3`; `git diff --stat -- scripts/lib | wc -l | tr -d ' '` → `0`.
 
-- [ ] **T10** [E1] · Guion nuevo: arnés y sección `horario`. *Necesita: T09*
+- [x] **T10** [E1] · Guion nuevo: arnés y sección `horario`. *Necesita: T09*
+  - **Hecho**: `6f4f5af` · 29 de 29 etiquetas; 29 `ok("H…`.
   - **Entrega** · archivos: `scripts/e2e-ajustes-piloto.mjs` (nuevo), `package.json` (una línea) · prueba: la Q02 · commit `test(081): guion de ajustes del piloto, sección horario`
   - **Qué hacer**
     1. Arnés. Copia la cabecera de `scripts/e2e-disponibilidad-pantallas.mjs`
@@ -638,7 +649,7 @@ Q09 + O03 ─ O04 ─ O05                                                       
     `node scratch/etiquetas-081.mjs scripts/e2e-ajustes-piloto.mjs H` →
     `29 de 29`; `grep -c 'ok("H[0-9]* ' scripts/e2e-ajustes-piloto.mjs` → `29`.
 
-- [ ] **Q02** [E1] · Hito H1: el horario vive en Disponibilidad. *Necesita: T01–T10*
+- [x] **Q02** [E1] · Hito H1: el horario vive en Disponibilidad. *Necesita: T01–T10*
   1. `git status --short` → vacío. `pmset -g batt | head -1` → `AC Power`.
   2. Gate, app parada:
      `pnpm typecheck && pnpm lint && pnpm build > /dev/null 2>&1 && pnpm test > scratch/q02-test.log 2>&1; echo "exit=$?"`
@@ -665,10 +676,12 @@ Q09 + O03 ─ O04 ─ O05                                                       
      en la evidencia y sigue.)
   6. `git status --short` → vacío.
   - **Evidencia**: las salidas de los pasos 3, 4 y 5.
+  - **Hecho el 31 de diciembre de 2026**: `horario` dos veces: `exit=0 fallos=0 ok=29`. Los dos guiones tocados, 103/103 y 39/39, sin fallos nuevos; paso 5: `8`, `3` y `0`. Los pasos 1 y 2 se hicieron juntos con la Q05.
 
 ## Fase 2 · La vista previa de la plantilla [P1–P9] — hito H2
 
-- [ ] **T11** [E1] [P] · Reglas puras de los campos de una plantilla. *Necesita: T00* [P1, P2, P3, P5, P7]
+- [x] **T11** [E1] [P] · Reglas puras de los campos de una plantilla. *Necesita: T00* [P1, P2, P3, P5, P7]
+  - **Hecho**: `f7b41a3` · 50 casos de `ajustes-piloto-plantilla.test.ts` y 15 de `templates.test.ts` en verde.
   - **Entrega** · archivos: `src/lib/templates.ts`, `tests/unit/ajustes-piloto-plantilla.test.ts` (nuevo) · commit `feat(081): los huecos de una plantilla tienen nombre y vista previa`
   - **Casos con nombre**: `081 P2 el hueco tras el saludo es el nombre de la persona` · `081 P2 un hueco repetido es un solo campo` · `081 P3 los demás huecos son Dato N con su pista` · `081 P3 la pista no cruza otro hueco ni un signo de corte` · `081 P3 sin saludo ningún hueco es el nombre` · `081 P7 un nombre sin letras deja el campo vacío` · `081 P1 la vista previa conserva los saltos de línea` · `081 P5 faltantes lista los huecos vacíos`
   - **Qué hacer**: `camposDePlantilla`, `valoresIniciales`, `vistaPrevia` y
@@ -684,7 +697,8 @@ Q09 + O03 ─ O04 ─ O05                                                       
   - **Hecho cuando**: `pnpm test tests/unit/ajustes-piloto-plantilla.test.ts`
     y `pnpm test tests/unit/templates.test.ts` verdes.
 
-- [ ] **T12** [E1] · El formulario con nombres y vista previa, en Contactos. *Necesita: T11* [P1–P7, P9]
+- [x] **T12** [E1] · El formulario con nombres y vista previa, en Contactos. *Necesita: T11* [P1–P7, P9]
+  - **Hecho**: `b4b2d75` · los cinco `grep` dan lo esperado. `PlantillaCampos` no recibe `nombreContacto` (plan § 4.2 corregido); el diálogo se desplaza si no cabe.
   - **Entrega** · archivos: `src/components/plantilla-campos.tsx` (nuevo), `src/components/contacts/start-conversation.tsx`, `src/components/contacts/contacts-client.tsx` · prueba: typecheck; la conducta, en T14 · commit `feat(081): vista previa de la plantilla al escribir primero`
   - **Qué hacer**
     1. `PlantillaCampos`, como en [plan § 4.2](plan.md): un campo por hueco
@@ -726,7 +740,8 @@ Q09 + O03 ─ O04 ─ O05                                                       
     - `grep -rn "api/agenda" src/components/plantilla-campos.tsx src/components/contacts/start-conversation.tsx | wc -l | tr -d ' '` → `0` (R3).
     - El gate en verde.
 
-- [ ] **T13** [E1] · El mismo formulario en la Bandeja. *Necesita: T12* [P8]
+- [x] **T13** [E1] · El mismo formulario en la Bandeja. *Necesita: T12* [P8]
+  - **Hecho**: `bc72c6c` · los `grep` dan `0` y `2`. Después, `21d4a2f`: el formulario se desplaza por dentro, porque la tarjeta del chat recortaba el botón.
   - **Entrega** · archivos: `src/components/inbox/template-sender.tsx`, `src/components/inbox/composer.tsx` · prueba: typecheck; la conducta, `P8 …` de T14 · commit `feat(081): la plantilla de la Bandeja usa la misma vista previa`
   - **Qué hacer**: `TemplateSender` recibe `nombreContacto: string | null`
     (en `composer.tsx`, donde se dibuja `<TemplateSender …>`:
@@ -738,7 +753,8 @@ Q09 + O03 ─ O04 ─ O05                                                       
     → `0` (hoy `1`); `grep -c "PlantillaCampos" src/components/inbox/template-sender.tsx`
     ≥ `2` (el `import` y el uso); el gate en verde.
 
-- [ ] **T14** [E1] · Guion: sección `plantilla`. *Necesita: T10, T13*
+- [x] **T14** [E1] · Guion: sección `plantilla`. *Necesita: T10, T13*
+  - **Hecho**: `8cb9f76` · 11 de 11 etiquetas; 11 `ok("P…`. P8 exige además que el botón quede a la vista (e2e.md corregido).
   - **Entrega** · archivo: `scripts/e2e-ajustes-piloto.mjs` · prueba: la Q03 · commit `test(081): guion de ajustes del piloto, sección plantilla`
   - **Qué hacer**: los datos (`saludo`, `sin_saludo`,
     `persona("plantilla", n)`, `sinNombre`; [e2e.md § 3](e2e.md#3-datos)) y
@@ -750,7 +766,7 @@ Q09 + O03 ─ O04 ─ O05                                                       
     `node scratch/etiquetas-081.mjs scripts/e2e-ajustes-piloto.mjs P` →
     `11 de 11`; `grep -c 'ok("P[0-9]* ' scripts/e2e-ajustes-piloto.mjs` → `11`.
 
-- [ ] **Q03** [E1] · Hito H2: la plantilla se ve antes de enviarla. *Necesita: T11–T14*
+- [x] **Q03** [E1] · Hito H2: la plantilla se ve antes de enviarla. *Necesita: T11–T14*
   1. `git status --short` → vacío. Gate, app parada, como el paso 2 de la
      Q02 (log `scratch/q03-test.log`) → `exit=0`.
   2. `sh scratch/base-075.sh > /dev/null; sh scratch/app-075.sh scratch/app-q03.log`
@@ -764,10 +780,12 @@ Q09 + O03 ─ O04 ─ O05                                                       
   4. La Entrega 1 no pregunta quién atiende:
      `grep -rl "atiende: \"agente\"\|name=\"atiende\"" src | wc -l | tr -d ' '` → `0`.
   - **Evidencia**: la salida del paso 2.
+  - **Hecho el 31 de diciembre de 2026**: `plantilla` dos veces: `exit=0 fallos=0 ok=11`. El gate del paso 1 se hizo junto con la Q05.
 
 ## Fase 3 · El acento en Apariencia [M1–M6] — hito H3
 
-- [ ] **T15** [E1] [P] · La marca acepta cambios parciales. *Necesita: T00* [M2, M4, M6]
+- [x] **T15** [E1] [P] · La marca acepta cambios parciales. *Necesita: T00* [M2, M4, M6]
+  - **Hecho**: `01e4266` · 6 casos de `ajustes-piloto-marca.test.ts` y 20 de `branding.test.ts` en verde.
   - **Entrega** · archivos: `src/app/api/settings/branding/route.ts`, `tests/unit/ajustes-piloto-marca.test.ts` (nuevo) · commit `feat(081): la marca se puede guardar por partes`
   - **Casos con nombre**: `081 M2 solo el color conserva nombre y moneda` · `081 M4 solo el nombre conserva el color` · `081 M2 un cuerpo vacío es 422` · `081 M2 el cuerpo completo sigue valiendo` · `081 M6 quien no es propietario recibe 403`
   - **Qué hacer**: [plan § 5](plan.md), primer punto. `putSchema` pasa a los
@@ -781,7 +799,8 @@ Q09 + O03 ─ O04 ─ O05                                                       
   - **Hecho cuando**: `pnpm test tests/unit/ajustes-piloto-marca.test.ts` y
     `pnpm test tests/unit/branding.test.ts` verdes.
 
-- [ ] **T16** [E1] · La tarjeta «Color de acento» en Apariencia. *Necesita: T15* [M1, M2, M3, M5]
+- [x] **T16** [E1] · La tarjeta «Color de acento» en Apariencia. *Necesita: T15* [M1, M2, M3, M5]
+  - **Hecho**: `210fb67` · los `grep` dan `1`, `0` y `1`.
   - **Entrega** · archivos: `src/components/settings/acento-card.tsx` (nuevo), `src/components/settings/apariencia-client.tsx`, `src/app/(app)/settings/appearance/page.tsx` · prueba: typecheck; la conducta, en T18 · commit `feat(081): el color de acento se cambia en Apariencia`
   - **Qué hacer** — [plan § 5](plan.md), puntos 2 a 4:
     1. `AcentoCard` recibe `inicial: string`. **Copia** de
@@ -807,7 +826,8 @@ Q09 + O03 ─ O04 ─ O05                                                       
     → `0` (hoy `1`); `grep -c 'aria-label="Muestra del color"' src/components/settings/acento-card.tsx`
     → `1`; el gate en verde.
 
-- [ ] **T17** [E1] · Marca sin el selector. *Necesita: T16* [M4]
+- [x] **T17** [E1] · Marca sin el selector. *Necesita: T16* [M4]
+  - **Hecho**: `9ce152a` · los `grep` dan `0`, `1` y `2`. La frase entera es el enlace.
   - **Entrega** · archivo: `src/components/settings/branding-client.tsx` · prueba: typecheck; la conducta, en T18 · commit `feat(081): Marca indica dónde quedó el color de acento`
   - **Qué hacer** — [plan § 5](plan.md), el punto de `branding-client.tsx`:
     1. Sale el bloque «Color de acento» (los colores y «Personalizado»).
@@ -828,7 +848,8 @@ Q09 + O03 ─ O04 ─ O05                                                       
     (Ojo: la frase nueva contiene «color de acento» en minúscula; el primer
     `grep` distingue mayúsculas y no la cuenta.)
 
-- [ ] **T18** [E1] · Guion: sección `acento`. *Necesita: T14, T17*
+- [x] **T18** [E1] · Guion: sección `acento`. *Necesita: T14, T17*
+  - **Hecho**: `5df0637` · 11 de 11 etiquetas; 11 `ok("M…`.
   - **Entrega** · archivo: `scripts/e2e-ajustes-piloto.mjs` · prueba: la Q04 · commit `test(081): guion de ajustes del piloto, sección acento`
   - **Qué hacer**: el dato `SUP` (un **supervisor** con todas las sedes;
     [e2e.md § 3](e2e.md#3-datos)) y las **11 filas** de la sección `acento`
@@ -842,7 +863,7 @@ Q09 + O03 ─ O04 ─ O05                                                       
     `node scratch/etiquetas-081.mjs scripts/e2e-ajustes-piloto.mjs M` →
     `11 de 11`; `grep -c 'ok("M[0-9]* ' scripts/e2e-ajustes-piloto.mjs` → `11`.
 
-- [ ] **Q04** [E1] · Hito H3: el color se cambia en Apariencia. *Necesita: T15–T18*
+- [x] **Q04** [E1] · Hito H3: el color se cambia en Apariencia. *Necesita: T15–T18*
   1. `git status --short` → vacío. Gate, app parada (log
      `scratch/q04-test.log`) → `exit=0`.
   2. `sh scratch/base-075.sh > /dev/null; sh scratch/app-075.sh scratch/app-q04.log`
@@ -857,10 +878,12 @@ Q09 + O03 ─ O04 ─ O05                                                       
      `for G in apariencia favicon; do comm -13 scratch/q01-$G.fallos scratch/q04-$G.fallos; done`
      → no imprime nada.
   - **Evidencia**: las salidas de los pasos 2, 3 y 4.
+  - **Hecho el 31 de diciembre de 2026**: `acento` dos veces: `exit=0 fallos=0 ok=11`; el acento volvió al de fábrica (`1`). `favicon` 21/21; `apariencia` sale 1 sobre base nueva en los dos commits (espera una conversación en la Bandeja y no hay). Sobre una base con conversaciones, `apariencia` da 26/26 dos veces en la rama y dos en `823723f`. El gate del paso 1 se hizo junto con la Q05.
 
 ## Fase 4 · Cierre de la Entrega 1 — hito H4
 
-- [ ] **T19** [E1] · Documentos de la Entrega 1. *Necesita: Q02, Q03, Q04*
+- [x] **T19** [E1] · Documentos de la Entrega 1. *Necesita: Q02, Q03, Q04*
+  - **Hecho**: `caef54f` · los `grep` de «Hecho cuando» dan lo esperado.
   - **Entrega** · archivos: `docs/agenda-profesionales.md`, `tests/e2e/us-ajustes-piloto.md` (nuevo), `tests/e2e/us6-templates.md`, `tests/e2e/us-disponibilidad.md`, `specs/075-agenda-por-profesional/spec.md`, `specs/078-disponibilidad-por-fecha/spec.md`, `specs/078-disponibilidad-por-fecha/contracts/disponibilidad-por-fecha.md`, `specs/README.md`, `CLAUDE.md`, `AGENTS.md` · prueba: los `grep` de «Hecho cuando» · commit `docs(081): el horario en Disponibilidad, la vista previa y el acento`
   - **Qué hacer**
     1. `docs/agenda-profesionales.md`: donde dice que el horario de la
@@ -906,7 +929,7 @@ Q09 + O03 ─ O04 ─ O05                                                       
     los dos; `grep -c "081-ajustes-piloto-oral10-2" specs/README.md` ≥ `1` y
     `grep -c "Diseñada, sin construir" specs/README.md` → `0`.
 
-- [ ] **Q05** [E1] · Definición de Hecho de la Entrega 1 — hito H4. *Necesita: T19*
+- [x] **Q05** [E1] · Definición de Hecho de la Entrega 1 — hito H4. *Necesita: T19*
   1. `git status --short` → vacío. `pmset -g batt | head -1` → `AC Power`.
   2. Gate completo, app parada:
      `pnpm typecheck && pnpm lint && pnpm build && pnpm test > scratch/q05-test.log 2>&1; echo "exit=$?"` → `exit=0`.
@@ -1015,6 +1038,7 @@ Q09 + O03 ─ O04 ─ O05                                                       
      (regresión) cubren lo mismo en este entorno.
   10. `sh scratch/parar-075.sh` → `0`. `git status --short` → vacío.
   - **Evidencia**: las salidas de los pasos 2, 3, 4, 6, 8 y 9.
+  - **Hecho el 31 de diciembre de 2026**: en `4156b7b`: typecheck, lint y build en 0; 305 archivos y 4698 pruebas, también con las banderas encendidas; trazabilidad completa; archivos vedados `0`; el guion entero dos veces, 51 de 51; `gestion` ×2, sin bandera ×2, interruptor apagado y `disponibilidad-sin-bandera` ×2 con `exit=0 fallos=0`; diez guiones de regresión sin fallos nuevos: `profesionales-pantallas` 103/103, `disponibilidad-pantallas` 39/39, `disponibilidad` 69/69, `profesionales-cuenta` 40/40, `profesionales-gestion` 75/75, `agendar-semana` 88/88, `alta-manual` 14/14, `cuenta-de-mensajes` 36/36, `favicon` 21/21; `apariencia` sale 1 sobre base nueva en los dos commits (espera una conversación en la Bandeja y no hay). Entorno de la 079 no montado.
 
 ## Fase 5 · La Entrega 1 sale a Oral 10 — hito H5
 

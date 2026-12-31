@@ -15,10 +15,10 @@ import type { ResultadoPropuesta } from "@/server/agenda/profesionales/solicitud
 export async function buscarProfesional(
   organizationId: string,
   profesionalId: string
-): Promise<{ id: string; nombre: string } | null> {
+): Promise<{ id: string; nombre: string; activo: boolean } | null> {
   const { profesional } = schema;
   const [fila] = await getDb()
-    .select({ id: profesional.id, nombre: profesional.nombre })
+    .select({ id: profesional.id, nombre: profesional.nombre, activo: profesional.activo })
     .from(profesional)
     .where(scoped(profesional.organizationId, organizationId, eq(profesional.id, profesionalId)))
     .limit(1);

@@ -1,20 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Dialogo, pedir } from "@/components/agenda/catalogo-ui";
 import { useVocabulario } from "@/components/vocabulario";
 import {
   DIAS,
   ETIQUETA_DIA,
   textoCitasFuera,
-  textoDeAusencia,
   type AfectadaDto,
   type FranjaDto,
   type SolicitudDto,
 } from "@/lib/agenda-profesionales";
-import { copiarDia, copiarHorario } from "@/lib/copiar-horario";
+import { copiarDia, copiarHorario, hayCambiosDeHorario } from "@/lib/copiar-horario";
 import { resultadoDeSolicitud, textoDeRetirar } from "@/lib/resolver-solicitud";
 import { enFrase } from "@/lib/vocabulario";
 import { cn } from "@/lib/utils";
@@ -24,9 +22,12 @@ import { cn } from "@/lib/utils";
  * Una fila por día; en cada una sus franjas: `[inicio] a [fin]`, sede,
  * «Atiende» (todo o solo algunos tipos de cita) y «×». Un turno partido son
  * dos franjas del mismo día; trabajar en dos sedes, dos franjas con sede
- * distinta. Las ausencias se listan y se quitan aquí; se cargan en la vista
- * «Disponibilidad» (078). Quien configura la agenda puede traer el horario de
- * otro o repetir un día en otros (078 · X1, X2): nada se guarda hasta «Guardar».
+ * distinta. Quien configura la agenda puede traer el horario de otro o repetir
+ * un día en otros (078 · X1, X2): nada se guarda hasta «Guardar».
+ *
+ * 081 — Es el contenido de la hoja «Horario de la semana» de «Disponibilidad»:
+ * trae su propia zona de desplazamiento y deja «Guardar» a la vista. Las
+ * ausencias viven en «No atiende» de esa pantalla.
  */
 
 type Sede = { id: string; nombre: string };
@@ -38,7 +39,7 @@ type Ausencia = { id: string; desdeUtc: string; hastaUtc: string; motivo: string
 
 /** Lo que devuelve `GET /api/agenda/profesionales/{id}/franjas` (contrato § 2.3). */
 type Horario = {
-  profesional: { id: string; nombre: string };
+  profesional: { id: string; nombre: string; activo: boolean };
   franjas: FranjaDto[];
   ausencias: Ausencia[];
   solicitud: SolicitudDto | null;
@@ -130,20 +131,30 @@ function CopiarDia({ dia, onCopiar }: { dia: FranjaDto["dia"]; onCopiar: (destin
   );
 }
 
-export function HorarioProfesional({ profesionalId }: { profesionalId: string }) {
+export function HorarioProfesional({
+  profesionalId,
+  onGuardado,
+  onSucio,
+}: {
+  profesionalId: string;
+  /** Tras aplicar un cambio, enviarlo al supervisor o retirar la solicitud: quien lo dibuja vuelve a leer. */
+  onGuardado?: () => void;
+  /** Cada vez que cambia «hay cambios sin guardar». */
+  onSucio?: (sucio: boolean) => void;
+}) {
   const { servicio } = useVocabulario();
   const [horario, setHorario] = useState<Horario | null>(null);
   const [sedes, setSedes] = useState<Sede[]>([]);
   const [servicios, setServicios] = useState<Servicio[]>([]);
   const [filas, setFilas] = useState<FilaFranja[]>([]);
+  /** 081 · H5 — Lo que hay guardado, tal como se puso en pantalla: contra esto se mira si hay cambios. */
+  const [cargadas, setCargadas] = useState<FranjaDto[]>([]);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [errorGuardar, setErrorGuardar] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [confirmacion, setConfirmacion] = useState<Confirmacion | null>(null);
   const [errorConfirmar, setErrorConfirmar] = useState<string | null>(null);
-  const [errorAusencia, setErrorAusencia] = useState<string | null>(null);
-  const [quitando, setQuitando] = useState<string | null>(null);
   /** T53c — «Retirar solicitud»: una sola petición a la vez. */
   const [retirando, setRetirando] = useState(false);
   const retirandoRef = useRef(false);
@@ -153,6 +164,8 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
   const [copiando, setCopiando] = useState(false);
   const [resultadoCopia, setResultadoCopia] = useState<{ texto: string; error: boolean } | null>(null);
   const clave = useRef(0);
+  /** La última lectura que se pidió: una anterior que llega tarde pisaría lo que ya se está escribiendo. */
+  const lectura = useRef(0);
   const rutaFranjas = `/api/agenda/profesionales/${encodeURIComponent(profesionalId)}/franjas`;
 
   const conClaves = useCallback((franjas: FranjaDto[]): FilaFranja[] => {
@@ -160,16 +173,19 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
   }, []);
 
   const cargar = useCallback(async () => {
+    const vez = ++lectura.current;
     const [h, sv] = await Promise.all([
       pedir<Horario>(rutaFranjas, "GET", undefined, "No se pudo cargar el horario"),
       pedir<{ servicios: Servicio[] }>("/api/agenda/servicios", "GET", undefined, `No se pudieron cargar los ${enFrase(servicio.varios)}`),
     ]);
+    if (vez !== lectura.current) return;
     if (!h.ok) return setErrorCarga(h.message);
     if (!sv.ok) return setErrorCarga(sv.message);
     // Quien edita lo suyo recibe las sedes con el horario; quien configura las lee de Ajustes → Sedes.
     const s = h.json.sedes
       ? { ok: true as const, json: { sedes: h.json.sedes } }
       : await pedir<{ sedes: Sede[] }>("/api/settings/sedes", "GET", undefined, "No se pudieron cargar las sedes");
+    if (vez !== lectura.current) return;
     if (!s.ok) return setErrorCarga(s.message);
     setErrorCarga(null);
     setHorario(h.json);
@@ -178,12 +194,17 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
     const atendidos = h.json.servicioIdsAtendidos;
     const suyos = atendidos ? sv.json.servicios.filter((s) => atendidos.includes(s.id)) : sv.json.servicios;
     setServicios(suyos);
-    setFilas(conClaves(soloDeLaLista(h.json.franjas, suyos)));
+    const enPantalla = soloDeLaLista(h.json.franjas, suyos);
+    setCargadas(enPantalla);
+    setFilas(conClaves(enPantalla));
   }, [rutaFranjas, servicio.varios, conClaves]);
 
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  const sucio = hayCambiosDeHorario(cargadas, sinClaves(filas));
+  useEffect(() => onSucio?.(sucio), [onSucio, sucio]);
 
   const puedeCopiar = horario?.puedo === "directo";
   useEffect(() => {
@@ -303,6 +324,9 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
         ? "Quedó en Pendientes: resuelve las citas para aplicar el cambio."
         : "Se envió al supervisor: el cambio se aplica cuando resuelva las citas.";
     setAviso(r.status === 202 ? encolado : "Horario guardado.");
+    // Lo que se ve ya se envió: cerrar mientras se vuelve a leer no pierde nada.
+    setCargadas(franjas);
+    onGuardado?.();
     await cargar();
     setGuardando(false);
   }
@@ -326,6 +350,7 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
       const resultado = resultadoDeSolicitud(r.status === 0 ? null : r.status, r.json, "retirar");
       if (resultado.tipo === "hecho") {
         setAviso("Solicitud retirada: el horario sigue como estaba.");
+        onGuardado?.();
         await cargar();
         return;
       }
@@ -338,18 +363,9 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
     }
   }
 
-  async function quitarAusencia(id: string) {
-    setErrorAusencia(null);
-    setQuitando(id);
-    const r = await pedir(`/api/agenda/ausencias/${encodeURIComponent(id)}`, "DELETE", undefined, "No se pudo quitar la ausencia");
-    if (!r.ok) setErrorAusencia(r.message);
-    else await cargar();
-    setQuitando(null);
-  }
-
   if (errorCarga && !horario) {
     return (
-      <div role="alert" className="space-y-3 rounded-lg border bg-card p-4 text-sm">
+      <div role="alert" className="space-y-3 p-4 text-sm">
         <p className="text-destructive">{errorCarga}</p>
         <Button type="button" variant="outline" size="sm" onClick={() => void cargar()}>
           Reintentar
@@ -357,7 +373,7 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
       </div>
     );
   }
-  if (!horario) return <p className="text-sm text-text-3">Cargando…</p>;
+  if (!horario) return <p className="p-4 text-sm text-text-3">Cargando…</p>;
 
   // Con una sola sede el campo sobra; si una franja ya está en otra que quien edita no ve, se muestra.
   const solicitud = horario.solicitud;
@@ -365,254 +381,208 @@ export function HorarioProfesional({ profesionalId }: { profesionalId: string })
   const mostrarSede = sedes.length > 1 || filas.some((f) => !sedes.some((s) => s.id === f.sedeId));
 
   return (
-    <div className="space-y-4">
-      {errorCarga && (
-        <p role="alert" className="text-sm text-destructive">
-          {errorCarga}
-        </p>
-      )}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        {errorCarga && (
+          <p role="alert" className="text-sm text-destructive">
+            {errorCarga}
+          </p>
+        )}
 
-      {solicitud && (
-        <div role="status" className="space-y-2 rounded-lg border border-brand-soft bg-brand-tint p-3 text-sm text-brand-text">
-          <p className="font-medium">Cambio pendiente del supervisor</p>
-          <p>{solicitud.resumen}</p>
-          {solicitud.puedoRetirar && (
-            <>
-              <p className="text-xs">{textoDeRetirar()}</p>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={retirando}
-                onClick={() => void retirarSolicitud(solicitud.id)}
+        {solicitud && (
+          <div role="status" className="space-y-2 rounded-lg border border-brand-soft bg-brand-tint p-3 text-sm text-brand-text">
+            <p className="font-medium">Cambio pendiente del supervisor</p>
+            <p>{solicitud.resumen}</p>
+            {solicitud.puedoRetirar && (
+              <>
+                <p className="text-xs">{textoDeRetirar()}</p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={retirando}
+                  onClick={() => void retirarSolicitud(solicitud.id)}
+                >
+                  {retirando ? "Retirando…" : "Retirar solicitud"}
+                </Button>
+              </>
+            )}
+            {errorRetiro && (
+              <p role="alert" className="rounded-sm bg-danger-tint px-3 py-2 text-danger-text">
+                {errorRetiro}
+              </p>
+            )}
+          </div>
+        )}
+
+        {horario.fueraDelHorarioDelNegocio.length > 0 && (
+          <div role="status" className="rounded-lg border border-warning-soft bg-warning-tint p-3 text-sm text-warning-text">
+            <p className="font-medium">Hay horas fuera del horario de atención: no se ofrecerán.</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5">
+              {horario.fueraDelHorarioDelNegocio.map((t) => (
+                <li key={`${t.dia}-${t.inicio}-${t.fin}`}>
+                  {`${ETIQUETA_DIA[t.dia]} de ${t.inicio} a ${t.fin}`}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <section className="space-y-1 rounded-lg border bg-card p-4">
+          {puedeCopiar && !soloLectura && otros.length > 0 && (
+            <div className="mb-2 flex justify-end">
+              <select
+                aria-label="Copiar horario de…"
+                className={cn(selectClase, "max-w-full")}
+                value=""
+                disabled={copiando || guardando}
+                onChange={(e) => void copiarDe(e.target.value)}
               >
-                {retirando ? "Retirando…" : "Retirar solicitud"}
-              </Button>
-            </>
+                <option value="" disabled>{copiando ? "Copiando…" : "Copiar horario de…"}</option>
+                {otros.map((p) => (
+                  <option key={p.id} value={p.id}>{p.nombre}</option>
+                ))}
+              </select>
+            </div>
           )}
-          {errorRetiro && (
-            <p role="alert" className="rounded-sm bg-danger-tint px-3 py-2 text-danger-text">
-              {errorRetiro}
+          {resultadoCopia && (
+            <p role={resultadoCopia.error ? "alert" : "status"} className={cn("text-sm", resultadoCopia.error ? "text-destructive" : "text-text-2")}>
+              {resultadoCopia.texto}
             </p>
           )}
-        </div>
-      )}
-
-      {horario.fueraDelHorarioDelNegocio.length > 0 && (
-        <div role="status" className="rounded-lg border border-warning-soft bg-warning-tint p-3 text-sm text-warning-text">
-          <p className="font-medium">Hay horas fuera del horario de atención: no se ofrecerán.</p>
-          <ul className="mt-1 list-disc space-y-0.5 pl-5">
-            {horario.fueraDelHorarioDelNegocio.map((t) => (
-              <li key={`${t.dia}-${t.inicio}-${t.fin}`}>
-                {`${ETIQUETA_DIA[t.dia]} de ${t.inicio} a ${t.fin}`}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      <section className="space-y-1 rounded-lg border bg-card p-4">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h4 id="horario-semana" className="text-sm font-semibold">Horario de la semana</h4>
-          {puedeCopiar && !soloLectura && otros.length > 0 && (
-            <select
-              aria-label="Copiar horario de…"
-              className={cn(selectClase, "max-w-full")}
-              value=""
-              disabled={copiando || guardando}
-              onChange={(e) => void copiarDe(e.target.value)}
-            >
-              <option value="" disabled>{copiando ? "Copiando…" : "Copiar horario de…"}</option>
-              {otros.map((p) => (
-                <option key={p.id} value={p.id}>{p.nombre}</option>
-              ))}
-            </select>
-          )}
-        </div>
-        {resultadoCopia && (
-          <p role={resultadoCopia.error ? "alert" : "status"} className={cn("text-sm", resultadoCopia.error ? "text-destructive" : "text-text-2")}>
-            {resultadoCopia.texto}
-          </p>
-        )}
-        <fieldset
-          aria-labelledby="horario-semana"
-          disabled={soloLectura || guardando}
-          className="m-0 min-w-0 divide-y border-0 p-0"
-        >
-          {DIAS.map((dia) => {
-            const delDia = filas.filter((f) => f.dia === dia);
-            return (
-              <div
-                key={dia}
-                role="group"
-                aria-label={ETIQUETA_DIA[dia]}
-                className="grid gap-2 py-3 sm:grid-cols-[7rem_minmax(0,1fr)]"
-              >
-                <p className="text-sm font-medium sm:pt-2">{ETIQUETA_DIA[dia]}</p>
-                <div className="min-w-0 space-y-2">
-                  {delDia.length === 0 && <p className="text-sm text-text-3 sm:pt-2">No atiende</p>}
-                  {delDia.map((f, i) => {
-                    const nombre = `${ETIQUETA_DIA[dia]}, franja ${i + 1}`;
-                    const soloAlgunos = f.servicioIds !== null;
-                    return (
-                      <div key={f.clave} role="group" aria-label={nombre} className="space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <input
-                            type="time"
-                            step={300}
-                            aria-label={`${nombre}: inicio`}
-                            className={horaClase}
-                            value={f.inicio}
-                            onChange={(e) => cambiar(f.clave, { inicio: e.target.value })}
-                          />
-                          <span aria-hidden className="text-text-3">a</span>
-                          <input
-                            type="time"
-                            step={300}
-                            aria-label={`${nombre}: fin`}
-                            className={horaClase}
-                            value={f.fin}
-                            onChange={(e) => cambiar(f.clave, { fin: e.target.value })}
-                          />
-                          {mostrarSede && (
-                            <select
-                              aria-label={`${nombre}: sede`}
-                              className={cn(selectClase, "max-w-[11rem]")}
-                              value={f.sedeId}
-                              onChange={(e) => cambiar(f.clave, { sedeId: e.target.value })}
-                            >
-                              {!sedes.some((s) => s.id === f.sedeId) && <option value={f.sedeId}>Otra sede</option>}
-                              {sedes.map((s) => (
-                                <option key={s.id} value={s.id}>{s.nombre}</option>
-                              ))}
-                            </select>
-                          )}
-                          <span className="flex items-center gap-1.5">
-                            <span aria-hidden className="text-xs text-text-3">Atiende</span>
-                            <select
-                              aria-label={`${nombre}: Atiende`}
-                              className={selectClase}
-                              value={soloAlgunos ? "algunos" : "todo"}
-                              onChange={(e) =>
-                                cambiar(f.clave, { servicioIds: e.target.value === "algunos" ? [] : null })
-                              }
-                            >
-                              <option value="todo">Todo</option>
-                              <option value="algunos">Solo algunos…</option>
-                            </select>
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={`Quitar franja ${i + 1} del ${minuscula(dia)}`}
-                            className="inline-flex size-9 items-center justify-center rounded-md text-lg text-text-3 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            onClick={() => quitar(f.clave)}
-                          >
-                            ×
-                          </button>
-                        </div>
-                        {soloAlgunos && (
-                          <div className="flex flex-wrap gap-x-4 gap-y-1 pl-0.5">
-                            {servicios.length === 0 && (
-                              <p className="text-xs text-text-3">{`No atiende ningún ${enFrase(servicio.uno)} todavía.`}</p>
+          <fieldset
+            aria-label="Horario de la semana"
+            disabled={soloLectura || guardando}
+            className="m-0 min-w-0 divide-y border-0 p-0"
+          >
+            {DIAS.map((dia) => {
+              const delDia = filas.filter((f) => f.dia === dia);
+              return (
+                <div
+                  key={dia}
+                  role="group"
+                  aria-label={ETIQUETA_DIA[dia]}
+                  className="grid gap-2 py-3"
+                >
+                  <p className="text-sm font-medium">{ETIQUETA_DIA[dia]}</p>
+                  <div className="min-w-0 space-y-2">
+                    {delDia.length === 0 && <p className="text-sm text-text-3">No atiende</p>}
+                    {delDia.map((f, i) => {
+                      const nombre = `${ETIQUETA_DIA[dia]}, franja ${i + 1}`;
+                      const soloAlgunos = f.servicioIds !== null;
+                      return (
+                        <div key={f.clave} role="group" aria-label={nombre} className="space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="time"
+                              step={300}
+                              aria-label={`${nombre}: inicio`}
+                              className={horaClase}
+                              value={f.inicio}
+                              onChange={(e) => cambiar(f.clave, { inicio: e.target.value })}
+                            />
+                            <span aria-hidden className="text-text-3">a</span>
+                            <input
+                              type="time"
+                              step={300}
+                              aria-label={`${nombre}: fin`}
+                              className={horaClase}
+                              value={f.fin}
+                              onChange={(e) => cambiar(f.clave, { fin: e.target.value })}
+                            />
+                            {mostrarSede && (
+                              <select
+                                aria-label={`${nombre}: sede`}
+                                className={cn(selectClase, "max-w-[11rem]")}
+                                value={f.sedeId}
+                                onChange={(e) => cambiar(f.clave, { sedeId: e.target.value })}
+                              >
+                                {!sedes.some((s) => s.id === f.sedeId) && <option value={f.sedeId}>Otra sede</option>}
+                                {sedes.map((s) => (
+                                  <option key={s.id} value={s.id}>{s.nombre}</option>
+                                ))}
+                              </select>
                             )}
-                            {servicios.map((s) => (
-                              <label key={s.id} className="flex items-center gap-1.5 text-sm">
-                                <input
-                                  type="checkbox"
-                                  className="size-4 accent-[var(--brand)]"
-                                  checked={(f.servicioIds ?? []).includes(s.id)}
-                                  onChange={(e) => marcarServicio(f.clave, s.id, e.target.checked)}
-                                />
-                                {s.nombre}
-                              </label>
-                            ))}
+                            <span className="flex items-center gap-1.5">
+                              <span aria-hidden className="text-xs text-text-3">Atiende</span>
+                              <select
+                                aria-label={`${nombre}: Atiende`}
+                                className={selectClase}
+                                value={soloAlgunos ? "algunos" : "todo"}
+                                onChange={(e) =>
+                                  cambiar(f.clave, { servicioIds: e.target.value === "algunos" ? [] : null })
+                                }
+                              >
+                                <option value="todo">Todo</option>
+                                <option value="algunos">Solo algunos…</option>
+                              </select>
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Quitar franja ${i + 1} del ${minuscula(dia)}`}
+                              className="inline-flex size-9 items-center justify-center rounded-md text-lg text-text-3 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              onClick={() => quitar(f.clave)}
+                            >
+                              ×
+                            </button>
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                  <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-                    <button type="button" aria-label={`+ otra franja del ${minuscula(dia)}`} className={enlaceClase} onClick={() => agregar(dia)}>
-                      + otra franja
-                    </button>
-                    {puedeCopiar && !soloLectura && delDia.length > 0 && (
-                      <CopiarDia
-                        dia={dia}
-                        onCopiar={(destinos) => setFilas((previas) => conClaves(copiarDia(sinClaves(previas), dia, destinos)))}
-                      />
-                    )}
+                          {soloAlgunos && (
+                            <div className="flex flex-wrap gap-x-4 gap-y-1 pl-0.5">
+                              {servicios.length === 0 && (
+                                <p className="text-xs text-text-3">{`No atiende ningún ${enFrase(servicio.uno)} todavía.`}</p>
+                              )}
+                              {servicios.map((s) => (
+                                <label key={s.id} className="flex items-center gap-1.5 text-sm">
+                                  <input
+                                    type="checkbox"
+                                    className="size-4 accent-[var(--brand)]"
+                                    checked={(f.servicioIds ?? []).includes(s.id)}
+                                    onChange={(e) => marcarServicio(f.clave, s.id, e.target.checked)}
+                                  />
+                                  {s.nombre}
+                                </label>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                    <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+                      <button type="button" aria-label={`+ otra franja del ${minuscula(dia)}`} className={enlaceClase} onClick={() => agregar(dia)}>
+                        + otra franja
+                      </button>
+                      {puedeCopiar && !soloLectura && delDia.length > 0 && (
+                        <CopiarDia
+                          dia={dia}
+                          onCopiar={(destinos) => setFilas((previas) => conClaves(copiarDia(sinClaves(previas), dia, destinos)))}
+                        />
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })}
-        </fieldset>
-      </section>
-
-      {errorGuardar && (
-        <p role="alert" className="text-sm text-destructive">
-          {errorGuardar}
-        </p>
-      )}
-      {aviso && (
-        <p role="status" className="text-sm text-text-2">
-          {aviso}
-        </p>
-      )}
-      <div className="flex justify-end">
-        <Button type="button" disabled={soloLectura || guardando} onClick={() => void guardar()}>
-          {guardando && !confirmacion ? "Guardando…" : "Guardar"}
-        </Button>
-      </div>
-
-      <section aria-labelledby="no-atiende" className="space-y-3 rounded-lg border bg-card p-4">
-        <h4 id="no-atiende" className="text-sm font-semibold">No atiende</h4>
-        {horario.ausencias.length === 0 ? (
-          <p className="text-sm text-text-3">No hay ausencias por venir.</p>
-        ) : (
-          <ul aria-label="Ausencias por venir" className="space-y-1.5">
-            {horario.ausencias.map((a) => {
-              const cuando = textoDeAusencia(a.desdeUtc, a.hastaUtc, horario.timezone);
-              return (
-                <li
-                  key={a.id}
-                  aria-label={`Ausencia: ${cuando}`}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"
-                >
-                  <span className="min-w-0">
-                    <span className="font-medium">{cuando}</span>
-                    {a.motivo && <span className="text-text-2">{` · ${a.motivo}`}</span>}
-                  </span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={quitando !== null || guardando}
-                    onClick={() => void quitarAusencia(a.id)}
-                  >
-                    Quitar
-                  </Button>
-                </li>
               );
             })}
-          </ul>
-        )}
+          </fieldset>
+        </section>
+      </div>
 
-        {errorAusencia && (
+      <div className="space-y-2 border-t px-4 py-3">
+        {errorGuardar && (
           <p role="alert" className="text-sm text-destructive">
-            {errorAusencia}
+            {errorGuardar}
           </p>
         )}
-        {/* 078 · U4 — Las ausencias se cargan en la vista «Disponibilidad»: un solo formulario. */}
+        {aviso && (
+          <p role="status" className="text-sm text-text-2">
+            {aviso}
+          </p>
+        )}
         <div className="flex justify-end">
-          <Link
-            href={`/bookings/disponibilidad?${new URLSearchParams({ profesional: profesionalId, accion: "no-atiende" })}`}
-            className={buttonVariants({ variant: "outline" })}
-          >
-            Agregar ausencia
-          </Link>
+          <Button type="button" disabled={soloLectura || guardando} onClick={() => void guardar()}>
+            {guardando && !confirmacion ? "Guardando…" : "Guardar"}
+          </Button>
         </div>
-      </section>
+      </div>
 
       <Dialogo
         abierto={confirmacion !== null}

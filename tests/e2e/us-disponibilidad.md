@@ -39,15 +39,15 @@ La misma app, reiniciada entre una corrida y otra.
 
 | Sección | Historia |
 |---|---|
-| `vista` | Desde Citas, el interruptor lleva a los tres meses; cada tipo de día tiene su dibujo; el panel dice qué tiene cada doctor. El operador no entra. |
+| `vista` | Desde Citas, el interruptor lleva a los tres meses; cada tipo de día tiene su dibujo; el panel dice qué tiene cada doctor y «Editar horario semanal» abre la hoja «Horario de la semana» (081). El operador no entra. |
 | `seleccion` | Elegir con clic, arrastre, mayús + clic y teclado; hoy no se puede y dice por qué. |
 | `formulario` | Guardar un día y varios, ver los omitidos, el consultorio ocupado, el aviso de festivo, «Deshacer» y el día que queda En Pendientes. |
 | `series` | La frase de la repetición y la pregunta «Solo este día» / «Toda la serie» / «Los N días». |
-| `noatiende` | Una ausencia se dibuja rayada; el editor semanal enlaza a la vista; «Bloquear horario» de Citas sigue igual. |
+| `noatiende` | Una ausencia se dibuja rayada; el editor semanal ya no lista ausencias; «Bloquear horario» de Citas sigue igual. |
 | `copiar` | El horario de otro doctor, un día en otros y una fecha en otras. |
 | `dia` | En la vista Día, la reserva del consultorio y las horas de la fecha sin sombrear. |
 | `ajustes` | Agregar y quitar un festivo; «Agenda abierta» admite 120. |
-| `cuenta` | «Mi disponibilidad» muestra solo lo del doctor y su semana vive en su propia ruta. |
+| `cuenta` | «Mi disponibilidad» muestra solo lo del doctor y «Editar horario semanal» abre su semana en la hoja, sin cambiar de página (081). |
 | `movil` | En 390 px: selector de doctor y hoja inferior; en tema oscuro, los colores de la app. |
 
 ## 3. Con la bandera apagada — `scripts/e2e-disponibilidad-sin-bandera.mjs`

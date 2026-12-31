@@ -14,12 +14,16 @@ export async function GET() {
   return Response.json({ branding, accentSet: resolveAccentSet(branding.accent) });
 }
 
-const putSchema = z.object({
-  name: z.string().trim().min(1).max(30),
-  accent: z.string().refine(isValidHex, "Color hex inválido (#rrggbb)"),
-  /** La moneda del negocio: la única que el tablero suma. */
-  currency: z.enum(CURRENCIES),
-});
+/** 081 — Por partes: el nombre y la moneda se guardan en Marca; el color, en Apariencia. */
+const putSchema = z
+  .object({
+    name: z.string().trim().min(1).max(30),
+    accent: z.string().refine(isValidHex, "Color hex inválido (#rrggbb)"),
+    /** La moneda del negocio: la única que el tablero suma. */
+    currency: z.enum(CURRENCIES),
+  })
+  .partial()
+  .refine((d) => Object.values(d).some((v) => v !== undefined), "Indica qué cambiar");
 
 export const PUT = withAuth(async (session, req: Request) => {
   if (session.politica["marca.editar"] !== "organizacion") {
@@ -27,11 +31,12 @@ export const PUT = withAuth(async (session, req: Request) => {
   }
   const body = await parseBody(req, putSchema);
   if (!body.ok) return body.response;
-  // El icono se conserva: este formulario es de nombre, color y moneda, y se
-  // sube y se quita por su propia ruta. Sin esto, guardar el nombre borraría
-  // el logo sin que nadie lo pidiera.
+  // Lo que no viene se conserva: cada pantalla envía solo lo suyo. El icono
+  // siempre: se sube y se quita por su propia ruta, y sin esto guardar el
+  // nombre borraría el logo sin que nadie lo pidiera.
   const actual = await getBranding(session.organizationId);
   await saveBranding(session.organizationId, {
+    ...actual,
     ...body.data,
     favicon: actual.favicon,
   });

@@ -86,7 +86,10 @@ export function Dialogo({
     <dialog
       ref={ref}
       aria-label={nombre}
-      onClose={() => {
+      onClose={(e) => {
+        // El evento llega después de cerrarse: si ya se volvió a abrir, es el
+        // de antes y cerraría el que se acaba de abrir.
+        if (e.currentTarget.open) return;
         onCerrar();
         abridor.current?.focus();
       }}

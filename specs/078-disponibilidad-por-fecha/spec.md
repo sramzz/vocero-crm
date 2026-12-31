@@ -328,6 +328,8 @@ los comprueba está entre paréntesis.
   (compatibles hacia atrás). `contracts/agenda.md`, `data-model.md` y
   `docs/openapi.json` se actualizan.
 
+**Enmendado por la [081](../081-ajustes-piloto-oral10-2/spec.md#enmiendas-a-otras-specs)**: L5, U4, X1 y X2.
+
 ## Para el constructor
 
 Todo lo necesario está en [plan.md](plan.md) (arquitectura, firmas y trampas),

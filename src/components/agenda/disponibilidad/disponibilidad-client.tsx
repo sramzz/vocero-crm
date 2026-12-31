@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Plus, UserRound } from "lucide-react";
-import { pedir } from "@/components/agenda/catalogo-ui";
+import { Dialogo, pedir } from "@/components/agenda/catalogo-ui";
 import { CalendarioMeses, Leyenda, type GestoDelCalendario } from "@/components/agenda/disponibilidad/calendario-meses";
 import { aperturaDelDia, camposNuevos, FormularioFechas, RUTA, type Apertura, type Hecho } from "@/components/agenda/disponibilidad/formulario-fechas";
+import { Hoja } from "@/components/agenda/disponibilidad/hoja";
 import { PanelProfesionales, type ProfesionalDeLaLista } from "@/components/agenda/disponibilidad/panel-profesionales";
+import { HorarioProfesional } from "@/components/agenda/horario-profesional";
 import { InterruptorDeCitas } from "@/components/bookings/calendar-toolbar";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -23,7 +25,7 @@ import {
 import { LIMITES_078, type DiaEvaluado, type FestivoDto } from "@/lib/disponibilidad-fechas";
 import { cosasDelDia, fraseDeHecho, fraseDeOmitidos, pasosParaDeshacer, type CambioAplicado, type PasoInverso } from "@/lib/formulario-fechas";
 import { addMonths, coalesce, startOfMonth } from "@/lib/time/calendar";
-import { addDaysISO, eachDateInRange } from "@/lib/time/slots";
+import { addDaysISO, eachDateInRange, WEEKDAYS } from "@/lib/time/slots";
 import { cn } from "@/lib/utils";
 import { enFrase } from "@/lib/vocabulario";
 
@@ -38,9 +40,11 @@ const DESHACER_MS = 8000;
 
 type AvisoDeCambio = { texto: string; notas: string[]; deshacer: PasoInverso[] };
 
+const SEMANA_CERRADA = { abierta: false, sucia: false };
+
 /** `GET /api/agenda/disponibilidad` (contrato § 2.2). */
 export type Disponibilidad = Omit<DatosDelCalendario, "solicitudes"> & {
-  profesional: { id: string; nombre: string };
+  profesional: { id: string; nombre: string; activo: boolean };
   puedo: "directo" | "propio";
   maxDaysAhead: number;
   sedes: { id: string; nombre: string }[];
@@ -55,6 +59,7 @@ export function DisponibilidadClient({
   profesionalInicial,
   fijo,
   abrirNoAtiende,
+  abrirSemana,
 }: {
   /** El día de hoy en la zona de la agenda. */
   hoy: string;
@@ -63,6 +68,8 @@ export function DisponibilidadClient({
   fijo: boolean;
   /** `?accion=no-atiende`: abre el formulario en «No atiende» (U4). */
   abrirNoAtiende: boolean;
+  /** `?accion=semana`: abre la hoja «Horario de la semana» (081 · H7). */
+  abrirSemana: boolean;
 }) {
   const { profesional } = useVocabulario();
   const [lista, setLista] = useState<ProfesionalDeLaLista[] | null>(null);
@@ -77,8 +84,18 @@ export function DisponibilidadClient({
   const [festivos, setFestivos] = useState<FestivoDto[]>([]);
   const [aviso, setAviso] = useState<AvisoDeCambio | null>(null);
   const [deshaciendo, setDeshaciendo] = useState(false);
+  /** 081 — La hoja «Horario de la semana»: si está abierta y si tiene cambios sin guardar. */
+  const [semana, setSemana] = useState(SEMANA_CERRADA);
+  /** 081 · H5 — Lo que se pidió con cambios sin guardar: espera a que se acepte perderlos. */
+  const [porConfirmar, setPorConfirmar] = useState<{ accion: () => void } | null>(null);
   const veces = useRef(0);
   const porAbrir = useRef(abrirNoAtiende);
+  const semanaPorAbrir = useRef(abrirSemana);
+  /** 081 · H9 — El doctor del enlace no está (o no es de quien mira): deja de conservarse. */
+  const inicialDescartado = useRef(false);
+  /** Con la hoja del horario abierta no se cambia de doctor por su cuenta: se perdería lo escrito. */
+  const hojaAbierta = useRef(false);
+  hojaAbierta.current = semana.abierta;
   const seq = useRef(0);
   /** Los días que cubre `datos`: al pasar de mes, los nuevos aparecen antes que lo que tienen. */
   const leido = useRef({ from: "", to: "" });
@@ -91,8 +108,13 @@ export function DisponibilidadClient({
     if (!r.ok) return setError(r.message);
     const { profesionales } = r.json;
     setLista(profesionales);
-    setElegido((previo) => (profesionales.some((p) => p.id === previo) ? previo : (profesionales[0]?.id ?? null)));
-  }, []);
+    // La lista solo trae activos: uno inactivo que llegó por enlace se conserva (081 · H9).
+    setElegido((previo) =>
+      profesionales.some((p) => p.id === previo) || hojaAbierta.current || (previo === profesionalInicial && !inicialDescartado.current)
+        ? previo
+        : (profesionales[0]?.id ?? null)
+    );
+  }, [profesionalInicial]);
 
   const cargarDatos = useCallback(async () => {
     if (!elegido) return;
@@ -105,11 +127,19 @@ export function DisponibilidadClient({
     // Varios clics seguidos: solo se pinta la respuesta de lo último que se pidió.
     if (id !== seq.current) return;
     setCargando(false);
-    if (!r.ok) return setError(r.message);
+    if (!r.ok) {
+      if ((r.status === 404 || r.status === 403) && elegido === profesionalInicial && !inicialDescartado.current) {
+        inicialDescartado.current = true;
+        // La hoja era para ese doctor, no para el primero de la lista.
+        semanaPorAbrir.current = false;
+        return void cargarLista();
+      }
+      return setError(r.message);
+    }
     setError(null);
     leido.current = rango;
     setDatos(r.json);
-  }, [elegido, rango]);
+  }, [elegido, rango, profesionalInicial, cargarLista]);
 
   const recargar = useCallback(async () => {
     await Promise.all([cargarLista(), cargarDatos()]);
@@ -134,34 +164,72 @@ export function DisponibilidadClient({
     onReconnect: alCambiar.trigger,
   });
 
-  const abrir = useCallback((apertura: Apertura, dias: string[]) => {
+  const cerrarSemana = useCallback(() => setSemana(SEMANA_CERRADA), []);
+  const alEnsuciar = useCallback((sucia: boolean) => setSemana((s) => ({ ...s, sucia })), []);
+  /** 081 · H5 — Lo que cerraría la hoja del horario pregunta antes si hay cambios sin guardar. */
+  const conCambios = semana.abierta && semana.sucia;
+  const intentar = useCallback((accion: () => void) => {
+    if (conCambios) setPorConfirmar({ accion });
+    else accion();
+  }, [conCambios]);
+  const seguirEditando = useCallback(() => {
+    setPorConfirmar(null);
+    // El día que se tocó en el calendario se suelta: su formulario no llegó a abrirse.
+    setSeleccion((s) => (s.varios ? s : SIN_SELECCION));
+  }, []);
+
+  const abrirDeVerdad = useCallback((apertura: Apertura, dias: string[]) => {
     setAviso(null);
+    // Las dos hojas no conviven.
+    cerrarSemana();
     setFormulario({ ...apertura, vez: ++veces.current });
     // Al copiar, cada clic en el calendario agrega un día.
     setSeleccion({ dias, ancla: dias.at(-1) ?? null, varios: dias.length > 1 || apertura.modo === "copiar" });
-  }, []);
+  }, [cerrarSemana]);
+  const abrir = useCallback(
+    (apertura: Apertura, dias: string[]) => intentar(() => abrirDeVerdad(apertura, dias)),
+    [intentar, abrirDeVerdad]
+  );
   const cerrar = useCallback(() => {
     setFormulario(null);
     setSeleccion(SIN_SELECCION);
   }, []);
-  // «Agregar ausencia» del editor semanal llega con el formulario abierto (U4).
+  const abrirLaSemana = useCallback(() => {
+    cerrar();
+    setAviso(null);
+    setSemana((s) => ({ ...s, abierta: true }));
+  }, [cerrar]);
+  // Un enlace con `?accion=no-atiende` llega con el formulario abierto (078 · U4).
   useEffect(() => {
     if (!datos || !porAbrir.current) return;
     porAbrir.current = false;
     abrir({ modo: "crear", campos: camposNuevos(datos, null, "no_atiende") }, []);
   }, [datos, abrir]);
+  // Y uno con `?accion=semana`, con la hoja del horario (081 · H7). Una sola vez.
+  useEffect(() => {
+    if (!datos || !semanaPorAbrir.current) return;
+    semanaPorAbrir.current = false;
+    abrirLaSemana();
+  }, [datos, abrirLaSemana]);
   // En el teléfono la hoja tapa la mitad de abajo: el día que se abrió sube a la vista (L9).
   const vez = formulario?.vez;
   useEffect(() => {
     if (vez === undefined || !window.matchMedia(ANGOSTA).matches) return;
     document.querySelector('[data-elegido="true"]')?.scrollIntoView({ block: "start" });
   }, [vez]);
-  // Escape cierra el formulario y suelta los días (L6).
+  // Escape cierra el formulario y suelta los días (L6), o cierra la hoja del horario (081 · H5).
   useEffect(() => {
-    const alTeclear = (e: KeyboardEvent) => e.key === "Escape" && cerrar();
+    const alTeclear = (e: KeyboardEvent) => {
+      // Un diálogo encima se lleva la tecla: el navegador lo cierra a él.
+      if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
+      if (!semana.abierta) return cerrar();
+      // Sin esto, la misma pulsación podría cerrar la pregunta que está abriendo.
+      if (conCambios) e.preventDefault();
+      intentar(cerrarSemana);
+    };
     window.addEventListener("keydown", alTeclear);
     return () => window.removeEventListener("keydown", alTeclear);
-  }, [cerrar]);
+  }, [cerrar, semana.abierta, conCambios, intentar, cerrarSemana]);
 
   // «Deshacer» se ofrece un rato; lo que el aviso explica (días que no entraron) se queda.
   useEffect(() => {
@@ -206,15 +274,26 @@ export function DisponibilidadClient({
 
   function elegir(id: string) {
     if (id === elegido) return;
-    cerrar();
-    setAviso(null);
-    setElegido(id);
-    setDatos(null);
-    // Recargar o compartir el enlace abre con el mismo profesional.
-    window.history.replaceState(null, "", `?${new URLSearchParams({ profesional: id })}`);
+    intentar(() => {
+      cerrar();
+      cerrarSemana();
+      setAviso(null);
+      setElegido(id);
+      setDatos(null);
+      // Recargar o compartir el enlace abre con el mismo profesional.
+      window.history.replaceState(null, "", `?${new URLSearchParams({ profesional: id })}`);
+    });
   }
 
   const deElegido = datos && datos.profesional.id === elegido ? datos : null;
+  /** 081 · H9 — Un doctor inactivo solo está en la lista mientras se mira. */
+  const inactivo = deElegido?.profesional.activo === false ? deElegido : null;
+  const listaVisible = useMemo(() => {
+    if (!lista || !inactivo || lista.some((p) => p.id === inactivo.profesional.id)) return lista ?? [];
+    const { profesional: { id, nombre }, puedo, semanal } = inactivo;
+    const diasSemana = WEEKDAYS.filter((dia) => semanal.some((f) => f.dia === dia));
+    return [...lista, { id, nombre: `${nombre} · inactivo`, especialidades: "", diasSemana, fechasFuturas: 0, puedo }];
+  }, [lista, inactivo]);
 
   // Todo el año, no solo los meses a la vista: una selección puede empezar en un mes y seguir en otro.
   const elegibles = useMemo(
@@ -279,14 +358,14 @@ export function DisponibilidadClient({
             <ChevronRight className="h-4 w-4" aria-hidden />
           </BotonDeMes>
         </div>
-        {!fijo && lista && lista.length > 0 && (
+        {!fijo && listaVisible.length > 0 && (
           <select
             aria-label={profesional.uno}
             value={elegido ?? ""}
             onChange={(e) => elegir(e.target.value)}
             className="order-last h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-[800px]:hidden"
           >
-            {lista.map((p) => (
+            {listaVisible.map((p) => (
               <option key={p.id} value={p.id}>{p.nombre}</option>
             ))}
           </select>
@@ -337,7 +416,7 @@ export function DisponibilidadClient({
         </div>
       )}
 
-      {lista?.length === 0 ? (
+      {lista?.length === 0 && elegido === null ? (
         <EmptyState
           icon={UserRound}
           className="min-h-0 flex-1 p-8"
@@ -353,19 +432,24 @@ export function DisponibilidadClient({
           )}
         >
           <PanelProfesionales
-            lista={lista ?? []}
+            lista={listaVisible}
             elegido={elegido}
             onElegir={elegir}
             fijo={fijo}
             datos={deElegido}
             rango={rango}
-            editarSemanal={deElegido?.editarSemanal ?? null}
+            onEditarSemanal={deElegido ? abrirLaSemana : null}
             onEntrada={abrirEntrada}
             onQuitarAusencia={(entrada) => void quitarAusencia(entrada)}
           />
           <div className="min-w-0 shrink-0 space-y-4 p-4 min-[800px]:flex-1 min-[800px]:shrink min-[800px]:overflow-y-auto sm:px-6">
             {deElegido ? (
               <>
+                {inactivo && (
+                  <p role="status" className="rounded-lg border border-warning-soft bg-warning-tint p-3 text-sm text-warning-text">
+                    Inactivo: no se ofrece hasta que lo actives.
+                  </p>
+                )}
                 <Leyenda />
                 <CalendarioMeses datos={deElegido} mes={mes} cuantos={MESES} cargando={cargando} elegibles={elegibles} seleccion={seleccion} onGesto={alGesto} />
                 {eligiendo && (
@@ -405,8 +489,38 @@ export function DisponibilidadClient({
               onHecho={alTerminar}
             />
           )}
+          {semana.abierta && deElegido && (
+            <Hoja titulo="Horario de la semana" subtitulo={deElegido.profesional.nombre} tamano="amplio" onCerrar={() => intentar(cerrarSemana)}>
+              <HorarioProfesional
+                key={deElegido.profesional.id}
+                profesionalId={deElegido.profesional.id}
+                onGuardado={() => void recargar()}
+                onSucio={alEnsuciar}
+              />
+            </Hoja>
+          )}
         </div>
       )}
+
+      <Dialogo abierto={porConfirmar !== null} nombre="Cambios sin guardar" onCerrar={() => porConfirmar && seguirEditando()}>
+        <div className="space-y-4">
+          <p className="text-sm">Tienes cambios sin guardar en el horario de la semana.</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={seguirEditando}>
+              Seguir editando
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                porConfirmar?.accion();
+                setPorConfirmar(null);
+              }}
+            >
+              Descartar cambios
+            </Button>
+          </div>
+        </div>
+      </Dialogo>
     </div>
   );
 }
