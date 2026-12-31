@@ -465,10 +465,10 @@ export function ProfesionalesClient({
                       Editar
                     </Button>
                     <Link
-                      href={`/settings/profesionales/${encodeURIComponent(p.id)}`}
+                      href={`/bookings/disponibilidad?profesional=${encodeURIComponent(p.id)}`}
                       className="inline-flex h-8 items-center rounded-full border border-border-strong px-3 text-xs font-semibold hover:border-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      Horario
+                      Disponibilidad
                     </Link>
                     <Button
                       type="button"
