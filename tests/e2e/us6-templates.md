@@ -41,6 +41,10 @@ modo agencia no es el de esta instancia: sin pull, la plantilla se queda
 5. Abrir una conversación con ventana cerrada en la bandeja.
    ✅ El composer bloqueado ahora lista la plantilla aprobada.
 6. Elegirla, llenar la variable y enviar.
+   ✅ El hueco que sigue a un saludo se llama «Nombre de la persona» y ya trae su
+   primer nombre; los demás se llaman «Dato N», con una pista de dónde van.
+   ✅ «Así lo leerá la persona» muestra el mensaje rellenado mientras se escribe,
+   y es lo mismo que queda en el hilo (081, `scripts/e2e-ajustes-piloto.mjs`).
    ✅ El mensaje aparece en el hilo (tipo plantilla, cuerpo renderizado).
    ✅ El outbox del wa-mock registra `type: "template"` con `components`
    (`parameters[0].text` = valor de la variable).
@@ -59,7 +63,8 @@ modo agencia no es el de esta instancia: sin pull, la plantilla se queda
     ✅ Aviso "…sin saltos (falta {{2}})", botón deshabilitado y, si se fuerza
     por API, 422 — la numeración posicional contigua es requisito de Meta.
 13. Con la plantilla aprobada y la ventana cerrada, el envío pide **un campo por
-    variable** (`Valor de {{1}}`…`{{3}}`).
+    variable** («Nombre de la persona» si sigue a un saludo; si no, «Dato 1»,
+    «Dato 2»…). Con uno vacío, el botón está deshabilitado y dice cuál falta.
     ✅ El outbox del wa-mock trae los 3 `parameters` en orden y el hilo muestra
     el texto ya sustituido.
     ✅ Faltando un valor → 422 diciendo cuál falta; el wa-mock además replica el

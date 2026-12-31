@@ -314,6 +314,8 @@ negocios que no son clínicas. En pantalla, cada negocio elige sus palabras
 - **015**: el contrato `/api/bot/*` gana campos opcionales (compatibles hacia
   atrás); `contracts/agenda.md` y `docs/openapi.json` se actualizan.
 
+**Enmendado por la [081](../081-ajustes-piloto-oral10-2/spec.md#enmiendas-a-otras-specs)**: D1–D4 y P3.
+
 ## Para el constructor
 
 Todo lo necesario está en [plan.md](plan.md) (arquitectura, firmas y

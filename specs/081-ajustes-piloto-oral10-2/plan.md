@@ -287,8 +287,9 @@ En `DisponibilidadClient`:
     actives.» (`role="status"`);
   - la lista que se le pasa al panel y al selector del teléfono lleva una
     entrada más para él, al final, con el nombre seguido de « · inactivo»
-    (`especialidades: ""`, `diasSemana: []`, `fechasFuturas: 0`,
-    `puedo: deElegido.puedo`).
+    (`especialidades: ""`, `diasSemana` calculado de su `semanal`,
+    `fechasFuturas: 0`, `puedo: deElegido.puedo`). Con `diasSemana: []` el
+    panel diría «Sin horario» de alguien que sí lo tiene.
 - Al elegir otro doctor, la entrada desaparece (ya no es el elegido).
 
 ### 3.6 Redirecciones y atajo

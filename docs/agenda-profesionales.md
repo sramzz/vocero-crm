@@ -91,16 +91,21 @@ la izquierda.
    marca otro). Si ningún doctor activo tiene la especialidad que
    exige un tipo, la pantalla avisa «Nadie activo tiene esta especialidad: no se
    ofrecerá.»
-5. **Horario de cada doctor** (Ajustes → Doctores → «Horario»). En «Horario de la
-   semana» carga sus franjas por día, con su sede. Los días que cambian de una
-   semana a otra y las ausencias se cargan en la vista **Citas →
-   «Disponibilidad»** (el botón «Agregar ausencia» lleva allí). Un doctor puede
-   no tener horario semanal y atender solo los días que le cargues. Si una franja queda fuera del horario de atención del negocio,
+5. **Horario de cada doctor** (Citas → **«Disponibilidad»**; en Ajustes →
+   Doctores, el enlace «Disponibilidad» de cada fila lleva directo a ese doctor).
+   En «Cada semana», el botón «Editar horario semanal» abre al lado la hoja
+   «Horario de la semana»: ahí carga sus franjas por día, con su sede. Los días
+   que cambian de una semana a otra y las ausencias («No atiende») se cargan en
+   esa misma pantalla, con «Agregar». Un doctor puede no tener horario semanal y
+   atender solo los días que le cargues. Cerrar la hoja con cambios sin guardar
+   pregunta antes de perderlos. Si una franja queda fuera del horario de atención
+   del negocio,
    la pantalla avisa «Hay horas fuera del horario de atención: no se ofrecerán.»
    Un cambio que no afecta ninguna cita se aplica al instante («Horario
    guardado.»). Para no repetir trabajo, «Copiar horario de…» trae el de otro
    doctor y «Copiar a…» repite un día en otros; nada queda guardado hasta
-   «Guardar».
+   «Guardar». A un doctor inactivo también se le puede preparar el horario desde
+   su fila: la pantalla avisa que no se ofrece hasta que lo actives.
 6. **Plantillas de aviso** (Ajustes → Agenda → «Recordatorios y avisos»). Para
    avisar al paciente de un cambio hace falta una plantilla aprobada por Meta en
    cada caso: **Cancelación**, **Reprogramación** y, nueva, **Misma hora, otro
@@ -358,8 +363,9 @@ igual; si un doctor no viene ese día, cárgale «No atiende».
 
 ## Cuando un doctor pide cambiar su horario
 
-Un doctor con cuenta ve su horario en **«Mi disponibilidad»** y lo edita (franjas
-y ausencias). Qué pasa al guardar:
+Un doctor con cuenta ve su horario en **«Mi disponibilidad»** y lo edita ahí
+mismo (las franjas, en la hoja «Horario de la semana»; las ausencias, con «No
+atiende»). Qué pasa al guardar:
 
 - Si el cambio **no deja ninguna cita sin horario**, se aplica al instante:
   «Horario guardado.» (o «Ausencia guardada.»).
@@ -446,8 +452,8 @@ El doctor entra al CRM con una **cuenta del equipo con el rol «Doctor»** (el r
 y su inicial arriba, «Tu cuenta», con «Cambiar contraseña». En **Mis citas** ve
 las citas **suyas** de hoy y de los siete días siguientes, con el paciente y el
 tipo de cita, y puede marcar «Asistió» o «No asistió». En **Mi disponibilidad**
-carga sus días sueltos y sus ausencias y, con «Editar horario semanal», su
-horario (ver arriba cómo se aprueba). Lo que cambia él solo queda anotado en
+carga sus días sueltos y sus ausencias y, con «Editar horario semanal», abre la
+hoja de su horario (ver arriba cómo se aprueba). Lo que cambia él solo queda anotado en
 Pendientes para que el supervisor lo sepa.
 
 **Qué no ve ni hace.** No ve Ajustes, ni la bandeja, ni los chats, ni los
@@ -603,4 +609,7 @@ las exclusiones, los detalles del tipo de cita y la preferencia entre doctores, 
 [`specs/079-tipos-de-cita-y-preferencia`](../specs/079-tipos-de-cita-y-preferencia/spec.md).
 Y los de la semana, en
 [`specs/080-agendar-desde-la-semana`](../specs/080-agendar-desde-la-semana/spec.md)
-y [`tests/e2e/us-agendar-semana.md`](../tests/e2e/us-agendar-semana.md).
+y [`tests/e2e/us-agendar-semana.md`](../tests/e2e/us-agendar-semana.md). El horario
+de la semana dentro de «Disponibilidad», en
+[`specs/081-ajustes-piloto-oral10-2`](../specs/081-ajustes-piloto-oral10-2/spec.md)
+y [`tests/e2e/us-ajustes-piloto.md`](../tests/e2e/us-ajustes-piloto.md).
