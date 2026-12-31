@@ -380,14 +380,14 @@ vista previa no lo sustituye.
 ```tsx
 export function PlantillaCampos(props: {
   body: string;
-  nombreContacto: string | null;
   valores: string[];
   onValores: (valores: string[]) => void;
 }): JSX.Element
 ```
 
 Controlado: quien lo usa guarda `valores` (y los reinicia con
-`valoresIniciales` al cambiar de plantilla). Dibuja:
+`valoresIniciales` al cambiar de plantilla). Por eso no recibe el nombre del
+contacto: solo lo necesita quien calcula los valores iniciales. Dibuja:
 
 1. Un campo por `CampoDePlantilla`: `<label>` visible con la etiqueta,
    `<input>` con `aria-label` igual a la etiqueta, y la pista debajo en texto

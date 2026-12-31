@@ -275,7 +275,7 @@ export function ContactsClient() {
           aria-modal="true"
           aria-label="Escribir primero"
         >
-          <div className="w-full max-w-md rounded-lg border bg-popover p-4 shadow-pop">
+          <div className="max-h-full w-full max-w-md overflow-y-auto rounded-lg border bg-popover p-4 shadow-pop">
             <div className="mb-3 flex items-baseline justify-between gap-2">
               <h3 className="font-semibold">
                 Escribir a {escribiendo.name}
@@ -286,6 +286,7 @@ export function ContactsClient() {
             </div>
             <StartConversation
               contactId={escribiendo.id}
+              nombreContacto={escribiendo.name}
               onStarted={() => {
                 const contactId = escribiendo.id;
                 setEscribiendo(null);
