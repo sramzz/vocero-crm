@@ -1,0 +1,366 @@
+/**
+ * Self-test E2E de comportamiento — 081, Entrega 1: el horario de la semana en
+ * «Disponibilidad», la vista previa de la plantilla y el color de acento en
+ * Apariencia, con Playwright contra la app real.
+ * Diseño: specs/081-ajustes-piloto-oral10-2/e2e.md § 4.1
+ *
+ * Secciones (en este orden; `SECCIONES=a,b` corre solo esas):
+ *   horario   — la hoja «Horario de la semana»: abrir, guardar, cambios sin
+ *               guardar, las direcciones viejas, un doctor inactivo y 390 px.
+ *   plantilla — «Escribir primero» en Contactos y la plantilla de la Bandeja:
+ *               campos con nombre y «Así lo leerá la persona».
+ *   acento    — el color de acento en Apariencia, y Marca sin el selector.
+ *
+ * Las etiquetas son las del diseño: no se cambian sin cambiar la tabla. Corre
+ * dos veces seguidas sobre la misma base. Con `CAPTURAS_DIR=<carpeta>` guarda
+ * capturas de revisión (opcional).
+ *
+ * Uso: node --env-file=.env.e2e-075 scripts/e2e-ajustes-piloto.mjs
+ * Requiere la app local en :3260 con AGENDA=on, PROFESIONALES=on y los mocks,
+ * sobre la base `vocero_075_e2e`.
+ */
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import {
+  BASE, C, CORRIDA, api, conReintento, encenderModo, guardias, limpiarEstado, navegador, ok, prepararBase, prepararCatalogo,
+  prepararHorarios, resumen, secciones, sesionDelPropietario, sleep, sql, until,
+} from "./lib/profesionales-e2e.mjs";
+
+const VISTA = "/bookings/disponibilidad";
+const PLAZO = 60000;
+const PEDIDAS = secciones(["horario", "plantilla", "acento"]);
+
+// ---------------------------------------------------------------------------
+// Ayudantes
+// ---------------------------------------------------------------------------
+
+/** Como en e2e-disponibilidad-pantallas.mjs: nunca `networkidle` (el SSE no termina) y con un reintento. */
+async function visitar(page, ruta) {
+  const ir = () => page.goto(`${BASE}${ruta}`, { waitUntil: "load", timeout: 90000 });
+  try {
+    return await conReintento(ir, `GET ${ruta}`);
+  } catch (e) {
+    if (!/Timeout/.test(String(e?.message))) throw e;
+    console.log(`  (la navegación a ${ruta} agotó el plazo: se espera a la app y se repite una vez)`);
+    await until(async () => (await fetch(`${BASE}/api/health`, { signal: AbortSignal.timeout(5000) })).status === 200, 120000);
+    return ir();
+  }
+}
+
+const CAPTURAS = process.env.CAPTURAS_DIR ? path.resolve(process.env.CAPTURAS_DIR) : null;
+async function capturar(page, nombre) {
+  if (!CAPTURAS) return;
+  mkdirSync(CAPTURAS, { recursive: true });
+  await page.screenshot({ path: path.join(CAPTURAS, `${nombre}.png`), animations: "disabled" });
+}
+
+function exigir(r, estados, que) {
+  if (!estados.includes(r.status)) throw new Error(`${que}: ${r.status} ${JSON.stringify(r.json?.error ?? null)}`);
+  return r.json;
+}
+
+const rutaDe = (page) => new URL(page.url()).pathname;
+/** ¿Se llega a ver? Nunca lanza: la comprobación decide. */
+const seVe = (localizador, ms = PLAZO) => localizador.first().waitFor({ timeout: ms }).then(() => true, () => false);
+const boton = (donde, nombre) => donde.getByRole("button", { name: nombre, exact: true });
+const campo = (donde, nombre) => donde.getByLabel(nombre, { exact: true });
+const marcarPagina = (page) => page.evaluate(() => { window.__081 = 1; });
+const noRecargo = (page) => page.evaluate(() => window.__081 === 1);
+const sinDesplazamiento = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+
+/** La hoja se monta antes de que el editor termine de cargar: está lista cuando se ve su «Guardar». */
+async function hojaLista(page) {
+  const hoja = page.getByRole("dialog", { name: "Horario de la semana" });
+  await hoja.getByRole("button", { name: "Guardar", exact: true }).waitFor({ timeout: 90000 });
+  return hoja;
+}
+
+const SECCION = { plantilla: 1, atiende: 2, cerebro: 3 };
+const telefono = (seccion, n) => `5730${SECCION[seccion]}${CORRIDA}${String(n).padStart(2, "0")}`; // 13 dígitos
+async function persona(seccion, n, nombre = `Persona ${CORRIDA}-${SECCION[seccion]}${String(n).padStart(2, "0")}`) {
+  const r = await api("/api/contacts", { method: "POST", body: { name: nombre, phone: telefono(seccion, n) } });
+  if (r.status !== 201) throw new Error(`no se creó ${nombre}: ${r.status}`);
+  return { id: r.json.contact.id, telefono: telefono(seccion, n), nombre };
+}
+
+/** Cada sección en su página del propietario; si algo lanza, queda la captura. */
+async function conPagina(nombre, fn) {
+  console.log(`== ${nombre} ==`);
+  const page = await sesionDelPropietario().newPage();
+  page.setDefaultTimeout(PLAZO);
+  try {
+    await fn(page);
+  } catch (e) {
+    await capturar(page, `${nombre}-error`).catch(() => {});
+    throw e;
+  } finally {
+    await page.close();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// horario
+// ---------------------------------------------------------------------------
+
+const seccionHorario = () => conPagina("horario", async (page) => {
+  const DOC = C.prof.ruiz;
+  const OTRO = C.prof.gomez;
+  const franjas = async (id = DOC) => exigir(await api(`/api/agenda/profesionales/${id}/franjas`), [200], "no se leyó el horario").franjas;
+  const activar = (id, activo) => api(`/api/agenda/profesionales/${id}`, { method: "PATCH", body: { activo } });
+
+  // La segunda corrida empieza como la primera: sin el sábado que esta sección añade.
+  const deEntrada = await franjas();
+  if (deEntrada.some((f) => f.dia === "sat" || f.dia === "sun")) {
+    exigir(
+      await api(`/api/agenda/profesionales/${DOC}/franjas`, { method: "PUT", body: { franjas: deEntrada.filter((f) => f.dia !== "sat" && f.dia !== "sun") } }),
+      [200], "no se limpió el horario"
+    );
+  }
+  const alta = exigir(
+    await api("/api/agenda/profesionales", { method: "POST", body: { nombre: `Doctor inactivo ${CORRIDA}`, especialidadIds: [C.esp.general] } }),
+    [201], "no se creó el doctor inactivo"
+  );
+  const INACTIVO = alta.profesional.id;
+  exigir(await activar(INACTIVO, false), [200], "no se desactivó");
+
+  const enElPanel = (id) => page.locator(`button[data-profesional="${id}"]`);
+  const cadaSemana = page.getByRole("region", { name: "Cada semana", exact: true });
+  const hoja = page.getByRole("dialog", { name: "Horario de la semana" });
+  const pregunta = page.getByText("Tienes cambios sin guardar en el horario de la semana.", { exact: true });
+  const guardado = () => hoja.getByText("Horario guardado.", { exact: true });
+  const abrirHoja = async () => {
+    await boton(page, "Editar horario semanal").click();
+    return hojaLista(page);
+  };
+  const guardar = async () => {
+    await boton(hoja, "Guardar").click();
+    return seVe(guardado());
+  };
+
+  // -- H1: abrir la hoja -----------------------------------------------------
+  await visitar(page, `${VISTA}?profesional=${DOC}`);
+  await boton(page, "Editar horario semanal").waitFor();
+  await marcarPagina(page);
+  await abrirHoja();
+  ok("H1 Editar horario semanal abre la hoja sin cambiar de ruta", rutaDe(page) === VISTA && (await noRecargo(page)), `ruta=${rutaDe(page)}`);
+  await capturar(page, "horario-1440");
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const cajaDe = async () => hoja.boundingBox();
+  const derechas = () => page.locator("[data-mes]").evaluateAll((ms) => ms.map((m) => Math.round(m.getBoundingClientRect().right)));
+  await until(async () => (await derechas()).every((x) => x > 0), 10000);
+  const [enAncho, meses, cabe1280] = [await cajaDe(), await derechas(), await sinDesplazamiento(page)];
+  ok("H1 en 1280 px la hoja y el calendario se ven a la vez", meses.length === 3 && meses.every((x) => x <= enAncho.x) && cabe1280,
+    `meses=${meses} hoja x=${enAncho.x} cabe=${cabe1280}`);
+  await capturar(page, "horario-1280");
+
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const [enMediana, cabe1024] = [await cajaDe(), await sinDesplazamiento(page)];
+  ok("H1 en 1024 px la hoja va encima sin desplazamiento horizontal",
+    (await hoja.isVisible()) && Math.abs(enMediana.width - 460) <= 1 && Math.round(enMediana.x + enMediana.width) === 1024 && cabe1024,
+    `hoja=${JSON.stringify(enMediana)} cabe=${cabe1024}`);
+  await capturar(page, "horario-1024");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // -- H2: lo mismo que hacía el editor -----------------------------------------
+  const controles = {
+    copiarDe: await seVe(campo(hoja, "Copiar horario de…")),
+    inicio: await campo(hoja, "Lunes, franja 1: inicio").isVisible(),
+    otra: await boton(hoja, "+ otra franja del lunes").isVisible(),
+    copiarA: await boton(hoja, "Copiar el lunes a…").isVisible(),
+    guardar: await boton(hoja, "Guardar").isVisible(),
+  };
+  ok("H2 la hoja tiene los controles del editor", Object.values(controles).every(Boolean), JSON.stringify(controles));
+  const titulos = await hoja.getByRole("heading", { name: "Horario de la semana", exact: true }).count();
+  ok("H2 la hoja muestra un solo título", titulos === 1, `títulos=${titulos}`);
+
+  const atiende = campo(hoja, "Lunes, franja 1: Atiende");
+  await atiende.selectOption({ label: "Solo algunos…" });
+  const casillas = await hoja.getByRole("group", { name: "Lunes, franja 1", exact: true }).getByRole("checkbox").count();
+  ok("H2 Solo algunos muestra los tipos del doctor en la hoja", casillas > 0, `casillas=${casillas}`);
+  await atiende.selectOption({ label: "Todo" });
+
+  // -- H3: guardar pone al día la pantalla ----------------------------------------
+  const filasAntes = await cadaSemana.locator("li").count();
+  await boton(hoja, "+ otra franja del sábado").click();
+  await campo(hoja, "Sábado, franja 1: inicio").fill("08:00");
+  await campo(hoja, "Sábado, franja 1: fin").fill("12:00");
+  const guardoSabado = await guardar();
+  const sumoUna = await until(async () => (await cadaSemana.locator("li").count()) === filasAntes + 1, PLAZO);
+  ok("H3 guardar actualiza Cada semana sin recargar", guardoSabado && Boolean(sumoUna) && (await noRecargo(page)) && rutaDe(page) === VISTA,
+    `guardó=${guardoSabado} filas antes=${filasAntes} ahora=${await cadaSemana.locator("li").count()}`);
+  const sabado = (await franjas()).filter((f) => f.dia === "sat").map((f) => `${f.inicio}-${f.fin}`);
+  ok("H3 el horario quedó guardado", sabado.join() === "08:00-12:00", sabado.join());
+
+  const fueraDeHorario = hoja.getByText("Hay horas fuera del horario de atención: no se ofrecerán.", { exact: true });
+  await boton(hoja, "+ otra franja del domingo").click();
+  await campo(hoja, "Domingo, franja 1: inicio").fill("09:00");
+  await campo(hoja, "Domingo, franja 1: fin").fill("10:00");
+  await boton(hoja, "Guardar").click();
+  ok("H2 una franja fuera del horario de atención avisa en la hoja", await seVe(fueraDeHorario));
+
+  await boton(hoja, "Quitar franja 1 del domingo").click();
+  const sinCampo = await until(async () => (await campo(hoja, "Domingo, franja 1: inicio").count()) === 0, 10000);
+  await boton(hoja, "Guardar").click();
+  const sinAviso = await until(async () => (await fueraDeHorario.count()) === 0, PLAZO);
+  const domingos = (await franjas()).filter((f) => f.dia === "sun").length;
+  ok("H2 Quitar franja quita la fila y se guarda", Boolean(sinCampo) && Boolean(sinAviso) && domingos === 0,
+    `sinCampo=${Boolean(sinCampo)} sinAviso=${Boolean(sinAviso)} domingos=${domingos}`);
+
+  // -- H5: cambios sin guardar ------------------------------------------------------
+  await visitar(page, `${VISTA}?profesional=${DOC}`);
+  await boton(page, "Editar horario semanal").waitFor();
+  await abrirHoja();
+  await boton(hoja, "Cerrar").click();
+  const cerroSolo = await until(async () => (await hoja.count()) === 0, 10000);
+  ok("H5 sin cambios la hoja cierra sin preguntar", Boolean(cerroSolo) && (await pregunta.count()) === 0, `cerró=${Boolean(cerroSolo)}`);
+
+  await abrirHoja();
+  const fin = campo(hoja, "Lunes, franja 1: fin");
+  const finDeAntes = await fin.inputValue();
+  await fin.fill("11:30");
+  await boton(hoja, "Cerrar").click();
+  const pregunto = await seVe(pregunta, 10000);
+  ok("H5 cerrar con cambios pregunta antes de descartar", pregunto && (await hoja.isVisible()), `pregunta=${pregunto}`);
+  await capturar(page, "horario-cambios-sin-guardar");
+
+  const seguir = async () => {
+    await boton(page, "Seguir editando").click();
+    return until(async () => (await pregunta.count()) === 0, 10000);
+  };
+  await seguir();
+  ok("H5 Seguir editando conserva el cambio", (await fin.inputValue()) === "11:30", `fin=${await fin.inputValue()}`);
+
+  await page.keyboard.press("Escape");
+  const conEsc = await seVe(pregunta, 10000);
+  await sleep(1000);
+  const sigue = await pregunta.isVisible();
+  const hojaDebajo = await hoja.isVisible();
+  await page.keyboard.press("Escape");
+  const cierraLaPregunta = await until(async () => (await pregunta.count()) === 0, 10000);
+  await sleep(500);
+  ok("H5 Esc con cambios pregunta y no cierra la hoja", conEsc && sigue && hojaDebajo && Boolean(cierraLaPregunta) && (await hoja.isVisible()),
+    `pregunta=${conEsc} sigue=${sigue} hoja=${hojaDebajo} segundo Esc=${Boolean(cierraLaPregunta)} hoja al final=${await hoja.isVisible()}`);
+
+  await enElPanel(OTRO).click();
+  const alCambiar = await seVe(pregunta, 10000);
+  const elegido = await enElPanel(DOC).getAttribute("aria-pressed");
+  ok("H5 cambiar de doctor con cambios pregunta", alCambiar && elegido === "true", `pregunta=${alCambiar} DOC aria-pressed=${elegido}`);
+  await seguir();
+
+  await boton(page, "Agregar").click();
+  const alAgregar = await seVe(pregunta, 10000);
+  const formularios = await page.getByRole("dialog", { name: "Agregar horario", exact: true }).count();
+  ok("H5 Agregar con cambios pregunta", alAgregar && formularios === 0, `pregunta=${alAgregar} formularios=${formularios}`);
+  await seguir();
+
+  await boton(hoja, "Cerrar").click();
+  await boton(page, "Descartar cambios").click();
+  const descarto = await until(async () => (await hoja.count()) === 0, 10000);
+  const enServidor = (await franjas()).filter((f) => f.dia === "mon").map((f) => f.fin);
+  ok("H5 Descartar cambios cierra la hoja y no guarda", Boolean(descarto) && enServidor.includes(finDeAntes) && !enServidor.includes("11:30"),
+    `cerró=${Boolean(descarto)} servidor=${enServidor}`);
+
+  // -- H6: las ausencias, en un solo lugar ----------------------------------------------
+  await abrirHoja();
+  const restos = {
+    encabezado: await hoja.getByRole("heading", { name: "No atiende", exact: true }).count(),
+    lista: (await hoja.getByText("Ausencias por venir").count()) + (await hoja.getByRole("list", { name: "Ausencias por venir" }).count()),
+    enlace: await hoja.getByText("Agregar ausencia").count(),
+  };
+  ok("H6 la hoja no lista ausencias ni tiene Agregar ausencia", Object.values(restos).every((n) => n === 0), JSON.stringify(restos));
+  await visitar(page, `${VISTA}?profesional=${DOC}&accion=no-atiende`);
+  ok("H6 accion=no-atiende sigue abriendo el formulario", await seVe(page.getByRole("dialog", { name: "Nueva ausencia", exact: true }))); // [ya pasa]
+
+  // -- H7: las direcciones viejas --------------------------------------------------------
+  await visitar(page, `/settings/profesionales/${DOC}`);
+  await hojaLista(page);
+  const url = new URL(page.url());
+  ok("H7 la dirección vieja del editor redirige a la hoja",
+    url.pathname === VISTA && url.searchParams.get("profesional") === DOC && url.searchParams.get("accion") === "semana", `${url.pathname}${url.search}`);
+  const noExiste = await visitar(page, "/settings/profesionales/prof_no_existe");
+  ok("H7 un doctor que no existe sigue dando 404", noExiste?.status() === 404, `status=${noExiste?.status()}`); // [ya pasa]
+  await visitar(page, `${VISTA}/semana`);
+  const aDoctores = await until(async () => rutaDe(page) === "/settings/profesionales", PLAZO);
+  ok("H7 quien no es doctor va a Doctores desde la dirección de la cuenta", Boolean(aDoctores), `ruta=${rutaDe(page)}`); // [ya pasa]
+
+  // -- H8: la fila de Doctores -------------------------------------------------------------
+  const enlace = page.locator(`a[href="${VISTA}?profesional=${DOC}"]`);
+  const hayEnlace = await seVe(enlace);
+  const texto = hayEnlace ? (await enlace.first().innerText()).trim() : null;
+  const viejos = await page.getByRole("link", { name: "Horario", exact: true }).count();
+  ok("H8 la fila de Doctores enlaza a Disponibilidad", texto === "Disponibilidad" && viejos === 0, `enlace=${texto} «Horario»=${viejos}`);
+
+  // -- H9: un doctor inactivo -----------------------------------------------------------------
+  const avisoInactivo = page.getByText("Inactivo: no se ofrece hasta que lo actives.", { exact: true });
+  await visitar(page, `${VISTA}?profesional=${INACTIVO}`);
+  const conAviso = await seVe(avisoInactivo);
+  const textoInactivo = conAviso ? await enElPanel(INACTIVO).innerText() : "";
+  ok("H9 un doctor inactivo se abre por enlace con su aviso", conAviso && textoInactivo.includes(" · inactivo"), `aviso=${conAviso} panel=${JSON.stringify(textoInactivo)}`);
+  await capturar(page, "horario-inactivo");
+
+  await abrirHoja();
+  await boton(hoja, "+ otra franja del lunes").click();
+  await campo(hoja, "Lunes, franja 1: inicio").fill("09:00");
+  await campo(hoja, "Lunes, franja 1: fin").fill("10:00");
+  const guardoInactivo = await guardar();
+  const delInactivo = (await franjas(INACTIVO)).map((f) => `${f.dia} ${f.inicio}-${f.fin}`);
+  ok("H9 el horario de un doctor inactivo se puede guardar", guardoInactivo && delInactivo.join() === "mon 09:00-10:00", `guardó=${guardoInactivo} servidor=${delInactivo}`);
+
+  // «Guardar» vuelve a leer: la hoja se cierra cuando ya no hay nada pendiente.
+  await boton(hoja, "Cerrar").click();
+  await enElPanel(DOC).click();
+  const saleDeLaLista = await until(async () => (await enElPanel(DOC).getAttribute("aria-pressed")) === "true" && (await enElPanel(INACTIVO).count()) === 0, PLAZO);
+  ok("H9 al elegir otro doctor el inactivo sale de la lista", Boolean(saleDeLaLista), `botones del inactivo=${await enElPanel(INACTIVO).count()}`);
+
+  const activos = Object.values(C.prof);
+  try {
+    for (const id of activos) exigir(await activar(id, false), [200], `no se desactivó ${id}`);
+    await visitar(page, `${VISTA}?profesional=${INACTIVO}`);
+    const seAbre = await seVe(avisoInactivo);
+    const vacio = await page.getByText(/^Sin (doctores|profesionales)$/i).count();
+    ok("H9 sin doctores activos, el inactivo se abre igual", seAbre && vacio === 0, `aviso=${seAbre} estado vacío=${vacio}`);
+  } finally {
+    for (const id of activos) exigir(await activar(id, true), [200], `no se volvió a activar ${id}`);
+  }
+
+  // -- H10: en el teléfono ---------------------------------------------------------------------
+  await page.setViewportSize({ width: 390, height: 844 });
+  await visitar(page, `${VISTA}?profesional=${DOC}&accion=semana`);
+  await hojaLista(page);
+  const [enTelefono, cabe390] = [await cajaDe(), await sinDesplazamiento(page)];
+  ok("H10 en 390 px la hoja ocupa la pantalla", enTelefono.width === 390 && enTelefono.y === 0 && cabe390, `hoja=${JSON.stringify(enTelefono)} cabe=${cabe390}`);
+  const g = await boton(hoja, "Guardar").boundingBox();
+  ok("H10 en 390 px Guardar queda a la vista", g !== null && g.y >= 0 && g.y + g.height <= 844, `guardar=${JSON.stringify(g)}`);
+  await capturar(page, "horario-390");
+});
+
+// ---------------------------------------------------------------------------
+
+async function main() {
+  await guardias({ profesionales: true });
+  await prepararBase();
+  await prepararCatalogo();
+  await limpiarEstado();
+  await prepararHorarios();
+  await encenderModo();
+  try {
+    if (PEDIDAS.includes("horario")) await seccionHorario();
+    if (PEDIDAS.includes("plantilla")) {
+      // T14
+    }
+    if (PEDIDAS.includes("acento")) {
+      // T18
+    }
+  } finally {
+    await (await navegador()).close();
+    await sql.end();
+  }
+}
+
+main()
+  .then(() => resumen())
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
