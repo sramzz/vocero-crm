@@ -22,8 +22,8 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import {
-  BASE, C, CORRIDA, api, aprobar, conReintento, crearPlantilla, encenderModo, guardias, limpiarEstado, navegador,
-  ok, prepararBase, prepararCatalogo, prepararHorarios, resumen, secciones, sesionDelPropietario, sleep, sql, until,
+  BASE, C, CORRIDA, api, aprobar, conReintento, crearPlantilla, cuentaDeEquipo, encenderModo, guardias, limpiarEstado, navegador,
+  nuevaSesion, ok, prepararBase, prepararCatalogo, prepararHorarios, resumen, secciones, sesionDelPropietario, sleep, sql, until,
 } from "./lib/profesionales-e2e.mjs";
 
 const VISTA = "/bookings/disponibilidad";
@@ -449,6 +449,120 @@ const seccionPlantilla = () => conPagina("plantilla", async (page) => {
 });
 
 // ---------------------------------------------------------------------------
+// acento
+// ---------------------------------------------------------------------------
+
+const DE_FABRICA = "#0d5bff";
+const CIRUELA = "Ciruela";
+const APARIENCIA = "/settings/appearance";
+const RUTA_MARCA = "/api/settings/branding";
+
+const acentoDe = (page) => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim());
+const marca = async (sesion) => exigir(await api(RUTA_MARCA, {}, sesion), [200], "no se leyó la marca").branding;
+const elegirTema = (page, nombre) => page.getByRole("radio", { name: nombre, exact: true }).click();
+
+/** `--accent` de la pantalla de entrada para quien no tiene sesión. */
+async function acentoDeEntrada() {
+  const contexto = await nuevaSesion(81);
+  try {
+    const page = await contexto.newPage();
+    await visitar(page, "/login");
+    return await acentoDe(page);
+  } finally {
+    await contexto.close();
+  }
+}
+
+const seccionAcento = () => conPagina("acento", async (page) => {
+  const SUP = await cuentaDeEquipo(`sup081-${CORRIDA}@prueba.test`, "supervisor", Object.values(C.sedes));
+  try {
+    const antes = await marca();
+    const entradaAntes = await acentoDeEntrada();
+    await visitar(page, APARIENCIA);
+    const acentoAntes = await acentoDe(page);
+
+    const titulo = await seVe(page.getByRole("heading", { name: "Color de acento", exact: true }));
+    const colores = [];
+    for (const n of ["Azul Vocero", "Azul acero", "Grafito", "Verde apagado", CIRUELA]) colores.push(await boton(page, n).count());
+    const propio = await campo(page, "Personalizado").count();
+    const muestra = await page.getByRole("region", { name: "Muestra del color" }).count();
+    const guardar = await boton(page, "Guardar color").count();
+    ok("M1 el propietario ve Color de acento en Apariencia",
+      titulo && colores.every((n) => n === 1) && propio === 1 && muestra === 1 && guardar === 1,
+      `título=${titulo} colores=${colores} personalizado=${propio} muestra=${muestra} guardar=${guardar}`
+    );
+    await capturar(page, "acento-apariencia");
+
+    await boton(page, CIRUELA).click();
+    await boton(page, "Guardar color").click();
+    const dice = await seVe(page.getByText("Color guardado ✓"));
+    await capturar(page, "acento-guardado");
+    const despues = await marca();
+    await visitar(page, "/contacts");
+    const acentoNuevo = await acentoDe(page);
+    ok("M2 guardar el color cambia el acento de la app",
+      dice && despues.accent !== antes.accent && acentoNuevo !== "" && acentoNuevo !== acentoAntes,
+      `aviso=${dice} guardado=${antes.accent}→${despues.accent} --accent=${acentoAntes}→${acentoNuevo}`
+    );
+    const resto = (m) => JSON.stringify([m.name, m.currency, m.favicon ?? null]);
+    ok("M2 guardar el color conserva nombre, moneda y favicon", resto(despues) === resto(antes), `${resto(antes)} → ${resto(despues)}`);
+
+    const entradaDespues = await acentoDeEntrada();
+    ok("M2 la pantalla de entrada usa el color nuevo", entradaDespues !== "" && entradaDespues !== entradaAntes, `${entradaAntes} → ${entradaDespues}`);
+
+    await visitar(page, APARIENCIA);
+    const temaEs = (id) => until(() => page.evaluate((x) => document.documentElement.getAttribute("data-tema") === x, id), 10000);
+    await elegirTema(page, "Vocero");
+    const enVocero = (await temaEs("vocero")) ? await acentoDe(page) : null;
+    await elegirTema(page, "Papel");
+    const enPapel = (await temaEs("papel")) ? await acentoDe(page) : null;
+    const trasTema = (await marca()).accent;
+    await elegirTema(page, "Vocero");
+    await temaEs("vocero");
+    ok("M5 cambiar a otro tema claro conserva el acento", Boolean(enVocero) && enVocero === enPapel && trasTema === despues.accent, `vocero=${enVocero} papel=${enPapel} guardado=${trasTema}`); // [ya pasa]
+
+    await visitar(page, "/settings/branding");
+    await boton(page, "Guardar marca").waitFor();
+    const quedan = [
+      await page.getByText("Color de acento", { exact: true }).count(),
+      await page.getByText("Personalizado").count(),
+      await page.getByText("Botón de ejemplo").count(),
+      // Otras tarjetas de la página sí hablan del color de la marca: se mira solo la de «Marca del CRM».
+      await page.getByText(/^Este CRM es tuyo: .*tu color/).count(),
+    ];
+    const enlace = await page.getByRole("link", { name: "El color de acento ahora se cambia en Apariencia." }).getAttribute("href");
+    ok("M4 Marca ya no tiene el selector y enlaza a Apariencia", quedan.every((n) => n === 0) && enlace === APARIENCIA, `quedan=${quedan} enlace=${enlace}`);
+    await capturar(page, "acento-marca");
+
+    await boton(page, "Guardar marca").click();
+    const guardada = await seVe(page.getByText("Marca guardada ✓"));
+    const trasNombre = await marca();
+    ok("M4 guardar el nombre en Marca conserva el color", guardada && trasNombre.accent === despues.accent, `aviso=${guardada} accent=${trasNombre.accent}`);
+
+    const vacio = await api(RUTA_MARCA, { method: "PUT", body: {} });
+    ok("M2 un cuerpo vacío da 422", vacio.status === 422, `status=${vacio.status}`);
+    const { name, accent, currency } = trasNombre;
+    const completo = await api(RUTA_MARCA, { method: "PUT", body: { name, accent, currency } });
+    ok("M2 el cuerpo completo sigue valiendo", completo.status === 200, `status=${completo.status}`); // [ya pasa]
+
+    const suya = await SUP.sesion.newPage();
+    suya.setDefaultTimeout(PLAZO);
+    await visitar(suya, APARIENCIA);
+    const frase = await seVe(suya.getByText("El color de acento es el mismo para todo el equipo: lo elige el propietario."));
+    const suBoton = await boton(suya, "Guardar color").count();
+    ok("M3 quien no es propietario no ve la tarjeta y lee la frase", frase && suBoton === 0, `frase=${frase} botón=${suBoton}`);
+    await capturar(suya, "acento-supervisor");
+
+    const prohibido = await api(RUTA_MARCA, { method: "PUT", body: { accent: "#112233" } }, SUP.sesion);
+    const intacto = (await marca()).accent;
+    ok("M6 un supervisor recibe 403 al guardar el color", prohibido.status === 403 && intacto === despues.accent, `status=${prohibido.status} accent=${intacto}`); // [ya pasa]
+  } finally {
+    exigir(await api(RUTA_MARCA, { method: "PUT", body: { accent: DE_FABRICA } }), [200], "el color no volvió al de fábrica");
+    await SUP.sesion.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
 
 async function main() {
   await guardias({ profesionales: true });
@@ -460,9 +574,7 @@ async function main() {
   try {
     if (PEDIDAS.includes("horario")) await seccionHorario();
     if (PEDIDAS.includes("plantilla")) await seccionPlantilla();
-    if (PEDIDAS.includes("acento")) {
-      // T18
-    }
+    if (PEDIDAS.includes("acento")) await seccionAcento();
   } finally {
     await (await navegador()).close();
     await sql.end();
