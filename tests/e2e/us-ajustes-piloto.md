@@ -32,6 +32,17 @@ Los guiones que ya entraban al editor del horario
 direcciones viejas sigan respondiendo 404 sin la bandera lo comprueba
 `scripts/e2e-disponibilidad-sin-bandera.mjs`.
 
-## Entrega 2
+## Entrega 2 — `scripts/e2e-quien-atiende.mjs`
 
-Sin construir.
+La misma app. Atajo: `pnpm test:e2e:quien-atiende`. El guion levanta su propio
+cerebro falso en el puerto de `BRAIN_DISPATCH_URL` (3261), que tiene que estar
+libre: recibe los despachos y no contesta.
+
+| Sección | Historia |
+|---|---|
+| `atiende` | Al escribir primero desde Contactos se elige quién atiende la respuesta. Con «Agente», que viene elegido, la plantilla sale sin que nadie tome la conversación, el formulario se queda en Contactos y la respuesta de la persona le llega al cerebro. Con «Yo», la conversación queda con quien envió y la app va a la Bandeja. Una conversación propia o en pausa vuelve al agente. Lo que no se puede elegir sale deshabilitado con su motivo (agente apagado, persona en pausa, en la cola, la lleva otra persona, sin permiso, ventana abierta), y si la atención cambia con el formulario abierto no se envía nada. |
+| `cerebro` | El contexto del cerebro trae la plantilla enviada, ya rellenada, hasta que el agente contesta; sin plantillas el campo no viene y el resto no cambia. |
+
+Deja el interruptor del Agente apagado y cierra el cerebro falso. Lo que pasa
+cuando Meta rechaza la plantilla (`A14`, `A15`) lo comprueban las pruebas
+unitarias `ajustes-piloto-iniciar`: el wa-mock no la rechaza a pedido.
