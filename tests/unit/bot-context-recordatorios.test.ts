@@ -32,6 +32,7 @@ vi.mock("@/server/attribution/store", () => ({ anuncioDelContacto: async () => n
 vi.mock("@/server/bot/stage", () => ({ siguientesDelLead: async () => [] }));
 vi.mock("@/server/bot/routing", () => ({ contextoDeRuteo: async () => ({}) }));
 vi.mock("@/server/inbox/tramos", () => ({ tramoVigente: async () => null }));
+vi.mock("@/server/inbox/plantillas-enviadas", () => ({ plantillasEnviadas: async () => [] }));
 
 const KEY = "clave-de-servicio-larga-0123456789abcdef";
 const BLOQUE = { timezone: "America/Bogota", next: null, unresolved: null, lastClosed: null };
