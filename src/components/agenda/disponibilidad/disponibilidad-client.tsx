@@ -5,7 +5,9 @@ import { ChevronLeft, ChevronRight, Plus, UserRound } from "lucide-react";
 import { pedir } from "@/components/agenda/catalogo-ui";
 import { CalendarioMeses, Leyenda, type GestoDelCalendario } from "@/components/agenda/disponibilidad/calendario-meses";
 import { aperturaDelDia, camposNuevos, FormularioFechas, RUTA, type Apertura, type Hecho } from "@/components/agenda/disponibilidad/formulario-fechas";
+import { Hoja } from "@/components/agenda/disponibilidad/hoja";
 import { PanelProfesionales, type ProfesionalDeLaLista } from "@/components/agenda/disponibilidad/panel-profesionales";
+import { HorarioProfesional } from "@/components/agenda/horario-profesional";
 import { InterruptorDeCitas } from "@/components/bookings/calendar-toolbar";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -38,9 +40,11 @@ const DESHACER_MS = 8000;
 
 type AvisoDeCambio = { texto: string; notas: string[]; deshacer: PasoInverso[] };
 
+const SEMANA_CERRADA = { abierta: false, sucia: false };
+
 /** `GET /api/agenda/disponibilidad` (contrato § 2.2). */
 export type Disponibilidad = Omit<DatosDelCalendario, "solicitudes"> & {
-  profesional: { id: string; nombre: string };
+  profesional: { id: string; nombre: string; activo: boolean };
   puedo: "directo" | "propio";
   maxDaysAhead: number;
   sedes: { id: string; nombre: string }[];
@@ -55,6 +59,7 @@ export function DisponibilidadClient({
   profesionalInicial,
   fijo,
   abrirNoAtiende,
+  abrirSemana,
 }: {
   /** El día de hoy en la zona de la agenda. */
   hoy: string;
@@ -63,6 +68,8 @@ export function DisponibilidadClient({
   fijo: boolean;
   /** `?accion=no-atiende`: abre el formulario en «No atiende» (U4). */
   abrirNoAtiende: boolean;
+  /** `?accion=semana`: abre la hoja «Horario de la semana» (081 · H7). */
+  abrirSemana: boolean;
 }) {
   const { profesional } = useVocabulario();
   const [lista, setLista] = useState<ProfesionalDeLaLista[] | null>(null);
@@ -77,8 +84,11 @@ export function DisponibilidadClient({
   const [festivos, setFestivos] = useState<FestivoDto[]>([]);
   const [aviso, setAviso] = useState<AvisoDeCambio | null>(null);
   const [deshaciendo, setDeshaciendo] = useState(false);
+  /** 081 — La hoja «Horario de la semana»: si está abierta y si tiene cambios sin guardar. */
+  const [semana, setSemana] = useState(SEMANA_CERRADA);
   const veces = useRef(0);
   const porAbrir = useRef(abrirNoAtiende);
+  const semanaPorAbrir = useRef(abrirSemana);
   const seq = useRef(0);
   /** Los días que cubre `datos`: al pasar de mes, los nuevos aparecen antes que lo que tienen. */
   const leido = useRef({ from: "", to: "" });
@@ -134,22 +144,37 @@ export function DisponibilidadClient({
     onReconnect: alCambiar.trigger,
   });
 
+  const cerrarSemana = useCallback(() => setSemana(SEMANA_CERRADA), []);
+
   const abrir = useCallback((apertura: Apertura, dias: string[]) => {
     setAviso(null);
+    // Las dos hojas no conviven.
+    cerrarSemana();
     setFormulario({ ...apertura, vez: ++veces.current });
     // Al copiar, cada clic en el calendario agrega un día.
     setSeleccion({ dias, ancla: dias.at(-1) ?? null, varios: dias.length > 1 || apertura.modo === "copiar" });
-  }, []);
+  }, [cerrarSemana]);
   const cerrar = useCallback(() => {
     setFormulario(null);
     setSeleccion(SIN_SELECCION);
   }, []);
-  // «Agregar ausencia» del editor semanal llega con el formulario abierto (U4).
+  const abrirLaSemana = useCallback(() => {
+    cerrar();
+    setAviso(null);
+    setSemana((s) => ({ ...s, abierta: true }));
+  }, [cerrar]);
+  // Un enlace con `?accion=no-atiende` llega con el formulario abierto (078 · U4).
   useEffect(() => {
     if (!datos || !porAbrir.current) return;
     porAbrir.current = false;
     abrir({ modo: "crear", campos: camposNuevos(datos, null, "no_atiende") }, []);
   }, [datos, abrir]);
+  // Y uno con `?accion=semana`, con la hoja del horario (081 · H7). Una sola vez.
+  useEffect(() => {
+    if (!datos || !semanaPorAbrir.current) return;
+    semanaPorAbrir.current = false;
+    abrirLaSemana();
+  }, [datos, abrirLaSemana]);
   // En el teléfono la hoja tapa la mitad de abajo: el día que se abrió sube a la vista (L9).
   const vez = formulario?.vez;
   useEffect(() => {
@@ -207,6 +232,7 @@ export function DisponibilidadClient({
   function elegir(id: string) {
     if (id === elegido) return;
     cerrar();
+    cerrarSemana();
     setAviso(null);
     setElegido(id);
     setDatos(null);
@@ -359,7 +385,7 @@ export function DisponibilidadClient({
             fijo={fijo}
             datos={deElegido}
             rango={rango}
-            editarSemanal={deElegido?.editarSemanal ?? null}
+            onEditarSemanal={deElegido ? abrirLaSemana : null}
             onEntrada={abrirEntrada}
             onQuitarAusencia={(entrada) => void quitarAusencia(entrada)}
           />
@@ -404,6 +430,11 @@ export function DisponibilidadClient({
               onCerrar={cerrar}
               onHecho={alTerminar}
             />
+          )}
+          {semana.abierta && deElegido && (
+            <Hoja titulo="Horario de la semana" subtitulo={deElegido.profesional.nombre} tamano="amplio" onCerrar={cerrarSemana}>
+              <HorarioProfesional key={deElegido.profesional.id} profesionalId={deElegido.profesional.id} onGuardado={() => void recargar()} />
+            </Hoja>
           )}
         </div>
       )}

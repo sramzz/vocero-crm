@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useVocabulario } from "@/components/vocabulario";
 import { ETIQUETA_DIA } from "@/lib/agenda-profesionales";
 import {
@@ -30,8 +29,8 @@ const DIAS_A_LA_VISTA = 3;
 
 /**
  * 078 · L4, L5 — El panel: a quién se está viendo y lo que tiene en los meses a
- * la vista. «Cada semana» es de solo lectura y enlaza a donde se edita. En el
- * teléfono va debajo del calendario y a quién se ve se elige arriba (L9).
+ * la vista. «Cada semana» es de solo lectura y abre la hoja donde se edita (081).
+ * En el teléfono va debajo del calendario y a quién se ve se elige arriba (L9).
  */
 export function PanelProfesionales({
   lista,
@@ -40,7 +39,7 @@ export function PanelProfesionales({
   fijo,
   datos,
   rango,
-  editarSemanal,
+  onEditarSemanal,
   onEntrada,
   onQuitarAusencia,
 }: {
@@ -51,7 +50,8 @@ export function PanelProfesionales({
   fijo: boolean;
   datos: DatosDelCalendario | null;
   rango: { from: string; to: string };
-  editarSemanal: string | null;
+  /** Abre la hoja «Horario de la semana». */
+  onEditarSemanal: (() => void) | null;
   /** Abre lo cargado para cambiarlo, o para copiarlo a otros días. */
   onEntrada: (entrada: Entrada, accion: "editar" | "copiar") => void;
   /** Quita una ausencia suelta; las de un grupo o una serie preguntan antes cuáles. */
@@ -89,7 +89,7 @@ export function PanelProfesionales({
         <>
           <Entradas clase="atiende" titulo="Días agregados" vacio="No hay días agregados en estos meses." datos={datos} rango={rango} onEntrada={onEntrada} />
           <Entradas clase="no_atiende" titulo="No atiende" vacio="No hay ausencias en estos meses." datos={datos} rango={rango} onEntrada={onEntrada} onQuitar={onQuitarAusencia} />
-          <CadaSemana datos={datos} editar={editarSemanal} />
+          <CadaSemana datos={datos} onEditar={onEditarSemanal} />
         </>
       )}
     </aside>
@@ -175,7 +175,7 @@ function cualesDias(dias: string[]): string {
   return `${dias.length} días: ${enumerar([dias.slice(0, DIAS_A_LA_VISTA).map(diaCorto).join(", "), `${dias.length - DIAS_A_LA_VISTA} más`])}`;
 }
 
-function CadaSemana({ datos, editar }: { datos: DatosDelCalendario; editar: string | null }) {
+function CadaSemana({ datos, onEditar }: { datos: DatosDelCalendario; onEditar: (() => void) | null }) {
   const dias = WEEKDAYS.map((dia) => ({ dia, franjas: datos.semanal.filter((f) => f.dia === dia) })).filter((d) => d.franjas.length > 0);
   return (
     <section aria-label="Cada semana" className="space-y-1.5">
@@ -192,10 +192,10 @@ function CadaSemana({ datos, editar }: { datos: DatosDelCalendario; editar: stri
           ))}
         </ul>
       )}
-      {editar && (
-        <Link href={editar} className="inline-block text-xs font-semibold text-brand-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      {onEditar && (
+        <button type="button" onClick={onEditar} className="inline-block text-xs font-semibold text-brand-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           Editar horario semanal
-        </Link>
+        </button>
       )}
     </section>
   );
