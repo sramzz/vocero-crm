@@ -337,7 +337,7 @@ Q09 + O03 ─ O04 ─ O05                                                       
   - **Evidencia**: el hash de `scratch/base-081.txt` y las diez líneas del
     paso 9.
 
-- [ ] **T00** [E1] · Confirmar lo que el plan cita del código. *Necesita: Q01*
+- [x] **T00** [E1] · Confirmar lo que el plan cita del código. *Necesita: Q01*
   - **Entrega** · archivo: este (`specs/081-ajustes-piloto-oral10-2/tasks.md`: la línea «Comprobado…» bajo la tabla y, si algo cambió, la celda «Hoy es») y, si cambia algo, `plan.md` o `e2e.md` de esta carpeta · prueba: la línea «Comprobado…» tiene fecha y hash · commit `docs(081): comprobado lo que el plan cita del código`
   - **Qué hacer**
     1. Todas las filas ya traen su respuesta: las abrió quien escribió el
@@ -377,7 +377,7 @@ Q09 + O03 ─ O04 ─ O05                                                       
     | N21 | 1 | La frase del acento en «Tema» | `grep -c "marca se queda en todos" src/components/settings/apariencia-client.tsx` | `1`. La frase está partida en dos líneas del archivo («…El acento de tu» / «marca se queda en todos.») | T16 comprueba con ese trozo, no con la frase entera |
     | N22 | 2 | Los códigos de error de `sendTemplate` | `grep -n "^export class TemplateError" -A 7 src/server/whatsapp/templates.ts` | `TemplateError` con `not_connected`, `reconnect_required`, `invalid`, `not_found`, `meta_error`, `meta_unavailable` | No cambian; la ruta los traduce con el `catch` de hoy (contrato § 2.2) |
 
-    Comprobado el … en …: …
+    Comprobado el 31 de diciembre de 2026 en `823723f`: sin cambios.
 
   - **Hecho cuando**: la línea «Comprobado…» tiene fecha y hash, y ninguna
     celda contradice al código.
