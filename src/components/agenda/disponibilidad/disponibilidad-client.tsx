@@ -86,7 +86,7 @@ export function DisponibilidadClient({
   const [deshaciendo, setDeshaciendo] = useState(false);
   /** 081 — La hoja «Horario de la semana»: si está abierta y si tiene cambios sin guardar. */
   const [semana, setSemana] = useState(SEMANA_CERRADA);
-  /** 081 · H5 — Lo que se pidió con cambios sin guardar: espera a «Descartar cambios». */
+  /** 081 · H5 — Lo que se pidió con cambios sin guardar: espera a que se acepte perderlos. */
   const [porConfirmar, setPorConfirmar] = useState<{ accion: () => void } | null>(null);
   const veces = useRef(0);
   const porAbrir = useRef(abrirNoAtiende);
