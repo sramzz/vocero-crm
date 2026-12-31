@@ -32,6 +32,7 @@ import {
   type SerieFechaDto,
   type TramoDeDia,
 } from "@/lib/disponibilidad-fechas";
+import { rutaDeLaSemana } from "@/lib/calendario-disponibilidad";
 import {
   addDaysISO,
   dayIsoInTz,
@@ -194,7 +195,7 @@ async function contarCitasPorDia(
 
 /** Lo que la vista dibuja de un profesional (contrato § 2.2). */
 export type DisponibilidadDto = {
-  profesional: { id: string; nombre: string };
+  profesional: { id: string; nombre: string; activo: boolean };
   puedo: "directo" | "propio";
   timezone: string;
   hoy: string;
@@ -268,7 +269,7 @@ export async function leerDisponibilidad(
     ],
     citasPorDia,
     festivos: festivos.filter((f) => f.fecha >= from && f.fecha <= to),
-    editarSemanal: puedo === "directo" ? `/settings/profesionales/${profesionalId}` : "/bookings/disponibilidad/semana",
+    editarSemanal: rutaDeLaSemana(profesionalId),
   };
 }
 

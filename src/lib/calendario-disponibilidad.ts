@@ -37,6 +37,12 @@ export type DatosDelCalendario = {
   festivos: FestivoDto[];
 };
 
+/** 081 · H7 — La dirección que abre la hoja «Horario de la semana». Sin doctor, la del propio (cuenta del doctor). */
+export function rutaDeLaSemana(profesionalId?: string): string {
+  const doctor = profesionalId === undefined ? "" : `profesional=${encodeURIComponent(profesionalId)}&`;
+  return `/bookings/disponibilidad?${doctor}accion=semana`;
+}
+
 // ── los meses ───────────────────────────────────────────────────────────────
 
 export type MesVisible = {
