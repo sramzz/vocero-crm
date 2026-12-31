@@ -228,7 +228,7 @@ Como propietario, en Contactos (`/contacts`).
 | `P1 lo enviado es lo que mostró la vista previa` | Se completa «Dato 3» con `10:00`; se lee el `innerText` de `[data-vista-previa]`; se envía («Iniciar conversación»): el `text` del último mensaje saliente de esa persona (por `sql`) es igual a lo leído |
 | `P3 sin saludo todos los huecos son Dato N` | Con `persona("plantilla", 1)` y `sin_saludo`: existe «Dato 1», no existe «Nombre de la persona», y la pista es «Va antes de “tiene cita pendiente”» (los dos puntos cortan el tramo) |
 | `P7 un contacto sin nombre deja el campo vacío` | Con `sinNombre` y `saludo`: «Nombre de la persona» está vacío y el botón empieza por «Falta: Nombre de la persona» |
-| `P8 la Bandeja usa el mismo formulario` | En `/inbox?contact=<persona 0>` (su conversación quedó con el propietario y la ventana cerrada): bajo «Plantilla aprobada», al elegir `saludo`, existen «Nombre de la persona» con `Persona` y la región «Así lo leerá la persona»; y no existe «Quién atiende la respuesta» |
+| `P8 la Bandeja usa el mismo formulario` | En `/inbox?contact=<persona 0>` (su conversación quedó con el propietario y la ventana cerrada): bajo «Plantilla aprobada», al elegir `saludo`, existen «Nombre de la persona» con `Persona` y la región «Así lo leerá la persona»; no existe «Quién atiende la respuesta»; y, bajando por la zona que se desplaza, el botón de enviar queda dentro de la tarjeta del chat (que recorta lo que sobra) |
 
 #### Sección `acento`
 

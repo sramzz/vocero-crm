@@ -22,8 +22,8 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import {
-  BASE, C, CORRIDA, api, conReintento, encenderModo, guardias, limpiarEstado, navegador, ok, prepararBase, prepararCatalogo,
-  prepararHorarios, resumen, secciones, sesionDelPropietario, sleep, sql, until,
+  BASE, C, CORRIDA, api, aprobar, conReintento, crearPlantilla, encenderModo, guardias, limpiarEstado, navegador,
+  ok, prepararBase, prepararCatalogo, prepararHorarios, resumen, secciones, sesionDelPropietario, sleep, sql, until,
 } from "./lib/profesionales-e2e.mjs";
 
 const VISTA = "/bookings/disponibilidad";
@@ -336,6 +336,119 @@ const seccionHorario = () => conPagina("horario", async (page) => {
 });
 
 // ---------------------------------------------------------------------------
+// plantilla
+// ---------------------------------------------------------------------------
+
+const LISTO_PARA_ENVIAR = "Iniciar conversación";
+
+/** Abre «Escribir primero» desde la fila de la persona y espera sus plantillas. */
+async function escribirA(page, quien) {
+  await visitar(page, "/contacts");
+  const fila = page.getByRole("listitem").filter({ hasText: quien.nombre });
+  await fila.first().getByRole("button", { name: "Escribir primero" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Escribir primero" });
+  await campo(dialogo, "Plantilla para iniciar").waitFor();
+  return dialogo;
+}
+
+const globoDe = (donde) => donde.locator("[data-vista-previa]");
+const marcasDe = (donde) => donde.locator("[data-vista-previa] [data-falta]");
+const seLee = async (donde, texto) => (await donde.innerText()).includes(texto);
+
+/** El último mensaje que salió para esa persona, como quedó guardado. */
+async function ultimoSaliente(contactId) {
+  const filas = await sql`SELECT m.text FROM message m JOIN conversation c ON c.id = m.conversation_id
+    WHERE c.organization_id = ${C.organizationId} AND c.contact_id = ${contactId} AND m.direction = 'out'
+    ORDER BY m.created_at DESC LIMIT 1`;
+  return filas[0]?.text ?? null;
+}
+
+const seccionPlantilla = () => conPagina("plantilla", async (page) => {
+  const saludo = await crearPlantilla("saludo", "Hola {{1}}, te escribimos de la clínica.\nTu cita es el {{2}} a las {{3}}.");
+  const sinSaludo = await crearPlantilla("sin_saludo", "Recordatorio: {{1}} tiene cita pendiente.");
+  for (const t of [saludo, sinSaludo]) if (!(await aprobar(t.name))) throw new Error(`no se aprobó ${t.name}`);
+  const conNombre = await persona("plantilla", 0);
+  const otra = await persona("plantilla", 1);
+  const sinNombre = await persona("plantilla", 9, telefono("plantilla", 9));
+
+  let dialogo = await escribirA(page, conNombre);
+  const arriba = await dialogo.innerText();
+  ok("P9 la frase de arriba vale para cualquier persona",
+    arriba.includes("No te ha escrito en las últimas 24 h: para escribirle hay que usar una plantilla aprobada.") && !/nunca te ha escrito/i.test(arriba),
+    arriba.slice(0, 200)
+  );
+
+  await campo(dialogo, "Plantilla para iniciar").selectOption(saludo.id);
+  const region = await seVe(dialogo.getByRole("region", { name: "Así lo leerá la persona" }));
+  let globo = await globoDe(dialogo).innerText();
+  ok("P1 la vista previa muestra el texto con sus saltos de línea", region && globo.includes("te escribimos de la clínica.\nTu cita es el"), JSON.stringify(globo));
+
+  const nombre = await campo(dialogo, "Nombre de la persona").inputValue();
+  ok("P2 el nombre de la persona viene puesto", nombre === "Persona" && globo.startsWith("Hola Persona,"), `campo=${nombre} globo=${JSON.stringify(globo)}`);
+
+  const datos = [await campo(dialogo, "Dato 2").count(), await campo(dialogo, "Dato 3").count()];
+  const pistas = [await seLee(dialogo, "Va después de “Tu cita es el”"), await seLee(dialogo, "Va después de “a las”")];
+  ok("P3 los otros huecos se llaman Dato N y dicen dónde van", datos.join() === "1,1" && pistas.every(Boolean), `campos=${datos} pistas=${pistas}`);
+
+  const falta = boton(dialogo, "Falta: Dato 2, Dato 3");
+  const apagado = (await seVe(falta, 5000)) && (await falta.isDisabled());
+  const marcas = await marcasDe(dialogo).count();
+  ok("P5 con un hueco vacío el botón dice qué falta", apagado && marcas === 2, `deshabilitado=${apagado} marcas=${marcas}`);
+  await capturar(page, "plantilla-faltan");
+
+  const posts = [];
+  const anotar = (r) => { if (r.method() === "POST") posts.push(new URL(r.url()).pathname); };
+  page.on("request", anotar);
+  await campo(dialogo, "Dato 2").fill("lunes");
+  const cambio = await until(async () => (await globoDe(dialogo).innerText()).includes("Tu cita es el lunes"), 5000);
+  const queda = await marcasDe(dialogo).count();
+  page.off("request", anotar);
+  ok("P4 escribir cambia la vista previa", Boolean(cambio) && queda === 1 && posts.length === 0, `cambió=${Boolean(cambio)} marcas=${queda} posts=${posts}`);
+
+  ok("P6 la nota de encabezado, pie y botones está", await seLee(dialogo, "Si la plantilla tiene encabezado, pie o botones en Meta, también le llegan."));
+
+  await campo(dialogo, "Dato 3").fill("10:00");
+  await boton(dialogo, LISTO_PARA_ENVIAR).waitFor();
+  globo = await globoDe(dialogo).innerText();
+  await capturar(page, "plantilla-completa");
+  await boton(dialogo, LISTO_PARA_ENVIAR).click();
+  await page.waitForURL((u) => u.pathname === "/inbox");
+  await until(async () => (await ultimoSaliente(conNombre.id)) !== null);
+  const salio = await ultimoSaliente(conNombre.id);
+  ok("P1 lo enviado es lo que mostró la vista previa", salio === globo && globo.includes("el lunes a las 10:00."), `vista=${JSON.stringify(globo)} enviado=${JSON.stringify(salio)}`);
+
+  dialogo = await escribirA(page, otra);
+  await campo(dialogo, "Plantilla para iniciar").selectOption(sinSaludo.id);
+  const dato1 = await seVe(campo(dialogo, "Dato 1"), 5000);
+  const conSaludo = await campo(dialogo, "Nombre de la persona").count();
+  const pista = await seLee(dialogo, "Va antes de “tiene cita pendiente”");
+  ok("P3 sin saludo todos los huecos son Dato N", dato1 && conSaludo === 0 && pista, `dato1=${dato1} nombre=${conSaludo} pista=${pista}`);
+
+  dialogo = await escribirA(page, sinNombre);
+  await campo(dialogo, "Plantilla para iniciar").selectOption(saludo.id);
+  const vacio = await campo(dialogo, "Nombre de la persona").inputValue();
+  const pide = await seVe(dialogo.getByRole("button", { name: /^Falta: Nombre de la persona/ }), 5000);
+  ok("P7 un contacto sin nombre deja el campo vacío", vacio === "" && pide, `campo=${JSON.stringify(vacio)} botón=${pide}`);
+
+  await visitar(page, `/inbox?contact=${conNombre.id}`);
+  await campo(page, "Plantilla aprobada").selectOption(saludo.id);
+  const enBandeja = await campo(page, "Nombre de la persona").inputValue();
+  const vista = await seVe(page.getByRole("region", { name: "Así lo leerá la persona" }));
+  const atiende = await page.getByText("Quién atiende la respuesta").count();
+  await capturar(page, "plantilla-bandeja");
+  // La tarjeta del chat recorta: se baja como lo haría una persona, por la zona que se desplaza, y el botón debe quedar a la vista.
+  const alcanza = await boton(page, "Falta: Dato 2, Dato 3").evaluate((b) => {
+    let zona = b.parentElement;
+    while (zona && !/auto|scroll/.test(getComputedStyle(zona).overflowY)) zona = zona.parentElement;
+    if (zona) zona.scrollTop = zona.scrollHeight;
+    const caja = b.getBoundingClientRect();
+    return caja.bottom <= Math.min(window.innerHeight, b.closest('[role="region"]').getBoundingClientRect().bottom);
+  });
+  ok("P8 la Bandeja usa el mismo formulario", enBandeja === "Persona" && vista && atiende === 0 && alcanza, `campo=${enBandeja} vista=${vista} atiende=${atiende} botón a la vista=${alcanza}`);
+  await capturar(page, "plantilla-bandeja-abajo");
+});
+
+// ---------------------------------------------------------------------------
 
 async function main() {
   await guardias({ profesionales: true });
@@ -346,9 +459,7 @@ async function main() {
   await encenderModo();
   try {
     if (PEDIDAS.includes("horario")) await seccionHorario();
-    if (PEDIDAS.includes("plantilla")) {
-      // T14
-    }
+    if (PEDIDAS.includes("plantilla")) await seccionPlantilla();
     if (PEDIDAS.includes("acento")) {
       // T18
     }
