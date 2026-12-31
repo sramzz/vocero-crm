@@ -163,7 +163,7 @@ comprobación que hace hoy el envío con responsable).
 |---|---|---|---|
 | 404 | `not_found` | Contacto que no existe o que el actor no ve (también la cuenta de un doctor, como hoy); o, con `agente`, el tramo vigente no es visible para quien envía | «Contacto no encontrado» / «Conversación no encontrada» |
 | 422 | `no_identity` | La persona no tiene identidad de WhatsApp | como hoy |
-| 422 | `invalid_body` | `atiende` o `situacion` con otro valor | como los demás errores de validación (`parseBody`) |
+| 422 | `invalid_body` | `atiende` o `situacion` con otro valor | como los demás errores de validación (`parseBody`). Los dos `404`/`422` de arriba van antes, como hoy |
 | 409 | `window_open` | La ventana de 24 h está abierta | como hoy |
 | 403 | `forbidden` | Motivo `sin_permiso` o `la_lleva_otra_persona`; o `asumir` respondió `forbidden` | «Una persona que pueda asignar debe abrir la conversación» / «La lleva otra persona del equipo.» |
 | 409 | `agente_no_disponible` | `atiende: "agente"` y la opción no está disponible por `sin_agente`, `agente_apagado`, `contacto_en_pausa` o `espera_a_una_persona` | el texto del motivo (§ 2.1) |

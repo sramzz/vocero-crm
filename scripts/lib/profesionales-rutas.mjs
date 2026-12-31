@@ -68,6 +68,7 @@ export const RUTAS_ROL_PROFESIONAL = {
   // Contactos y conversaciones: con la política vacía no se ve nada.
   "/api/contacts": "sin-datos",
   "/api/contacts/[id]": "sin-datos",
+  "/api/contacts/[id]/start-conversation": "403",
   "/api/conversations": "sin-datos",
   "/api/conversations/[id]/esperas": "sin-datos",
   "/api/conversations/[id]/eventos": "sin-datos",

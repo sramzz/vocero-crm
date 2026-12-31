@@ -572,7 +572,7 @@ Qué hace `iniciarConversacion`, paso a paso:
    | `agente` + `nueva` | `getOrCreateConversation`; `escribirEnHilo` **sin** `actor` y, dentro, los pasos del punto 3 |
    | `agente` + `con_agente` | `escribirEnHilo` sin `actor` y, dentro, los pasos del punto 3 |
    | `agente` + `en_pausa` | Igual y, **después** de que `sendTemplate` devuelva, con `escrituraActual()!.tx`: `update conversation set aiEnabled = true, handoffAt = null, handoffReason = null, updatedAt = now` (los tres campos que pone `devolver_ia` en `operar.ts`) |
-   | `agente` + `propia` | `escribirEnHilo` con `actor` (es el responsable) y `sendTemplate`; después, **fuera**, `operarTrabajo(actor, id, { accion: "devolver_ia", version })`, releyendo la versión con `leerTrabajo` y repitiendo hasta 3 veces si da `version_obsoleta`. Si no queda `ok`: se devuelve `atiende: "yo"` y `aviso: "no_se_devolvio"` |
+   | `agente` + `propia` | `escribirEnHilo` con `actor` (es el responsable) y `sendTemplate`; después, **fuera**, `operarTrabajo(actor, id, { accion: "devolver_ia", version })`, releyendo la versión con `leerTrabajo` y repitiendo hasta 3 veces si da `version_obsoleta`. Si no queda `ok`: se devuelve `atiende: "yo"` y `aviso: "no_se_devolvio"`; también si la base falla en ese paso: la plantilla ya salió, y un error haría que se enviara otra vez |
 
    Con `yo`, tomar la conversación va **antes** de enviar: `escribirEnHilo`
    con `actor` exige que el actor ya sea el responsable. Si después el envío
@@ -589,7 +589,11 @@ Qué hace `iniciarConversacion`, paso a paso:
       es visible → `404 not_found`, «Conversación no encontrada».
    2. **La situación.** Se vuelve a leer la conversación y el trabajo
       (`leerTrabajo(org, id, tx)`), se pasa por `decidirInicio` y, si ya no
-      es la que se calculó fuera → `409 atencion_cambio`.
+      es la que se calculó fuera → `409 atencion_cambio`. En el caso `nueva`
+      la conversación se acaba de crear, así que dentro del candado lo
+      esperado es `con_agente`. Con la misma lectura se mira si «Agente»
+      sigue disponible: si la persona escribió entretanto → `409
+      window_open`; si apagaron el agente → `409 agente_no_disponible`.
    3. `sendTemplate({ …, authorUserId: actor.userId })`.
    4. Solo en `en_pausa`: el `update` de la tabla de arriba.
    5. `publicarEnHilo(organizationId, { type: "conversation.updated", data: { conversation: { id } } })`
@@ -612,11 +616,15 @@ archivo: `withAuth(async (session, req: Request, ctx: Params) => { const { id } 
 
 - `GET`: `const cerrada = noParaProfesional(session); if (cerrada) return cerrada;`
   → `leerInicio` → `404 not_found` / `422 no_identity` / `200` con la decisión.
-- `POST`: `parseBody` con `atiende: z.enum(["agente", "yo"]).default("yo")`
+- `POST`: `parseBody` con `atiende: z.enum(["agente", "yo"]).optional()`
+  (sin él vale `"yo"`; `.default("yo")` no cabe en el tipo de `parseBody`)
   y `situacion: z.enum(SITUACIONES_DE_INICIO).optional()` →
   `iniciarConversacion` → la respuesta del contrato. **Sin**
   `noParaProfesional`: la cuenta de un doctor sigue recibiendo el `404` de
-  hoy (no ve ningún contacto).
+  hoy (no ve ningún contacto). Ese `404` va **antes** que el `422` de un
+  cuerpo que no vale, como hoy: `e2e-profesionales-cuenta.mjs` llama al
+  `POST` con `{}` y solo acepta `403` o `404`. Por eso, si `parseBody`
+  falla, la ruta pregunta primero a `leerInicio` si el contacto se ve.
 
 ### 6.3 El formulario
 
