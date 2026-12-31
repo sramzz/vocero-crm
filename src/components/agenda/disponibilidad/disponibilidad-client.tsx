@@ -25,7 +25,7 @@ import {
 import { LIMITES_078, type DiaEvaluado, type FestivoDto } from "@/lib/disponibilidad-fechas";
 import { cosasDelDia, fraseDeHecho, fraseDeOmitidos, pasosParaDeshacer, type CambioAplicado, type PasoInverso } from "@/lib/formulario-fechas";
 import { addMonths, coalesce, startOfMonth } from "@/lib/time/calendar";
-import { addDaysISO, eachDateInRange } from "@/lib/time/slots";
+import { addDaysISO, eachDateInRange, WEEKDAYS } from "@/lib/time/slots";
 import { cn } from "@/lib/utils";
 import { enFrase } from "@/lib/vocabulario";
 
@@ -91,6 +91,11 @@ export function DisponibilidadClient({
   const veces = useRef(0);
   const porAbrir = useRef(abrirNoAtiende);
   const semanaPorAbrir = useRef(abrirSemana);
+  /** 081 · H9 — El doctor del enlace no está (o no es de quien mira): deja de conservarse. */
+  const inicialDescartado = useRef(false);
+  /** Con la hoja del horario abierta no se cambia de doctor por su cuenta: se perdería lo escrito. */
+  const hojaAbierta = useRef(false);
+  hojaAbierta.current = semana.abierta;
   const seq = useRef(0);
   /** Los días que cubre `datos`: al pasar de mes, los nuevos aparecen antes que lo que tienen. */
   const leido = useRef({ from: "", to: "" });
@@ -103,8 +108,13 @@ export function DisponibilidadClient({
     if (!r.ok) return setError(r.message);
     const { profesionales } = r.json;
     setLista(profesionales);
-    setElegido((previo) => (profesionales.some((p) => p.id === previo) ? previo : (profesionales[0]?.id ?? null)));
-  }, []);
+    // La lista solo trae activos: uno inactivo que llegó por enlace se conserva (081 · H9).
+    setElegido((previo) =>
+      profesionales.some((p) => p.id === previo) || hojaAbierta.current || (previo === profesionalInicial && !inicialDescartado.current)
+        ? previo
+        : (profesionales[0]?.id ?? null)
+    );
+  }, [profesionalInicial]);
 
   const cargarDatos = useCallback(async () => {
     if (!elegido) return;
@@ -117,11 +127,19 @@ export function DisponibilidadClient({
     // Varios clics seguidos: solo se pinta la respuesta de lo último que se pidió.
     if (id !== seq.current) return;
     setCargando(false);
-    if (!r.ok) return setError(r.message);
+    if (!r.ok) {
+      if ((r.status === 404 || r.status === 403) && elegido === profesionalInicial && !inicialDescartado.current) {
+        inicialDescartado.current = true;
+        // La hoja era para ese doctor, no para el primero de la lista.
+        semanaPorAbrir.current = false;
+        return void cargarLista();
+      }
+      return setError(r.message);
+    }
     setError(null);
     leido.current = rango;
     setDatos(r.json);
-  }, [elegido, rango]);
+  }, [elegido, rango, profesionalInicial, cargarLista]);
 
   const recargar = useCallback(async () => {
     await Promise.all([cargarLista(), cargarDatos()]);
@@ -268,6 +286,14 @@ export function DisponibilidadClient({
   }
 
   const deElegido = datos && datos.profesional.id === elegido ? datos : null;
+  /** 081 · H9 — Un doctor inactivo solo está en la lista mientras se mira. */
+  const inactivo = deElegido?.profesional.activo === false ? deElegido : null;
+  const listaVisible = useMemo(() => {
+    if (!lista || !inactivo || lista.some((p) => p.id === inactivo.profesional.id)) return lista ?? [];
+    const { profesional: { id, nombre }, puedo, semanal } = inactivo;
+    const diasSemana = WEEKDAYS.filter((dia) => semanal.some((f) => f.dia === dia));
+    return [...lista, { id, nombre: `${nombre} · inactivo`, especialidades: "", diasSemana, fechasFuturas: 0, puedo }];
+  }, [lista, inactivo]);
 
   // Todo el año, no solo los meses a la vista: una selección puede empezar en un mes y seguir en otro.
   const elegibles = useMemo(
@@ -332,14 +358,14 @@ export function DisponibilidadClient({
             <ChevronRight className="h-4 w-4" aria-hidden />
           </BotonDeMes>
         </div>
-        {!fijo && lista && lista.length > 0 && (
+        {!fijo && listaVisible.length > 0 && (
           <select
             aria-label={profesional.uno}
             value={elegido ?? ""}
             onChange={(e) => elegir(e.target.value)}
             className="order-last h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-[800px]:hidden"
           >
-            {lista.map((p) => (
+            {listaVisible.map((p) => (
               <option key={p.id} value={p.id}>{p.nombre}</option>
             ))}
           </select>
@@ -390,7 +416,7 @@ export function DisponibilidadClient({
         </div>
       )}
 
-      {lista?.length === 0 ? (
+      {lista?.length === 0 && elegido === null ? (
         <EmptyState
           icon={UserRound}
           className="min-h-0 flex-1 p-8"
@@ -406,7 +432,7 @@ export function DisponibilidadClient({
           )}
         >
           <PanelProfesionales
-            lista={lista ?? []}
+            lista={listaVisible}
             elegido={elegido}
             onElegir={elegir}
             fijo={fijo}
@@ -419,6 +445,11 @@ export function DisponibilidadClient({
           <div className="min-w-0 shrink-0 space-y-4 p-4 min-[800px]:flex-1 min-[800px]:shrink min-[800px]:overflow-y-auto sm:px-6">
             {deElegido ? (
               <>
+                {inactivo && (
+                  <p role="status" className="rounded-lg border border-warning-soft bg-warning-tint p-3 text-sm text-warning-text">
+                    Inactivo: no se ofrece hasta que lo actives.
+                  </p>
+                )}
                 <Leyenda />
                 <CalendarioMeses datos={deElegido} mes={mes} cuantos={MESES} cargando={cargando} elegibles={elegibles} seleccion={seleccion} onGesto={alGesto} />
                 {eligiendo && (
