@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { AcentoCard } from "@/components/settings/acento-card";
 import { guardarAparienciaPropia, pintarApariencia } from "@/components/theme-toggle";
 import {
   cssDePropio,
@@ -34,11 +35,17 @@ export function AparienciaClient({
   propia: propiaInicial,
   delNegocio,
   puedeConfigurar,
+  puedeMarca,
+  acento,
 }: {
   inicial: Apariencia;
   propia: boolean;
   delNegocio: Apariencia | null;
   puedeConfigurar: boolean;
+  /** 081 — El color de acento es de la marca: solo lo cambia el propietario. */
+  puedeMarca: boolean;
+  /** El hex guardado en la marca. */
+  acento: string;
 }) {
   const router = useRouter();
   const [a, setA] = useState<Apariencia>(inicial);
@@ -107,8 +114,10 @@ export function AparienciaClient({
         <CardHeader>
           <CardTitle>Tema</CardTitle>
           <CardDescription>
-            Cambia los colores, el fondo y la forma de toda la app. El acento de tu
-            marca se queda en todos.
+            Cambia los colores, el fondo y la forma de toda la app.{" "}
+            {puedeMarca
+              ? "El color de acento, abajo, se mantiene en todos los temas."
+              : "El color de acento es el mismo para todo el equipo: lo elige el propietario."}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -183,6 +192,8 @@ export function AparienciaClient({
           )}
         </CardContent>
       </Card>
+
+      {puedeMarca && <AcentoCard inicial={acento} />}
 
       <Card>
         <CardHeader>
