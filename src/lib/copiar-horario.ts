@@ -18,3 +18,13 @@ export function copiarHorario(deOtro: FranjaDto[], sedesPermitidas: "todas" | st
   const franjas = sedesPermitidas === "todas" ? deOtro : deOtro.filter((f) => sedesPermitidas.includes(f.sedeId));
   return { franjas, fuera: deOtro.length - franjas.length };
 }
+
+/** Qué franja es, en una sola clave. Solo `null` es «Todo»: una lista vacía es «Solo algunos…» sin nada marcado. */
+const claveDeFranja = (f: FranjaDto): string =>
+  [f.dia, f.inicio, f.fin, f.sedeId, f.servicioIds === null ? "todo" : [...f.servicioIds].sort().join(",")].join("|");
+
+/** 081 · H5 — `true` si las dos listas no describen el mismo horario. No importa el orden. */
+export function hayCambiosDeHorario(original: FranjaDto[], actual: FranjaDto[]): boolean {
+  const claves = (franjas: FranjaDto[]) => franjas.map(claveDeFranja).sort().join("\n");
+  return original.length !== actual.length || claves(original) !== claves(actual);
+}
