@@ -651,9 +651,13 @@ Entrega 2 añade, sin reescribir lo demás:
   «Agente» y «Yo». La elegida al abrir es `predeterminada`. Una opción no
   disponible va `disabled` y con su texto de motivo debajo
   (`TEXTO_DE_MOTIVO`).
-- Al enviar manda `atiende` y `situacion` (la que devolvió el `GET`). Con
-  `409 atencion_cambio` o `409 agente_no_disponible` muestra el mensaje del
-  servidor y vuelve a pedir el `GET`.
+- Al enviar manda `atiende` y `situacion` (la que devolvió el `GET`). Si el
+  envío falla, **por lo que sea**, muestra el mensaje del servidor y vuelve
+  a pedir el `GET`: un rechazo de Meta deja creada la conversación (de
+  `nueva` pasa a `con_agente`, o a `propia` con «Yo»), y reintentar con la
+  situación vieja daría `409 atencion_cambio` sin que nadie la hubiera
+  tocado. Se conserva la opción elegida si sigue disponible; si ese segundo
+  `GET` falla, el formulario se queda con lo escrito.
 - `onStarted(conversationId, atiende, aviso)` (los dos argumentos nuevos son
   opcionales; `contacts-client.tsx` decide):
   - `atiende === "yo"` y sin aviso → `router.push('/inbox?contact=<id>')`,

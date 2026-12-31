@@ -41,8 +41,11 @@ export function ContactsClient() {
   const [creando, setCreando] = useState(false);
   const [importando, setImportando] = useState(false);
   const [escribiendo, setEscribiendo] = useState<ContactDto | null>(null);
-  /** 081 — Lo que se dice tras enviar sin salir de Contactos. */
-  const [enviado, setEnviado] = useState<string | null>(null);
+  /**
+   * 081 — Lo que se dice tras enviar sin salir de Contactos. Lleva el contacto:
+   * la respuesta puede llegar con el diálogo ya cerrado o abierto para otro.
+   */
+  const [enviado, setEnviado] = useState<{ contactId: string; texto: string } | null>(null);
   /** Por qué no se pudo archivar o desarchivar. */
   const [fallo, setFallo] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -293,25 +296,24 @@ export function ContactsClient() {
                 Cerrar
               </Button>
             </div>
-            {enviado ? (
+            {enviado?.contactId === escribiendo.id ? (
               <div className="space-y-2">
-                <p role="status" className="text-sm">{enviado}</p>
+                <p role="status" className="text-sm">{enviado.texto}</p>
                 <VerConversacion contactId={escribiendo.id} />
               </div>
             ) : (
               <StartConversation
+                key={escribiendo.id}
                 contactId={escribiendo.id}
                 nombreContacto={escribiendo.name}
                 onStarted={(_conversationId, atiende, aviso) => {
-                  if (aviso === "no_se_devolvio") {
-                    return setEnviado(
-                      "Enviado, pero la conversación sigue contigo: devuélvela al agente desde la Bandeja."
-                    );
-                  }
-                  if (atiende === "agente") {
-                    return setEnviado("Enviado. El agente contestará cuando la persona responda.");
-                  }
                   const contactId = escribiendo.id;
+                  if (aviso === "no_se_devolvio" || atiende === "agente") {
+                    const texto = aviso
+                      ? "Enviado, pero la conversación sigue contigo: devuélvela al agente desde la Bandeja."
+                      : "Enviado. El agente contestará cuando la persona responda.";
+                    return setEnviado({ contactId, texto });
+                  }
                   setEscribiendo(null);
                   // La Bandeja resuelve por CONTACTO (`?contact=`), no por
                   // conversación: con `?conversation=` no seleccionaría nada.
