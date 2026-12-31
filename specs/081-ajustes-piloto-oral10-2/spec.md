@@ -1,6 +1,6 @@
 # Spec 081 — Ajustes del piloto de Oral 10, segunda ronda
 
-**Estado**: diseñada, sin construir · **Ciclo**: comentarios del dueño del 31 de diciembre de 2026, con sus decisiones del mismo día · **Sin migración**
+**Estado**: Entrega 1 construida, verificada y fusionada en local; Entrega 2 construida y verificada; ninguna desplegada · **Ciclo**: comentarios del dueño del 31 de diciembre de 2026, con sus decisiones del mismo día · **Sin migración**
 **Ramas**: `081-ajustes-piloto-oral10-2` (Entrega 1) y `081b-quien-atiende` (Entrega 2), las dos desde `codex/coolify-deploy`
 [Plan](plan.md) · [Contrato](contracts/ajustes-piloto.md) · [Tareas](tasks.md) · [Guiones E2E](e2e.md) · [Encargo para Nea](nea.md)
 
