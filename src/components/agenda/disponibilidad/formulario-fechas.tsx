@@ -5,6 +5,7 @@ import Link from "next/link";
 import { X } from "lucide-react";
 import { pedir } from "@/components/agenda/catalogo-ui";
 import type { Disponibilidad } from "@/components/agenda/disponibilidad/disponibilidad-client";
+import { Hoja } from "@/components/agenda/disponibilidad/hoja";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -300,7 +301,7 @@ export function FormularioFechas({
 
   if (pendiente) {
     return (
-      <Marco titulo={titulo} subtitulo={datos.profesional.nombre} onCerrar={onCerrar}>
+      <Hoja titulo={titulo} subtitulo={datos.profesional.nombre} onCerrar={onCerrar}>
         <EnPendientes
           dia={dias[0]!}
           puedo={datos.puedo}
@@ -308,11 +309,11 @@ export function FormularioFechas({
           error={errorGuardar}
           onRetirar={() => void retirar(pendiente.id)}
         />
-      </Marco>
+      </Hoja>
     );
   }
   return (
-    <Marco titulo={titulo} subtitulo={datos.profesional.nombre} onCerrar={onCerrar}>
+    <Hoja titulo={titulo} subtitulo={datos.profesional.nombre} onCerrar={onCerrar}>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
         {modo === "crear" && (
           <Segmentos
@@ -510,40 +511,7 @@ export function FormularioFechas({
           )}
         </footer>
       )}
-    </Marco>
-  );
-}
-
-/** Al lado del calendario en pantallas anchas; encima en las medianas; en el teléfono, una hoja abajo que deja tocar los días (L9). */
-function Marco({ titulo, subtitulo, onCerrar, children }: { titulo: string; subtitulo: string; onCerrar: () => void; children: React.ReactNode }) {
-  const raiz = useRef<HTMLElement>(null);
-  // Al abrirse recibe el foco, para que se lea qué se abrió.
-  useEffect(() => raiz.current?.focus(), []);
-  return (
-    <aside
-      ref={raiz}
-      role="dialog"
-      aria-modal="false"
-      aria-label={titulo}
-      tabIndex={-1}
-      className="fixed inset-x-0 bottom-0 z-50 flex max-h-[65dvh] flex-col rounded-t-lg border-t bg-popover pb-[env(safe-area-inset-bottom)] shadow-pop focus:outline-none min-[800px]:left-auto min-[800px]:top-0 min-[800px]:max-h-none min-[800px]:w-[380px] min-[800px]:rounded-none min-[800px]:border-l min-[800px]:border-t-0 lg:static lg:z-auto lg:w-[360px] lg:shrink-0 lg:shadow-none"
-    >
-      <header className="flex items-start justify-between gap-3 border-b px-4 py-3">
-        <div className="min-w-0">
-          <h2 className="text-[15px] font-bold tracking-tight">{titulo}</h2>
-          <p className="truncate text-xs text-text-2">{subtitulo}</p>
-        </div>
-        <button
-          type="button"
-          aria-label="Cerrar"
-          onClick={onCerrar}
-          className="flex size-8 shrink-0 items-center justify-center rounded-full text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <X className="size-4" aria-hidden />
-        </button>
-      </header>
-      {children}
-    </aside>
+    </Hoja>
   );
 }
 
