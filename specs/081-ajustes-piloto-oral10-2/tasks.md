@@ -1348,17 +1348,16 @@ Nea de la O03.
 
 ## Fase 7 · Lo que ve el cerebro [X1–X4] — hito H7
 
-- [x] **T25** [E2] [P] · El contexto trae las plantillas sin contestar. *Necesita: Q06* [X1–X4]
+- [x] **T25** [E2] [P] · El contexto trae las plantillas enviadas. *Necesita: Q06* [X1–X4]
   - **Hecho**: `0a5774e` · 8 pruebas de `ajustes-piloto-contexto.test.ts` y 7 de `openapi.test.ts` en verde.
   - **Entrega** · archivos: `src/lib/plantillas-enviadas.ts` (nuevo), `src/server/inbox/plantillas-enviadas.ts` (nuevo), `src/app/api/bot/context/route.ts`, `docs/openapi.json`, `tests/unit/ajustes-piloto-contexto.test.ts` (nuevo), `tests/unit/bot-context-recordatorios.test.ts` (solo una línea `vi.mock`) · commit `feat(081): el cerebro ve las plantillas que el negocio envió`
-  - **Casos con nombre**: `081 X1 trae las plantillas posteriores al último mensaje del agente` · `081 X1 nunca más de tres y la más vieja primero` · `081 X1 nunca de hace más de treinta días, haya o no mensajes del agente` · `081 X1 una plantilla que falló no entra` · `081 X1 el texto se corta en 1024` · `081 X2 sin plantillas el contexto no trae el campo` · `081 X2 una plantilla anterior al último mensaje del agente no entra` · `081 X3 un mensaje automático no entra`
+  - **Casos con nombre**: `081 X1 trae la fecha y el texto de cada plantilla` · `081 X1 nunca más de tres y la más vieja primero` · `081 X1 nunca de hace más de treinta días, haya o no mensajes del agente` · `081 X1 una plantilla que falló no entra` · `081 X1 el texto se corta en 1024` · `081 X2 sin plantillas el contexto no trae el campo` · `081 X2 una plantilla anterior a un mensaje del agente sigue viniendo` · `081 X3 un mensaje automático no entra`
   - **Qué hacer** — [plan § 7](plan.md). **La regla es una sola** (contrato
-    § 3): como mucho 3; nunca de hace más de 30 días; solo las posteriores
-    al último mensaje del agente; la más vieja primero.
+    § 3): como mucho 3; nunca de hace más de 30 días; la más vieja primero.
     1. `src/lib/plantillas-enviadas.ts`: `resumirPlantillas` y sus tres
        constantes. Pura: sin `import` de `@/server`.
     2. `src/server/inbox/plantillas-enviadas.ts`: `plantillasEnviadas`, con
-       sus dos lecturas con `scoped()`; el resultado pasa por
+       su lectura con `scoped()`; el resultado pasa por
        `resumirPlantillas`.
     3. La ruta: llama a `plantillasEnviadas` **después** de todas sus
        lecturas de hoy y añade el campo **solo** si la lista no está vacía
@@ -1639,8 +1638,8 @@ Guiones: `scripts/e2e-quien-atiende.mjs` y, donde se dice,
 | A14 | T21 | `081 A14 con Agente, si el envío falla la atención no cambia` · `081 A14 con Yo sobre una propia, si el envío falla la atención no cambia` | — (el wa-mock no rechaza plantillas a pedido) |
 | A15 | T21 | `081 A15 con Yo sobre una que no llevaba, si el envío falla queda tomada` | — (igual) |
 | K4 | T21, T24 | `081 K4 Yo toma una conversación que nadie lleva` | `A4 Yo toma una conversación de la cola y envía` |
-| X1 | T25, T26 | `081 X1 trae las plantillas posteriores al último mensaje del agente` · `081 X1 nunca más de tres y la más vieja primero` · `081 X1 nunca de hace más de treinta días, haya o no mensajes del agente` · `081 X1 una plantilla que falló no entra` · `081 X1 el texto se corta en 1024` | `X1 el contexto trae la plantilla enviada` · `X1 el texto es el rellenado` · `X1 después de responder la persona, la plantilla sigue en el contexto` |
-| X2 | T25, T26 | `081 X2 sin plantillas el contexto no trae el campo` · `081 X2 una plantilla anterior al último mensaje del agente no entra` | `X2 sin plantillas el campo no viene` · `X2 cuando el agente contesta, el campo desaparece` |
+| X1 | T25, T26 | `081 X1 trae la fecha y el texto de cada plantilla` · `081 X1 nunca más de tres y la más vieja primero` · `081 X1 nunca de hace más de treinta días, haya o no mensajes del agente` · `081 X1 una plantilla que falló no entra` · `081 X1 el texto se corta en 1024` | `X1 el contexto trae la plantilla enviada` · `X1 el texto es el rellenado` · `X1 después de responder la persona, la plantilla sigue en el contexto` |
+| X2 | T25, T26 | `081 X2 sin plantillas el contexto no trae el campo` · `081 X2 una plantilla anterior a un mensaje del agente sigue viniendo` | `X2 sin plantillas el campo no viene` · `X2 cuando el agente contesta, la plantilla sigue en el contexto` |
 | X3 | T25 | `081 X3 un mensaje automático no entra` | — |
 | X4 | T25, T26 | — (la prueba del contrato, `tests/unit/openapi.test.ts`) | `X4 el resto del contexto no cambió` |
 | N1–N4 | O03 | En el proyecto de Nea ([nea.md](nea.md)) | — |

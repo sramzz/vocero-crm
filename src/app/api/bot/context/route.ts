@@ -47,8 +47,9 @@ export const dynamic = "force-dynamic";
  * aquí y no en el perfil porque depende de la etapa de este momento.
  *
  * 081 — `conversation.plantillasEnviadas`: lo que el negocio le escribió por
- * plantilla y el agente aún no ha contestado (`src/lib/plantillas-enviadas.ts`
- * tiene la regla). Si no hay ninguna, la llave falta.
+ * plantilla en los últimos 30 días, haya contestado ya el agente o no
+ * (`src/lib/plantillas-enviadas.ts` tiene la regla). Si no hay ninguna, la
+ * llave falta.
  */
 export const GET = conErroresDelCerebro(async (req: Request) => {
   const denied = requireBotKey(req);

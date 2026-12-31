@@ -30,12 +30,13 @@ const hace = (dias: number, ms = 0) => new Date(AHORA.getTime() - dias * 86_400_
 const plantilla = (dias: number, cambios: Partial<MensajeSaliente> = {}): MensajeSaliente => ({
   createdAt: hace(dias), text: `de hace ${dias}`, origin: "template", status: "delivered", ...cambios,
 });
-const textos = (mensajes: MensajeSaliente[], ultimo: Date | null = null) =>
-  resumirPlantillas(mensajes, ultimo, AHORA).map((p) => p.texto);
+const delAgente = (dias: number) => plantilla(dias, { text: "Con gusto", origin: "ai" });
+const textos = (mensajes: MensajeSaliente[]) => resumirPlantillas(mensajes, AHORA).map((p) => p.texto);
 
 describe("081 — resumirPlantillas", () => {
-  it("081 X1 trae las plantillas posteriores al último mensaje del agente", () => {
-    expect(resumirPlantillas([plantilla(1), plantilla(4)], hace(3), AHORA)).toEqual([
+  it("081 X1 trae la fecha y el texto de cada plantilla", () => {
+    expect(resumirPlantillas([plantilla(1), plantilla(4)], AHORA)).toEqual([
+      { at: "2027-01-27T12:00:00.000Z", texto: "de hace 4" },
       { at: "2027-01-30T12:00:00.000Z", texto: "de hace 1" },
     ]);
   });
@@ -48,7 +49,7 @@ describe("081 — resumirPlantillas", () => {
   it("081 X1 nunca de hace más de treinta días, haya o no mensajes del agente", () => {
     const limite = [plantilla(29), plantilla(30, { createdAt: hace(30, 1), text: "justo dentro" }), plantilla(30), plantilla(31)];
     expect(textos(limite)).toEqual(["justo dentro", "de hace 29"]);
-    expect(textos(limite, hace(60))).toEqual(["justo dentro", "de hace 29"]);
+    expect(textos([delAgente(1), ...limite, delAgente(60)])).toEqual(["justo dentro", "de hace 29"]);
   });
 
   it("081 X1 una plantilla que falló no entra", () => {
@@ -64,10 +65,8 @@ describe("081 — resumirPlantillas", () => {
     expect(textos([plantilla(1, { text: "a".repeat(1022) + "😀" })])[0]).toBe("a".repeat(1022) + "😀");
   });
 
-  it("081 X2 una plantilla anterior al último mensaje del agente no entra", () => {
-    expect(textos([plantilla(2)], hace(1))).toEqual([]);
-    // Ni a la misma hora.
-    expect(textos([plantilla(2)], hace(2))).toEqual([]);
+  it("081 X2 una plantilla anterior a un mensaje del agente sigue viniendo", () => {
+    expect(textos([delAgente(1), plantilla(2), delAgente(3), plantilla(4)])).toEqual(["de hace 4", "de hace 2"]);
   });
 
   it("081 X3 un mensaje automático no entra", () => {

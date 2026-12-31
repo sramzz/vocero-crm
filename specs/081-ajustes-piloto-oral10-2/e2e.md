@@ -318,7 +318,7 @@ ventana abierta y la IA encendida en la conversación).
 | `X1 el contexto trae la plantilla enviada` | `c2`: `POST start-conversation { atiende: "agente" }` con `saludo` y `["Ana", "lunes", "10:00"]`; contexto → `conversation.plantillasEnviadas` tiene 1 elemento con `at` en ISO |
 | `X1 el texto es el rellenado` | Ese elemento tiene `texto` que contiene «Hola Ana,» y «el lunes a las 10:00», y no contiene `{{` |
 | `X1 después de responder la persona, la plantilla sigue en el contexto` | Entrante de `c2`; contexto → el campo sigue con 1 elemento |
-| `X2 cuando el agente contesta, el campo desaparece` | El agente contesta en la de `c2` (`POST /api/bot/messages` → `200`); contexto → el campo no viene |
+| `X2 cuando el agente contesta, la plantilla sigue en el contexto` | El agente contesta en la de `c2` (`POST /api/bot/messages` → `200`); contexto → el campo sigue con la misma lista |
 | `X4 el resto del contexto no cambió` | Las llaves de `json.conversation` de `c2` (con el campo), quitando `plantillasEnviadas`, son las mismas que las de `c1` |
 
 `X3` y los topes (3 elementos, 30 días, 1024 caracteres) van en pruebas

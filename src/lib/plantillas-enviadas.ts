@@ -1,7 +1,8 @@
 /**
  * 081 — Qué plantillas enviadas ve el cerebro en `GET /api/bot/context`
- * (contrato § 3): como mucho 3; nunca de hace más de 30 días; solo las
- * posteriores al último mensaje del agente; la más vieja primero. Puro.
+ * (contrato § 3): como mucho 3; nunca de hace más de 30 días; la más vieja
+ * primero. Que el agente ya haya contestado no quita ninguna: el cerebro no
+ * guarda el texto y la persona puede preguntar por él más adelante. Puro.
  */
 
 export type MensajeSaliente = {
@@ -21,12 +22,8 @@ export const MAX_TEXTO_DE_PLANTILLA = 1024;
 export const inicioDePlantillas = (ahora: Date) =>
   new Date(ahora.getTime() - DIAS_DE_PLANTILLAS * 24 * 60 * 60 * 1000);
 
-export function resumirPlantillas(
-  mensajes: MensajeSaliente[],
-  ultimoDelAgente: Date | null,
-  ahora: Date
-): PlantillaEnviada[] {
-  const desde = Math.max(inicioDePlantillas(ahora).getTime(), ultimoDelAgente?.getTime() ?? 0);
+export function resumirPlantillas(mensajes: MensajeSaliente[], ahora: Date): PlantillaEnviada[] {
+  const desde = inicioDePlantillas(ahora).getTime();
   return mensajes
     .filter(
       (m) =>

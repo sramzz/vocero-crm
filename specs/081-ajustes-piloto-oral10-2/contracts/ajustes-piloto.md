@@ -198,15 +198,14 @@ Los errores del envío de la plantilla **no cambian** y son los de hoy:
 
 **La regla, una sola** (la misma en la [spec](../spec.md), el
 [plan](../plan.md) y [nea.md](../nea.md)): **como mucho 3; nunca de hace más
-de 30 días; solo las posteriores al último mensaje del agente; la más vieja
-primero.**
+de 30 días; la más vieja primero.**
 
 | Detalle | |
 |---|---|
 | Qué entra | Mensajes salientes de esa conversación con `origin = "template"` cuyo envío no falló (`status ≠ "failed"`) y con texto |
 | Qué no entra | Recordatorios y avisos automáticos (`origin = "automatico"`), y cualquier otro mensaje |
-| «Posteriores al último mensaje del agente» | Con fecha mayor que la del último mensaje con `origin = "ai"` de la conversación. Si el agente nunca ha escrito ahí, esta condición no descarta nada |
-| «Nunca de hace más de 30 días» | Se aplica **siempre**, haya o no mensajes del agente |
+| Mensajes del agente | No cuentan: la plantilla sigue viniendo, turno tras turno, después de que el agente contesta (K10) |
+| «Nunca de hace más de 30 días» | Desde la hora de la consulta. Se aplica **siempre** |
 | «Como mucho 3» | Las 3 más recientes de las que cumplen lo anterior |
 | `texto` | El texto ya rellenado, como lo guardó el CRM, cortado a 1024 caracteres |
 | `at` | ISO 8601, la hora de creación del mensaje |

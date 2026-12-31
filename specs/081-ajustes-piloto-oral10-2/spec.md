@@ -169,8 +169,8 @@ queda con quien envió y la app va a la Bandeja.
 
 | ID | Historia | Resultado observable |
 |---|---|---|
-| X1 | El agente pregunta por el contexto de una conversación a la que el CRM le envió una plantilla que él aún no ha contestado. | `GET /api/bot/context` trae `conversation.plantillasEnviadas`: fecha y texto ya rellenado de cada una. Como mucho 3; nunca de hace más de 30 días; solo las posteriores al último mensaje del agente; la más vieja primero. |
-| X2 | El agente ya contestó después de la plantilla, o no hay plantillas. | El campo no viene. |
+| X1 | El agente pregunta por el contexto de una conversación a la que el CRM le envió una plantilla, la haya contestado ya o no. | `GET /api/bot/context` trae `conversation.plantillasEnviadas`: fecha y texto ya rellenado de cada una. Como mucho 3; nunca de hace más de 30 días; la más vieja primero. Sigue viniendo después de que el agente contesta. |
+| X2 | No hay plantillas de los últimos 30 días. | El campo no viene. |
 | X3 | Recordatorios y avisos automáticos de cita. | No entran en esa lista: ya tienen su campo (`recordatoriosEnviados`). |
 | X4 | Un cerebro que no conoce el campo. | Nada más cambia en la respuesta del contexto. |
 
@@ -298,8 +298,14 @@ repositorio: está descrito en [nea.md](nea.md), criterios N1–N4.
   (enviar y luego devolver), con las funciones que ya existen. Si el segundo
   falla, la plantilla ya salió y la conversación sigue con quien envió; el
   formulario lo dice (A6).
-- **K10. `plantillasEnviadas` se corta en el último mensaje del agente**: una
-  vez que el agente contesta, el campo desaparece.
+- **K10. `plantillasEnviadas` no depende de si el agente ya contestó** (31 de
+  diciembre de 2026; reemplaza la decisión anterior, que lo cortaba en el
+  último mensaje del agente). La única regla: como mucho 3; nunca de hace más
+  de 30 días; la más vieja primero. El porqué: el cerebro no guarda el texto.
+  Con el corte solo lo veía en su primera respuesta, y si la persona
+  preguntaba dos mensajes después por un detalle de lo ofrecido, el agente ya
+  no sabía qué le había dicho el negocio. El cerebro lee el campo en cada
+  turno.
 - **K11. Solo el propietario ve la tarjeta del color**, porque es quien puede
   cambiar la marca hoy.
 - **K12. La ruta de la marca acepta cambios parciales** (solo el color, solo

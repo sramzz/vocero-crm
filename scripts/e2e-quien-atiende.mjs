@@ -378,8 +378,8 @@ async function seccionCerebro() {
   ok("X1 después de responder la persona, la plantilla sigue en el contexto", JSON.stringify(trasResponder) === JSON.stringify(lista), JSON.stringify(trasResponder));
 
   const respuesta = await cerebro("/api/bot/messages", { method: "POST", body: { conversationId: hilo, text: "Con gusto te ayudo con tu cita." } });
-  const trasContestar = await contexto(hilo);
-  ok("X2 cuando el agente contesta, el campo desaparece", respuesta.status === 200 && !("plantillasEnviadas" in trasContestar), `${visto(respuesta)} ${JSON.stringify(trasContestar)}`);
+  const trasContestar = (await contexto(hilo)).plantillasEnviadas;
+  ok("X2 cuando el agente contesta, la plantilla sigue en el contexto", respuesta.status === 200 && lista.length === 1 && JSON.stringify(trasContestar) === JSON.stringify(lista), `${visto(respuesta)} ${JSON.stringify(trasContestar)}`);
 
   const llaves = (o) => Object.keys(o).filter((k) => k !== "plantillasEnviadas").sort().join();
   ok("X4 el resto del contexto no cambió", "plantillasEnviadas" in conPlantilla && llaves(conPlantilla) === llaves(sinPlantillas), `${llaves(conPlantilla)} | ${llaves(sinPlantillas)}`);

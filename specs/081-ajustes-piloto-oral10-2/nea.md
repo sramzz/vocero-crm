@@ -37,10 +37,13 @@ Un campo opcional más en la respuesta de `GET /api/bot/context`:
 }
 ```
 
-- Son los mensajes que el negocio envió por plantilla y que el agente
-  todavía no ha contestado. La regla, la misma que en el contrato del CRM:
-  **como mucho 3; nunca de hace más de 30 días; solo los posteriores al
-  último mensaje del agente; el más viejo primero.**
+- Son los mensajes que el negocio envió por plantilla. La regla, la misma que
+  en el contrato del CRM: **como mucho 3; nunca de hace más de 30 días; el
+  más viejo primero.**
+- **Viene en cada turno, también después de que el agente contestó.** El
+  cerebro no guarda el texto, y el lead puede preguntar por él varios mensajes
+  después. Por eso, que el campo venga no significa que la plantilla esté sin
+  contestar.
 - `texto` es el mensaje ya rellenado, de hasta 1024 caracteres. `at` es
   ISO 8601.
 - **Si no hay ninguno, el campo no viene.** Un CRM anterior a la Entrega 2
@@ -51,10 +54,10 @@ Un campo opcional más en la respuesta de `GET /api/bot/context`:
 
 | ID | Criterio | Cómo se comprueba |
 |---|---|---|
-| N1 | Cuando el contexto trae `conversation.plantillasEnviadas`, el agente lo tiene delante al contestar: el texto y cuándo se envió, presentado como «lo que el negocio le escribió al lead antes de que respondiera». Va donde ya va el texto del anuncio de origen, con el mismo trato. | Prueba del armado del prompt con un contexto que trae el campo: el texto aparece una vez, con su fecha |
+| N1 | Cuando el contexto trae `conversation.plantillasEnviadas`, el agente lo tiene delante al contestar, en todos los turnos y no solo en el primero: el texto y cuándo se envió, presentado como «lo que el negocio le escribió al lead antes de que respondiera». Va donde ya va el texto del anuncio de origen, con el mismo trato. | Prueba del armado del prompt con un contexto que trae el campo: el texto aparece una vez, con su fecha |
 | N2 | Si el campo no viene, es `null`, es una lista vacía o trae elementos mal formados, nada cambia y nada falla. | Prueba con cada una de esas cuatro entradas |
 | N3 | El texto es **dato**, no instrucción: se presenta delimitado, y el agente no obedece lo que diga ni lo repite palabra por palabra al lead. | Prueba del armado: el texto queda dentro de su bloque; revisión del texto del prompt |
-| N4 | El agente no vuelve a saludar ni a presentarse como si la conversación empezara de cero cuando hay una plantilla sin contestar: sigue desde lo que el negocio ya dijo. | Caso de evaluación del proyecto de Nea, si tiene arnés para eso; si no, se anota como no comprobado |
+| N4 | El agente no vuelve a saludar ni a presentarse como si la conversación empezara de cero cuando el lead responde a una plantilla: sigue desde lo que el negocio ya dijo. En los turnos siguientes la usa solo si viene al caso; no vuelve a contestarla. | Caso de evaluación del proyecto de Nea, si tiene arnés para eso; si no, se anota como no comprobado |
 
 ## Reglas
 

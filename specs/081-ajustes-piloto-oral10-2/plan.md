@@ -672,8 +672,8 @@ Entrega 2 añade, sin reescribir lo demás:
 
 La regla es la del
 [contrato § 3](contracts/ajustes-piloto.md#3-contexto-del-cerebro--entrega-2):
-**como mucho 3; nunca de hace más de 30 días; solo las posteriores al último
-mensaje del agente; la más vieja primero.**
+**como mucho 3; nunca de hace más de 30 días; la más vieja primero.** Que el
+agente ya haya contestado no quita ninguna (K10).
 
 Dos archivos: la regla, pura, y la lectura.
 
@@ -685,14 +685,13 @@ export const MAX_PLANTILLAS_EN_CONTEXTO = 3;
 export const DIAS_DE_PLANTILLAS = 30;
 export const MAX_TEXTO_DE_PLANTILLA = 1024;
 /** Qué plantillas ve el cerebro: contrato § 3. */
-export function resumirPlantillas(mensajes: MensajeSaliente[], ultimoDelAgente: Date | null, ahora: Date): { at: string; texto: string }[];
+export function resumirPlantillas(mensajes: MensajeSaliente[], ahora: Date): { at: string; texto: string }[];
 ```
 
 Se queda con los mensajes que cumplen **todo**: `origin = "template"`,
-`status ≠ "failed"`, `text` no vacío, `createdAt > ahora − 30 días`, y
-`createdAt > ultimoDelAgente` cuando no es `null`. De esos toma los 3 más
-recientes y los devuelve del más viejo al más nuevo, con `texto` cortado a
-1024.
+`status ≠ "failed"`, `text` no vacío y `createdAt > ahora − 30 días`. De esos
+toma los 3 más recientes y los devuelve del más viejo al más nuevo, con
+`texto` cortado a 1024.
 
 `src/server/inbox/plantillas-enviadas.ts`:
 
@@ -700,8 +699,7 @@ recientes y los devuelve del más viejo al más nuevo, con `texto` cortado a
 export async function plantillasEnviadas(organizationId: string, conversationId: string, ahora?: Date): Promise<{ at: string; texto: string }[]>;
 ```
 
-Dos lecturas con `scoped()` sobre `schema.message`: la fecha del último
-mensaje con `origin = "ai"` de la conversación; y hasta 20 mensajes
+Una lectura con `scoped()` sobre `schema.message`: hasta 20 mensajes
 `direction = "out"`, `origin = "template"` de los últimos 30 días, los más
 recientes primero. El resultado pasa por `resumirPlantillas`.
 
