@@ -28,7 +28,7 @@ import { priorityRank } from "@/server/leads/priority";
 import { PriorityBadge } from "@/components/pipeline/priority-picker";
 import { ImportContactsDialog } from "./import-contacts-dialog";
 import { NewContactDialog } from "./new-contact-dialog";
-import { StartConversation } from "./start-conversation";
+import { StartConversation, VerConversacion } from "./start-conversation";
 
 export function ContactsClient() {
   const router = useRouter();
@@ -41,6 +41,8 @@ export function ContactsClient() {
   const [creando, setCreando] = useState(false);
   const [importando, setImportando] = useState(false);
   const [escribiendo, setEscribiendo] = useState<ContactDto | null>(null);
+  /** 081 — Lo que se dice tras enviar sin salir de Contactos. */
+  const [enviado, setEnviado] = useState<string | null>(null);
   /** Por qué no se pudo archivar o desarchivar. */
   const [fallo, setFallo] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -280,21 +282,43 @@ export function ContactsClient() {
               <h3 className="font-semibold">
                 Escribir a {escribiendo.name}
               </h3>
-              <Button variant="ghost" size="sm" onClick={() => setEscribiendo(null)}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setEscribiendo(null);
+                  setEnviado(null);
+                }}
+              >
                 Cerrar
               </Button>
             </div>
-            <StartConversation
-              contactId={escribiendo.id}
-              nombreContacto={escribiendo.name}
-              onStarted={() => {
-                const contactId = escribiendo.id;
-                setEscribiendo(null);
-                // La Bandeja resuelve por CONTACTO (`?contact=`), no por
-                // conversación: con `?conversation=` no seleccionaría nada.
-                router.push(`/inbox?contact=${contactId}`);
-              }}
-            />
+            {enviado ? (
+              <div className="space-y-2">
+                <p role="status" className="text-sm">{enviado}</p>
+                <VerConversacion contactId={escribiendo.id} />
+              </div>
+            ) : (
+              <StartConversation
+                contactId={escribiendo.id}
+                nombreContacto={escribiendo.name}
+                onStarted={(_conversationId, atiende, aviso) => {
+                  if (aviso === "no_se_devolvio") {
+                    return setEnviado(
+                      "Enviado, pero la conversación sigue contigo: devuélvela al agente desde la Bandeja."
+                    );
+                  }
+                  if (atiende === "agente") {
+                    return setEnviado("Enviado. El agente contestará cuando la persona responda.");
+                  }
+                  const contactId = escribiendo.id;
+                  setEscribiendo(null);
+                  // La Bandeja resuelve por CONTACTO (`?contact=`), no por
+                  // conversación: con `?conversation=` no seleccionaría nada.
+                  router.push(`/inbox?contact=${contactId}`);
+                }}
+              />
+            )}
           </div>
         </div>
       )}
