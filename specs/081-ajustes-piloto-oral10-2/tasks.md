@@ -250,7 +250,7 @@ Q09 + O03 ─ O04 ─ O05                                                       
 
 ## Fase 0 · Entorno y preparación
 
-- [ ] **Q01** [E1] · Entorno de verificación y línea base. *Necesita: la rama `081-ajustes-piloto-oral10-2` creada, con el commit de la spec que deja quien orquesta*
+- [x] **Q01** [E1] · Entorno de verificación y línea base. *Necesita: la rama `081-ajustes-piloto-oral10-2` creada, con el commit de la spec que deja quien orquesta*
   1. `git branch --show-current` → `081-ajustes-piloto-oral10-2`.
      `git status --short` → vacío. (Si sale `?? specs/081-ajustes-piloto-oral10-2/`
      o `M specs/README.md`, falta el commit de la spec: es de quien
@@ -336,6 +336,7 @@ Q09 + O03 ─ O04 ─ O05                                                       
   10. `sh scratch/parar-075.sh` → `0`. `git status --short` → vacío.
   - **Evidencia**: el hash de `scratch/base-081.txt` y las diez líneas del
     paso 9.
+  - **Hecho el 31 de diciembre de 2026**: base `823723f`; gate y build en 0 (4631 pruebas). La línea base se corrió después de escribir el código, en una copia aparte de ese commit: `profesionales-pantallas` 103/103, `disponibilidad-pantallas` 39/39, `disponibilidad` 69/69, `profesionales-cuenta` 40/40, `profesionales-gestion` 75/75, `agendar-semana` 88/88, `alta-manual` 14/14, `cuenta-de-mensajes` 36/36, `favicon` 21/21; `apariencia` sale 1 sobre base nueva en los dos commits (espera una conversación en la Bandeja y no hay).
 
 - [x] **T00** [E1] · Confirmar lo que el plan cita del código. *Necesita: Q01*
   - **Entrega** · archivo: este (`specs/081-ajustes-piloto-oral10-2/tasks.md`: la línea «Comprobado…» bajo la tabla y, si algo cambió, la celda «Hoy es») y, si cambia algo, `plan.md` o `e2e.md` de esta carpeta · prueba: la línea «Comprobado…» tiene fecha y hash · commit `docs(081): comprobado lo que el plan cita del código`
@@ -648,7 +649,7 @@ Q09 + O03 ─ O04 ─ O05                                                       
     `node scratch/etiquetas-081.mjs scripts/e2e-ajustes-piloto.mjs H` →
     `29 de 29`; `grep -c 'ok("H[0-9]* ' scripts/e2e-ajustes-piloto.mjs` → `29`.
 
-- [ ] **Q02** [E1] · Hito H1: el horario vive en Disponibilidad. *Necesita: T01–T10*
+- [x] **Q02** [E1] · Hito H1: el horario vive en Disponibilidad. *Necesita: T01–T10*
   1. `git status --short` → vacío. `pmset -g batt | head -1` → `AC Power`.
   2. Gate, app parada:
      `pnpm typecheck && pnpm lint && pnpm build > /dev/null 2>&1 && pnpm test > scratch/q02-test.log 2>&1; echo "exit=$?"`
@@ -675,6 +676,7 @@ Q09 + O03 ─ O04 ─ O05                                                       
      en la evidencia y sigue.)
   6. `git status --short` → vacío.
   - **Evidencia**: las salidas de los pasos 3, 4 y 5.
+  - **Hecho el 31 de diciembre de 2026**: `horario` dos veces: `exit=0 fallos=0 ok=29`. Los dos guiones tocados, 103/103 y 39/39, sin fallos nuevos; paso 5: `8`, `3` y `0`. Los pasos 1 y 2 se hicieron juntos con la Q05.
 
 ## Fase 2 · La vista previa de la plantilla [P1–P9] — hito H2
 
@@ -764,7 +766,7 @@ Q09 + O03 ─ O04 ─ O05                                                       
     `node scratch/etiquetas-081.mjs scripts/e2e-ajustes-piloto.mjs P` →
     `11 de 11`; `grep -c 'ok("P[0-9]* ' scripts/e2e-ajustes-piloto.mjs` → `11`.
 
-- [ ] **Q03** [E1] · Hito H2: la plantilla se ve antes de enviarla. *Necesita: T11–T14*
+- [x] **Q03** [E1] · Hito H2: la plantilla se ve antes de enviarla. *Necesita: T11–T14*
   1. `git status --short` → vacío. Gate, app parada, como el paso 2 de la
      Q02 (log `scratch/q03-test.log`) → `exit=0`.
   2. `sh scratch/base-075.sh > /dev/null; sh scratch/app-075.sh scratch/app-q03.log`
@@ -778,6 +780,7 @@ Q09 + O03 ─ O04 ─ O05                                                       
   4. La Entrega 1 no pregunta quién atiende:
      `grep -rl "atiende: \"agente\"\|name=\"atiende\"" src | wc -l | tr -d ' '` → `0`.
   - **Evidencia**: la salida del paso 2.
+  - **Hecho el 31 de diciembre de 2026**: `plantilla` dos veces: `exit=0 fallos=0 ok=11`. El gate del paso 1 se hizo junto con la Q05.
 
 ## Fase 3 · El acento en Apariencia [M1–M6] — hito H3
 
@@ -860,7 +863,7 @@ Q09 + O03 ─ O04 ─ O05                                                       
     `node scratch/etiquetas-081.mjs scripts/e2e-ajustes-piloto.mjs M` →
     `11 de 11`; `grep -c 'ok("M[0-9]* ' scripts/e2e-ajustes-piloto.mjs` → `11`.
 
-- [ ] **Q04** [E1] · Hito H3: el color se cambia en Apariencia. *Necesita: T15–T18*
+- [x] **Q04** [E1] · Hito H3: el color se cambia en Apariencia. *Necesita: T15–T18*
   1. `git status --short` → vacío. Gate, app parada (log
      `scratch/q04-test.log`) → `exit=0`.
   2. `sh scratch/base-075.sh > /dev/null; sh scratch/app-075.sh scratch/app-q04.log`
@@ -875,6 +878,7 @@ Q09 + O03 ─ O04 ─ O05                                                       
      `for G in apariencia favicon; do comm -13 scratch/q01-$G.fallos scratch/q04-$G.fallos; done`
      → no imprime nada.
   - **Evidencia**: las salidas de los pasos 2, 3 y 4.
+  - **Hecho el 31 de diciembre de 2026**: `acento` dos veces: `exit=0 fallos=0 ok=11`; el acento volvió al de fábrica (`1`). `favicon` 21/21; `apariencia` sale 1 sobre base nueva en los dos commits (espera una conversación en la Bandeja y no hay). Sobre una base con conversaciones, `apariencia` da 26/26 dos veces en la rama y dos en `823723f`. El gate del paso 1 se hizo junto con la Q05.
 
 ## Fase 4 · Cierre de la Entrega 1 — hito H4
 
@@ -925,7 +929,7 @@ Q09 + O03 ─ O04 ─ O05                                                       
     los dos; `grep -c "081-ajustes-piloto-oral10-2" specs/README.md` ≥ `1` y
     `grep -c "Diseñada, sin construir" specs/README.md` → `0`.
 
-- [ ] **Q05** [E1] · Definición de Hecho de la Entrega 1 — hito H4. *Necesita: T19*
+- [x] **Q05** [E1] · Definición de Hecho de la Entrega 1 — hito H4. *Necesita: T19*
   1. `git status --short` → vacío. `pmset -g batt | head -1` → `AC Power`.
   2. Gate completo, app parada:
      `pnpm typecheck && pnpm lint && pnpm build && pnpm test > scratch/q05-test.log 2>&1; echo "exit=$?"` → `exit=0`.
@@ -1034,6 +1038,7 @@ Q09 + O03 ─ O04 ─ O05                                                       
      (regresión) cubren lo mismo en este entorno.
   10. `sh scratch/parar-075.sh` → `0`. `git status --short` → vacío.
   - **Evidencia**: las salidas de los pasos 2, 3, 4, 6, 8 y 9.
+  - **Hecho el 31 de diciembre de 2026**: en `4156b7b`: typecheck, lint y build en 0; 305 archivos y 4698 pruebas, también con las banderas encendidas; trazabilidad completa; archivos vedados `0`; el guion entero dos veces, 51 de 51; `gestion` ×2, sin bandera ×2, interruptor apagado y `disponibilidad-sin-bandera` ×2 con `exit=0 fallos=0`; diez guiones de regresión sin fallos nuevos: `profesionales-pantallas` 103/103, `disponibilidad-pantallas` 39/39, `disponibilidad` 69/69, `profesionales-cuenta` 40/40, `profesionales-gestion` 75/75, `agendar-semana` 88/88, `alta-manual` 14/14, `cuenta-de-mensajes` 36/36, `favicon` 21/21; `apariencia` sale 1 sobre base nueva en los dos commits (espera una conversación en la Bandeja y no hay). Entorno de la 079 no montado.
 
 ## Fase 5 · La Entrega 1 sale a Oral 10 — hito H5
 
