@@ -262,6 +262,13 @@ repositorio: está descrito en [nea.md](nea.md), criterios N1–N4.
   cualquiera de las dos opciones (A11).
 - **D7.** La Bandeja lleva la misma vista previa de la plantilla (P8). Ahí no
   se añade «Quién atiende».
+- **D8.** (Respondida en el proyecto de Nea, 31 de diciembre de 2026.) En su
+  primera respuesta después de una plantilla, el agente dice en una frase
+  corta que es el asistente virtual del negocio y contesta en el mismo
+  mensaje; no saluda desde cero ni se vuelve a presentar después.
+- **D9.** (Ídem.) El agente puede contestar con lo que dice la plantilla (un
+  precio, una fecha) aunque no esté en el conocimiento del negocio: ese texto
+  lo envió el propio negocio.
 
 ## Decidido por Claude (corregibles)
 

@@ -92,3 +92,13 @@ el agente no debe contestar a ciegas ni un día.
 La etiqueta y el **digest** de la imagen publicada, el commit del fork, qué
 pruebas corrieron y con qué resultado, si N4 quedó comprobado o no, y qué
 hace la versión anterior con un campo desconocido (si lo pudo mirar).
+
+## Cómo quedó
+
+Publicado como `2.1.0-fork.6` (PR #8 y #9 del fork, 31 de diciembre de 2026).
+Dos decisiones del dueño ajustaron N4 y N3 (D8 y D9 de la [spec](spec.md)):
+en la primera respuesta después de una plantilla el agente dice en una frase
+que es el asistente virtual del negocio, y puede contestar con lo que la
+plantilla informa u ofrece. La versión anterior (`2.1.0-fork.5`) ignora un
+campo que no conoce, sin fallar. Sin comprobar todavía: el comportamiento con
+un modelo real (el caso 13 del arnés de Nea solo corrió con un modelo falso).

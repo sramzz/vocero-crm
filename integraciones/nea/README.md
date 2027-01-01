@@ -48,6 +48,12 @@ pruebas, no aquí (ver su `CHANGELOG.md`):
 - **Textos fijos sin trato** (2.1.0-fork.5): la confirmación, el aviso de
   recordatorios y el paso al equipo ya no dicen «tú» ni «usted».
 - **`pypdf` 7.4.2** (2.1.0-fork.5): corrige una vulnerabilidad del lector de PDF.
+- **Sabe qué le escribió el negocio** (2.1.0-fork.6, spec 081): cuando el CRM
+  le escribe primero a una persona con una plantilla y deja la conversación
+  con el agente, Nea lee ese texto en cada turno (`conversation.plantillasEnviadas`
+  del contexto) y contesta desde ahí. En su primera respuesta dice en una
+  frase que es el asistente virtual del negocio, sin saludar desde cero. Con
+  un CRM que no envía el campo no cambia nada.
 
 El trato (tú o usted) y las palabras que el negocio no usa los pone el tono y
 las instrucciones del perfil del agente en el CRM, no la imagen.
