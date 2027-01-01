@@ -1044,7 +1044,7 @@ Q09 + O03 ─ O04 ─ O05                                                       
 
 Cada paso que toca producción lo **confirma el dueño** antes de hacerse.
 
-- [ ] **O01** [E1] · Respaldo, fusión y despliegue de la Entrega 1. *Necesita: Q05 y el visto bueno del dueño*
+- [x] **O01** [E1] · Respaldo, fusión y despliegue de la Entrega 1. *Necesita: Q05 y el visto bueno del dueño*
   1. Respaldo de la base de Oral 10 desde Coolify (y de los archivos, uno
      tras otro); anota las dos horas en UTC.
   2. Fusiona `081-ajustes-piloto-oral10-2` en `codex/coolify-deploy` y haz
@@ -1069,6 +1069,19 @@ Cada paso que toca producción lo **confirma el dueño** antes de hacerse.
   - **Vuelta atrás**: `git revert -m 1 <commit de la fusión>`, `push` y
     redesplegar. No hay datos que deshacer: el color sigue guardado donde
     estaba y los horarios no cambian de tabla.
+  - **Hecho el 1 de enero de 2027 (UTC), junto con la O04**: el dueño pidió
+    un solo despliegue para las dos entregas, así que la Entrega 1 no salió
+    sola. Fusión local `0614f36`; lo desplegado es `210c6bb`, que la
+    contiene. Respaldos, `health` y despliegue: los de la O04. Paso 5:
+    `GET /api/settings/branding` → `200`, `accent: "#ffffff"` (el
+    despliegue no escribe ese dato y no hay migración; el valor de antes no
+    se leyó, así que «el mismo que antes» queda sin comparar); con sesión
+    de propietario, `/settings/profesionales/<id>` → `307` a
+    `/bookings/disponibilidad?profesional=<id>&accion=semana`,
+    `/bookings/disponibilidad?accion=semana` → `200` y
+    `/settings/appearance` → `200`. **Sin hacer**: la llamada
+    `GET /api/agenda/disponibilidad?profesionalId=…` del paso 5
+    (`profesional.activo` y `editarSemanal`); queda para la O02.
 
 - [ ] **O02** [E1] · Prueba en vivo de la Entrega 1 y limpieza. *Necesita: O01*
   1. **El horario, con un doctor «Prueba».** Los tres doctores «Prueba»
@@ -1507,7 +1520,7 @@ Nea de la O03.
 Cada paso que toca producción u otro proyecto lo **confirma el dueño** antes
 de hacerse. La Entrega 2 **no se fusiona** antes de la O04.
 
-- [ ] **O03** [E2] · El encargo a Nea. *Necesita: el visto bueno del dueño. Puede empezar antes de la Q09: trabaja contra el contrato escrito*
+- [x] **O03** [E2] · El encargo a Nea. *Necesita: el visto bueno del dueño. Puede empezar antes de la Q09: trabaja contra el contrato escrito*
   1. Un agente en el proyecto de Nea (su fork, `sramzz/nea-agent`; nunca el
      repositorio de origen) recibe [nea.md](nea.md) y el
      [contrato § 3](contracts/ajustes-piloto.md#3-contexto-del-cerebro--entrega-2).
@@ -1517,8 +1530,17 @@ de hacerse. La Entrega 2 **no se fusiona** antes de la O04.
      publicada, commit, y la prueba de cada punto N1–N4.
   - **Evidencia**: PR, etiqueta, digest y commit de Nea. Sin probar desde
     aquí: cómo contesta el modelo con el dato nuevo.
+  - **Hecho el 31 de diciembre de 2026**: en `sramzz/nea-agent`, los PR #8
+    (lee `plantillasEnviadas`) y #9 (se presenta como asistente virtual en
+    su primera respuesta), fusionados por el dueño; etiqueta
+    `v2.1.0-fork.6` en el commit `1d0a834`; imagen
+    `ghcr.io/sramzz/nea-agent:2.1.0-fork.6@sha256:3517de01958b6bfb658aa362bf679c6b916f53cc050108dff63e61c85d46469c`.
+    Comprobado desde aquí: la fusión, la etiqueta y el digest en el
+    registro, y la lectura del cambio en el prompt. Sin repetir desde
+    aquí: la batería de pruebas de Nea (la informa su agente). Sin probar:
+    cómo contesta un modelo real con el dato nuevo (O05).
 
-- [ ] **O04** [E2] · Despliegue conjunto: el CRM primero, Nea después. *Necesita: Q09, O03 y el visto bueno del dueño*
+- [x] **O04** [E2] · Despliegue conjunto: el CRM primero, Nea después. *Necesita: Q09, O03 y el visto bueno del dueño*
   1. Respaldo de la base de Oral 10 desde Coolify (y de los archivos, uno
      tras otro); anota las dos horas en UTC.
   2. **El CRM.** Fusiona `081b-quien-atiende` en `codex/coolify-deploy` y
@@ -1551,6 +1573,28 @@ de hacerse. La Entrega 2 **no se fusiona** antes de la O04.
     devuelve solo Nea, se devuelve también el CRM: «Agente» por defecto no
     se queda en producción con un agente que no lee la plantilla (D5). No
     hay datos que deshacer.
+  - **Hecho el 1 de enero de 2027 (UTC; 31 de diciembre por la noche en
+    Colombia), con el visto bueno del dueño a un solo despliegue**: la
+    aplicación de Coolify reconstruye el CRM y Nea a la vez, así que los
+    pasos 2 y 3 fueron uno: la línea `FROM` ya iba en la rama (`5333340`)
+    y no hubo un rato con el CRM nuevo y Nea vieja. Antes de publicar, en
+    `210c6bb`: typecheck, lint y build en 0; 309 archivos y 4768 pruebas.
+    - Respaldos, uno tras otro, los dos `success`: base 03:10:24 UTC,
+      archivos 03:10:36 UTC.
+    - `push` de `codex/coolify-deploy` a `vocero` y a `origin`:
+      `823723f..210c6bb`, sin `--force`.
+    - Despliegue `finished` en 225 s. `GET /api/health` → `ok: true`,
+      `commit: "210c6bb"`, `commitVerified: true`,
+      `features.profesionales: true`, webhooks pendientes `0`.
+    - `GET /api/agent/brain-status` → `version: "2.1.0-fork.6"`,
+      `commit: "1d0a834"`, `reachable: true`, `dispatch.active: true`,
+      `problem: null`, `pending: 0`.
+    - `GET /api/contacts/<id>/start-conversation` en tres contactos →
+      `200`, `situacion: "con_agente"`, las dos opciones disponibles,
+      `predeterminada: "agente"`.
+    - Sesión cerrada (`brain-status` después → `401`); credenciales y
+      cookies borradas.
+    - Nada se envió por WhatsApp ni se escribió ningún dato en producción.
 
 - [ ] **O05** [E2] · Prueba en vivo de la Entrega 2 y limpieza. *Necesita: O04*
   1. Contactos → crear un **contacto de prueba** con un teléfono de prueba
