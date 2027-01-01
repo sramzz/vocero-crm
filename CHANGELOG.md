@@ -9,6 +9,26 @@ imagen `ghcr.io/kevinrivm/vocero-crm:X.Y.Z`.
 
 ### Nuevo
 
+- **Ajustes del piloto, segunda ronda** (spec 081). Al escribirle primero a una
+  persona desde Contactos se elige **quién atiende la respuesta**: «Agente», que
+  viene elegido, o «Yo». Con «Agente» la plantilla sale sin que nadie tome la
+  conversación; si el agente no puede contestar, la opción sale deshabilitada con
+  el motivo. En Contactos y en la Bandeja, la plantilla se ve rellenada antes de
+  enviarla. El color de acento se cambia en Ajustes → Apariencia (antes, en
+  Marca). Con la agenda por doctor encendida, el horario de la semana de un doctor
+  se edita en Citas → «Disponibilidad», al lado del calendario; las direcciones
+  viejas llevan ahí.
+
+  **Para el cerebro**, un campo opcional y aditivo en `GET /api/bot/context`:
+  `conversation.plantillasEnviadas`, las plantillas que el negocio envió en esa
+  conversación (como mucho 3; nunca de hace más de 30 días; la más vieja primero),
+  también después de que el agente contesta (`docs/openapi.json`). Si el cerebro
+  no lo lee, con «Agente» contesta sin saber qué decía la plantilla.
+
+  Quien puede asignar conversaciones ya puede escribirle primero, con «Yo», a
+  alguien cuya conversación no lleva nadie: antes había que tomarla en la Bandeja.
+  **Para actualizar no hay que hacer nada**: sin migraciones y sin variables
+  nuevas.
 - **Agendar desde la semana** (spec 080, con la agenda por doctor encendida). La
   vista Semana de Citas dice de cada cita el tipo, el doctor y el consultorio, y a
   la izquierda trae la lista de doctores y consultorios: al tocar uno se ven sus

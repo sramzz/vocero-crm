@@ -80,7 +80,8 @@ Propias de la 081:
 
   (`POST /api/contacts` responde `201 { contact }`; es el mismo patrón de
   `scripts/e2e-agendar-semana.mjs`.) La persona nace en la sede
-  predeterminada: `SUP` y `REC` se crean con **todas** las sedes para verla.
+  predeterminada: `SUP` se crea con **todas** las sedes para verla y `REC`,
+  con esa sola (un operador lleva exactamente una sede; con dos, `422`).
   Ningún nombre ni número real.
 - **Plantillas**: se crean con `crearPlantilla(nombre, cuerpo)` y se aprueban
   con `aprobar(nombre)` (`scripts/lib/profesionales-e2e.mjs`). Cuerpos:
@@ -147,7 +148,7 @@ Los dos guiones empiezan como `scripts/e2e-disponibilidad-pantallas.mjs`:
 | `persona(seccion, n)` | 1 y 2 | § 1 | Una persona por caso |
 | `sinNombre` | 1 | `persona("plantilla", 9, telefono("plantilla", 9))` (el nombre es el número) | `P7` |
 | `SUP` | 1 y 2 | `cuentaDeEquipo("sup081-${CORRIDA}@prueba.test", "supervisor", [todas las sedes de C.sedes])` | `M3`, `M6` (no es el propietario); `A8`, `A9` (otra persona que toma) |
-| `REC` | 2 | `cuentaDeEquipo("rec081-${CORRIDA}@prueba.test", "member", [todas las sedes de C.sedes])` | `A11` (recepción) |
+| `REC` | 2 | `cuentaDeEquipo("rec081-${CORRIDA}@prueba.test", "member", [C.sedes.poblado])` (la predeterminada: un operador lleva exactamente una) | `A11` (recepción) |
 | Ventana vieja | 2 | `update conversation set last_inbound_at = now() - interval '2 days' where id = …` con `sql` | Cerrar la ventana de una conversación que ya recibió un mensaje |
 | Entrante | 2 | `POST /api/dev/wa-mock/inbound { phoneNumberId: PN, from, name, text, waMessageId }` con `timeout: 180000` (como `pacienteNuevo`) | La respuesta de la persona |
 
@@ -290,9 +291,9 @@ una anterior.
 | `A5 con el agente apagado, Agente no está disponible y Yo es la opción por defecto` | `agente(false)`; `GET` de `p8` → `opciones.agente` `{ disponible: false, motivo: "agente_apagado" }`, `predeterminada: "yo"` |
 | `A5 pedir Agente con el agente apagado da 409` | `POST { atiende: "agente" }` → `409 agente_no_disponible`; `outbox()` no creció; no se creó conversación para `p8` |
 | `A5 el formulario muestra el motivo y elige Yo` | (pantalla) En el diálogo de `p8`: el radio «Agente» está deshabilitado, se lee «El agente está apagado.» y «Yo» está marcado |
-| `A8 en la cola, Agente no está disponible y Yo sí` | Con el agente apagado, entrante de `p9` (cae en la cola), ventana vieja: `GET` → `situacion: "en_cola"`, `agente.motivo: "espera_a_una_persona"`, `yo.disponible: true` |
+| `A8 en la cola, Agente no está disponible y Yo sí` | Con el agente apagado, entrante de `p9` (cae en la cola), ventana vieja; `agente(true)` (con él apagado el motivo sería `agente_apagado`, que va antes en el contrato § 2.1): `GET` → `situacion: "en_cola"`, `agente.motivo: "espera_a_una_persona"`, `yo.disponible: true` |
 | `A4 Yo toma una conversación de la cola y envía` | `POST { atiende: "yo" }` para `p9` → `200`; Trabajo: `atencion` con el propietario; `outbox()` creció en uno (K4) |
-| `A5 con la persona en pausa el motivo es contacto_en_pausa` | `agente(true)`; `update contact set ai_paused = true` para `p10` con `sql`; `GET` → `agente.motivo: "contacto_en_pausa"` |
+| `A5 con la persona en pausa el motivo es contacto_en_pausa` | Con el agente encendido, `update contact set ai_paused = true` para `p10` con `sql`; `GET` → `agente.motivo: "contacto_en_pausa"` |
 | `A13 una plantilla desde la Bandeja no cambia quién atiende` | `// [ya pasa]` `POST /api/conversations/<la de p2>/messages/template` → `2xx`; Trabajo sigue en `atencion` con el propietario |
 
 `A14` y `A15` se comprueban en pruebas unitarias
@@ -317,7 +318,7 @@ ventana abierta y la IA encendida en la conversación).
 | `X1 el contexto trae la plantilla enviada` | `c2`: `POST start-conversation { atiende: "agente" }` con `saludo` y `["Ana", "lunes", "10:00"]`; contexto → `conversation.plantillasEnviadas` tiene 1 elemento con `at` en ISO |
 | `X1 el texto es el rellenado` | Ese elemento tiene `texto` que contiene «Hola Ana,» y «el lunes a las 10:00», y no contiene `{{` |
 | `X1 después de responder la persona, la plantilla sigue en el contexto` | Entrante de `c2`; contexto → el campo sigue con 1 elemento |
-| `X2 cuando el agente contesta, el campo desaparece` | El agente contesta en la de `c2` (`POST /api/bot/messages` → `200`); contexto → el campo no viene |
+| `X2 cuando el agente contesta, la plantilla sigue en el contexto` | El agente contesta en la de `c2` (`POST /api/bot/messages` → `200`); contexto → el campo sigue con la misma lista |
 | `X4 el resto del contexto no cambió` | Las llaves de `json.conversation` de `c2` (con el campo), quitando `plantillasEnviadas`, son las mismas que las de `c1` |
 
 `X3` y los topes (3 elementos, 30 días, 1024 caracteres) van en pruebas

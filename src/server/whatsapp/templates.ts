@@ -499,6 +499,8 @@ export async function sendTemplate(input: {
   origin?: "template" | "automatico";
   /** Texto propio que Meta devuelve en los estados del mensaje. */
   bizOpaqueCallbackData?: string;
+  /** 081: quién la envía cuando el hilo se escribe sin responsable (atiende el agente). */
+  authorUserId?: string;
 }): Promise<{ messageId: string }> {
   const db = dbDelHilo();
 
@@ -610,7 +612,7 @@ export async function sendTemplate(input: {
       organizationId: input.organizationId,
       conversationId: input.conversationId,
       tramoId: escrituraActual()?.tramo?.id,
-      authorUserId: escrituraActual()?.actor?.userId,
+      authorUserId: input.authorUserId ?? escrituraActual()?.actor?.userId,
       waMessageId,
       direction: "out",
       type: "template",

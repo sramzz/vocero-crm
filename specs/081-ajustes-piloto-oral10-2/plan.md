@@ -572,7 +572,7 @@ Qué hace `iniciarConversacion`, paso a paso:
    | `agente` + `nueva` | `getOrCreateConversation`; `escribirEnHilo` **sin** `actor` y, dentro, los pasos del punto 3 |
    | `agente` + `con_agente` | `escribirEnHilo` sin `actor` y, dentro, los pasos del punto 3 |
    | `agente` + `en_pausa` | Igual y, **después** de que `sendTemplate` devuelva, con `escrituraActual()!.tx`: `update conversation set aiEnabled = true, handoffAt = null, handoffReason = null, updatedAt = now` (los tres campos que pone `devolver_ia` en `operar.ts`) |
-   | `agente` + `propia` | `escribirEnHilo` con `actor` (es el responsable) y `sendTemplate`; después, **fuera**, `operarTrabajo(actor, id, { accion: "devolver_ia", version })`, releyendo la versión con `leerTrabajo` y repitiendo hasta 3 veces si da `version_obsoleta`. Si no queda `ok`: se devuelve `atiende: "yo"` y `aviso: "no_se_devolvio"` |
+   | `agente` + `propia` | `escribirEnHilo` con `actor` (es el responsable) y `sendTemplate`; después, **fuera**, `operarTrabajo(actor, id, { accion: "devolver_ia", version })`, releyendo la versión con `leerTrabajo` y repitiendo hasta 3 veces si da `version_obsoleta`. Si no queda `ok`: se devuelve `atiende: "yo"` y `aviso: "no_se_devolvio"`; también si la base falla en ese paso: la plantilla ya salió, y un error haría que se enviara otra vez |
 
    Con `yo`, tomar la conversación va **antes** de enviar: `escribirEnHilo`
    con `actor` exige que el actor ya sea el responsable. Si después el envío
@@ -589,7 +589,11 @@ Qué hace `iniciarConversacion`, paso a paso:
       es visible → `404 not_found`, «Conversación no encontrada».
    2. **La situación.** Se vuelve a leer la conversación y el trabajo
       (`leerTrabajo(org, id, tx)`), se pasa por `decidirInicio` y, si ya no
-      es la que se calculó fuera → `409 atencion_cambio`.
+      es la que se calculó fuera → `409 atencion_cambio`. En el caso `nueva`
+      la conversación se acaba de crear, así que dentro del candado lo
+      esperado es `con_agente`. Con la misma lectura se mira si «Agente»
+      sigue disponible: si la persona escribió entretanto → `409
+      window_open`; si apagaron el agente → `409 agente_no_disponible`.
    3. `sendTemplate({ …, authorUserId: actor.userId })`.
    4. Solo en `en_pausa`: el `update` de la tabla de arriba.
    5. `publicarEnHilo(organizationId, { type: "conversation.updated", data: { conversation: { id } } })`
@@ -612,11 +616,15 @@ archivo: `withAuth(async (session, req: Request, ctx: Params) => { const { id } 
 
 - `GET`: `const cerrada = noParaProfesional(session); if (cerrada) return cerrada;`
   → `leerInicio` → `404 not_found` / `422 no_identity` / `200` con la decisión.
-- `POST`: `parseBody` con `atiende: z.enum(["agente", "yo"]).default("yo")`
+- `POST`: `parseBody` con `atiende: z.enum(["agente", "yo"]).optional()`
+  (sin él vale `"yo"`; `.default("yo")` no cabe en el tipo de `parseBody`)
   y `situacion: z.enum(SITUACIONES_DE_INICIO).optional()` →
   `iniciarConversacion` → la respuesta del contrato. **Sin**
   `noParaProfesional`: la cuenta de un doctor sigue recibiendo el `404` de
-  hoy (no ve ningún contacto).
+  hoy (no ve ningún contacto). Ese `404` va **antes** que el `422` de un
+  cuerpo que no vale, como hoy: `e2e-profesionales-cuenta.mjs` llama al
+  `POST` con `{}` y solo acepta `403` o `404`. Por eso, si `parseBody`
+  falla, la ruta pregunta primero a `leerInicio` si el contacto se ve.
 
 ### 6.3 El formulario
 
@@ -643,9 +651,13 @@ Entrega 2 añade, sin reescribir lo demás:
   «Agente» y «Yo». La elegida al abrir es `predeterminada`. Una opción no
   disponible va `disabled` y con su texto de motivo debajo
   (`TEXTO_DE_MOTIVO`).
-- Al enviar manda `atiende` y `situacion` (la que devolvió el `GET`). Con
-  `409 atencion_cambio` o `409 agente_no_disponible` muestra el mensaje del
-  servidor y vuelve a pedir el `GET`.
+- Al enviar manda `atiende` y `situacion` (la que devolvió el `GET`). Si el
+  envío falla, **por lo que sea**, muestra el mensaje del servidor y vuelve
+  a pedir el `GET`: un rechazo de Meta deja creada la conversación (de
+  `nueva` pasa a `con_agente`, o a `propia` con «Yo»), y reintentar con la
+  situación vieja daría `409 atencion_cambio` sin que nadie la hubiera
+  tocado. Se conserva la opción elegida si sigue disponible; si ese segundo
+  `GET` falla, el formulario se queda con lo escrito.
 - `onStarted(conversationId, atiende, aviso)` (los dos argumentos nuevos son
   opcionales; `contacts-client.tsx` decide):
   - `atiende === "yo"` y sin aviso → `router.push('/inbox?contact=<id>')`,
@@ -660,8 +672,8 @@ Entrega 2 añade, sin reescribir lo demás:
 
 La regla es la del
 [contrato § 3](contracts/ajustes-piloto.md#3-contexto-del-cerebro--entrega-2):
-**como mucho 3; nunca de hace más de 30 días; solo las posteriores al último
-mensaje del agente; la más vieja primero.**
+**como mucho 3; nunca de hace más de 30 días; la más vieja primero.** Que el
+agente ya haya contestado no quita ninguna (K10).
 
 Dos archivos: la regla, pura, y la lectura.
 
@@ -673,14 +685,13 @@ export const MAX_PLANTILLAS_EN_CONTEXTO = 3;
 export const DIAS_DE_PLANTILLAS = 30;
 export const MAX_TEXTO_DE_PLANTILLA = 1024;
 /** Qué plantillas ve el cerebro: contrato § 3. */
-export function resumirPlantillas(mensajes: MensajeSaliente[], ultimoDelAgente: Date | null, ahora: Date): { at: string; texto: string }[];
+export function resumirPlantillas(mensajes: MensajeSaliente[], ahora: Date): { at: string; texto: string }[];
 ```
 
 Se queda con los mensajes que cumplen **todo**: `origin = "template"`,
-`status ≠ "failed"`, `text` no vacío, `createdAt > ahora − 30 días`, y
-`createdAt > ultimoDelAgente` cuando no es `null`. De esos toma los 3 más
-recientes y los devuelve del más viejo al más nuevo, con `texto` cortado a
-1024.
+`status ≠ "failed"`, `text` no vacío y `createdAt > ahora − 30 días`. De esos
+toma los 3 más recientes y los devuelve del más viejo al más nuevo, con
+`texto` cortado a 1024.
 
 `src/server/inbox/plantillas-enviadas.ts`:
 
@@ -688,8 +699,7 @@ recientes y los devuelve del más viejo al más nuevo, con `texto` cortado a
 export async function plantillasEnviadas(organizationId: string, conversationId: string, ahora?: Date): Promise<{ at: string; texto: string }[]>;
 ```
 
-Dos lecturas con `scoped()` sobre `schema.message`: la fecha del último
-mensaje con `origin = "ai"` de la conversación; y hasta 20 mensajes
+Una lectura con `scoped()` sobre `schema.message`: hasta 20 mensajes
 `direction = "out"`, `origin = "template"` de los últimos 30 días, los más
 recientes primero. El resultado pasa por `resumirPlantillas`.
 

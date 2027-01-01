@@ -163,7 +163,7 @@ comprobación que hace hoy el envío con responsable).
 |---|---|---|---|
 | 404 | `not_found` | Contacto que no existe o que el actor no ve (también la cuenta de un doctor, como hoy); o, con `agente`, el tramo vigente no es visible para quien envía | «Contacto no encontrado» / «Conversación no encontrada» |
 | 422 | `no_identity` | La persona no tiene identidad de WhatsApp | como hoy |
-| 422 | `invalid_body` | `atiende` o `situacion` con otro valor | como los demás errores de validación (`parseBody`) |
+| 422 | `invalid_body` | `atiende` o `situacion` con otro valor | como los demás errores de validación (`parseBody`). Los dos `404`/`422` de arriba van antes, como hoy |
 | 409 | `window_open` | La ventana de 24 h está abierta | como hoy |
 | 403 | `forbidden` | Motivo `sin_permiso` o `la_lleva_otra_persona`; o `asumir` respondió `forbidden` | «Una persona que pueda asignar debe abrir la conversación» / «La lleva otra persona del equipo.» |
 | 409 | `agente_no_disponible` | `atiende: "agente"` y la opción no está disponible por `sin_agente`, `agente_apagado`, `contacto_en_pausa` o `espera_a_una_persona` | el texto del motivo (§ 2.1) |
@@ -198,15 +198,14 @@ Los errores del envío de la plantilla **no cambian** y son los de hoy:
 
 **La regla, una sola** (la misma en la [spec](../spec.md), el
 [plan](../plan.md) y [nea.md](../nea.md)): **como mucho 3; nunca de hace más
-de 30 días; solo las posteriores al último mensaje del agente; la más vieja
-primero.**
+de 30 días; la más vieja primero.**
 
 | Detalle | |
 |---|---|
 | Qué entra | Mensajes salientes de esa conversación con `origin = "template"` cuyo envío no falló (`status ≠ "failed"`) y con texto |
 | Qué no entra | Recordatorios y avisos automáticos (`origin = "automatico"`), y cualquier otro mensaje |
-| «Posteriores al último mensaje del agente» | Con fecha mayor que la del último mensaje con `origin = "ai"` de la conversación. Si el agente nunca ha escrito ahí, esta condición no descarta nada |
-| «Nunca de hace más de 30 días» | Se aplica **siempre**, haya o no mensajes del agente |
+| Mensajes del agente | No cuentan: la plantilla sigue viniendo, turno tras turno, después de que el agente contesta (K10) |
+| «Nunca de hace más de 30 días» | Desde la hora de la consulta. Se aplica **siempre** |
 | «Como mucho 3» | Las 3 más recientes de las que cumplen lo anterior |
 | `texto` | El texto ya rellenado, como lo guardó el CRM, cortado a 1024 caracteres |
 | `at` | ISO 8601, la hora de creación del mensaje |

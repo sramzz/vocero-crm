@@ -94,7 +94,7 @@ Apagada, cada superficie responde 404 (no 403). El despliegue en producción est
 | `dev/` | Estado en memoria de los mocks (wa, ai —personas y juez del Laboratorio—, zernio, zoom, google); solo con mocks activos | `wa-mock-state.ts`, `ai-mock.ts` |
 | `events/` | Bus in-process por organización que alimenta el SSE; publicar siempre tras el commit | `bus.ts` |
 | `contacts-import.ts` (archivo) | 027 — Importar contactos en lote (re-ejecutable, sin crear conversación ni lead) y llevar la pausa del contacto a su conversación. La parte pura (leer el CSV, normalizar teléfonos) vive en `src/lib/contact-import.ts` y la usan el diálogo y la ruta | `src/server/contacts-import.ts` |
-| `inbox/` | Ingesta idempotente, identidad del contacto, envío con guardas, ventana de servicio (la duración es del canal), tope de mensajes del canal, estados monotónicos. 026 — eliminar una conversación (hilo o contacto): lo que las cascadas no hacen (adjuntos, ficha, cita por venir) | `ingest.ts`, `send.ts`, `identity.ts`, `webhook.ts`, `window.ts`, `outbound-cap.ts`, `eliminar.ts` |
+| `inbox/` | Ingesta idempotente, identidad del contacto, envío con guardas, ventana de servicio (la duración es del canal), tope de mensajes del canal, estados monotónicos. 026 — eliminar una conversación (hilo o contacto): lo que las cascadas no hacen (adjuntos, ficha, cita por venir). 081 — escribir primero desde Contactos y quién atiende la respuesta, el agente o quien envía (`iniciar-conversacion.ts`; la decisión, pura, en `src/lib/iniciar-conversacion.ts`), y las plantillas enviadas que el cerebro ve en su contexto (`plantillas-enviadas.ts`) | `ingest.ts`, `send.ts`, `identity.ts`, `webhook.ts`, `window.ts`, `outbound-cap.ts`, `eliminar.ts`, `iniciar-conversacion.ts`, `plantillas-enviadas.ts` |
 | `instagram/` | Adaptador del canal de Instagram (Meta o Zernio), tras `CHANNELS` | `ingest.ts`, `send.ts`, `credentials.ts` |
 | `lab/` | Laboratorio: corrida en segundo plano con personas guionadas que le escriben al cerebro conectado por el despacho (sin despacho, 409 `sin_cerebro`) y juez LLM con la llave de Ajustes → IA; conversaciones `is_test` | `runner.ts`, `personas.ts`, `judge.ts` |
 | `leads/` | Única puerta que escribe `lead.stage_id` (con bitácora) y prioridad del lead | `stage-history.ts`, `priority.ts` |
@@ -165,7 +165,7 @@ La ráfaga del despacho es lo posterior al último saliente más lo que el despa
 
 | Endpoint | Para qué |
 |---|---|
-| `GET /api/bot/context?waIdentity=…` | Contacto, etapa, ficha, handoff, ventana de 24 h y (con AGENDA) citas |
+| `GET /api/bot/context?waIdentity=…` | Contacto, etapa, ficha, handoff, ventana de 24 h, las plantillas enviadas en los últimos 30 días (081) y (con AGENDA) citas |
 | `POST /api/bot/messages` | Responder; sale por `inbox/send.ts` marcado como IA |
 | `GET /api/bot/profile` | Perfil del agente, knowledge base, `role`, `tools` y `llm` (`{path, model}`, o `null` sin IA) |
 | `POST /api/bot/llm/{ruta}` | 036 — Proxy compatible con OpenAI hacia el proveedor de Ajustes → IA; cuerpo y respuesta tal cual. 402 `sin_credencial` sin IA, 504 `proveedor_sin_respuesta` si no contesta |

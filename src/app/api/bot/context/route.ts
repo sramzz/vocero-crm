@@ -13,6 +13,7 @@ import { siguientesDelLead } from "@/server/bot/stage";
 import { contextoDeRuteo } from "@/server/bot/routing";
 import { tramoVigente } from "@/server/inbox/tramos";
 import { conErroresDelCerebro } from "@/server/bot/errores";
+import { plantillasEnviadas } from "@/server/inbox/plantillas-enviadas";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +45,11 @@ export const dynamic = "force-dynamic";
  * 038 — `lead.nextStages`: a qué etapas puede mover el cerebro al lead con
  * `POST /api/bot/stage` (las abiertas después de la actual, en orden). Va
  * aquí y no en el perfil porque depende de la etapa de este momento.
+ *
+ * 081 — `conversation.plantillasEnviadas`: lo que el negocio le escribió por
+ * plantilla en los últimos 30 días, haya contestado ya el agente o no
+ * (`src/lib/plantillas-enviadas.ts` tiene la regla). Si no hay ninguna, la
+ * llave falta.
  */
 export const GET = conErroresDelCerebro(async (req: Request) => {
   const denied = requireBotKey(req);
@@ -133,6 +139,7 @@ export const GET = conErroresDelCerebro(async (req: Request) => {
   const nextStages = leadRows[0]
     ? await siguientesDelLead(organizationId, leadRows[0].lead.stageId)
     : [];
+  const plantillas = await plantillasEnviadas(organizationId, conversation.id);
 
   return Response.json({
     contact: {
@@ -170,6 +177,7 @@ export const GET = conErroresDelCerebro(async (req: Request) => {
         new Date(),
         windowMsFor(conversation.channel)
       ),
+      ...(plantillas.length ? { plantillasEnviadas: plantillas } : {}),
     },
     lead: leadRows[0]
       ? { id: leadRows[0].lead.id, stageName: leadRows[0].stage.name, nextStages }

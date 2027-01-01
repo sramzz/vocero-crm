@@ -1107,7 +1107,7 @@ Nea de la O03.
 
 ## Fase 6 · Quién atiende la respuesta [A1–A15] — hito H6
 
-- [ ] **Q06** [E2] · Rama, entorno y línea base de la Entrega 2. *Necesita: O01 (la Entrega 1 fusionada en `codex/coolify-deploy`) y la rama `081b-quien-atiende` creada desde ahí por quien orquesta*
+- [x] **Q06** [E2] · Rama, entorno y línea base de la Entrega 2. *Necesita: O01 (la Entrega 1 fusionada en `codex/coolify-deploy`) y la rama `081b-quien-atiende` creada desde ahí por quien orquesta*
   1. `git branch --show-current` → `081b-quien-atiende`.
      `git status --short` → vacío.
      `test -f scripts/e2e-ajustes-piloto.mjs && test -f src/components/plantilla-campos.tsx && echo entrega-1-dentro`
@@ -1134,8 +1134,10 @@ Nea de la O03.
   7. `git status --short` → vacío.
   - **Evidencia**: el hash de `scratch/base-081b.txt` y las salidas de los
     pasos 3, 5 y 6.
+  - **Hecho el 31 de diciembre de 2026**: parte de `0614f3628e963cb4d174ae3229d21d4217584116`. N3, N4, N5, N6, N11, N12, N18 y N22 siguen igual. Gate en 0 (305 archivos, 4698 pruebas). Línea base sin fallos: `profesionales-cuenta` 40/40, `profesionales-gestion` 75/75, `agendar-semana` 88/88, `profesionales-cerebro` 28/28, `alta-manual` 14/14, `cuenta-de-mensajes` 36/36. `e2e-ajustes-piloto` ×2: 51 de 51. Corrió en copias del commit de partida, parte de ella en un segundo carril (puerto 3290, otra base).
 
-- [ ] **T20** [E2] [P] · La decisión, pura. *Necesita: Q06* [A1, A5, A6, A8, A10, A11]
+- [x] **T20** [E2] [P] · La decisión, pura. *Necesita: Q06* [A1, A5, A6, A8, A10, A11]
+  - **Hecho**: `a879122` · 33 pruebas de `ajustes-piloto-atiende.test.ts` en verde.
   - **Entrega** · archivos: `src/lib/iniciar-conversacion.ts` (nuevo), `tests/unit/ajustes-piloto-atiende.test.ts` (nuevo) · commit `feat(081): decidir quién puede atender al escribir primero`
   - **Casos con nombre**: `081 A1 una persona sin conversación ofrece Agente por defecto` · `081 A5 sin cerebro, apagado o en pausa el motivo es el suyo` · `081 A6 la conversación propia ofrece Agente` · `081 A8 en la cola solo se ofrece Yo` · `081 A8 si la lleva otra persona no se ofrece nada` · `081 A10 la ventana abierta cierra las dos opciones` · `081 A11 sin permiso no se ofrece nada salvo en la propia`
   - **Qué hacer**: los tipos, `SITUACIONES_DE_INICIO`, `decidirInicio` y
@@ -1149,7 +1151,8 @@ Nea de la O03.
     los siete textos del contrato, exactos.
   - **Hecho cuando**: `pnpm test tests/unit/ajustes-piloto-atiende.test.ts` verde.
 
-- [ ] **T21** [E2] · El ejecutor: leer la situación y enviar. *Necesita: T20* [A2, A4, A5, A6, A7, A9, A14, A15, K4, K13]
+- [x] **T21** [E2] · El ejecutor: leer la situación y enviar. *Necesita: T20* [A2, A4, A5, A6, A7, A9, A14, A15, K4, K13]
+  - **Hecho**: `a70af54` · 19 pruebas de `ajustes-piloto-iniciar.test.ts` en verde.
   - **Entrega** · archivos: `src/server/inbox/iniciar-conversacion.ts` (nuevo), `src/server/whatsapp/templates.ts`, `tests/unit/ajustes-piloto-iniciar.test.ts` (nuevo) · commit `feat(081): escribir primero sin tomar la conversación`
   - **Casos con nombre**: `081 A2 Agente envía sin tomar la conversación` · `081 A2 el mensaje lleva el autor aunque no haya responsable` · `081 A2 sin responsable se comprueba que quien envía ve el tramo` · `081 A2 el aviso a la Bandeja sale por publicarEnHilo` · `081 A4 Yo toma y envía como hoy` · `081 A5 pedir Agente sin agente da agente_no_disponible` · `081 A6 la propia se devuelve al agente después de enviar` · `081 A6 si no se puede devolver, avisa y queda con quien envió` · `081 A7 en pausa enciende la IA después de enviar` · `081 A9 si la situación cambió dentro del candado no se envía` · `081 A9 si la situación no es la que vio el formulario no se envía` · `081 A14 con Agente, si el envío falla la atención no cambia` · `081 A14 con Yo sobre una propia, si el envío falla la atención no cambia` · `081 A15 con Yo sobre una que no llevaba, si el envío falla queda tomada` · `081 K4 Yo toma una conversación que nadie lleva`
   - **Qué hacer** — [plan § 6.2](plan.md):
@@ -1212,7 +1215,8 @@ Nea de la O03.
     verde; `git diff --stat -- "src/app/api/contacts" | wc -l | tr -d ' '`
     → `0`.
 
-- [ ] **T22** [E2] · La ruta: `GET` nuevo y `POST` con `atiende`. *Necesita: T21* [A1, A9, A11, A12]
+- [x] **T22** [E2] · La ruta: `GET` nuevo y `POST` con `atiende`. *Necesita: T21* [A1, A9, A11, A12]
+  - **Hecho**: `697627f` · 10 pruebas de `ajustes-piloto-ruta-inicio.test.ts` en verde; la fila P1 de `profesionales-cuenta` incluye el `GET` nuevo.
   - **Entrega** · archivos: `src/app/api/contacts/[id]/start-conversation/route.ts`, `scripts/lib/profesionales-rutas.mjs`, `tests/unit/ajustes-piloto-ruta-inicio.test.ts` (nuevo) · commit `feat(081): la ruta de escribir primero dice y recibe quién atiende`
   - **Casos con nombre**: `081 A1 el GET devuelve la decisión` · `081 A1 la cuenta del doctor recibe 403 en el GET` · `081 A9 el POST pasa la situación que vio el formulario` · `081 A11 sin permiso el POST responde 403` · `081 A12 sin atiende vale yo` · `081 A12 la cuenta del doctor recibe en el POST el 404 del ejecutor`
   - **Qué hacer**
@@ -1245,7 +1249,8 @@ Nea de la O03.
     → `0`; `grep -c "noParaProfesional" "src/app/api/contacts/[id]/start-conversation/route.ts"`
     → `2` (el `import` y el `GET`).
 
-- [ ] **T23** [E2] · El formulario pregunta quién atiende. *Necesita: T22* [A1, A2, A4, A5, A6, A8, A9, A10, A11]
+- [x] **T23** [E2] · El formulario pregunta quién atiende. *Necesita: T22* [A1, A2, A4, A5, A6, A8, A9, A10, A11]
+  - **Hecho**: `26ec07b`, con la corrección `4d0ff0d` (el aviso «Enviado» salía en otro contacto si el diálogo se cerraba con un envío en curso) · typecheck en 0; la conducta, en la Q07.
   - **Entrega** · archivos: `src/components/contacts/start-conversation.tsx`, `src/components/contacts/contacts-client.tsx` · prueba: typecheck; la conducta, en T24 · commit `feat(081): al escribir primero se elige quién atiende la respuesta`
   - **Qué hacer** — [plan § 6.3](plan.md). **Se añade; no se reescribe** lo
     que dejó T12 (los campos, la vista previa, el botón «Falta: …» y la
@@ -1279,7 +1284,8 @@ Nea de la O03.
     `git diff --stat $(cat scratch/base-081b.txt)..HEAD -- src/components/plantilla-campos.tsx | wc -l | tr -d ' '`
     → `0`; el gate en verde.
 
-- [ ] **T24** [E2] · Guion nuevo: arnés y sección `atiende`. *Necesita: T23*
+- [x] **T24** [E2] · Guion nuevo: arnés y sección `atiende`. *Necesita: T23*
+  - **Hecho**: `52a12b5` (un solo commit con la T26) · 29 de 29 en la Q07.
   - **Entrega** · archivos: `scripts/e2e-quien-atiende.mjs` (nuevo), `package.json` (una línea) · prueba: la Q07 · commit `test(081): guion de quién atiende, sección atiende`
   - **Qué hacer**
     1. Arnés: como el de `scripts/e2e-ajustes-piloto.mjs` (la misma
@@ -1290,8 +1296,8 @@ Nea de la O03.
        levantado una vez antes de las secciones, y el ayudante `agente` de
        [e2e.md § 2](e2e.md#2-entorno-y-bibliotecas), tal cual. En el
        `finally`: `agente(false)`, cerrar el cerebro falso y el navegador.
-    3. Los datos: las dos plantillas, `SUP` (supervisor) y `REC` (`member`),
-       los dos con **todas** las sedes ([e2e.md § 3](e2e.md#3-datos)).
+    3. Los datos: las dos plantillas, `SUP` (supervisor, con **todas** las
+       sedes) y `REC` (`member`, con la predeterminada) ([e2e.md § 3](e2e.md#3-datos)).
     4. Las **29 filas** de la sección `atiende` de
        [e2e.md § 4.2](e2e.md#sección-atiende), **en ese orden** (varias
        filas reutilizan la conversación de una anterior). La primera es
@@ -1305,7 +1311,7 @@ Nea de la O03.
     `git diff --stat $(cat scratch/base-081b.txt)..HEAD -- scripts/e2e-ajustes-piloto.mjs | wc -l | tr -d ' '`
     → `0`.
 
-- [ ] **Q07** [E2] · Hito H6: Agente o Yo. *Necesita: T20–T24*
+- [x] **Q07** [E2] · Hito H6: Agente o Yo. *Necesita: T20–T24*
   1. `git status --short` → vacío. Gate, app parada:
      `pnpm typecheck && pnpm lint && pnpm build > /dev/null 2>&1 && pnpm test > scratch/q07-test.log 2>&1; echo "exit=$?"`
      → `exit=0`.
@@ -1338,19 +1344,21 @@ Nea de la O03.
      `grep -cF "$(grep '^BOT_API_KEY=' .env.e2e-075 | cut -d= -f2-)" scratch/q07-atiende-1.log`
      → `0`.
   - **Evidencia**: las salidas de los pasos 3, 4, 5 y 6.
+  - **Hecho el 31 de diciembre de 2026**: en `4d0ff0d`: `atiende` ×2 `exit=0 fallos=0 ok=29 skip=0`; agentes encendidos `0` (medido tras correr el guion entero en la Q09); `plantilla` ×2 `exit=0 fallos=0 ok=11`; los cuatro guiones del paso 6 sin fallos nuevos (la misma corrida que la Q09, paso 9); P1 `1`; llave en los logs `0`. En el segundo carril (puerto 3290).
 
 ## Fase 7 · Lo que ve el cerebro [X1–X4] — hito H7
 
-- [ ] **T25** [E2] [P] · El contexto trae las plantillas sin contestar. *Necesita: Q06* [X1–X4]
+- [x] **T25** [E2] [P] · El contexto trae las plantillas enviadas. *Necesita: Q06* [X1–X4]
+  - **Hecho**: `0a5774e` · 8 pruebas de `ajustes-piloto-contexto.test.ts` y 7 de `openapi.test.ts` en verde.
+  - **Corregido el 31 de diciembre de 2026**: `bc2a1ad` · la plantilla sigue viniendo después de que el agente contesta (K10 de la [spec](spec.md)); siguen siendo 8 pruebas y 7 de `openapi.test.ts`, en verde.
   - **Entrega** · archivos: `src/lib/plantillas-enviadas.ts` (nuevo), `src/server/inbox/plantillas-enviadas.ts` (nuevo), `src/app/api/bot/context/route.ts`, `docs/openapi.json`, `tests/unit/ajustes-piloto-contexto.test.ts` (nuevo), `tests/unit/bot-context-recordatorios.test.ts` (solo una línea `vi.mock`) · commit `feat(081): el cerebro ve las plantillas que el negocio envió`
-  - **Casos con nombre**: `081 X1 trae las plantillas posteriores al último mensaje del agente` · `081 X1 nunca más de tres y la más vieja primero` · `081 X1 nunca de hace más de treinta días, haya o no mensajes del agente` · `081 X1 una plantilla que falló no entra` · `081 X1 el texto se corta en 1024` · `081 X2 sin plantillas el contexto no trae el campo` · `081 X2 una plantilla anterior al último mensaje del agente no entra` · `081 X3 un mensaje automático no entra`
+  - **Casos con nombre**: `081 X1 trae la fecha y el texto de cada plantilla` · `081 X1 nunca más de tres y la más vieja primero` · `081 X1 nunca de hace más de treinta días, haya o no mensajes del agente` · `081 X1 una plantilla que falló no entra` · `081 X1 el texto se corta en 1024` · `081 X2 sin plantillas el contexto no trae el campo` · `081 X2 una plantilla anterior a un mensaje del agente sigue viniendo` · `081 X3 un mensaje automático no entra`
   - **Qué hacer** — [plan § 7](plan.md). **La regla es una sola** (contrato
-    § 3): como mucho 3; nunca de hace más de 30 días; solo las posteriores
-    al último mensaje del agente; la más vieja primero.
+    § 3): como mucho 3; nunca de hace más de 30 días; la más vieja primero.
     1. `src/lib/plantillas-enviadas.ts`: `resumirPlantillas` y sus tres
        constantes. Pura: sin `import` de `@/server`.
     2. `src/server/inbox/plantillas-enviadas.ts`: `plantillasEnviadas`, con
-       sus dos lecturas con `scoped()`; el resultado pasa por
+       su lectura con `scoped()`; el resultado pasa por
        `resumirPlantillas`.
     3. La ruta: llama a `plantillasEnviadas` **después** de todas sus
        lecturas de hoy y añade el campo **solo** si la lista no está vacía
@@ -1375,7 +1383,9 @@ Nea de la O03.
     sale 0; `git diff --stat -- src/app/api/bot | grep -c "|"` → `1`
     (solo `context/route.ts`).
 
-- [ ] **T26** [E2] · Guion: sección `cerebro`. *Necesita: T24, T25*
+- [x] **T26** [E2] · Guion: sección `cerebro`. *Necesita: T24, T25*
+  - **Hecho**: `52a12b5` (un solo commit con la T24) · 6 de 6 en la Q08.
+  - **Corregido el 31 de diciembre de 2026**: `bc2a1ad` · la fila `X2` de cuando el agente contesta afirma ahora que la lista sigue igual.
   - **Entrega** · archivo: `scripts/e2e-quien-atiende.mjs` · prueba: la Q08 · commit `test(081): guion de quién atiende, sección cerebro`
   - **Qué hacer**: las **6 filas** de la sección `cerebro` de
     [e2e.md § 4.2](e2e.md#sección-cerebro), con `persona("cerebro", n)` y
@@ -1387,7 +1397,7 @@ Nea de la O03.
     `node scratch/etiquetas-081.mjs scripts/e2e-quien-atiende.mjs X` →
     `6 de 6`; `grep -c 'ok("X[0-9]* ' scripts/e2e-quien-atiende.mjs` → `6`.
 
-- [ ] **Q08** [E2] · Hito H7: el cerebro ve la plantilla. *Necesita: T25, T26*
+- [x] **Q08** [E2] · Hito H7: el cerebro ve la plantilla. *Necesita: T25, T26*
   1. `git status --short` → vacío. Gate, app parada (log
      `scratch/q08-test.log`) → `exit=0`.
   2. `sh scratch/base-075.sh > /dev/null; sh scratch/app-075.sh scratch/app-q08.log`
@@ -1404,10 +1414,12 @@ Nea de la O03.
      `comm -13 scratch/q06-profesionales-cerebro.fallos scratch/q08-profesionales-cerebro.fallos`
      → no imprime nada.
   - **Evidencia**: las salidas de los pasos 2, 3 y 4.
+  - **Hecho el 31 de diciembre de 2026**: en `4d0ff0d`: `cerebro` ×2 `exit=0 fallos=0 ok=6`; agentes encendidos `0`; `openapi.test.ts` en 0; `profesionales-cerebro` 28/28 sin fallos nuevos (la misma corrida que la Q09, paso 9). En el segundo carril (puerto 3290).
 
 ## Fase 8 · Cierre de la Entrega 2 — hito H8
 
-- [ ] **T27** [E2] · Documentos de la Entrega 2. *Necesita: Q07, Q08*
+- [x] **T27** [E2] · Documentos de la Entrega 2. *Necesita: Q07, Q08*
+  - **Hecho**: `074ecd0` · los `grep` de «Hecho cuando» dan lo esperado.
   - **Entrega** · archivos: `tests/e2e/us-ajustes-piloto.md`, `specs/README.md`, `CLAUDE.md`, `AGENTS.md` · prueba: los `grep` de «Hecho cuando» · commit `docs(081): quién atiende la respuesta y lo que ve el cerebro`
   - **Qué hacer**
     1. `tests/e2e/us-ajustes-piloto.md`: el apartado «Entrega 2»: qué cubre
@@ -1427,7 +1439,7 @@ Nea de la O03.
     ≥ `1`; `grep -c "iniciar-conversacion" CLAUDE.md AGENTS.md` ≥ `1` en los
     dos; `grep -c "Entrega 2 construida y verificada" specs/README.md` → `1`.
 
-- [ ] **Q09** [E2] · Definición de Hecho de la Entrega 2 — hito H8. *Necesita: T27*
+- [x] **Q09** [E2] · Definición de Hecho de la Entrega 2 — hito H8. *Necesita: T27*
   1. `git status --short` → vacío. `pmset -g batt | head -1` → `AC Power`.
   2. Gate completo, app parada:
      `pnpm typecheck && pnpm lint && pnpm build && pnpm test > scratch/q09-test.log 2>&1; echo "exit=$?"` → `exit=0`.
@@ -1487,6 +1499,8 @@ Nea de la O03.
       → `0`.
   11. `sh scratch/parar-075.sh` → `0`. `git status --short` → vacío.
   - **Evidencia**: las salidas de los pasos 2, 3, 4, 6, 8 y 9.
+  - **Hecho el 31 de diciembre de 2026**: en `4d0ff0d`: typecheck, lint y build en 0; 309 archivos y 4768 pruebas, también con las banderas encendidas; trazabilidad completa en las dos entregas; archivos vedados `0`; `e2e-quien-atiende` ×2 35 de 35 sin SKIP y las 35 etiquetas de e2e.md en el log; `e2e-ajustes-piloto` ×2 51 de 51; `gestion` ×2 75/75, interruptor apagado `exit=0 fallos=0` y, además de lo pedido, sin bandera ×2 82/82 después de `gestion` en la misma base; los seis guiones de regresión sin fallos nuevos (paso 9, en el segundo carril: puerto 3290); llave en los logs `0`.
+  - **Repetido tras la corrección de K10, el 31 de diciembre de 2026**: en `18c4cd1`: typecheck, lint y build en 0; 309 archivos y 4768 pruebas; trazabilidad de la entrega 2 completa; `e2e-quien-atiende` ×2, cada una sobre base y app nuevas, 35 de 35 sin SKIP; `profesionales-cerebro` 28/28 y `recordatorios` 438/438 una vez cada uno.
 
 ## Fase 9 · La Entrega 2 sale con Nea — hito H9
 
@@ -1627,8 +1641,8 @@ Guiones: `scripts/e2e-quien-atiende.mjs` y, donde se dice,
 | A14 | T21 | `081 A14 con Agente, si el envío falla la atención no cambia` · `081 A14 con Yo sobre una propia, si el envío falla la atención no cambia` | — (el wa-mock no rechaza plantillas a pedido) |
 | A15 | T21 | `081 A15 con Yo sobre una que no llevaba, si el envío falla queda tomada` | — (igual) |
 | K4 | T21, T24 | `081 K4 Yo toma una conversación que nadie lleva` | `A4 Yo toma una conversación de la cola y envía` |
-| X1 | T25, T26 | `081 X1 trae las plantillas posteriores al último mensaje del agente` · `081 X1 nunca más de tres y la más vieja primero` · `081 X1 nunca de hace más de treinta días, haya o no mensajes del agente` · `081 X1 una plantilla que falló no entra` · `081 X1 el texto se corta en 1024` | `X1 el contexto trae la plantilla enviada` · `X1 el texto es el rellenado` · `X1 después de responder la persona, la plantilla sigue en el contexto` |
-| X2 | T25, T26 | `081 X2 sin plantillas el contexto no trae el campo` · `081 X2 una plantilla anterior al último mensaje del agente no entra` | `X2 sin plantillas el campo no viene` · `X2 cuando el agente contesta, el campo desaparece` |
+| X1 | T25, T26 | `081 X1 trae la fecha y el texto de cada plantilla` · `081 X1 nunca más de tres y la más vieja primero` · `081 X1 nunca de hace más de treinta días, haya o no mensajes del agente` · `081 X1 una plantilla que falló no entra` · `081 X1 el texto se corta en 1024` | `X1 el contexto trae la plantilla enviada` · `X1 el texto es el rellenado` · `X1 después de responder la persona, la plantilla sigue en el contexto` |
+| X2 | T25, T26 | `081 X2 sin plantillas el contexto no trae el campo` · `081 X2 una plantilla anterior a un mensaje del agente sigue viniendo` | `X2 sin plantillas el campo no viene` · `X2 cuando el agente contesta, la plantilla sigue en el contexto` |
 | X3 | T25 | `081 X3 un mensaje automático no entra` | — |
 | X4 | T25, T26 | — (la prueba del contrato, `tests/unit/openapi.test.ts`) | `X4 el resto del contexto no cambió` |
 | N1–N4 | O03 | En el proyecto de Nea ([nea.md](nea.md)) | — |
